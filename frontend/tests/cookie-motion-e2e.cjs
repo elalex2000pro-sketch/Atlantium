@@ -74,6 +74,36 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await page.locator('html[data-cookie-startup-ready]').waitFor({ state: 'attached' });
       assert.equal(await welcome.count(), 0, 'El saludo no se repite en la misma sesión');
 
+      if (width === 1440) {
+        const orb = launcher.locator('[data-cookie-orb]');
+        const transform = () => orb.evaluate(el => getComputedStyle(el).transform);
+        const waitForRest = () => page.waitForFunction(() =>
+          getComputedStyle(document.querySelector('.cookie-launcher [data-cookie-orb]')).transform === 'none');
+        await waitForRest();
+        await launcher.hover();
+        await page.waitForFunction(() =>
+          getComputedStyle(document.querySelector('.cookie-launcher [data-cookie-orb]')).transform !== 'none');
+        await waitForRest();
+        const resumed = await orb.evaluate(el => new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            if (getComputedStyle(el).transform !== 'none') {
+              observer.disconnect();
+              clearTimeout(timer);
+              resolve(true);
+            }
+          });
+          observer.observe(el, { attributes: true, attributeFilter: ['style'] });
+          const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 450);
+        }));
+        assert.equal(resumed, false, 'Mantener el puntero encima no vuelve a iniciar el vaivén');
+        await page.mouse.move(8, 8);
+        await launcher.focus();
+        await page.waitForFunction(() =>
+          getComputedStyle(document.querySelector('.cookie-launcher [data-cookie-orb]')).transform !== 'none');
+        await waitForRest();
+        assert.equal(await transform(), 'none');
+      }
+
       await launcher.focus();
       await page.keyboard.press(reduced ? 'Space' : 'Enter');
       const dialog = page.getByRole('dialog', { name: 'Panel de IA', exact: true });
@@ -175,6 +205,22 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await page.locator('[data-cookie-panel-flight]').waitFor({ state: 'detached' });
       assert.equal(await launcher.locator('[data-cookie-cosmetic]').count(), 3);
       await page.screenshot({ path: path.join(output, `cookie-r5c-flotante-${capture}.png`) });
+      if (width === 1440) {
+        await page.clock.install();
+        await page.mouse.move(8, 8);
+        await page.reload();
+        await page.locator('html[data-cookie-startup-ready]').waitFor({ state: 'attached' });
+        await launcher.locator('[data-cookie-expression="neutral"]').waitFor({ state: 'attached' });
+        await page.clock.fastForward(61_000);
+        await launcher.locator('[data-cookie-expression="sleeping"]').waitFor({ state: 'attached' });
+        await page.screenshot({ path: path.join(output, 'cookie-reposo-dormida.png') });
+        await launcher.focus();
+        await launcher.locator('[data-cookie-expression="surprised"]').waitFor({ state: 'attached' });
+        await launcher.locator('[data-cookie-expression="neutral"]').waitFor({ state: 'attached' });
+        await page.getByRole('link', { name: 'Dashboard', exact: true }).first().click();
+        await page.waitForURL(WEB + '/');
+        assert.equal(await launcher.locator('[data-cookie-cosmetic]').count(), 3);
+      }
       console.log(`PASS Cookie R5c ${capture}: equipar, quitar, hueco cabeza y aviso interactivo`);
       console.log(`PASS Cookie R5b ${capture}: progreso, recompensas y aviso de nivel`);
       console.log(`PASS Cookie R5e ${capture}: bienvenida, posición, panel flotante y teclado`);
