@@ -202,6 +202,16 @@ async function main() {
       await page.locator('main').evaluate(element => { element.dataset.aiSmoke = 'preserved'; });
       const quickTrigger = page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA', exact: true });
       const orb = quickTrigger.locator('[data-cookie-orb]');
+      const assertCookieStill = () => orb.evaluate(async element => {
+        const start = performance.now();
+        while (performance.now() - start < 600) {
+          const transform = getComputedStyle(element).transform;
+          if (transform !== 'none' && transform !== 'matrix(1, 0, 0, 1, 0, 0)') {
+            throw new Error('Cookie no mantuvo la posición y escala de reposo');
+          }
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+      });
       const bounds = await quickTrigger.boundingBox();
       assert.ok(bounds && bounds.x > viewport.width / 2 && bounds.y > viewport.height / 2);
       assert.equal(await quickTrigger.evaluate(element => getComputedStyle(element).position), 'fixed');
@@ -211,18 +221,7 @@ async function main() {
       } else {
         assert.ok(viewport.height - bounds.y - bounds.height <= 24);
       }
-      await orb.evaluate(element => {
-        const start = getComputedStyle(element).transform;
-        return new Promise((resolve, reject) => {
-          const deadline = performance.now() + 4000;
-          function sample(now) {
-            if (getComputedStyle(element).transform !== start) resolve();
-            else if (now > deadline) reject(new Error('Cookie no se anima en reposo'));
-            else requestAnimationFrame(sample);
-          }
-          requestAnimationFrame(sample);
-        });
-      });
+      await assertCookieStill();
       if (process.env.SMOKE_OUTPUT) await page.screenshot({ path: path.join(output, `cookie-${viewport.width}.png`) });
       await page.keyboard.press('Tab');
       await quickTrigger.focus();
@@ -313,16 +312,6 @@ async function main() {
       await page.unroute('**/api/v1/assistant/panel/chat');
       await visit('/planner');
       await request('/assistant/profile', token, 'PUT', { provider: 'gemini', api_key: '' });
-      const assertCookieStill = () => orb.evaluate(async element => {
-        const start = performance.now();
-        while (performance.now() - start < 600) {
-          const transform = getComputedStyle(element).transform;
-          if (transform !== 'none' && transform !== 'matrix(1, 0, 0, 1, 0, 0)') {
-            throw new Error('Cookie se animó con movimiento reducido');
-          }
-          await new Promise(resolve => requestAnimationFrame(resolve));
-        }
-      });
       await page.evaluate(() => {
         const key = 'academic-autopilot-preferences';
         localStorage.setItem(key, JSON.stringify({
