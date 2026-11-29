@@ -121,8 +121,12 @@ async function cacheFirstStatic(request) {
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) {
-    const cache = await caches.open(STATIC_CACHE);
-    await cache.put(request, response.clone());
+    try {
+      const cache = await caches.open(STATIC_CACHE);
+      await cache.put(request, response.clone());
+    } catch {
+      console.warn("Service Worker: no se pudo guardar un recurso estatico en cache.");
+    }
   }
   return response;
 }
