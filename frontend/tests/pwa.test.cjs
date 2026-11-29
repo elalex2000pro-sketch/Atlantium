@@ -27,7 +27,7 @@ test('el manifiesto conserva SVG y declara PNG reales de 192, 512 y maskable', (
 
 function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8')) {
   const listeners = {}, fetched = [];
-  const state = { offline: false, body: 'current worker', skipped: 0, claimed: 0 };
+  const state = { offline: false, body: 'current worker', skipped: 0, claimed: 0, failOpen: false, failPut: false, warnings: [] };
   const key = value => new URL(typeof value === 'string' ? value : value.url, 'https://app.test').href;
   const fetch = async request => {
     fetched.push(key(request));
@@ -36,10 +36,11 @@ function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.j
   };
   const caches = {
     async open(name) {
+      if (state.failOpen) throw new Error('cache open failed');
       if (!sharedStores.has(name)) sharedStores.set(name, new Map());
       const store = sharedStores.get(name);
       return {
-        async put(request, response) { store.set(key(request), response.clone()); },
+        async put(request, response) { if (state.failPut) throw new Error('cache put failed'); store.set(key(request), response.clone()); },
         async match(request) { return store.get(key(request))?.clone(); },
         async add(request) { store.set(key(request), await fetch(request)); },
       };
@@ -56,7 +57,7 @@ function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.j
     async skipWaiting() { state.skipped++; },
     clients: { async claim() { state.claimed++; } },
   };
-  vm.runInNewContext(source, { self, caches, fetch, URL, Set });
+  vm.runInNewContext(source, { self, caches, fetch, URL, Set, console: { warn: message => state.warnings.push(message) } });
   return {
     state, stores: sharedStores, fetched, self,
     async dispatch(name, properties = {}) {
@@ -71,6 +72,25 @@ function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.j
     },
   };
 }
+
+test('entrega respuestas de red cuando falla la escritura o apertura de cache', async () => {
+  for (const failure of ['failPut', 'failOpen']) {
+    const worker = workerHarness();
+    worker.state[failure] = true;
+    const response = await worker.request('/_next/static/chunk.js');
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'current worker');
+    assert.deepEqual(worker.state.warnings, ['Service Worker: no se pudo guardar un recurso estatico en cache.']);
+  }
+});
+
+test('recupera recursos estaticos offline y propaga fallos de red sin copia', async () => {
+  const worker = workerHarness();
+  await worker.request('/_next/static/cached.js');
+  worker.state.offline = true;
+  assert.equal(await (await worker.request('/_next/static/cached.js')).text(), 'current worker');
+  await assert.rejects(worker.request('/_next/static/missing.js'), /offline/);
+});
 
 test('el worker PDF se precachea, abre offline y se renueva al volver la red', async () => {
   const worker = workerHarness();
@@ -102,7 +122,7 @@ test('un worker nuevo se activa y la navegación obtiene la página nueva de la 
   old.state.body = 'old page';
   await old.dispatch('install');
   await old.request('/', { mode: 'navigate' });
-  const source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('2026-11-16-1', 'test-next-deploy');
+  const source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace(/const VERSION = "[^"]+"/, 'const VERSION = "test-next-deploy"');
   const next = workerHarness(old.stores, source);
   next.state.body = 'new page';
   await next.dispatch('install');
