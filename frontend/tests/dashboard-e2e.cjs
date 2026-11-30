@@ -100,7 +100,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
 
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-dashboard-layout="fixed"]').waitFor({ timeout: 30000 });
-      await page.getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.getByText('Examen de UD2-3 DAS').waitFor({ timeout: 20000 });
       await page.waitForTimeout(500);
 
@@ -248,7 +248,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       await page.locator(`[data-dashboard-density="${cfg.density}"]`).waitFor({ timeout: 30000 });
-      await page.getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.waitForTimeout(450);
 
       assert.ok(
@@ -388,7 +388,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       const root = page.locator('[data-dashboard-layout="fixed"]');
       await root.waitFor({ timeout: 30000 });
-      await page.getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.waitForTimeout(350);
 
       assert.equal(await root.getAttribute('data-dashboard-margin'), cfg.expected.margin, `${cfg.name} margin`);
