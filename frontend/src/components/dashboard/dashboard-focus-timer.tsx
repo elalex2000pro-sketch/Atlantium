@@ -62,21 +62,21 @@ export function DashboardFocusTimer({
     <motion.section
       variants={variants}
       aria-label="Modo Enfoque"
-      className="app-glass flex flex-col rounded-2xl p-4 sm:p-5"
+      className="app-glass flex flex-col rounded-2xl p-5 sm:p-6"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Timer className="h-4 w-4 text-slate-500 dark:text-white/55" strokeWidth={1.8} />
-          <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white/90">
-            Modo Enfoque
+        <div className="flex min-w-0 items-center gap-2">
+          <Timer className="h-4 w-4 shrink-0 text-slate-500 dark:text-white/55" strokeWidth={1.8} />
+          <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
+            {isDetailed ? "Modo Enfoque / Pomodoro" : "Modo Enfoque"}
           </h2>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <div
             role="group"
             aria-label="Modo del temporizador"
-            className="flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/10 dark:bg-white/[0.05]"
+            className="flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.09] dark:bg-white/[0.05]"
           >
             <button
               type="button"
@@ -115,43 +115,41 @@ export function DashboardFocusTimer({
             href="/focus"
             aria-label="Abrir Modo Enfoque"
             title="Abrir Modo Enfoque"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/[0.1] dark:hover:text-white"
           >
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[32px] font-semibold leading-none tracking-[-0.04em] tabular-nums text-slate-900 dark:text-white">
-          {formatClock(secondsLeft)}
-        </p>
+      <p className="my-5 text-center text-[46px] font-semibold leading-none tracking-[-0.045em] tabular-nums text-slate-900 dark:text-white sm:text-[54px]">
+        {formatClock(secondsLeft)}
+      </p>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggle}
-            disabled={disabled}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            {actionLabel}
-          </button>
-          <button
-            type="button"
-            onClick={reset}
-            disabled={disabled}
-            aria-label="Reiniciar temporizador"
-            title="Reiniciar"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/[0.08] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-        </div>
+      <div className="flex items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={disabled}
+          className="inline-flex h-10 min-w-[118px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
+        >
+          {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {actionLabel}
+        </button>
+        <button
+          type="button"
+          onClick={reset}
+          disabled={disabled}
+          aria-label="Reiniciar temporizador"
+          title="Reiniciar"
+          className="flex h-10 w-10 items-center justify-center rounded-lg border border-black/[0.08] bg-white/65 text-slate-700 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-white/75 dark:hover:bg-white/[0.12] dark:hover:text-white"
+        >
+          <RotateCcw className="h-4 w-4" />
+        </button>
       </div>
 
       {isDetailed ? (
-        <div className="mt-3 h-1 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/10">
+        <div className="mt-4 h-1 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/10">
           <div
             className="h-full rounded-full bg-primary"
             style={{
@@ -163,13 +161,13 @@ export function DashboardFocusTimer({
       ) : null}
 
       {isDetailed && sessionsDone > 0 ? (
-        <p className="mt-2 text-[11px] text-slate-500 dark:text-white/45">
+        <p className="mt-2.5 text-center text-[11px] text-slate-500 dark:text-white/45">
           {sessionsDone} {sessionsDone === 1 ? "sesión completada hoy" : "sesiones completadas hoy"}
         </p>
       ) : null}
 
       {timerNotice ? (
-        <p className="mt-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        <p className="mt-2 text-center text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
           {timerNotice}
         </p>
       ) : null}

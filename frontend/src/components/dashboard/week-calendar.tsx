@@ -22,6 +22,7 @@ export function WeekCalendar({
   motionDuration = 0.2,
   variants = DASHBOARD_ITEM,
   embedded = false,
+  showPreview = false,
 }: {
   month: string;
   days: WeekDay[];
@@ -34,6 +35,7 @@ export function WeekCalendar({
   motionDuration?: number;
   variants?: Variants;
   embedded?: boolean;
+  showPreview?: boolean;
 }) {
   const isDetailed = density === "detailed";
   const activeKey = selectedDayKey ?? days.find((day) => day.isToday)?.key;
@@ -44,18 +46,20 @@ export function WeekCalendar({
       data-panel-id="calendar"
       className={cn(
         "flex flex-col",
-        embedded ? "pb-4 border-b border-black/[0.06] dark:border-white/[0.08]" : "app-glass rounded-2xl p-4 sm:p-5",
+        embedded
+          ? "border-b border-black/[0.06] pb-4 dark:border-white/[0.08]"
+          : "app-glass rounded-2xl p-4 sm:p-5",
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <CalendarDays className="h-4 w-4 shrink-0 text-slate-500 dark:text-white/55" strokeWidth={1.8} />
           <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white">
-              {isDetailed ? `Agenda académica · ${month}` : "Tu agenda"}
+            <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
+              Calendario
             </h2>
-            {!isDetailed ? (
-              <p className="text-[11px] text-slate-500 dark:text-white/45">{month}</p>
+            {isDetailed ? (
+              <p className="truncate text-[11px] text-slate-500 dark:text-white/45">{month}</p>
             ) : null}
           </div>
         </div>
@@ -64,22 +68,22 @@ export function WeekCalendar({
             type="button"
             onClick={() => onShiftWeek(-1)}
             aria-label="Semana anterior"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/[0.1] dark:hover:text-white"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onShiftWeek(1)}
             aria-label="Semana siguiente"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/[0.1] dark:hover:text-white"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-7 gap-1">
+      <div className="mt-3.5 grid grid-cols-7 gap-1.5">
         {days.map((day) => {
           const isSelected = day.key === activeKey && !day.isPast;
           const disabled = Boolean(day.isPast);
@@ -94,10 +98,10 @@ export function WeekCalendar({
               }}
               aria-pressed={isSelected}
               className={cn(
-                "relative flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-center transition-colors",
+                "relative flex min-w-0 flex-col items-center gap-1.5 rounded-xl py-2 text-center transition-colors",
                 disabled
-                  ? "cursor-not-allowed opacity-40"
-                  : "hover:bg-black/[0.035] dark:hover:bg-white/[0.05]",
+                  ? "cursor-not-allowed opacity-35"
+                  : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]",
               )}
             >
               {isSelected ? (
@@ -106,26 +110,26 @@ export function WeekCalendar({
                     layoutId="dashboard-week-day-active"
                     transition={{ duration: motionDuration, ease: "easeOut" }}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-primary/12 ring-1 ring-primary/25 dark:bg-primary/20"
+                    className="absolute inset-0 rounded-xl border border-primary/40 bg-primary/10 dark:bg-primary/15"
                   />
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-primary/12 ring-1 ring-primary/25 dark:bg-primary/20"
+                    className="absolute inset-0 rounded-xl border border-primary/40 bg-primary/10 dark:bg-primary/15"
                   />
                 )
               ) : null}
-              <span className="relative z-10 text-[9.5px] font-medium uppercase tracking-[0.06em] text-slate-500 dark:text-white/45">
+              <span className="relative z-10 text-[10px] font-medium uppercase tracking-[0.06em] text-slate-500 dark:text-white/50">
                 {day.weekday}
               </span>
               <span
                 className={cn(
-                  "relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums",
+                  "relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-[12.5px] font-semibold tabular-nums",
                   day.isToday
                     ? "bg-primary text-primary-foreground"
                     : isSelected
                       ? "text-primary dark:text-white"
-                      : "text-slate-700 dark:text-white/75",
+                      : "text-slate-700 dark:text-white/80",
                 )}
               >
                 {day.day}
@@ -136,12 +140,12 @@ export function WeekCalendar({
       </div>
 
       {days.some((day) => day.isPast) ? (
-        <p className="mt-2 text-[10.5px] text-slate-500 dark:text-white/40">
+        <p className="mt-2.5 text-[10.5px] text-slate-500 dark:text-white/40">
           Solo se muestran bloques desde hoy según tu plan actual.
         </p>
       ) : null}
 
-      {!embedded ? (
+      {showPreview && !embedded ? (
         <>
           <div className="mt-3 min-h-0 flex-1 space-y-1 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
             {items.length > 0 ? (

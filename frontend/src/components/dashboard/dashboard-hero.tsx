@@ -33,35 +33,35 @@ export function DashboardHero({
       variants={variants}
       data-dashboard-hero
       data-panel-id="hero"
-      className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+      className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"
     >
       <div className="min-w-0">
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.06] bg-white/55 px-2.5 py-1 text-[11px] font-medium text-slate-600 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.06] dark:text-white/60">
-          {dateLabel}
-        </span>
-        <h1 className="mt-1.5 text-[28px] font-semibold leading-[1.08] tracking-[-0.035em] text-slate-900 dark:text-white sm:text-[34px]">
+        <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[32px]">
           {isDetailed ? `${greeting}, ${name}.` : greeting}
         </h1>
-        {isDetailed ? (
-          <p className="mt-1.5 text-[13px] leading-5 text-slate-600 dark:text-white/60">
-            {taskCount > 0
-              ? `Tienes ${taskCount} tarea${taskCount === 1 ? "" : "s"} pendiente${
-                  taskCount === 1 ? "" : "s"
-                } · ${planProgress}% del plan de hoy completado.`
-              : "No tienes tareas pendientes hoy."}
-          </p>
-        ) : null}
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-md border border-black/[0.06] bg-white/60 px-2 py-0.5 text-[11.5px] font-medium text-slate-600 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-white/60">
+            {dateLabel}
+          </span>
+          {isDetailed ? (
+            <p className="text-[12.5px] text-slate-500 dark:text-white/50">
+              {taskCount > 0
+                ? `${taskCount} pendiente${taskCount === 1 ? "" : "s"} · ${planProgress}% del plan`
+                : "Sin tareas pendientes hoy"}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {urgentCount > 0 ? (
-          <span className="inline-flex h-8 items-center rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-700 dark:border-rose-400/20 dark:text-rose-300">
+          <span className="inline-flex h-7 items-center rounded-md border border-rose-500/20 bg-rose-500/10 px-2 text-[11px] font-semibold text-rose-700 dark:border-rose-400/20 dark:text-rose-300">
             {urgentCount} urgente{urgentCount === 1 ? "" : "s"}
           </span>
         ) : null}
         <Link
           href="/planner"
-          className="inline-flex h-9 touch-manipulation items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+          className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-lg border border-black/[0.08] bg-white/70 px-3 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.11] dark:hover:text-white"
         >
           Abrir planificador
           <ArrowUpRight className="h-3.5 w-3.5" />
