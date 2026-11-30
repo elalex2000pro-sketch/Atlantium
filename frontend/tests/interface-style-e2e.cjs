@@ -18,7 +18,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     const picker = page.getByRole('group', { name: 'Estilo de interfaz' });
     const style = (name) => picker.getByRole('button', { name, exact: true });
     const applied = (value) => page.locator(`html[data-interface-style="${value}"] main`).first().waitFor();
-    const appearance = page.getByRole('heading', { name: 'Apariencia' });
+    const appearance = page.getByRole('heading', { name: 'Apariencia', exact: true });
     const openSettings = () => page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
 
     await openSettings();
@@ -98,6 +98,22 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await contextPanel.getByRole('button', { name: '5', exact: true }).click();
     await contextPanel.getByText('5:00', { exact: true }).waitFor();
     await navigation.waitFor();
+
+    await page.evaluate(() => localStorage.setItem("academic-autopilot-preferences", JSON.stringify({
+      animationLevel: "fluid", performanceProfile: "efficiency", interfaceStyle: "glass", gradients: "true",
+      density: "invalida", typography: "invalida", textScale: 400, animationSpeed: -1, crystalIntensity: 84,
+    })));
+    await openSettings();
+    const legacy = page.locator('html[data-animations="ultra"][data-performance-selected="efficiency"][data-density="detailed"][data-gradients="off"][data-typography="default"]');
+    await legacy.waitFor();
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--user-crystal-scale") === "0.85");
+    assert.equal(await legacy.evaluate(element => element.style.getPropertyValue("--user-text-scale")), "125%");
+    assert.equal(await legacy.evaluate(element => element.style.getPropertyValue("--user-motion-scale")), "2");
+    await page.evaluate(() => localStorage.setItem("academic-autopilot-preferences", JSON.stringify({
+      interfaceStyle: "solid", density: "essential",
+    })));
+    await openSettings();
+    await page.locator('html[data-interface-style="solid"][data-density="essential"][data-performance-selected="auto"]').waitFor();
   } finally {
     await context.close();
   }

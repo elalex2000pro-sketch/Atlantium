@@ -1684,3 +1684,23 @@ html.dark .tt-tone-break {
   background-color: rgb(var(--selection-soft));
   box-shadow: var(--tw-ring-offset-shadow, var(--shadow-empty)), var(--tw-ring-shadow, var(--shadow-empty)), var(--selection-indicator-shadow);
 }
+
+
+/* Un acabado visual optativo, independiente de los fondos de pantalla. */
+html[data-gradients="on"] .app-shell {
+  background-image: linear-gradient(150deg, hsl(var(--primary) / 0.12), transparent 56%);
+}
+
+html[data-gradients="off"][data-cosmetic-theme="aurora"] .app-shell {
+  background-image: none;
+}
+
+html[data-gradients="on"][data-interface-style]:not([data-interface-style="glass"]) .app-shell {
+  background-image: linear-gradient(150deg, hsl(var(--primary) / 0.12), transparent 56%);
+}
+
+html[data-typography="system"] body { font-family: system-ui, sans-serif; }
+html[data-typography="serif"] body { font-family: Georgia, serif; }
+html { font-size: var(--user-text-scale, 100%); }
+body { font-size: 0.8125rem; }
+html[data-performance-selected="balanced"] { --profile-crystal-scale: 0.6; }

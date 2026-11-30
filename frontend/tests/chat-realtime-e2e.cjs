@@ -54,8 +54,11 @@ async function main() {
   async function session(account, controlled = false) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
     await context.addInitScript(({ token, user }) => {
-      localStorage.setItem('autopilot_token', token);
-      localStorage.setItem('autopilot_user', JSON.stringify(user));
+      if (!sessionStorage.getItem('chat-test-seeded')) {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        sessionStorage.setItem('chat-test-seeded', '1');
+      }
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       window.testHidden = false;
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.testHidden ? 'hidden' : 'visible' });
@@ -69,11 +72,31 @@ async function main() {
   const page = receiver.page;
   let blocked = false, silence = false;
   const sockets = [];
+  let socketAttempts = 0;
   await page.routeWebSocket('**/api/v1/ws*', socket => {
-    if (blocked) { socket.close({ code: 1008, reason: 'test blocked' }); return; }
+    socketAttempts++;
+    if (blocked) { socket.close({ code: 1013 }); return; }
     const server = socket.connectToServer();
     sockets.push({ socket, server });
     server.onMessage(message => { if (!silence) socket.send(message); });
+  });
+  // Observe the socket exposed to the app after Playwright installs routing.
+  await page.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket;
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(...args) {
+        super(...args);
+        const url = new URL(this.url);
+        if (url.pathname !== '/api/v1/ws') return;
+        window.lastChatSocket = this;
+        this.addEventListener('close', event => { window.lastChatClose = event.code; });
+        const currentToken = localStorage.getItem('autopilot_token');
+        if (window.checkRotationBeforeReload && currentToken &&
+            currentToken !== window.tokenBeforeRotation && url.searchParams.get('token') === currentToken) {
+          sessionStorage.setItem('chat-rotated-before-reload', '1');
+        }
+      }
+    };
   });
   const reads = [];
   page.on('request', r => { if (r.url().includes('/messages?after=')) reads.push(r.url()); });
@@ -214,6 +237,103 @@ async function main() {
     await page.waitForURL('**/settings'); await wait(250); before = reads.length;
     await advance(60000); assert.equal(reads.length, before);
     pass('salir de Chat limpia consultas y temporizadores de mensajes');
+
+    // A second page on the same origin sends a real cross-tab storage event.
+    const storageTab = await receiver.context.newPage();
+    const storagePage = WEB + '/__chat-test-storage';
+    await storageTab.route(storagePage, route => route.fulfill({ contentType: 'text/html', body: '<title>Chat storage test</title>' }));
+    await storageTab.goto(storagePage);
+
+    async function closeChatSocket(code) {
+      await page.evaluate(() => { window.lastChatClose = undefined; });
+      const { socket, server } = sockets.at(-1);
+      await socket.close({ code });
+      await server.close({ code: 1001 });
+      await until(() => page.evaluate(code => window.lastChatClose === code, code), 'expected WebSocket close');
+    }
+
+    await until(() => page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'active socket before rejection');
+    await page.evaluate(() => {
+      const old = window.lastChatSocket;
+      const onclose = old.onclose;
+      window.deliverLateClose = () => onclose.call(old, new CloseEvent('close', { code: 1008 }));
+    });
+    let attemptsBefore = socketAttempts;
+    await closeChatSocket(1008);
+    await advance(2000);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await hidden(true);
+    await hidden(false);
+    await receiver.context.setOffline(true);
+    await receiver.context.setOffline(false);
+    await advance(60000);
+    assert.equal(socketAttempts, attemptsBefore, 'rejected token never retries');
+    assert.ok(await page.evaluate(() => Boolean(localStorage.getItem('autopilot_token'))), 'session remains signed in');
+    pass('1008 suspende temporizador, foco, visibilidad, online y watchdog');
+
+    const rotated = await fetch(API + '/api/v1/auth/password', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + alice.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current_password: 'RealtimeTest123', new_password: 'RealtimeTest456' }),
+    });
+    assert.equal(rotated.status, 200);
+    const { access_token: nextToken } = await rotated.json();
+    await storageTab.evaluate(token => localStorage.setItem('autopilot_token', token), nextToken);
+    await until(async () => socketAttempts === attemptsBefore + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'reconnect from storage event');
+    pass('storage de otra pestaña reanuda el WebSocket');
+
+    attemptsBefore = socketAttempts;
+    await storageTab.evaluate(token => localStorage.setItem('autopilot_token', token), bob.token);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await advance(60000);
+    assert.equal(socketAttempts, attemptsBefore, 'never opens a socket as a different account');
+    assert.ok(await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.CLOSED), 'previous session socket closes');
+    await storageTab.evaluate(token => localStorage.setItem('autopilot_token', token), nextToken);
+    await until(async () => socketAttempts === attemptsBefore + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'matching account reconnects');
+    pass('cambio de cuenta en otra pestaña desconecta sin adoptar la otra identidad');
+
+    await storageTab.close();
+
+    // Deliver the retired handler after the replacement socket has opened.
+    await page.evaluate(() => window.deliverLateClose());
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    attemptsBefore = socketAttempts;
+    await closeChatSocket(1006);
+    await page.clock.runFor(999);
+    assert.equal(socketAttempts, attemptsBefore, '1006 waits for backoff');
+    await page.clock.runFor(1);
+    await until(async () => socketAttempts === attemptsBefore + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), '1006 reconnects after backoff');
+    pass('1008 tardío se ignora y 1006 reintenta tras el backoff');
+
+    attemptsBefore = socketAttempts;
+    await receiver.context.setOffline(true);
+    await until(() => page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.CLOSED), 'socket closes offline');
+    await page.clock.runFor(6000);
+    assert.equal(socketAttempts, attemptsBefore, 'offline does not reconnect');
+    await receiver.context.setOffline(false);
+    await until(async () => socketAttempts === attemptsBefore + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'online after transient failure');
+    pass('pérdida de red y recuperación online sin suspensión');
+
+    await page.clock.resume();
+    await closeChatSocket(1008);
+    await page.getByRole('tab', { name: 'Sincronización y cuenta' }).click();
+    await page.getByRole('tabpanel').locator('.settings-advanced > summary').click();
+    await page.locator('#setting-change-password').click();
+    await page.getByLabel('Contraseña actual').fill('RealtimeTest456');
+    await page.getByLabel('Contraseña nueva').fill('RealtimeTest789');
+    await page.evaluate(() => {
+      window.tokenBeforeRotation = localStorage.getItem('autopilot_token');
+      window.checkRotationBeforeReload = true;
+    });
+    const reload = page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() });
+    await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+    await reload;
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('chat-rotated-before-reload')), '1');
+    pass('tokenStore.set en la misma pestaña reanuda antes de recargar');
     const forbidden = await fetch(API + '/api/v1/chat/conversations/' + a.id + '/messages?after=start',
       { headers: { Authorization: 'Bearer ' + outsider.token } });
     assert.equal(forbidden.status, 403);

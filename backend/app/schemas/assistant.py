@@ -164,3 +164,31 @@ class AssistantImportMessage(BaseModel):
 class AssistantImportRequest(BaseModel):
     messages: list[AssistantImportMessage] = Field(..., min_length=1, max_length=2000)
 
+
+
+class GeminiCredentialWrite(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    api_key: SecretStr | None = None
+
+
+class GeminiCredentialRead(BaseModel):
+    id: uuid.UUID
+    label: str
+    active: bool
+
+
+class GeminiCredentialsRead(BaseModel):
+    credentials: list[GeminiCredentialRead]
+    primary_present: bool
+    primary_active: bool
+
+
+class GeminiCredentialSelection(BaseModel):
+    # null selects the existing key stored by the original profile API.
+    id: uuid.UUID | None
+
+
+class GeminiConnectionRead(BaseModel):
+    model: str
+    input_token_limit: int | None = None
+    output_token_limit: int | None = None

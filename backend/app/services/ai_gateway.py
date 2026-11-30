@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import socket
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -11,12 +12,13 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Literal
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import crypto
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
 from app.models.user_ai_key import UserAiKey
 from app.services.ai_errors import (
@@ -82,10 +84,52 @@ async def load_profile(db: AsyncSession, user: User) -> AiProfile:
     provider = active_provider(user)
     encrypted_key = None
     if provider in REMOTE_PROVIDERS:
-        encrypted_key = await db.scalar(select(UserAiKey.encrypted_key).where(
+        stored = select(UserAiKey.encrypted_key).where(
             UserAiKey.user_id == user.id, UserAiKey.provider == provider,
-        ))
+        )
+        if provider == "gemini":
+            selected = select(GeminiCredential.encrypted_key).where(
+                GeminiCredential.user_id == user.id, GeminiCredential.active.is_(True),
+            )
+            stored = select(func.coalesce(selected.scalar_subquery(), stored.scalar_subquery()))
+        encrypted_key = await db.scalar(stored)
     return resolve_profile(user, encrypted_key)
+
+
+async def test_gemini_model(profile: AiProfile) -> dict[str, int | str | None]:
+    """Check model metadata without sending prompts or returning provider errors verbatim."""
+    require_personal_key(profile)
+    model = profile.model.removeprefix("models/")
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,120}", model):
+        raise AiRequestRejected(status_code=400, detail="El identificador del modelo Gemini no es válido.")
+    try:
+        async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+            response = await client.get(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}",
+                headers={"x-goog-api-key": profile.api_key},
+            )
+    except httpx.RequestError:
+        raise AiRequestRejected(status_code=502, detail="Gemini no respondió a la comprobación.") from None
+    if response.status_code in {400, 401, 403}:
+        raise AiRequestRejected(status_code=403, detail="Gemini rechazó la credencial o los permisos.")
+    if response.status_code == 404:
+        raise AiRequestRejected(status_code=404, detail="Gemini no encontró el modelo configurado.")
+    if response.status_code == 429:
+        raise AiRequestRejected(status_code=429, detail="Gemini ha limitado temporalmente las peticiones.")
+    if not response.is_success:
+        raise AiRequestRejected(status_code=502, detail="Gemini no pudo completar la comprobación.")
+    try:
+        metadata = response.json()
+    except ValueError:
+        metadata = None
+    if not isinstance(metadata, dict) or metadata.get("name") != f"models/{model}":
+        raise AiRequestRejected(status_code=502, detail="La respuesta de Gemini no contiene el modelo esperado.")
+
+    def limit(name: str) -> int | None:
+        value = metadata.get(name)
+        return value if type(value) is int and value > 0 else None
+
+    return {"model": model, "input_token_limit": limit("inputTokenLimit"), "output_token_limit": limit("outputTokenLimit")}
 
 
 def require_personal_key(profile: AiProfile) -> None:

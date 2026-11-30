@@ -1,11 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import { motion, type Variants } from "framer-motion";
 import type { ReactNode } from "react";
 
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+
 import {
   usePreferences,
-  type AnimationLevel,
 } from "@/components/preferences-provider";
 
 /** Separación entre la entrada de cada bloque de una vista. */
@@ -61,12 +63,6 @@ export const pageShell: Variants = {
   exit: { opacity: 0, y: -12, transition: { duration: 0.18, ease: "easeOut" } },
 };
 
-const pageShellByLevel: Record<AnimationLevel, Variants> = {
-  reduced: INSTANT_VARIANTS,
-  standard: pageShell,
-  ultra: pageShell,
-};
-
 /**
  * Envoltorio de entrada de todas las vistas.
  *
@@ -84,11 +80,13 @@ export function PageAnimatedWrapper({
   className?: string;
   dataPageTransition?: string;
 }) {
-  const { animationLevel } = usePreferences();
-  // La preferencia explícita de la app manda: el nivel reducido sigue apagando
-  // el movimiento, pero el sistema no anula los niveles estándar/ultra.
-  const reduced = animationLevel === "reduced";
-  const shellVariants = pageShellByLevel[animationLevel] ?? pageShell;
+  const { animationLevel, systemReducedMotion, effectivePerformanceProfile, animationSpeed, navigationMotion } = usePreferences();
+  const reduced = !motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, navigationMotion);
+  const shellVariants = useMemo<Variants>(() => reduced ? INSTANT_VARIANTS : {
+    hidden: pageShell.hidden,
+    visible: { y: 0, transition: { duration: animationDuration(0.28, animationSpeed), ease: "easeOut" } },
+    exit: { opacity: 0, y: -12, transition: { duration: animationDuration(0.18, animationSpeed), ease: "easeOut" } },
+  }, [animationSpeed, reduced]);
 
   return (
     <motion.div

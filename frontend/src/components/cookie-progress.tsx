@@ -2,15 +2,23 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { getCookieRewards, getGamification, getLevelInfo, MAX_LEVEL, setCookieRewardEquipped, XP_EVENT } from "@/lib/gamification";
+import { COOKIE_OUTFIT_EVENT, getEquippedCookieRewards, getCookieRewards, getGamification, getLevelInfo, MAX_LEVEL, setCookieRewardEquipped, XP_EVENT } from "@/lib/gamification";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(XP_EVENT, onChange);
+  window.addEventListener(COOKIE_OUTFIT_EVENT, onChange);
   window.addEventListener("storage", onChange);
   return () => {
     window.removeEventListener(XP_EVENT, onChange);
+    window.removeEventListener(COOKIE_OUTFIT_EVENT, onChange);
     window.removeEventListener("storage", onChange);
   };
+}
+
+export function CookieCustomization({ userId }: { userId: string }) {
+  const readOutfit = useCallback(() => getEquippedCookieRewards(userId).join(","), [userId]);
+  const outfit = useSyncExternalStore(subscribe, readOutfit, () => "");
+  return <CookieProgress userId={userId} outfit={outfit ? outfit.split(",") : []} />;
 }
 
 export function CookieProgress({ userId, outfit }: { userId: string; outfit: readonly string[] }) {

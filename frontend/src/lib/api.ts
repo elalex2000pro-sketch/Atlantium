@@ -65,6 +65,7 @@ import {
 } from "@/lib/local-cache";
 
 const TOKEN_KEY = "autopilot_token";
+const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
 
 // Resuelve la base de la API en tiempo de ejecucion:
 // - Desplegada (Vercel, Render, Caddy...): MISMO origen (rutas relativas). El
@@ -94,9 +95,8 @@ export function apiBase(): string {
 // backend (NEXT_PUBLIC_API_URL) cuando esta configurado, porque los proxies
 // HTTP no garantizan el reenvio de conexiones WebSocket de larga duracion;
 // sin URL configurada se usa el mismo origen (dev/Caddy).
-export function realtimeUrl(): string {
+export function realtimeUrl(token: string): string {
   if (typeof window === "undefined") return "";
-  const token = tokenStore.get();
   const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
   const base =
     configured &&
@@ -105,7 +105,7 @@ export function realtimeUrl(): string {
       ? configured
       : resolveApiBase();
   const origin = (base || window.location.origin).replace(/^http/, "ws");
-  return `${origin}/api/v1/ws?token=${encodeURIComponent(token ?? "")}`;
+  return `${origin}/api/v1/ws?token=${encodeURIComponent(token)}`;
 }
 
 export const tokenStore = {
@@ -115,9 +115,24 @@ export const tokenStore = {
   },
   set(token: string) {
     window.localStorage.setItem(TOKEN_KEY, token);
+    window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
   clear() {
     window.localStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
+  },
+  subscribe(listener: () => void): () => void {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea === window.localStorage && (event.key === TOKEN_KEY || event.key === null)) {
+        listener();
+      }
+    };
+    window.addEventListener(TOKEN_CHANGED_EVENT, listener);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(TOKEN_CHANGED_EVENT, listener);
+      window.removeEventListener("storage", onStorage);
+    };
   },
 };
 
@@ -237,6 +252,17 @@ function extractErrorMessage(status: number, data: unknown): string {
   return `Error ${status}`;
 }
 
+export interface GeminiCredentialsResponse {
+  credentials: { id: string; label: string; active: boolean }[];
+  primary_present: boolean;
+  primary_active: boolean;
+}
+
+interface GeminiCredentialInput {
+  label: string;
+  api_key?: string;
+}
+
 export const api = {
   // --- Auth ---
   register: (body: {
@@ -267,6 +293,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateAccount: (body: { full_name: string; timezone: string }) =>
+    request<User>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
+  changeAccountPassword: (body: { current_password: string; new_password: string }) =>
+    request<{ access_token: string }>("/api/v1/auth/password", { method: "PUT", body: JSON.stringify(body) }),
   setRecovery: (body: { question: string; answer: string }) =>
     request<User>("/api/v1/auth/recovery", {
       method: "PUT",
@@ -432,6 +462,26 @@ export const api = {
     request<AssistantStatus>(`/api/v1/assistant/profile/keys/${encodeURIComponent(provider)}`, {
       method: "DELETE",
     }),
+  checkGeminiConnection: () =>
+    request<{ model: string; input_token_limit: number | null; output_token_limit: number | null }>(
+      "/api/v1/assistant/profile/gemini-check", { method: "POST" },
+    ),
+  getGeminiCredentials: () =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys"),
+  createGeminiCredential: (body: GeminiCredentialInput) =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  selectGeminiCredential: (id: string | null) =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys/active", {
+      method: "PUT", body: JSON.stringify({ id }),
+    }),
+  editGeminiCredential: (id: string, body: GeminiCredentialInput) =>
+    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, {
+      method: "PATCH", body: JSON.stringify(body),
+    }),
+  removeGeminiCredential: (id: string) =>
+    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, { method: "DELETE" }),
   updateAiProfile: (body: {
     provider: string;
     api_key?: string | null;

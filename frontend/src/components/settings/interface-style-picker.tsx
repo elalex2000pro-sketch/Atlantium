@@ -11,8 +11,9 @@ const STYLES: { value: InterfaceStyle; label: string }[] = [
   { value: "wallpaper", label: "Fondo" },
 ];
 
-export function InterfaceStylePicker({ label, value, onChange }: {
+export function InterfaceStylePicker({ label, value, onChange, compact = false }: {
   label: string;
+  compact?: boolean;
   value: InterfaceStyle;
   onChange: (style: InterfaceStyle) => void;
 }) {
@@ -34,22 +35,22 @@ export function InterfaceStylePicker({ label, value, onChange }: {
 
   return (
     <div className="space-y-2">
-      <div role="group" aria-label={label} className="grid grid-cols-3 gap-2">
+      <div role="group" aria-label={label} className={compact ? "settings-segments" : "grid grid-cols-3 gap-2"}>
         {STYLES.map((style) => (
           <button
             key={style.value}
             type="button"
             aria-pressed={value === style.value}
             onClick={() => onChange(style.value)}
-            className={cn(
+            className={compact ? undefined : cn(
               "min-w-0 space-y-2 rounded-xl border bg-card p-2 text-center text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
               value === style.value ? "border-primary ring-1 ring-primary" : "border-border",
             )}
           >
-            <span aria-hidden className="interface-preview" data-preview={style.value}>
+            {!compact && <span aria-hidden className="interface-preview" data-preview={style.value}>
               <span />
               <span />
-            </span>
+            </span>}
             <span>{style.label}</span>
           </button>
         ))}
