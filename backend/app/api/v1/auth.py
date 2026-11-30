@@ -31,6 +31,7 @@ from app.schemas.auth import (
     VerificationRequest,
 )
 from app.schemas.chat import UsernameAvailability, UsernameUpdate
+from app.services.realtime import manager
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -167,7 +168,7 @@ async def change_account_password(
     current_user.hashed_password = hash_password(replacement)
     current_user.token_version = int(current_user.token_version or 0) + 1
     await db.commit()
-    await db.refresh(current_user)
+    manager.revoke_older(current_user.id, current_user.token_version)
     return _token_for(current_user)
 
 
@@ -191,7 +192,7 @@ async def recovery_question(
 @limiter.limit("5/minute")
 async def reset_password(request: Request, payload: PasswordResetRequest, db: DbSession) -> Token:
     """Restablece la contrasena con la respuesta de seguridad."""
-    result = await db.execute(select(User).where(User.email == payload.email.lower()))
+    result = await db.execute(select(User).where(User.email == payload.email.lower()).with_for_update())
     user = result.scalar_one_or_none()
 
     generic_error = HTTPException(
@@ -218,7 +219,7 @@ async def reset_password(request: Request, payload: PasswordResetRequest, db: Db
     user.hashed_password = hash_password(payload.new_password)
     user.token_version = int(user.token_version or 0) + 1
     await db.commit()
-    await db.refresh(user)
+    manager.revoke_older(user.id, user.token_version)
     return _token_for(user)
 
 

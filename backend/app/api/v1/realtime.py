@@ -22,16 +22,18 @@ router = APIRouter(tags=["realtime"])
 _KEEPALIVE_SECONDS = 15
 
 
-async def _presence_changed(user_id: uuid.UUID, broadcast: bool = True) -> None:
+async def _presence_changed(
+    user_id: uuid.UUID, broadcast: bool = True, *, token_version: int | None = None,
+) -> bool:
     now = datetime.now(tz=UTC)
     async with AsyncSessionLocal() as session:
         user = await session.get(User, user_id)
-        if user is None:
-            return
+        if user is None or (token_version is not None and token_version != int(user.token_version or 0)):
+            return False
         user.last_seen_at = now
         await session.commit()
         if not broadcast:
-            return
+            return True
         conversations = select(ChatMember.conversation_id).where(ChatMember.user_id == user_id)
         peers = (
             (
@@ -57,6 +59,7 @@ async def _presence_changed(user_id: uuid.UUID, broadcast: bool = True) -> None:
                 "last_seen_at": now.isoformat(),
             },
         )
+    return True
 
 
 @router.websocket("/ws")
@@ -84,33 +87,50 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)) -> N
         return
 
     await websocket.accept()
-    queue = manager.connect(user.id)
+    connection = manager.connect(user_id, token_version)
     receiver = None
     queued = None
     try:
-        await _presence_changed(user.id)
+        # The initial presence read also covers rotation during the handshake.
+        if not await _presence_changed(user_id, token_version=token_version):
+            await websocket.close(code=1008)
+            return
         receiver = asyncio.create_task(websocket.receive_text())
-        queued = asyncio.create_task(queue.get())
+        queued = asyncio.create_task(connection.queue.get())
+        loop = asyncio.get_running_loop()
+        heartbeat_at = loop.time() + _KEEPALIVE_SECONDS
         while True:
             done, _ = await asyncio.wait(
                 {receiver, queued},
-                timeout=_KEEPALIVE_SECONDS,
+                timeout=max(0, heartbeat_at - loop.time()),
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            if not done:
-                await websocket.send_text('{"event":"ping"}')
-                await _presence_changed(user.id, broadcast=False)
-                continue
+            if connection.revoked:
+                await websocket.close(code=1008)
+                return
             if receiver in done:
                 receiver.result()  # observes disconnect immediately, not only on next ping
                 receiver = asyncio.create_task(websocket.receive_text())
+            # Traffic must not extend the deadline for checking other workers' commits.
+            if loop.time() >= heartbeat_at:
+                valid = await _presence_changed(user_id, broadcast=False, token_version=token_version)
+                if not valid or connection.revoked:
+                    await websocket.close(code=1008)
+                    return
+                heartbeat_at = loop.time() + _KEEPALIVE_SECONDS
+                await websocket.send_text('{"event":"ping"}')
+            if connection.revoked:
+                await websocket.close(code=1008)
+                return
             if queued in done:
-                await websocket.send_text(queued.result())
-                queued = asyncio.create_task(queue.get())
+                payload = queued.result()
+                if payload is not None:
+                    await websocket.send_text(payload)
+                queued = asyncio.create_task(connection.queue.get())
     except WebSocketDisconnect:
         pass
     finally:
-        manager.disconnect(user.id, queue)
+        manager.disconnect(user_id, connection)
         for task in (receiver, queued):
             if task is not None:
                 task.cancel()
@@ -119,5 +139,5 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)) -> N
             await asyncio.gather(
                 *(task for task in (receiver, queued) if task), return_exceptions=True
             )
-            if not manager.is_online(user.id):
-                await _presence_changed(user.id)
+            if not manager.is_online(user_id):
+                await _presence_changed(user_id)

@@ -5,28 +5,44 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+
+
+@dataclass(eq=False)
+class Connection:
+    token_version: int
+    queue: asyncio.Queue[str | None] = field(default_factory=lambda: asyncio.Queue(maxsize=100))
+    revoked: bool = False
 
 
 class ConnectionManager:
     """Mantene las conexiones WS activas por usuario y emite eventos de sincronizacion."""
 
     def __init__(self) -> None:
-        self._subs: dict[uuid.UUID, set[asyncio.Queue]] = {}
+        self._subs: dict[uuid.UUID, set[Connection]] = {}
 
-    def connect(self, user_id: uuid.UUID) -> asyncio.Queue:
-        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
-        self._subs.setdefault(user_id, set()).add(queue)
-        return queue
+    def connect(self, user_id: uuid.UUID, token_version: int) -> Connection:
+        connection = Connection(token_version)
+        self._subs.setdefault(user_id, set()).add(connection)
+        return connection
 
-    def disconnect(self, user_id: uuid.UUID, queue: asyncio.Queue) -> None:
+    def disconnect(self, user_id: uuid.UUID, connection: Connection) -> None:
         subs = self._subs.get(user_id)
         if not subs:
             return
-        subs.discard(queue)
+        subs.discard(connection)
         if not subs:
             self._subs.pop(user_id, None)
+
+    def revoke_older(self, user_id: uuid.UUID, token_version: int) -> None:
+        for connection in self._subs.get(user_id, ()):
+            if connection.token_version < token_version and not connection.revoked:
+                connection.revoked = True
+                # Pending data also wakes the socket. The revoked flag takes priority.
+                if connection.queue.empty():
+                    connection.queue.put_nowait(None)
 
     def is_online(self, user_id: uuid.UUID) -> bool:
         """True only while at least one authenticated WebSocket is connected."""
@@ -37,9 +53,11 @@ class ConnectionManager:
         payload = json.dumps(
             {"event": event, "data": data or {}, "at": datetime.now(tz=UTC).isoformat()}
         )
-        for queue in list(self._subs.get(user_id, ())):
+        for connection in self._subs.get(user_id, ()):
+            if connection.revoked:
+                continue
             try:
-                queue.put_nowait(payload)
+                connection.queue.put_nowait(payload)
             except asyncio.QueueFull:
                 pass  # cliente lento; reconectara
 
