@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class FocusSessionCreate(BaseModel):
     minutes: int = Field(ge=1, le=240)
     kind: Literal["focus", "break"] = "focus"
+    client_session_id: uuid.UUID | None = None
 
 
 class FocusSessionRead(BaseModel):

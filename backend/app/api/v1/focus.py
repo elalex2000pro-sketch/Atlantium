@@ -6,27 +6,79 @@ from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.base import utcnow
-from app.models.focus_session import FocusSession
+from app.models.focus_session import FocusSession, FocusSessionReceipt
 from app.schemas.reminders import FocusDay, FocusSessionCreate, FocusSessionRead, FocusStats
 
 router = APIRouter(prefix="/focus", tags=["focus"])
 
 
+async def reserve_session(
+    db: DbSession, user_id: uuid.UUID, client_session_id: uuid.UUID, payload: FocusSessionCreate
+) -> tuple[FocusSessionReceipt, bool]:
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    receipt = await db.scalar(
+        insert(FocusSessionReceipt)
+        .values(
+            user_id=user_id,
+            client_session_id=client_session_id,
+            minutes=payload.minutes,
+            kind=payload.kind,
+        )
+        .on_conflict_do_nothing(index_elements=["user_id", "client_session_id"])
+        .returning(FocusSessionReceipt)
+    )
+    if receipt is not None:
+        return receipt, True
+
+    # Read in a separate statement after any concurrent insert commits.
+    existing = (
+        await db.scalars(
+            select(FocusSessionReceipt).where(
+                FocusSessionReceipt.user_id == user_id,
+                FocusSessionReceipt.client_session_id == client_session_id,
+            )
+        )
+    ).one()
+    return existing, False
+
+
 @router.post(
-    "/sessions", response_model=FocusSessionRead, status_code=status.HTTP_201_CREATED
+    "/sessions",
+    response_model=FocusSessionRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        409: {"description": "Identificador ya utilizado con otros datos"},
+        410: {"description": "La sesión registrada fue eliminada"},
+    },
 )
 async def log_session(
     payload: FocusSessionCreate, current_user: CurrentUser, db: DbSession
 ) -> FocusSession:
+    receipt = None
+    if payload.client_session_id is not None:
+        receipt, created = await reserve_session(db, current_user.id, payload.client_session_id, payload)
+        if not created:
+            if (receipt.minutes, receipt.kind) != (payload.minutes, payload.kind):
+                raise HTTPException(409, "El identificador ya corresponde a otra sesión.")
+            if receipt.session_id is not None:
+                session = await db.get(FocusSession, receipt.session_id)
+                if session is not None:
+                    return session
+            raise HTTPException(410, "La sesión registrada fue eliminada.")
+
     session = FocusSession(
         user_id=current_user.id, minutes=payload.minutes, kind=payload.kind
     )
     db.add(session)
+    if receipt is not None:
+        await db.flush()
+        receipt.session_id = session.id
     await db.commit()
-    await db.refresh(session)
     return session
 
 
