@@ -13,7 +13,7 @@ import {
 } from "react";
 
 import { useAuth } from "@/components/auth-provider";
-import { chatApi, realtimeUrl } from "@/lib/api";
+import { chatApi, realtimeUrl, tokenStore } from "@/lib/api";
 import { notifyChatMessage } from "@/lib/chat-notifications";
 
 export interface RealtimeEvent {
@@ -36,6 +36,7 @@ export function useRealtimeConnected() {
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id;
+  const rejectedToken = useRef<string | null>(null);
   const listeners = useRef<Set<Listener>>(new Set());
   const [connected, setConnected] = useState(false);
 
@@ -48,26 +49,42 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let retry = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastActivity = Date.now();
+    let observedToken = tokenStore.get();
     setConnected(false);
 
+    const clearRetry = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+
+    const closeSocket = () => {
+      const socket = ws;
+      ws = null;
+      if (!socket) return;
+      socket.onclose = null;
+      socket.onerror = null;
+      socket.onmessage = null;
+      socket.onopen = null;
+      socket.close();
+    };
+
+    const canReconnect = () => {
+      const token = tokenStore.get();
+      return !stopped && navigator.onLine && Boolean(token) && token !== rejectedToken.current;
+    };
+
     const connect = () => {
-      if (stopped || !navigator.onLine) return;
-      if (timer) clearTimeout(timer);
-      if (ws) {
-        ws.onclose = null;
-        ws.onerror = null;
-        ws.onmessage = null;
-        ws.onopen = null;
-        ws.close();
-      }
+      if (!canReconnect()) return;
+      clearRetry();
+      closeSocket();
       setConnected(false);
-      const url = realtimeUrl();
-      if (!url) return;
-      const socket = new WebSocket(url);
+      const token = tokenStore.get();
+      const socket = new WebSocket(realtimeUrl());
+      const isCurrent = () => !stopped && ws === socket && tokenStore.get() === token;
       ws = socket;
       lastActivity = Date.now();
       socket.onopen = () => {
-        if (stopped || ws !== socket) return;
+        if (!isCurrent()) return;
         lastActivity = Date.now();
         setConnected(true);
         retry = 0;
@@ -80,7 +97,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         });
       };
       socket.onmessage = (message) => {
-        if (stopped || ws !== socket) return;
+        if (!isCurrent()) return;
         lastActivity = Date.now();
         try {
           const parsed = JSON.parse(message.data) as RealtimeEvent;
@@ -107,33 +124,68 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           /* ignora mensajes no JSON */
         }
       };
-      socket.onclose = () => {
-        if (stopped || ws !== socket) return;
+      socket.onclose = (event) => {
+        if (!isCurrent()) return;
         setConnected(false);
-        if (!navigator.onLine) return;
+        if (event.code === 1008) {
+          rejectedToken.current = token;
+          clearRetry();
+          return;
+        }
+        if (!canReconnect()) return;
         retry = Math.min(retry + 1, 6);
         timer = setTimeout(connect, Math.min(1000 * retry, 15000));
       };
-      socket.onerror = () => socket.close();
+      socket.onerror = () => {
+        if (isCurrent()) socket.close();
+      };
+    };
+
+    const syncToken = () => {
+      const token = tokenStore.get();
+      if (token === observedToken) return;
+      observedToken = token;
+      clearRetry();
+      closeSocket();
+      setConnected(false);
+      retry = 0;
+      if (!token || token === rejectedToken.current) return;
+      rejectedToken.current = null;
+      connect();
+    };
+
+    // El proveedor raíz observa las escrituras locales de tokenStore mientras está montado.
+    const { set, clear } = tokenStore;
+    tokenStore.set = (token) => {
+      set(token);
+      syncToken();
+    };
+    tokenStore.clear = () => {
+      clear();
+      syncToken();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea === window.localStorage) syncToken();
     };
 
     // El servidor envía ping cada 15 s: una conexión muda no está sana.
     const watchdog = setInterval(() => {
-      if (ws && Date.now() - lastActivity > 45_000) {
+      if (canReconnect() && ws && Date.now() - lastActivity > 45_000) {
         setConnected(false);
         ws.close();
       }
     }, 10_000);
     const resume = () => {
-      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (document.visibilityState !== "visible" || !canReconnect()) return;
       if (!ws || ws.readyState === WebSocket.CLOSED || Date.now() - lastActivity > 45_000)
         connect();
     };
     const offline = () => {
       setConnected(false);
-      if (timer) clearTimeout(timer);
+      clearRetry();
       ws?.close();
     };
+    window.addEventListener("storage", onStorage);
     window.addEventListener("online", resume);
     window.addEventListener("offline", offline);
     window.addEventListener("focus", resume);
@@ -142,13 +194,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     return () => {
       stopped = true;
       setConnected(false);
-      if (timer) clearTimeout(timer);
+      clearRetry();
       clearInterval(watchdog);
+      tokenStore.set = set;
+      tokenStore.clear = clear;
+      window.removeEventListener("storage", onStorage);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", offline);
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
-      ws?.close();
+      closeSocket();
     };
   }, [userId]);
 
