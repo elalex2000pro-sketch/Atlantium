@@ -1,0 +1,409 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+async function seedFocusUser(request) {
+  const { access_token: token } = await request('/auth/register', null, 'POST', {
+    email: `focus-redesign-${crypto.randomUUID()}@example.com`,
+    password: 'FocusRedesign123',
+    full_name: 'Estudiante Enfoque',
+  });
+  const user = await request('/auth/me', token);
+
+  const course = await request('/courses', token, 'POST', {
+    name: 'Matemáticas',
+    color: '#2563eb',
+    credits: 6,
+  });
+
+  const now = new Date();
+  const due = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  const task1 = await request('/tasks', token, 'POST', {
+    title: 'Resolver ejercicios de derivadas',
+    course_id: course.id,
+    due_date: due,
+    priority: 'urgent',
+    estimated_minutes: 45,
+  });
+  const task2 = await request('/tasks', token, 'POST', {
+    title: 'Repasar tema 4 de Historia',
+    due_date: due,
+    priority: 'short_task',
+    estimated_minutes: 30,
+  });
+
+  const dayOfWeek = (now.getDay() + 6) % 7;
+  await request('/schedule/blocks', token, 'POST', {
+    day_of_week: dayOfWeek,
+    start_time: '08:00',
+    end_time: '23:30',
+    label: 'Estudio',
+    is_available: true,
+  });
+
+  await request('/focus/sessions', token, 'POST', { minutes: 25, mode: 'focus' });
+  await request('/focus/sessions', token, 'POST', { minutes: 25, mode: 'focus' });
+
+  return { token, user };
+}
+
+function audioTrackingInitScript() {
+  return () => {
+    window.__audioStats = { created: 0, closed: 0, active: 0 };
+    const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!NativeAudioContext) return;
+    class TrackedAudioContext extends NativeAudioContext {
+      constructor(...args) {
+        super(...args);
+        window.__audioStats.created += 1;
+        window.__audioStats.active += 1;
+      }
+      close() {
+        if (!this.__trackedClosed) {
+          this.__trackedClosed = true;
+          window.__audioStats.closed += 1;
+          window.__audioStats.active = Math.max(0, window.__audioStats.active - 1);
+        }
+        return super.close();
+      }
+    }
+    window.AudioContext = TrackedAudioContext;
+    window.webkitAudioContext = TrackedAudioContext;
+  };
+}
+
+async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
+  const { token, user } = await seedFocusUser(request);
+
+  // 1. Continuidad de temporizador + motor único de audio + persistencia por usuario + teclado + 7 días
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1920, height: 1080 },
+      serviceWorkers: 'block',
+    });
+    const pageErrors = [];
+    try {
+      await context.addInitScript(audioTrackingInitScript());
+      await context.addInitScript(({ token, user }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+      }, { token, user });
+
+      const page = await context.newPage();
+      page.on('pageerror', err => pageErrors.push(err.message));
+
+      await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('heading', { name: 'Modo Enfoque' }).waitFor();
+
+      const main = page.getByRole('main');
+      const timerKey = `autopilot:focus:timer:v1:${user.id}`;
+      const prefsKey = `autopilot:focus:prefs:v1:${user.id}`;
+
+      // Iniciar temporizador
+      await main.getByRole('button', { name: 'Empezar', exact: true }).click();
+      await main.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
+      const startedSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
+      assert.equal(startedSnapshot.status, 'running');
+
+      // Abrir ambiente y reproducir audio
+      const ambientToggle = main.getByRole('button', { name: /Ambiente de estudio/i });
+      await ambientToggle.click();
+      assert.equal(await ambientToggle.getAttribute('aria-expanded'), 'true');
+      await main.getByRole('button', { name: 'Reproducir', exact: true }).click();
+      await main.getByRole('button', { name: 'Pausar audio', exact: true }).waitFor();
+
+      let audio = await page.evaluate(() => window.__audioStats);
+      assert.equal(audio.created, 1, 'Solo debe existir un AmbientEngine');
+      assert.equal(audio.active, 1, 'El motor de audio debe estar activo');
+      assert.equal(audio.closed, 0);
+
+      // Plegar ambiente: el audio sigue sonando sin cerrarse
+      await ambientToggle.click();
+      assert.equal(await ambientToggle.getAttribute('aria-expanded'), 'false');
+      audio = await page.evaluate(() => window.__audioStats);
+      assert.equal(audio.active, 1, 'Plegar el ambiente no debe detener el audio');
+      assert.equal(audio.closed, 0);
+
+      // Cambiar a Inmersivo: conserva temporizador y audio sin duplicar motor
+      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="immersive"]').waitFor();
+      await main.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
+      const immersiveSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
+      assert.equal(immersiveSnapshot.id, startedSnapshot.id);
+      assert.equal(immersiveSnapshot.status, 'running');
+      audio = await page.evaluate(() => window.__audioStats);
+      assert.equal(audio.created, 1, 'Cambiar a Inmersivo no debe duplicar AmbientEngine');
+      assert.equal(audio.active, 1, 'Cambiar a Inmersivo no debe detener el audio');
+
+      // Menú de opciones en Inmersivo + teclado (Escape cierra solo menú, mantiene Inmersivo)
+      const optionsBtn = main.getByRole('button', { name: 'Opciones de enfoque', exact: true });
+      await optionsBtn.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).waitFor();
+      await main.getByRole('button', { name: 'Pausar audio', exact: true }).waitFor();
+      audio = await page.evaluate(() => window.__audioStats);
+      assert.equal(audio.created, 1);
+
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).waitFor({ state: 'detached' });
+      assert.equal(await main.locator('[data-focus-view="immersive"]').count(), 1, 'Escape en menú mantiene Inmersivo');
+
+      // Cambiar densidad a Esencial desde menú de Inmersivo: guarda solo view en prefs de Enfoque y actualiza PreferencesProvider
+      await optionsBtn.click();
+      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).getByRole('button', { name: 'Esencial', exact: true }).click();
+      const storedPrefs = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), prefsKey);
+      assert.equal(storedPrefs.view, 'immersive');
+      assert.equal('density' in storedPrefs, false, 'No debe persistirse density en autopilot:focus:prefs');
+      const globalPrefs = await page.evaluate(() => JSON.parse(localStorage.getItem('academic-autopilot-preferences')));
+      assert.equal(globalPrefs.density, 'essential');
+
+      // Inyectar una clave density antigua en prefs locales: debe ignorarse al recargar
+      await page.evaluate(k => {
+        const current = JSON.parse(localStorage.getItem(k) || '{}');
+        localStorage.setItem(k, JSON.stringify({ ...current, density: 'detailed' }));
+      }, prefsKey);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await main.locator('[data-focus-view="immersive"][data-focus-density="essential"]').waitFor();
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
+
+      // Salir de Inmersivo a Habitual
+      await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="habitual"][data-focus-density="essential"]').waitFor();
+
+      // Coherencia con Ajustes: Ajustes refleja Esencial, cambia a Detallada y Enfoque lo hereda
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'essential');
+      await page.getByRole('button', { name: /Detallada/i }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'detailed');
+
+      await page.locator('a[href="/focus"]:visible').first().click();
+      await page.waitForURL('**/focus');
+      await main.locator('[data-focus-view="habitual"][data-focus-density="detailed"]').waitFor();
+      const historyBtn = main.getByRole('button', { name: /Últimos 7 días/i });
+      await historyBtn.click();
+      assert.equal(await historyBtn.getAttribute('aria-expanded'), 'true');
+      await page.locator('#focus-history-panel').waitFor();
+
+      // Reproducir audio y navegar fuera de /focus: el motor se detiene limpiamente
+      await main.getByRole('button', { name: /Ambiente de estudio/i }).click();
+      await main.getByRole('button', { name: 'Reproducir', exact: true }).click();
+      await main.getByRole('button', { name: 'Pausar audio', exact: true }).waitFor();
+      const beforeLeave = await page.evaluate(() => window.__audioStats);
+      assert.equal(beforeLeave.active, 1);
+
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
+      const afterLeave = await page.evaluate(() => window.__audioStats);
+      assert.equal(afterLeave.active, 0, 'Al abandonar /focus el audio debe detenerse');
+      assert.equal(afterLeave.closed, beforeLeave.created);
+      assert.deepEqual(pageErrors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 2. Fullscreen API: independiente, Escape solo sale de fullscreen, botón Salir sale de ambos, rechazo y API ausente
+  {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+    const pageErrors = [];
+    try {
+      await context.addInitScript(({ token, user }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+
+        let fsEl = null;
+        window.__fsCalls = { request: 0, exit: 0, shouldReject: false };
+        Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true });
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+        Element.prototype.requestFullscreen = async function () {
+          window.__fsCalls.request += 1;
+          if (window.__fsCalls.shouldReject) throw new Error('Fullscreen rejected');
+          fsEl = document.documentElement;
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
+        document.exitFullscreen = async function () {
+          window.__fsCalls.exit += 1;
+          fsEl = null;
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
+        window.__simulateBrowserEscapeFullscreen = () => {
+          fsEl = null;
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
+        window.__simulateExternalFullscreen = () => {
+          fsEl = document.documentElement;
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
+      }, { token, user });
+
+      const page = await context.newPage();
+      page.on('pageerror', err => pageErrors.push(err.message));
+
+      await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
+      const main = page.getByRole('main');
+      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="immersive"]').waitFor();
+      assert.equal(await page.evaluate(() => window.__fsCalls.request), 0, 'Inmersivo no debe activar fullscreen automáticamente');
+
+      // Activar pantalla completa manualmente
+      await main.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
+      assert.equal(await page.evaluate(() => window.__fsCalls.request), 1);
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+
+      // Escape del navegador sale solo de fullscreen y mantiene Inmersivo
+      await page.evaluate(() => window.__simulateBrowserEscapeFullscreen());
+      await main.getByRole('button', { name: 'Pantalla completa', exact: true }).waitFor();
+      assert.equal(await main.locator('[data-focus-view="immersive"]').count(), 1);
+
+      // Re-entrar fullscreen y pulsar Salir: sale de Inmersivo y de fullscreen
+      await main.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+      await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      assert.equal(await page.evaluate(() => window.__fsCalls.exit), 1);
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
+
+      // Rechazo de Fullscreen API: muestra aviso discreto, mantiene botón habilitado y permite reintentar
+      await page.evaluate(() => { window.__fsCalls.shouldReject = true; });
+      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      const fsBtn = main.getByRole('button', { name: 'Pantalla completa', exact: true });
+      await fsBtn.click();
+      await main.getByText(/No se pudo activar la pantalla completa/i).waitFor();
+      assert.equal(await fsBtn.isDisabled(), false, 'El botón no debe quedar bloqueado tras un rechazo');
+      assert.equal(await main.locator('[data-focus-view="immersive"]').count(), 1);
+
+      await page.evaluate(() => { window.__fsCalls.shouldReject = false; });
+      await fsBtn.click();
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+
+      // Salir de Inmersivo para probar navegación SPA desde Habitual con pantalla completa propia
+      await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      await main.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+
+      // Al abandonar /focus, cierra la pantalla completa iniciada por esta vista
+      const exitsBeforeLeaveOwn = await page.evaluate(() => window.__fsCalls.exit);
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveOwn + 1);
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
+
+      // Al abandonar /focus, NO cierra una pantalla completa iniciada externamente
+      await page.locator('a[href="/focus"]:visible').first().click();
+      await page.waitForURL('**/focus');
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      await page.evaluate(() => window.__simulateExternalFullscreen());
+      const exitsBeforeLeaveExternal = await page.evaluate(() => window.__fsCalls.exit);
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveExternal);
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), true);
+      assert.deepEqual(pageErrors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 3. Fullscreen API no disponible (ej. iPhone Safari) + movimiento reducido
+  {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    });
+    const pageErrors = [];
+    try {
+      await context.addInitScript(({ token, user }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+        Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false });
+        Object.defineProperty(Element.prototype, 'requestFullscreen', { configurable: true, value: undefined });
+      }, { token, user });
+
+      const page = await context.newPage();
+      page.on('pageerror', err => pageErrors.push(err.message));
+
+      await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
+      const main = page.getByRole('main');
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      assert.equal(await main.getByRole('button', { name: /pantalla completa/i }).count(), 0);
+
+      // Movimiento reducido desactiva transición del anillo
+      const ringTransition = await main.locator('svg circle').nth(1).evaluate(el => el.style.transition);
+      assert.equal(ringTransition, 'none');
+
+      // Inmersivo sigue funcionando sin Fullscreen API
+      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="immersive"]').waitFor();
+      assert.equal(await main.getByRole('button', { name: /pantalla completa/i }).count(), 0);
+      assert.deepEqual(pageErrors, []);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 4. Capturas visuales (claro y oscuro, Habitual e Inmersivo, 1920x1080, 2560x1440, 390px)
+  if (output) {
+    const shotDir = path.join(output, 'focus-screenshots');
+    await fs.mkdir(shotDir, { recursive: true });
+    const viewports = [
+      { label: '1920x1080', width: 1920, height: 1080 },
+      { label: '2560x1440', width: 2560, height: 1440 },
+      { label: '390px', width: 390, height: 844 },
+    ];
+    for (const theme of ['light', 'dark']) {
+      for (const vp of viewports) {
+        const context = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          colorScheme: theme,
+          serviceWorkers: 'block',
+        });
+        try {
+          await context.addInitScript(({ token, user, theme }) => {
+            localStorage.setItem('autopilot_token', token);
+            localStorage.setItem('autopilot_user', JSON.stringify(user));
+            localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+            localStorage.setItem('theme', theme);
+            localStorage.setItem('academic-autopilot-theme-v18', theme);
+            sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+            localStorage.setItem(
+              `autopilot:focus:prefs:v1:${user.id}`,
+              JSON.stringify({ view: 'habitual', density: 'detailed' }),
+            );
+          }, { token, user, theme });
+
+          const page = await context.newPage();
+          await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
+          await page.locator('[data-focus-view="habitual"]').waitFor();
+          await page.waitForTimeout(450);
+          await page.screenshot({
+            path: path.join(shotDir, `focus-habitual-${theme}-${vp.label}.png`),
+            fullPage: true,
+          });
+
+          await page.getByRole('main').getByRole('button', { name: 'Inmersivo', exact: true }).click();
+          await page.locator('[data-focus-view="immersive"]').waitFor();
+          await page.waitForTimeout(450);
+          await page.screenshot({
+            path: path.join(shotDir, `focus-immersive-${theme}-${vp.label}.png`),
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }
+}
+
+module.exports = { verifyFocusRedesign };
