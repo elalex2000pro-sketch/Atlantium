@@ -150,13 +150,20 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).waitFor({ state: 'detached' });
       assert.equal(await main.locator('[data-focus-view="immersive"]').count(), 1, 'Escape en menú mantiene Inmersivo');
 
-      // Cambiar densidad a Esencial desde menú de Inmersivo y recargar: persiste por usuario y no reactiva fullscreen
+      // Cambiar densidad a Esencial desde menú de Inmersivo: guarda solo view en prefs de Enfoque y actualiza PreferencesProvider
       await optionsBtn.click();
       await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).getByRole('button', { name: 'Esencial', exact: true }).click();
       const storedPrefs = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), prefsKey);
       assert.equal(storedPrefs.view, 'immersive');
-      assert.equal(storedPrefs.density, 'essential');
+      assert.equal('density' in storedPrefs, false, 'No debe persistirse density en autopilot:focus:prefs');
+      const globalPrefs = await page.evaluate(() => JSON.parse(localStorage.getItem('academic-autopilot-preferences')));
+      assert.equal(globalPrefs.density, 'essential');
 
+      // Inyectar una clave density antigua en prefs locales: debe ignorarse al recargar
+      await page.evaluate(k => {
+        const current = JSON.parse(localStorage.getItem(k) || '{}');
+        localStorage.setItem(k, JSON.stringify({ ...current, density: 'detailed' }));
+      }, prefsKey);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await main.locator('[data-focus-view="immersive"][data-focus-density="essential"]').waitFor();
       assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
@@ -165,8 +172,15 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="habitual"][data-focus-density="essential"]').waitFor();
 
-      // Cambiar a Detallada y desplegar Últimos 7 días
-      await main.getByRole('button', { name: 'Detallada', exact: true }).click();
+      // Coherencia con Ajustes: Ajustes refleja Esencial, cambia a Detallada y Enfoque lo hereda
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'essential');
+      await page.getByRole('button', { name: /Detallada/i }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'detailed');
+
+      await page.locator('a[href="/focus"]:visible').first().click();
+      await page.waitForURL('**/focus');
       await main.locator('[data-focus-view="habitual"][data-focus-density="detailed"]').waitFor();
       const historyBtn = main.getByRole('button', { name: /Últimos 7 días/i });
       await historyBtn.click();
@@ -222,6 +236,10 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
           fsEl = null;
           document.dispatchEvent(new Event('fullscreenchange'));
         };
+        window.__simulateExternalFullscreen = () => {
+          fsEl = document.documentElement;
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
       }, { token, user });
 
       const page = await context.newPage();
@@ -251,13 +269,44 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       assert.equal(await page.evaluate(() => window.__fsCalls.exit), 1);
       assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
 
-      // Rechazo de Fullscreen API: desactiva botón sin errores y mantiene Inmersivo funcional
+      // Rechazo de Fullscreen API: muestra aviso discreto, mantiene botón habilitado y permite reintentar
       await page.evaluate(() => { window.__fsCalls.shouldReject = true; });
       await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
       const fsBtn = main.getByRole('button', { name: 'Pantalla completa', exact: true });
       await fsBtn.click();
-      assert.equal(await fsBtn.isDisabled(), true);
+      await main.getByText(/No se pudo activar la pantalla completa/i).waitFor();
+      assert.equal(await fsBtn.isDisabled(), false, 'El botón no debe quedar bloqueado tras un rechazo');
       assert.equal(await main.locator('[data-focus-view="immersive"]').count(), 1);
+
+      await page.evaluate(() => { window.__fsCalls.shouldReject = false; });
+      await fsBtn.click();
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+
+      // Salir de Inmersivo para probar navegación SPA desde Habitual con pantalla completa propia
+      await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      await main.getByRole('button', { name: 'Pantalla completa', exact: true }).click();
+      await main.getByRole('button', { name: 'Salir de pantalla completa', exact: true }).waitFor();
+
+      // Al abandonar /focus, cierra la pantalla completa iniciada por esta vista
+      const exitsBeforeLeaveOwn = await page.evaluate(() => window.__fsCalls.exit);
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveOwn + 1);
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
+
+      // Al abandonar /focus, NO cierra una pantalla completa iniciada externamente
+      await page.locator('a[href="/focus"]:visible').first().click();
+      await page.waitForURL('**/focus');
+      await main.locator('[data-focus-view="habitual"]').waitFor();
+      await page.evaluate(() => window.__simulateExternalFullscreen());
+      const exitsBeforeLeaveExternal = await page.evaluate(() => window.__fsCalls.exit);
+      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.waitForURL('**/settings');
+      await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveExternal);
+      assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), true);
       assert.deepEqual(pageErrors, []);
     } finally {
       await context.close();

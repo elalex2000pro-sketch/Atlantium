@@ -44,7 +44,6 @@ type FocusDensity = "essential" | "detailed";
 
 interface StoredFocusPrefs {
   view?: FocusView;
-  density?: FocusDensity;
 }
 
 function focusPrefsKey(userId: string): string {
@@ -56,15 +55,9 @@ function readFocusPrefs(userId: string | undefined): StoredFocusPrefs {
   try {
     const raw = window.localStorage.getItem(focusPrefsKey(userId));
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as StoredFocusPrefs;
+    const parsed = JSON.parse(raw) as { view?: unknown };
     return {
       view: parsed.view === "immersive" ? "immersive" : parsed.view === "habitual" ? "habitual" : undefined,
-      density:
-        parsed.density === "essential"
-          ? "essential"
-          : parsed.density === "detailed"
-            ? "detailed"
-            : undefined,
     };
   } catch {
     return {};
@@ -106,7 +99,8 @@ export default function FocusPage() {
   const { user } = useAuth();
   const userId = user?.id;
   const {
-    density: globalDensity,
+    density,
+    setVisualPreferences,
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
@@ -121,17 +115,16 @@ export default function FocusPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [view, setView] = useState<FocusView>("habitual");
-  const [localDensity, setLocalDensity] = useState<FocusDensity | null>(null);
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [immersiveMenuOpen, setImmersiveMenuOpen] = useState(false);
 
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
-  const [fullscreenDisabled, setFullscreenDisabled] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const optionsButtonRef = useRef<HTMLButtonElement>(null);
   const optionsPanelRef = useRef<HTMLDivElement>(null);
+  const fullscreenOwnedRef = useRef(false);
 
   // Controlador único de audio ambiental: persiste al plegar o cambiar de vista,
   // y se detiene limpiamente al abandonar /focus.
@@ -151,7 +144,6 @@ export default function FocusPage() {
     changeMode,
   } = useFocusTimer();
 
-  const density: FocusDensity = localDensity ?? globalDensity;
   const isDetailed = density === "detailed";
 
   const allowNavMotion = motionAllowed(
@@ -170,11 +162,10 @@ export default function FocusPage() {
   const panelDuration = allowPanelMotion ? animationDuration(0.22, animationSpeed) : 0;
   const ringDuration = allowNavMotion ? animationDuration(0.35, animationSpeed) : 0;
 
-  // Cargar preferencias locales por usuario (nunca reactiva pantalla completa).
+  // Cargar vista local por usuario (nunca reactiva pantalla completa).
   useEffect(() => {
     const stored = readFocusPrefs(userId);
     setView(stored.view ?? "habitual");
-    setLocalDensity(stored.density ?? null);
   }, [userId]);
 
   // Detección de Fullscreen API y sincronización con fullscreenchange.
@@ -187,10 +178,27 @@ export default function FocusPage() {
     setIsFullscreen(Boolean(typeof document !== "undefined" && document.fullscreenElement));
 
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (!active) fullscreenOwnedRef.current = false;
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  // Al abandonar /focus, cierra únicamente la pantalla completa iniciada por esta vista.
+  useEffect(() => {
+    return () => {
+      if (
+        fullscreenOwnedRef.current &&
+        typeof document !== "undefined" &&
+        document.fullscreenElement &&
+        typeof document.exitFullscreen === "function"
+      ) {
+        fullscreenOwnedRef.current = false;
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
   }, []);
 
   // Escape dentro del menú flotante de opciones cierra solo el menú, sin salir de Inmersivo.
@@ -257,15 +265,15 @@ export default function FocusPage() {
 
   const selectDensity = useCallback(
     (next: FocusDensity) => {
-      setLocalDensity(next);
-      persistFocusPrefs(userId, { density: next });
+      setVisualPreferences({ density: next });
     },
-    [userId],
+    [setVisualPreferences],
   );
 
   const exitImmersive = useCallback(async () => {
     selectView("habitual");
     if (typeof document !== "undefined" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      fullscreenOwnedRef.current = false;
       try {
         await document.exitFullscreen();
       } catch {
@@ -275,17 +283,22 @@ export default function FocusPage() {
   }, [selectView]);
 
   const toggleFullscreen = useCallback(async () => {
-    if (!fullscreenSupported || fullscreenDisabled) return;
+    if (!fullscreenSupported) return;
     if (!document.fullscreenElement) {
       try {
         await document.documentElement.requestFullscreen();
-        setIsFullscreen(Boolean(document.fullscreenElement));
+        const active = Boolean(document.fullscreenElement);
+        fullscreenOwnedRef.current = active;
+        setIsFullscreen(active);
+        if (active) setNotice(null);
       } catch {
+        fullscreenOwnedRef.current = false;
         setIsFullscreen(Boolean(document.fullscreenElement));
-        setFullscreenDisabled(true);
+        setNotice("No se pudo activar la pantalla completa. Puedes intentarlo de nuevo.");
       }
       return;
     }
+    fullscreenOwnedRef.current = false;
     try {
       await document.exitFullscreen();
     } catch {
@@ -293,7 +306,7 @@ export default function FocusPage() {
     } finally {
       setIsFullscreen(Boolean(document.fullscreenElement));
     }
-  }, [fullscreenDisabled, fullscreenSupported]);
+  }, [fullscreenSupported]);
 
   async function askNotifications() {
     const granted = await ensureSystemNotificationPermission();
@@ -552,15 +565,8 @@ export default function FocusPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => void toggleFullscreen()}
-                disabled={fullscreenDisabled}
                 aria-label={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-                title={
-                  fullscreenDisabled
-                    ? "Pantalla completa no disponible"
-                    : isFullscreen
-                      ? "Salir de pantalla completa"
-                      : "Pantalla completa"
-                }
+                title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
                 className="h-9 rounded-lg border-black/[0.08] bg-white/75 px-2.5 text-[12px] text-slate-700 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-white/85 dark:hover:bg-white/[0.12]"
               >
                 {isFullscreen ? (
@@ -747,15 +753,8 @@ export default function FocusPage() {
               variant="outline"
               size="sm"
               onClick={() => void toggleFullscreen()}
-              disabled={fullscreenDisabled}
               aria-label={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-              title={
-                fullscreenDisabled
-                  ? "Pantalla completa no disponible"
-                  : isFullscreen
-                    ? "Salir de pantalla completa"
-                    : "Pantalla completa"
-              }
+              title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
               className="h-9 rounded-lg border-black/[0.08] bg-white/65 px-2.5 text-[12px] text-slate-700 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-white/80 dark:hover:bg-white/[0.1]"
             >
               {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
