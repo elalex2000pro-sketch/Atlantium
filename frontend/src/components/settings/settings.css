@@ -1,5 +1,5 @@
 .settings-layout {
-  --settings-accent: hsl(var(--theme-base-root-primary));
+  --settings-accent: hsl(var(--primary));
   --settings-accent-text: hsl(var(--accent-foreground));
   --settings-line: hsl(var(--border));
   --settings-label: hsl(var(--muted-foreground));
@@ -517,3 +517,27 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
 @keyframes settings-preview-in {
   from { opacity: 0.65; transform: translateY(0.25rem); }
 }
+
+
+.settings-range {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-range input { max-width: 100%; accent-color: var(--settings-accent); }
+
+html[data-density="essential"] .settings-layout :is(.settings-row-description, .settings-page-header p) {
+  display: none;
+}
+
+
+.settings-sample-gradient {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: linear-gradient(150deg, hsl(var(--primary) / 0.12), transparent 56%);
+}
+html[data-gradients="on"] .settings-sample-gradient { display: block; }

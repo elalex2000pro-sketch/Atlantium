@@ -16,6 +16,12 @@ export interface SettingsResult {
 }
 
 const RESULTS: SettingsResult[] = [
+  { tab: "general", id: "setting-density", label: "Densidad de interfaz", keywords: "esencial detallada" },
+  { tab: "general", id: "setting-accent", label: "Color de acento" },
+  { tab: "general", id: "setting-typography", label: "Tipografía", keywords: "fuente" },
+  { tab: "general", id: "setting-text-scale", label: "Tamaño del texto", keywords: "escala" },
+  { tab: "general", id: "setting-gradients", label: "Degradados" },
+  { tab: "general", id: "setting-cookie-appearance", label: "Personalización de Cookie", keywords: "recompensas gafas accesorios" },
   { tab: "general", id: "setting-theme", label: "Tema", keywords: "claro oscuro sistema" },
   { tab: "general", id: "setting-interface", label: "Estilo de interfaz", keywords: "estilo visual cristal sólido fondo" },
   { tab: "general", id: "setting-glass", label: "Estilo de cristal", keywords: "Liquid Glass Pure Glass", fallback: "setting-interface" },

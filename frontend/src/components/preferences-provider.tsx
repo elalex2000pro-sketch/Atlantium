@@ -11,12 +11,23 @@ import {
 } from "react";
 
 import { THEME_STORAGE_KEY } from "@/components/theme-provider";
+import {
+  animationDuration,
+  APPEARANCE_DEFAULTS,
+  EFFECT_DEFAULTS,
+  getAccentTokens,
+  normalizeVisualPreferences,
+  resolvePerformanceProfile,
+  type EffectivePerformanceProfile,
+  type PerformanceProfile,
+  type VisualPreferences,
+} from "@/lib/interface-preferences";
 import { WALLPAPER_STORAGE_KEY } from "@/lib/wallpaper";
 
 const STORAGE_KEY = "academic-autopilot-preferences";
 
 export type AnimationLevel = "reduced" | "standard" | "ultra";
-export type PerformanceProfile = "efficiency" | "quality";
+export type { PerformanceProfile } from "@/lib/interface-preferences";
 export type GlassStyle = "standard" | "pure";
 export type InterfaceStyle = "glass" | "solid" | "wallpaper";
 export const WALLPAPER_PRESETS = [
@@ -26,7 +37,7 @@ export const WALLPAPER_PRESETS = [
 ] as const;
 export type WallpaperPreset = (typeof WALLPAPER_PRESETS)[number]["value"];
 
-export interface Preferences {
+export interface Preferences extends VisualPreferences {
   /** Aplica tachado y tono apagado a las vencidas dentro del historial. */
   autoStrikeOverdue: boolean;
   /**
@@ -46,17 +57,19 @@ export interface Preferences {
 }
 
 const DEFAULT_PREFERENCES: Preferences = {
+  ...APPEARANCE_DEFAULTS,
+  ...EFFECT_DEFAULTS,
   autoStrikeOverdue: true,
   useCustomTitlebar: true,
   animationLevel: "standard",
-  performanceProfile: "quality",
+  performanceProfile: "auto",
   glassStyle: "standard",
   interfaceStyle: "glass",
   wallpaperPreset: "coast",
 };
 
 const ANIMATION_LEVELS: AnimationLevel[] = ["reduced", "standard", "ultra"];
-const PERFORMANCE_PROFILES: PerformanceProfile[] = ["efficiency", "quality"];
+const PERFORMANCE_PROFILES: PerformanceProfile[] = ["auto", "efficiency", "balanced", "quality"];
 const GLASS_STYLES: GlassStyle[] = ["standard", "pure"];
 
 /**
@@ -78,6 +91,11 @@ interface PreferencesContextValue extends Preferences {
   setGlassStyle: (value: GlassStyle) => void;
   setInterfaceStyle: (value: InterfaceStyle) => void;
   setWallpaperPreset: (value: WallpaperPreset) => void;
+  setVisualPreferences: (patch: Partial<VisualPreferences>) => void;
+  resetPerformancePreferences: () => void;
+  effectivePerformanceProfile: EffectivePerformanceProfile;
+  batteryAvailable: boolean;
+  systemReducedMotion: boolean;
   showAppearanceIntro: boolean;
   resetPreferences: () => void;
 }
@@ -101,6 +119,7 @@ function readPreferences(): Preferences {
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
+      ...normalizeVisualPreferences(parsed),
       autoStrikeOverdue:
         typeof parsed.autoStrikeOverdue === "boolean"
           ? parsed.autoStrikeOverdue
@@ -143,11 +162,27 @@ function persistPreferences(preferences: Preferences) {
  * Publica el nivel de animación y el perfil de rendimiento en `<html>` para que
  * `globals.css` pueda resolverlos sin que cada componente conozca el estado.
  */
-function applyInterfacePreferences(preferences: Preferences) {
+function applyInterfacePreferences(preferences: Preferences, effectiveProfile: EffectivePerformanceProfile) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.animations = preferences.animationLevel;
-  root.dataset.performance = preferences.performanceProfile;
+  root.dataset.performance = effectiveProfile;
+  root.dataset.performanceSelected = preferences.performanceProfile;
+  root.dataset.density = preferences.density;
+  root.dataset.gradients = preferences.gradients ? "on" : "off";
+  root.dataset.typography = preferences.typography;
+  root.dataset.backgroundEffects = preferences.backgroundEffectsReduced ? "reduced" : "full";
+  root.style.setProperty("--user-text-scale", `${preferences.textScale}%`);
+  root.style.setProperty("--user-motion-scale", String(animationDuration(1, preferences.animationSpeed)));
+  root.style.setProperty("--user-crystal-scale", String(preferences.crystalIntensity / 100));
+  const accent = preferences.accentColor ? getAccentTokens(preferences.accentColor) : null;
+  if (accent) {
+    root.style.setProperty("--primary", accent.color);
+    root.style.setProperty("--primary-foreground", accent.foreground);
+  } else {
+    root.style.removeProperty("--primary");
+    root.style.removeProperty("--primary-foreground");
+  }
   root.dataset.glass = preferences.interfaceStyle === "glass" ? preferences.glassStyle : "standard";
   root.dataset.interfaceStyle = preferences.interfaceStyle;
   root.dataset.wallpaperPreset = preferences.wallpaperPreset;
@@ -169,13 +204,65 @@ function applyTitlebarToDesktop(value: boolean) {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [showAppearanceIntro, setShowAppearanceIntro] = useState(false);
+  const [systemReducedMotion, setSystemReducedMotion] = useState(false);
+  const [lowResources, setLowResources] = useState(false);
+  const [charging, setCharging] = useState<boolean | null>(null);
+  const effectivePerformanceProfile = resolvePerformanceProfile(preferences.performanceProfile, {
+    lowResources,
+    reducedMotion: systemReducedMotion,
+    onBattery: charging === false,
+    batterySaver: preferences.batterySaver,
+  });
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      document.documentElement.dataset.systemReducedMotion = String(media.matches);
+      setSystemReducedMotion(media.matches);
+    };
+    update();
+    media.addEventListener("change", update);
+    const device = navigator as Navigator & { deviceMemory?: number };
+    setLowResources(
+      (device.deviceMemory != null && device.deviceMemory <= 4) ||
+      (device.hardwareConcurrency > 0 && device.hardwareConcurrency <= 4),
+    );
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const update = () => {
+      document.documentElement.dataset.interfaceVisibility = document.hidden ? "hidden" : "visible";
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+
+  useEffect(() => {
+    type Battery = EventTarget & { charging: boolean };
+    const device = navigator as Navigator & { getBattery?: () => Promise<Battery> };
+    let disposed = false;
+    let battery: Battery | undefined;
+    const update = () => setCharging(battery?.charging ?? null);
+    void device.getBattery?.().then((value) => {
+      if (disposed) return;
+      battery = value;
+      update();
+      battery.addEventListener("chargingchange", update);
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      battery?.removeEventListener("chargingchange", update);
+    };
+  }, []);
 
   // Mantiene los atributos del documento sincronizados con cada cambio. El
   // primer render usa los valores por defecto; el efecto de montaje aplica los
   // guardados y el script de `layout.tsx` los adelanta antes del primer pintado.
   useEffect(() => {
-    applyInterfacePreferences(preferences);
-  }, [preferences]);
+    applyInterfacePreferences(preferences, effectivePerformanceProfile);
+  }, [preferences, effectivePerformanceProfile]);
 
   useEffect(() => {
     try {
@@ -190,7 +277,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     }
     const stored = readPreferences();
     setPreferences(stored);
-    applyInterfacePreferences(stored);
 
     // En Electron el proceso principal manda: la ventana ya se creó con un
     // marco concreto antes de que exista el renderer. Sincronizamos el estado
@@ -281,11 +367,31 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const next = { ...DEFAULT_PREFERENCES };
     setPreferences(next);
     persistPreferences(next);
-    applyInterfacePreferences(next);
     if (preferences.useCustomTitlebar !== next.useCustomTitlebar) {
       applyTitlebarToDesktop(next.useCustomTitlebar);
     }
   }, [preferences.useCustomTitlebar]);
+
+  const setVisualPreferences = useCallback((patch: Partial<VisualPreferences>) => {
+    setPreferences((current) => {
+      const next = { ...current, ...normalizeVisualPreferences({ ...current, ...patch }) };
+      persistPreferences(next);
+      return next;
+    });
+  }, []);
+
+  const resetPerformancePreferences = useCallback(() => {
+    setPreferences((current) => {
+      const next: Preferences = {
+        ...current,
+        ...EFFECT_DEFAULTS,
+        animationLevel: DEFAULT_PREFERENCES.animationLevel,
+        performanceProfile: DEFAULT_PREFERENCES.performanceProfile,
+      };
+      persistPreferences(next);
+      return next;
+    });
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -298,10 +404,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setInterfaceStyle,
       setWallpaperPreset,
       showAppearanceIntro,
+      effectivePerformanceProfile,
+      batteryAvailable: charging !== null,
+      systemReducedMotion,
+      setVisualPreferences,
+      resetPerformancePreferences,
       resetPreferences,
     }),
     [
       preferences,
+      charging,
+      effectivePerformanceProfile,
+      systemReducedMotion,
+      setVisualPreferences,
+      resetPerformancePreferences,
       resetPreferences,
       setAnimationLevel,
       setAutoStrikeOverdue,

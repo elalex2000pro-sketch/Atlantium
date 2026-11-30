@@ -1,0 +1,102 @@
+export const APPEARANCE_DEFAULTS = {
+  density: "detailed" as "essential" | "detailed",
+  gradients: false,
+  accentColor: "" as string,
+  typography: "default" as "default" | "system" | "serif",
+  textScale: 100,
+};
+
+export const EFFECT_DEFAULTS = {
+  animationSpeed: 100,
+  crystalIntensity: 100,
+  navigationMotion: true,
+  panelMotion: true,
+  previewMotion: true,
+  batterySaver: false,
+  backgroundEffectsReduced: true,
+};
+
+export type VisualPreferences = typeof APPEARANCE_DEFAULTS & typeof EFFECT_DEFAULTS;
+export type EffectivePerformanceProfile = "efficiency" | "quality";
+export type PerformanceProfile = EffectivePerformanceProfile | "balanced" | "auto";
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+export function validAccent(value: unknown): value is string {
+  return typeof value === "string" && HEX_COLOR.test(value);
+}
+
+export function normalizeVisualPreferences(input: Partial<VisualPreferences>): VisualPreferences {
+  const bounded = (value: number | undefined, fallback: number, min: number, max: number, step: number) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, Math.round(value / step) * step))
+      : fallback;
+
+  return {
+    density: input.density === "essential" ? "essential" : "detailed",
+    gradients: input.gradients === true,
+    accentColor: validAccent(input.accentColor) ? input.accentColor : "",
+    typography: input.typography === "system" || input.typography === "serif" ? input.typography : "default",
+    textScale: bounded(input.textScale, 100, 90, 125, 5),
+    animationSpeed: bounded(input.animationSpeed, 100, 50, 150, 25),
+    crystalIntensity: bounded(input.crystalIntensity, 100, 0, 100, 5),
+    navigationMotion: input.navigationMotion !== false,
+    panelMotion: input.panelMotion !== false,
+    previewMotion: input.previewMotion !== false,
+    batterySaver: input.batterySaver === true,
+    backgroundEffectsReduced: input.backgroundEffectsReduced !== false,
+  };
+}
+
+export function getAccentTokens(hex: string) {
+  const rgb = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const [red, green, blue] = rgb;
+  const max = Math.max(...rgb);
+  const min = Math.min(...rgb);
+  const delta = max - min;
+  const lightness = (max + min) / 2;
+  const saturation = delta ? delta / (1 - Math.abs(2 * lightness - 1)) : 0;
+  let hue = 0;
+  if (delta) {
+    if (max === red) hue = (green - blue) / delta;
+    else if (max === green) hue = (blue - red) / delta + 2;
+    else hue = (red - green) / delta + 4;
+  }
+  const [r, g, b] = rgb.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return {
+    color: `${(hue * 60 + 360) % 360} ${saturation * 100}% ${lightness * 100}%`,
+    foreground: luminance <= 0.179 ? "0 0% 100%" : "0 0% 0%",
+  };
+}
+
+export function resolvePerformanceProfile(
+  profile: PerformanceProfile,
+  { lowResources, reducedMotion, onBattery, batterySaver }: {
+    lowResources: boolean;
+    reducedMotion: boolean;
+    onBattery: boolean;
+    batterySaver: boolean;
+  },
+): EffectivePerformanceProfile {
+  if (onBattery && batterySaver) return "efficiency";
+  if (profile === "efficiency" || profile === "quality") return profile;
+  if (profile === "balanced") return "quality";
+  return lowResources || reducedMotion ? "efficiency" : "quality";
+}
+
+
+export function animationDuration(baseDuration: number, speed: number): number {
+  return baseDuration / (speed / 100);
+}
+
+export function motionAllowed(
+  level: "reduced" | "standard" | "ultra",
+  systemReduced: boolean,
+  profile: EffectivePerformanceProfile,
+  categoryEnabled: boolean,
+): boolean {
+  return level !== "reduced" && !systemReduced && profile !== "efficiency" && categoryEnabled;
+}

@@ -45,6 +45,8 @@ import {
   type SettingsTabId,
 } from "@/components/settings/settings-ui";
 import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
+import { CookieCustomization } from "@/components/cookie-progress";
+import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -802,6 +804,14 @@ export function SettingsView() {
                 </details>
               ) : null}
             </SettingsCard>
+
+            <AppearancePreferences />
+            {user && (
+              <SettingsCard icon={Palette} title="Personalización de Cookie" id="setting-cookie-appearance"
+                description="Equipa los accesorios que has desbloqueado." collapsible>
+                <CookieCustomization userId={user.id} />
+              </SettingsCard>
+            )}
 
             <SettingsCard icon={LayoutDashboard} title="Navegación" className="settings-group-flush">
               <SettingRow

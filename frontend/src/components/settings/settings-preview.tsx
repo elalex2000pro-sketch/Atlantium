@@ -11,6 +11,7 @@ function AppearanceSample() {
       <span className="settings-sample-wallpaper" data-preset="coast" />
       <span className="settings-sample-wallpaper" data-preset="forest" />
       <span className="settings-sample-wallpaper" data-preset="dusk" />
+      <span className="settings-sample-gradient" />
       <span className="settings-sample-sidebar"><i /><i /><i /></span>
       <span className="settings-sample-content"><i /><i /><i /></span>
     </span>

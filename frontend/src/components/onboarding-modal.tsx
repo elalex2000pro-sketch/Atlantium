@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { DensityPicker } from "@/components/settings/density-picker";
 import { usePreferences, type InterfaceStyle } from "@/components/preferences-provider";
 import { InterfaceStylePicker } from "@/components/settings/interface-style-picker";
 import { lockBodyScroll } from "@/lib/scroll-lock";
@@ -105,9 +106,10 @@ interface OnboardingModalProps {
 }
 
 export function OnboardingModal({ onClose }: OnboardingModalProps) {
-  const { showAppearanceIntro, interfaceStyle, setInterfaceStyle } = usePreferences();
+  const { showAppearanceIntro, interfaceStyle, setInterfaceStyle, density, setVisualPreferences } = usePreferences();
   const [showStyleQuestion, setShowStyleQuestion] = useState(showAppearanceIntro);
   const [selectedStyle, setSelectedStyle] = useState<InterfaceStyle>(interfaceStyle);
+  const [selectedDensity, setSelectedDensity] = useState(density);
   const [stepIndex, setStepIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
@@ -118,6 +120,7 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
 
   const finishStyleQuestion = (style: InterfaceStyle) => {
     setInterfaceStyle(style);
+    setVisualPreferences({ density: selectedDensity });
     setShowStyleQuestion(false);
   };
 
@@ -242,6 +245,10 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
               Puedes cambiarlo después en Ajustes, en Apariencia.
             </p>
             <InterfaceStylePicker label="Estilo de interfaz" value={selectedStyle} onChange={setSelectedStyle} />
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Densidad de interfaz</p>
+              <DensityPicker value={selectedDensity} onChange={setSelectedDensity} />
+            </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => finishStyleQuestion(interfaceStyle)}>
                 Omitir
