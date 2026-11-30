@@ -80,6 +80,13 @@ async function main() {
   await guest.getByRole('tab', { name: 'Entrar', exact: true }).click();
   assert.equal(await guestCookie.count(), 0);
   await guest.close();
+  if (process.argv.includes('--focus-only')) {
+    await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
+    console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
+    await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
+    return;
+  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -116,6 +123,8 @@ async function main() {
   }
   await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
   console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
+  await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
   await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
   console.log('PASS Documents: delayed canvas creation, one board per click');
   if (process.env.SMOKE_WEB_MODE === 'start') {
