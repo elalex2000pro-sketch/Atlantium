@@ -58,6 +58,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' }).waitFor();
 
       await theme('Claro').click();
+      await tab('Rendimiento y animaciones').click();
+      assert.equal(await profile.inputValue(), 'auto');
+      await profile.selectOption('quality');
       for (const [id, name] of categories) {
         await tab(name).click();
         await heading(name).waitFor();
@@ -76,6 +79,42 @@ async function verifySettings(browser, { WEB, request, output }) {
         }
       }
 
+      if (viewport.width === 1440) {
+        for (const themeName of ["Claro", "Oscuro"]) {
+          for (const style of ["Cristal", "Pure Glass", "Sólido", "Fondo"]) {
+            await tab("General y apariencia").click();
+            await theme(themeName).click();
+            await uiStyle(style === "Pure Glass" ? "Cristal" : style).click();
+            if (style === "Cristal" || style === "Pure Glass") {
+              await findSetting("estilo de cristal", "setting-glass");
+              await panel.getByRole("radio", { name: style === "Pure Glass" ? /Pure Glass/ : /Liquid Glass/ }).click();
+            }
+            const glass = style === "Pure Glass" ? "pure" : "standard";
+            const ui = style === "Sólido" ? "solid" : style === "Fondo" ? "wallpaper" : "glass";
+            await page.locator(`html[data-theme="${themeName === "Oscuro" ? "dark" : "light"}"][data-glass="${glass}"][data-interface-style="${ui}"]`).waitFor();
+            const material = () => panel.locator(".settings-group.app-glass-soft").first().evaluate((element) => getComputedStyle(element).backgroundColor);
+            async function checkCard(id) {
+              const summary = panel.locator(id);
+              const surface = () => summary.evaluate((element) => {
+                const css = getComputedStyle(element.parentElement);
+                return { background: css.backgroundColor, border: css.borderTopStyle, width: css.borderTopWidth, open: element.parentElement.open };
+              });
+              const expected = await material();
+              assert.notEqual(expected, "rgba(0, 0, 0, 0)");
+              assert.deepEqual(await surface(), { background: expected, border: "solid", width: "1px", open: false });
+              await summary.click();
+              assert.deepEqual(await surface(), { background: expected, border: "solid", width: "1px", open: true });
+              await summary.click();
+            }
+            await checkCard("#setting-notifications");
+            await tab("Integraciones y herramientas").click();
+            await checkCard("#setting-ai");
+            await checkCard("#setting-telegram");
+          }
+        }
+      }
+
+      await tab("Sincronización y cuenta").click();
       await tab('Sincronización y cuenta').press('Home');
       await expectFocus('settings-tab-general');
       await page.keyboard.press('ArrowDown');
@@ -94,6 +133,7 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await page.locator('#setting-window').evaluate(element => element.closest('details').open), true);
       await panel.getByRole('switch', { name: /Modo Marco Transparente/ }).waitFor();
 
+      await uiStyle('Cristal').click();
       await findSetting('estilo de cristal', 'setting-glass');
       await panel.getByRole('radiogroup', { name: 'Estilo de cristal' }).waitFor();
       const previewButton = panel.getByRole('button', { name: 'Ampliar vista previa de apariencia' });
@@ -103,6 +143,28 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.keyboard.press('Escape');
       await preview.waitFor({ state: 'hidden' });
       assert.equal(await previewButton.evaluate(element => element === document.activeElement), true);
+
+      await findSetting("personalización de Cookie", "setting-cookie-appearance");
+      await panel.getByText("Recompensas", { exact: true }).click();
+      await panel.getByRole("list", { name: "Recompensas de Cookie" }).getByText("Gafas").waitFor();
+      await findSetting("densidad de interfaz", "setting-density");
+      await panel.getByRole("button", { name: "Esencial", exact: true }).click();
+      await page.locator('html[data-density="essential"]').waitFor();
+      assert.equal(await panel.locator("#setting-theme .settings-row-description").isVisible(), false);
+      await panel.getByRole("switch", { name: "Degradados" }).check();
+      await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("serif");
+      await panel.getByRole("slider", { name: "Tamaño del texto" }).press("ArrowRight");
+      await panel.getByLabel("Color de acento").fill("#c73a6b");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator('html[data-density="essential"][data-gradients="on"][data-typography="serif"]').waitFor();
+      assert.equal(await panel.getByRole("slider", { name: "Tamaño del texto" }).inputValue(), "105");
+      assert.equal(await panel.getByLabel("Color de acento").inputValue(), "#c73a6b");
+      assert.match(await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/);
+      await panel.getByRole("button", { name: "Detallada", exact: true }).click();
+      await panel.getByRole("switch", { name: "Degradados" }).uncheck();
+      await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("default");
+      await panel.getByRole("slider", { name: "Tamaño del texto" }).press("ArrowLeft");
+      await panel.getByRole("button", { name: "Restablecer color" }).click();
 
       await theme('Oscuro').click();
       await uiStyle('Sólido').click();
@@ -133,9 +195,40 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.locator('.settings-layout[data-motion="on"]').waitFor();
       await motionLevel.selectOption('reduced');
       await page.locator('html[data-animations="reduced"] .settings-layout[data-motion="off"]').waitFor();
+      await findSetting("velocidad de animación", "setting-motion-speed");
+      await panel.getByRole("slider", { name: "Velocidad de animación" }).press("ArrowRight");
+      assert.equal(await page.locator("html").evaluate(element => element.style.getPropertyValue("--user-motion-scale")), "0.8");
+      await profile.selectOption("quality");
+      const blur = () => panel.locator(".settings-group.app-glass-soft").first().evaluate(element => getComputedStyle(element).backdropFilter);
+      const originalBlur = await blur();
+      await panel.getByRole("slider", { name: "Intensidad del cristal" }).press("ArrowLeft");
+      assert.notEqual(await blur(), originalBlur);
+      await profile.selectOption("balanced");
+      const balancedBlur = await blur();
+      assert.notEqual(balancedBlur, originalBlur);
+      assert.equal(await page.locator("html").getAttribute("data-performance"), "quality");
+      await profile.selectOption("efficiency");
+      assert.equal(await blur(), "none");
+      await profile.selectOption("quality");
+      await panel.getByRole("switch", { name: "Animar navegación" }).uncheck();
+      await panel.getByRole("switch", { name: "Animar paneles de Ajustes" }).uncheck();
+      await panel.getByRole("switch", { name: "Animar vistas previas de Ajustes" }).uncheck();
+      await panel.getByRole("switch", { name: "Reducir efectos en segundo plano" }).uncheck();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await findSetting("velocidad de animación", "setting-motion-speed");
+      assert.equal(await panel.getByRole("slider", { name: "Velocidad de animación" }).inputValue(), "125");
+      assert.equal(await panel.getByRole("slider", { name: "Intensidad del cristal" }).inputValue(), "95");
+      assert.equal(await layout.getAttribute("data-motion-navigation"), "off");
+      assert.equal(await layout.getAttribute("data-motion-panels"), "off");
+      assert.equal(await layout.getAttribute("data-motion-preview"), "off");
+      assert.equal(await page.locator("html").getAttribute("data-background-effects"), "full");
+      await findSetting("diagnóstico de rendimiento", "setting-diagnostics");
+      await panel.getByText(/Cadencia de callbacks del navegador/).scrollIntoViewIfNeeded();
+      await panel.getByText(/callbacks por segundo/).waitFor();
       await findSetting('valores recomendados', 'setting-performance-reset');
       await page.keyboard.press('Enter');
-      await page.locator('html[data-performance="quality"][data-animations="standard"]').waitFor();
+      await page.locator('html[data-performance-selected="auto"][data-animations="standard"]').waitFor();
+      await profile.selectOption('quality');
 
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.locator('.settings-layout[data-motion="off"]').waitFor();
@@ -153,8 +246,27 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor({ state: 'hidden' });
       await findSetting('proveedor de IA', 'setting-ai-provider');
       await panel.getByRole('button', { name: 'Guardar motor IA' }).waitFor();
+      await findSetting('claves Gemini', 'setting-gemini-keys');
+      await panel.getByLabel("Nombre de la credencial").fill("Cuenta de ejemplo");
+      await panel.getByLabel("Clave Gemini", { exact: true }).fill("fixture-invalida-para-pruebas");
+      await panel.getByRole("button", { name: "Añadir credencial" }).click();
+      await panel.getByRole("button", { name: "Usar Cuenta de ejemplo" }).click();
+      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await findSetting('claves Gemini', 'setting-gemini-keys');
+      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
+      await panel.getByRole("button", { name: "Editar Cuenta de ejemplo" }).click();
+      await panel.getByLabel("Nombre de la credencial").fill("Credencial de prueba");
+      await panel.getByRole("button", { name: "Guardar cambios" }).click();
+      await panel.getByText(/Credencial de prueba.*Activa/).waitFor();
+      page.once("dialog", dialog => dialog.accept());
+      await panel.getByRole("button", { name: "Eliminar Credencial de prueba" }).click();
+      await panel.getByText("Todavía no hay claves Gemini guardadas.").waitFor();
+
       await findSetting('Telegram', 'setting-telegram');
       await panel.getByRole('button', { name: 'Guardar recordatorios' }).waitFor();
+      await findSetting("importar horario", "setting-import-timetable");
+      assert.equal(await panel.getByRole("link", { name: "Abrir importador de horario" }).getAttribute("href"), "/schedule");
       await findSetting('disponibilidad semanal', 'setting-availability');
       await panel.getByRole('button', { name: 'Añadir', exact: true }).waitFor();
 
@@ -165,6 +277,13 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole('button', { name: 'Cuadernos', exact: true }).waitFor();
       await findSetting('instalador', 'setting-install');
       await panel.getByRole('button', { name: /Buscar actualizaciones/ }).waitFor();
+      await findSetting("editar perfil", "setting-edit-profile");
+      await panel.getByLabel("Nombre visible").fill("Perfil de prueba actualizado");
+      await panel.getByRole("textbox", { name: "Zona horaria" }).fill("Europe/Madrid");
+      await panel.getByRole("button", { name: "Guardar perfil" }).click();
+      await panel.getByText("Perfil guardado.").waitFor();
+      await findSetting("cambiar contraseña", "setting-change-password");
+      await panel.getByLabel("Contraseña actual").waitFor();
       await findSetting('recuperacion de contrasena', 'setting-recovery');
       const question = '¿Cuál es el color de prueba?';
       await panel.getByLabel('Pregunta', { exact: true }).fill(question);
@@ -175,6 +294,33 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await findSetting('recuperacion de contrasena', 'setting-recovery');
       await page.waitForFunction(question => document.getElementById('accountRecoveryQuestion')?.value === question, question);
+      await findSetting("editar perfil", "setting-edit-profile");
+      assert.equal(await panel.getByLabel("Nombre visible").inputValue(), "Perfil de prueba actualizado");
+      assert.equal(await panel.getByRole("textbox", { name: "Zona horaria" }).inputValue(), "Europe/Madrid");
+
+      if (output) {
+        const expandedTargets = {
+          general: ["notificaciones", "setting-notifications", "marco transparente", "setting-window"],
+          performance: ["velocidad de animación", "setting-motion-speed", "diagnóstico de rendimiento", "setting-diagnostics"],
+          integrations: ["proveedor de IA", "setting-ai-provider", "recordatorios por Telegram", "setting-telegram"],
+          account: ["recuperación de contraseña", "setting-recovery", "verificación institucional", "setting-verification"],
+        };
+        for (const [id] of categories) {
+          const [first, firstId, second, secondId] = expandedTargets[id];
+          await findSetting(first, firstId);
+          await findSetting(second, secondId);
+          if (id === "performance") {
+            await panel.getByText(/Cadencia de callbacks del navegador/).scrollIntoViewIfNeeded();
+            await panel.getByText(/callbacks por segundo/).waitFor();
+          }
+          if (id === "integrations") {
+            await findSetting("claves Gemini", "setting-gemini-keys");
+            await panel.getByLabel("Nombre de la credencial").waitFor();
+          }
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          await page.screenshot({ path: path.join(output, `ajustes-${viewport.width}-${id}-desplegado.png`), fullPage: true, animations: "disabled" });
+        }
+      }
 
       if (viewport.width === 1440 && output) {
         const cdp = await context.newCDPSession(page);
