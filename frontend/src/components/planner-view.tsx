@@ -1,27 +1,43 @@
 "use client";
 
-import { PlannerDayView } from "@/components/planner/planner-day-view";
-import { PlannerWeekView } from "@/components/planner/planner-week-view";
-import { PlannerMonthView } from "@/components/planner/planner-month-view";
-import { PlannerTimetableTools } from "@/components/planner/planner-timetable-tools";
-import { PlannerQuickEventForm, type QuickEventType } from "@/components/planner/planner-quick-event-form";
-import { PlannerOverview } from "@/components/planner/planner-overview";
-import { PlannerHeader } from "@/components/planner/planner-header";
-import { motion } from "framer-motion";
-import { EditablePanels } from "@/components/layout/editable-panels";
-import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  Filter,
+  GraduationCap,
+  PanelRight,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
+
+import { useAuth } from "@/components/auth-provider";
 import { ExamDialog, type ExamDialogMode } from "@/components/exam-dialog";
-import { TaskDialog } from "@/components/task-dialog";
+import { PlannerDayView } from "@/components/planner/planner-day-view";
+import { PlannerEventDetailDialog } from "@/components/planner/planner-event-detail-dialog";
+import { PlannerHeader } from "@/components/planner/planner-header";
+import { PlannerMonthView } from "@/components/planner/planner-month-view";
+import { PlannerOverview } from "@/components/planner/planner-overview";
+import {
+  PlannerQuickEventForm,
+  type QuickEventType,
+} from "@/components/planner/planner-quick-event-form";
+import { PlannerTimetableTools } from "@/components/planner/planner-timetable-tools";
+import { PlannerWeekView } from "@/components/planner/planner-week-view";
+import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
+import { TaskDialog } from "@/components/task-dialog";
 import { Button } from "@/components/ui/button";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { api } from "@/lib/api";
 import {
-  createLocalTimetableEntry,
   CUSTOM_TIMETABLE_EVENT,
   CUSTOM_TIMETABLE_KEY,
+  createLocalTimetableEntry,
   hydrateTimetableCourses,
   isLocalTimetableEntry,
   loadCustomTimetable,
@@ -33,18 +49,105 @@ import {
   GRADE_CHANGE_STORAGE_KEY,
   notifyGradeChange,
 } from "@/lib/grade-events";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import {
+  DAYS_LONG,
+  DEFAULT_PLANNER_FILTERS,
+  MONTHS,
+  countActiveFilters,
+  dayKey,
+  errorMessage,
+  keyOf,
+  longDate,
+  pad,
+  parseKey,
+  readSavedPlannerView,
+  savePlannerView,
+  subjectName,
+  timeToMinutes,
+  weekdayIndex,
+  type EnrichedClassEvent,
+  type Notice,
+  type PlannerDetailItem,
+  type PlannerFilters,
+  type PlannerSection,
+  type PlannerSourceFilter,
+  type PlannerViewMode,
+} from "@/lib/planner";
 import type { Course, Grade, ImportantDate, Task, TimetableEntry } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { DAYS_LONG, MONTHS, dayKey, errorMessage, keyOf, longDate, pad, parseKey, subjectName, timeToMinutes, weekdayIndex, type EnrichedClassEvent, type Notice } from "@/lib/planner";
+import { cn, formatMinutes } from "@/lib/utils";
+
+const VIEW_MODES: { id: PlannerViewMode; label: string }[] = [
+  { id: "month", label: "Mes" },
+  { id: "week", label: "Semana" },
+  { id: "day", label: "Día" },
+];
+
+const SOURCE_OPTIONS: { id: PlannerSourceFilter; label: string }[] = [
+  { id: "all", label: "Todos" },
+  { id: "personal", label: "Personal" },
+  { id: "classes", label: "Aulas" },
+];
 
 export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: boolean }) {
+  const { user } = useAuth();
+  const {
+    density,
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+    panelMotion,
+    animationSpeed,
+  } = usePreferences();
+
+  const allowNavMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+  );
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const navDuration = animationDuration(0.24, animationSpeed);
+  const panelDuration = animationDuration(0.22, animationSpeed);
+
   const today = useMemo(() => new Date(), []);
   const [now, setNow] = useState(() => new Date());
   const todayKey = keyOf(now.getFullYear(), now.getMonth(), now.getDate());
 
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [selectedDay, setSelectedDay] = useState(todayKey);
-  const [viewMode, setViewMode] = useState<"month" | "week" | "day">("month");
+  const [activeSection, setActiveSection] = useState<PlannerSection>(
+    defaultOpenTools ? "timetable" : "calendar",
+  );
+  const [viewMode, setViewMode] = useState<PlannerViewMode>("week");
+  const hydratedUserRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id || hydratedUserRef.current === user.id) return;
+    hydratedUserRef.current = user.id;
+    const saved = readSavedPlannerView(user.id);
+    if (saved) setViewMode(saved);
+  }, [user?.id]);
+
+  const changeViewMode = useCallback(
+    (next: PlannerViewMode) => {
+      setViewMode(next);
+      if (user?.id) savePlannerView(user.id, next);
+    },
+    [user?.id],
+  );
+
+  const [agendaOpen, setAgendaOpen] = useState(false);
+  const [filters, setFilters] = useState<PlannerFilters>(DEFAULT_PLANNER_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersContainerRef = useRef<HTMLDivElement>(null);
+
   const [courses, setCourses] = useState<Course[]>([]);
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
   const [events, setEvents] = useState<EnrichedClassEvent[]>([]);
@@ -57,6 +160,8 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     exam: Grade | null;
   } | null>(null);
   const [deletingExamId, setDeletingExamId] = useState<string | null>(null);
+  const [detailItem, setDetailItem] = useState<PlannerDetailItem | null>(null);
+  const detailTriggerRef = useRef<HTMLElement | null>(null);
 
   const {
     activeTasks,
@@ -76,7 +181,6 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [addingTask, setAddingTask] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-  const [showTools, setShowTools] = useState(defaultOpenTools);
   const [classCourseId, setClassCourseId] = useState("");
   const [classTitle, setClassTitle] = useState("");
   const [classDay, setClassDay] = useState(() => weekdayIndex(today));
@@ -96,7 +200,9 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [importing, setImporting] = useState(false);
   const [replace, setReplace] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [quickType, setQuickType] = useState<QuickEventType>("exam");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickDate, setQuickDate] = useState(todayKey);
@@ -105,7 +211,6 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [quickNotes, setQuickNotes] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [deletingImportantId, setDeletingImportantId] = useState<string | null>(null);
-  const quickFormRef = useRef<HTMLElement>(null);
   const quickTitleRef = useRef<HTMLInputElement>(null);
 
   // Mantiene la copia local y el estado sincronizados. `persist = false` se usa
@@ -117,52 +222,56 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     if (persist) saveCustomTimetable(next);
   }, []);
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const customTimetable = loadCustomTimetable();
-      const [, courseList, timetableList, classList, gradeList, importantList] = await Promise.all([
-        refreshTasks({ silent: true }),
-        api.courses(),
-        customTimetable ? Promise.resolve([] as TimetableEntry[]) : api.timetable(),
-        api.classes().catch(() => []),
-        // Si falla la red se conservan los examenes ya cargados.
-        api.grades().catch(() => null),
-        api.importantDates().catch(() => [] as ImportantDate[]),
-      ]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const customTimetable = loadCustomTimetable();
+        const [, courseList, timetableList, classList, gradeList, importantList] =
+          await Promise.all([
+            refreshTasks({ silent: true }),
+            api.courses(),
+            customTimetable ? Promise.resolve([] as TimetableEntry[]) : api.timetable(),
+            api.classes().catch(() => []),
+            // Si falla la red se conservan los examenes ya cargados.
+            api.grades().catch(() => null),
+            api.importantDates().catch(() => [] as ImportantDate[]),
+          ]);
 
-      setCourses(courseList);
-      if (Array.isArray(gradeList)) setGrades(gradeList);
-      if (Array.isArray(importantList)) setImportantDates(importantList);
-      applyEntries(
-        customTimetable
-          ? hydrateTimetableCourses(customTimetable, courseList)
-          : timetableList,
-        false,
-      );
+        setCourses(courseList);
+        if (Array.isArray(gradeList)) setGrades(gradeList);
+        if (Array.isArray(importantList)) setImportantDates(importantList);
+        applyEntries(
+          customTimetable
+            ? hydrateTimetableCourses(customTimetable, courseList)
+            : timetableList,
+          false,
+        );
 
-      if (classList.length === 0) {
-        setEvents([]);
-      } else {
-        const results = await Promise.allSettled(
-          classList.map(async (sharedClass) => {
-            const classEvents = await api.classEvents(sharedClass.id);
-            return classEvents.map((event) => ({
-              ...event,
-              class_name: sharedClass.name,
-            }));
-          }),
-        );
-        setEvents(
-          results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
-        );
+        if (classList.length === 0) {
+          setEvents([]);
+        } else {
+          const results = await Promise.allSettled(
+            classList.map(async (sharedClass) => {
+              const classEvents = await api.classEvents(sharedClass.id);
+              return classEvents.map((event) => ({
+                ...event,
+                class_name: sharedClass.name,
+              }));
+            }),
+          );
+          setEvents(
+            results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
+          );
+        }
+      } catch (error) {
+        setNotice({ tone: "error", text: errorMessage(error) });
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (error) {
-      setNotice({ tone: "error", text: errorMessage(error) });
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [refreshTasks, applyEntries]);
+    },
+    [refreshTasks, applyEntries],
+  );
 
   const refreshGrades = useCallback(async () => {
     try {
@@ -174,14 +283,29 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   }, []);
 
   useEffect(() => {
-    if (!quickAddOpen) return;
-    quickFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    quickTitleRef.current?.focus({ preventScroll: true });
-  }, [quickAddOpen]);
-
-  useEffect(() => {
     load().catch(() => undefined);
   }, [load]);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        filtersContainerRef.current &&
+        !filtersContainerRef.current.contains(event.target as Node)
+      ) {
+        setFiltersOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFiltersOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [filtersOpen]);
 
   // Cambios de notas hechos en Academico, en otra pestaña o desde el propio
   // formulario de examen: el calendario se actualiza sin recargar la pagina.
@@ -254,9 +378,40 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     return map;
   }, [courses]);
 
+  const exams = useMemo(() => grades.filter((grade) => grade.is_exam), [grades]);
+
+  // Filtrado coherente entre calendario, agenda lateral y resumen semanal.
+  const filteredTasks = useMemo(() => {
+    if (filters.source === "classes") return [];
+    if (!filters.courseId) return tasks;
+    return tasks.filter((task) => task.course_id === filters.courseId);
+  }, [tasks, filters.source, filters.courseId]);
+
+  const filteredExams = useMemo(() => {
+    if (filters.source === "classes") return [];
+    if (!filters.courseId) return exams;
+    return exams.filter((exam) => exam.course_id === filters.courseId);
+  }, [exams, filters.source, filters.courseId]);
+
+  const filteredImportantDates = useMemo(() => {
+    if (filters.source === "classes" || filters.courseId) return [];
+    return importantDates;
+  }, [importantDates, filters.source, filters.courseId]);
+
+  const filteredEvents = useMemo(() => {
+    if (filters.source === "personal" || filters.courseId) return [];
+    return events;
+  }, [events, filters.source, filters.courseId]);
+
+  const filteredEntries = useMemo(() => {
+    if (filters.source === "classes") return [];
+    if (!filters.courseId) return entries;
+    return entries.filter((entry) => entry.course_id === filters.courseId);
+  }, [entries, filters.source, filters.courseId]);
+
   const tasksByDay = useMemo(() => {
     const map = new Map<string, Task[]>();
-    for (const task of tasks) {
+    for (const task of filteredTasks) {
       const key = dayKey(task.due_at);
       if (!key) continue;
       const bucket = map.get(key) ?? [];
@@ -264,11 +419,11 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       map.set(key, bucket);
     }
     return map;
-  }, [tasks]);
+  }, [filteredTasks]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, EnrichedClassEvent[]>();
-    for (const event of events) {
+    for (const event of filteredEvents) {
       const key = dayKey(event.start_at);
       if (!key) continue;
       const bucket = map.get(key) ?? [];
@@ -276,13 +431,11 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       map.set(key, bucket);
     }
     return map;
-  }, [events]);
-
-  const exams = useMemo(() => grades.filter((grade) => grade.is_exam), [grades]);
+  }, [filteredEvents]);
 
   const examsByDay = useMemo(() => {
     const map = new Map<string, Grade[]>();
-    for (const exam of exams) {
+    for (const exam of filteredExams) {
       const key = examDateKey(exam);
       if (!key) continue;
       const bucket = map.get(key) ?? [];
@@ -290,30 +443,30 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       map.set(key, bucket);
     }
     return map;
-  }, [exams]);
+  }, [filteredExams]);
 
   // Exámenes que aún no han pasado, del más cercano al más lejano.
   const upcomingExams = useMemo(
     () =>
-      sortExams(exams)
+      sortExams(filteredExams)
         .filter((exam) => {
           const key = examDateKey(exam);
           return Boolean(key) && (key as string) >= todayKey;
         })
         .slice(0, 6),
-    [exams, todayKey],
+    [filteredExams, todayKey],
   );
 
   const importantByDay = useMemo(() => {
     const map = new Map<string, ImportantDate[]>();
-    for (const event of importantDates) {
+    for (const event of filteredImportantDates) {
       const key = event.date.slice(0, 10);
       const bucket = map.get(key) ?? [];
       bucket.push(event);
       map.set(key, bucket);
     }
     return map;
-  }, [importantDates]);
+  }, [filteredImportantDates]);
 
   const selectedDate = parseKey(selectedDay) ?? today;
   const selectedWeekday = weekdayIndex(selectedDate);
@@ -329,7 +482,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const weekDays = useMemo(
     () =>
-      Array.from({ length: 5 }, (_, position) => {
+      Array.from({ length: 7 }, (_, position) => {
         const date = new Date(weekStart);
         date.setDate(weekStart.getDate() + position);
         return {
@@ -341,24 +494,77 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     [weekStart],
   );
 
+  const visibleWeekDays = useMemo(
+    () => (filters.hideWeekends ? weekDays.slice(0, 5) : weekDays),
+    [weekDays, filters.hideWeekends],
+  );
+
   const weekLabel = useMemo(() => {
-    const first = weekDays[0]?.date;
-    const last = weekDays[4]?.date;
+    const first = visibleWeekDays[0]?.date;
+    const last = visibleWeekDays[visibleWeekDays.length - 1]?.date;
     if (!first || !last) return "";
     const format = (date: Date, withMonth: boolean) =>
       new Intl.DateTimeFormat("es-ES", {
         day: "numeric",
         ...(withMonth ? { month: "short" } : {}),
       }).format(date);
-    return `${format(first, first.getMonth() !== last.getMonth())} – ${format(last, true)}`;
-  }, [weekDays]);
+    return `${format(first, first.getMonth() !== last.getMonth())} – ${format(last, true)} ${last.getFullYear()}`;
+  }, [visibleWeekDays]);
+
+  const visibleWeekKeys = useMemo(
+    () => new Set(visibleWeekDays.map((day) => day.key)),
+    [visibleWeekDays],
+  );
+
+  const weekExamCount = useMemo(() => {
+    const personal = filteredExams.filter((exam) => {
+      const key = examDateKey(exam);
+      return key ? visibleWeekKeys.has(key) : false;
+    }).length;
+    const classExams = filteredEvents.filter((event) => {
+      if (!event.is_exam) return false;
+      const key = dayKey(event.start_at);
+      return key ? visibleWeekKeys.has(key) : false;
+    }).length;
+    return personal + classExams;
+  }, [filteredExams, filteredEvents, visibleWeekKeys]);
+
+  const weekTasks = useMemo(
+    () =>
+      filteredTasks.filter((task) => {
+        const key = dayKey(task.due_at);
+        return key ? visibleWeekKeys.has(key) : false;
+      }),
+    [filteredTasks, visibleWeekKeys],
+  );
+
+  const weekEstimatedMinutes = useMemo(
+    () =>
+      weekTasks.reduce(
+        (total, task) => total + (task.estimated_minutes > 0 ? task.estimated_minutes : 0),
+        0,
+      ),
+    [weekTasks],
+  );
+
+  const weekOtherEventsCount = useMemo(() => {
+    const important = filteredImportantDates.filter((event) =>
+      visibleWeekKeys.has(event.date.slice(0, 10)),
+    ).length;
+    const classNonExam = filteredEvents.filter((event) => {
+      if (event.is_exam) return false;
+      const key = dayKey(event.start_at);
+      return key ? visibleWeekKeys.has(key) : false;
+    }).length;
+    return important + classNonExam;
+  }, [filteredImportantDates, filteredEvents, visibleWeekKeys]);
 
   const selectedClasses = useMemo(
     () =>
-      entries
+      filteredEntries
         .filter((entry) => entry.day_of_week === selectedWeekday)
         .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time)),
-    [entries, selectedWeekday],
+    [filteredEntries, selectedWeekday],
   );
 
   const selectedTasks = useMemo(() => {
@@ -406,18 +612,15 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const monthPending = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return tasks.filter((task) => task.due_at && dayKey(task.due_at)?.startsWith(prefix)).length;
-  }, [cursor, tasks]);
-
-  const monthEventCount = useMemo(() => {
-    const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return events.filter((event) => dayKey(event.start_at)?.startsWith(prefix)).length;
-  }, [cursor, events]);
+    return filteredTasks.filter(
+      (task) => task.due_at && dayKey(task.due_at)?.startsWith(prefix),
+    ).length;
+  }, [cursor, filteredTasks]);
 
   const monthExamCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return exams.filter((exam) => examDateKey(exam)?.startsWith(prefix)).length;
-  }, [cursor, exams]);
+    return filteredExams.filter((exam) => examDateKey(exam)?.startsWith(prefix)).length;
+  }, [cursor, filteredExams]);
 
   const monthPendingExamCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
@@ -428,8 +631,8 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const monthImportantCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return importantDates.filter((event) => event.date.startsWith(prefix)).length;
-  }, [cursor, importantDates]);
+    return filteredImportantDates.filter((event) => event.date.startsWith(prefix)).length;
+  }, [cursor, filteredImportantDates]);
 
   function selectDay(key: string) {
     setSelectedDay(key);
@@ -482,13 +685,15 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setConfirmDeleteClassId(null);
   }
 
-  function toggleQuickAdd() {
-    if (quickAddOpen) {
-      setQuickAddOpen(false);
-      return;
-    }
-    setQuickAddOpen(true);
+  function toggleQuickAdd(trigger?: HTMLButtonElement | null) {
+    if (trigger) quickAddTriggerRef.current = trigger;
+    setQuickAddOpen((current) => !current);
   }
+
+  const openDetail = useCallback((item: PlannerDetailItem, trigger?: HTMLElement | null) => {
+    if (trigger) detailTriggerRef.current = trigger;
+    setDetailItem(item);
+  }, []);
 
   async function addQuickEvent(event: React.FormEvent) {
     event.preventDefault();
@@ -544,6 +749,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       setSelectedDay(quickDate);
       setQuickTitle("");
       setQuickNotes("");
+      setQuickAddOpen(false);
       setNotice({
         tone: "success",
         text:
@@ -596,7 +802,10 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       setTaskTime("23:59");
       setShowTaskForm(false);
       await load(true);
-      setNotice({ tone: "success", text: `Tarea añadida al ${longDate(selectedDay).toLowerCase()}.` });
+      setNotice({
+        tone: "success",
+        text: `Tarea añadida al ${longDate(selectedDay).toLowerCase()}.`,
+      });
     } catch (error) {
       setNotice({ tone: "error", text: errorMessage(error) });
     } finally {
@@ -681,15 +890,15 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setClassLocation("");
     setClassStart("08:15");
     setClassEnd("09:15");
-    const selectedDate = parseKey(selectedDay) ?? today;
-    setClassDay(weekdayIndex(selectedDate));
+    const date = parseKey(selectedDay) ?? today;
+    setClassDay(weekdayIndex(date));
   }
 
   function startAddClass() {
     clearClassForm();
     setSelectedClassId(null);
     setConfirmDeleteClassId(null);
-    setShowTools(true);
+    setActiveSection("timetable");
     setNotice(null);
     setFocusClassForm((value) => value + 1);
   }
@@ -705,7 +914,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setClassStart(entry.start_time.slice(0, 5));
     setClassEnd(entry.end_time.slice(0, 5));
     setClassLocation(entry.location ?? "");
-    setShowTools(true);
+    setActiveSection("timetable");
     setNotice({
       tone: "info",
       text: `Editando ${subjectName(entry, course)}. Los cambios se guardan en este dispositivo.`,
@@ -867,289 +1076,568 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const monthLabel = `${MONTHS[cursor.getMonth()]} ${cursor.getFullYear()}`;
+  const activeFilterCount = countActiveFilters(filters);
 
   return (
-    <motion.div variants={pageStagger} className="px-4 pb-10 pt-5 sm:px-6 lg:pt-7 xl:px-8">
+    <div
+      data-planner-section={activeSection}
+      data-planner-view={viewMode}
+      data-planner-density={density}
+      className="relative w-full px-4 pb-12 pt-2 sm:px-6 lg:px-8"
+    >
       <PlannerHeader
-          monthPendingExamCount={monthPendingExamCount}
-          goToday={goToday}
-          quickAddOpen={quickAddOpen}
-          toggleQuickAdd={toggleQuickAdd}
-          notice={notice}
-          setNotice={setNotice}
-        />
-
-      <EditablePanels
-        section="planner"
-        label="Paneles del Planificador"
-        className="mt-6"
-        panels={[
-          {
-            id: "calendar",
-            label: "Calendario y plan",
-            minW: 6,
-            minH: 4,
-            node: (
-      <motion.div variants={pageItem} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:gap-6">
-        <aside className="order-2 space-y-4 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:pr-1">
-          <PlannerQuickEventForm
-          open={quickAddOpen}
-          quickFormRef={quickFormRef}
-          setQuickType={setQuickType}
-          quickType={quickType}
-          addQuickEvent={addQuickEvent}
-          quickTitleRef={quickTitleRef}
-          quickTitle={quickTitle}
-          setQuickTitle={setQuickTitle}
-          quickDate={quickDate}
-          setQuickDate={setQuickDate}
-          quickTime={quickTime}
-          setQuickTime={setQuickTime}
-          quickCourseId={quickCourseId}
-          setQuickCourseId={setQuickCourseId}
-          courses={courses}
-          quickNotes={quickNotes}
-          setQuickNotes={setQuickNotes}
-          quickBusy={quickBusy}
-        />
-
-          <PlannerOverview
-          showSelectedDay={viewMode !== "day"}
-          selectedDay={selectedDay}
-          setViewMode={setViewMode}
-          selectedExams={selectedExams}
-          selectedTasks={selectedTasks}
-          selectedImportantDates={selectedImportantDates}
-          importantDates={importantDates}
-          removeImportantDate={removeImportantDate}
-          deletingImportantId={deletingImportantId}
-          upcomingExams={upcomingExams}
-          today={today}
-          courseById={courseById}
-          openExamDialog={openExamDialog}
-        />
-        </aside>
-
-
-        {/* Calendario principal: mes, semana o día seleccionado. */}
-        <section className="order-1 min-w-0 app-glass rounded-[26px] p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
-                {viewMode === "month"
-                  ? "Calendario mensual"
-                  : viewMode === "week"
-                    ? "Vista semanal"
-                    : "Horario del día"}
-              </p>
-              <h2 className="mt-1 text-[24px] font-semibold tracking-[-0.035em] text-slate-800 dark:text-white/90 sm:text-[27px]">
-                {viewMode === "month"
-                  ? monthLabel
-                  : viewMode === "week"
-                    ? `Semana del ${weekLabel}`
-                    : longDate(selectedDay)}
-              </h2>
-              <p className="mt-1 text-[11.5px] text-slate-500 dark:text-white/40">
-                {viewMode === "month"
-                  ? `${monthExamCount} exámenes · ${monthPending} tareas · ${monthImportantCount} fechas importantes. Pulsa un día para seleccionarlo.`
-                  : viewMode === "week"
-                    ? "Lunes a viernes · toca un día para ver su detalle"
-                    : `${selectedClasses.length} clase${selectedClasses.length === 1 ? "" : "s"} · ${selectedExams.length === 1 ? "1 examen" : `${selectedExams.length} exámenes`} · ${selectedTasks.length} tarea${selectedTasks.length === 1 ? "" : "s"} · ${selectedImportantDates.length} fecha${selectedImportantDates.length === 1 ? "" : "s"} · ${selectedEvents.length} evento${selectedEvents.length === 1 ? "" : "s"}`}
-                {viewMode !== "month" && (
-                  <> · {monthPending} {monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en {monthLabel}</>
-                )}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1">
-                <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => changePeriod(-1)} aria-label="Periodo anterior">
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => changePeriod(1)} aria-label="Periodo siguiente">
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex rounded-full bg-slate-900/[0.04] p-0.5 dark:bg-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("month")}
-                  aria-pressed={viewMode === "month"}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors",
-                    viewMode === "month"
-                      ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-                  )}
-                >
-                  Mes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("week")}
-                  aria-pressed={viewMode === "week"}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors",
-                    viewMode === "week"
-                      ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-                  )}
-                >
-                  Semana
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("day")}
-                  aria-pressed={viewMode === "day"}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors",
-                    viewMode === "day"
-                      ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-                  )}
-                >
-                  Día
-                </button>
-              </div>
-              <span
-                className={cn(
-                  "inline-flex h-7 items-center rounded-full px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em]",
-                  isToday
-                    ? "bg-[#0066FF]/12 text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]"
-                    : isWeekend
-                      ? "bg-slate-500/10 text-slate-500 dark:bg-white/10 dark:text-white/45"
-                      : "bg-slate-100/50 text-slate-500 dark:bg-white/[0.06] dark:text-white/45",
-                )}
-              >
-                {isToday ? "Hoy" : isWeekend ? "Fin de semana" : DAYS_LONG[selectedWeekday]}
-              </span>
-            </div>
-          </div>
-
-          {viewMode === "month" ? (
-            <PlannerMonthView
-          monthCells={monthCells}
-          tasksByDay={tasksByDay}
-          eventsByDay={eventsByDay}
-          examsByDay={examsByDay}
-          importantByDay={importantByDay}
-          entries={entries}
-          cursor={cursor}
-          selectedDay={selectedDay}
-          todayKey={todayKey}
-          selectDay={selectDay}
-        />
-          ) : viewMode === "week" ? (
-            <PlannerWeekView
-          weekDays={weekDays}
-          tasksByDay={tasksByDay}
-          eventsByDay={eventsByDay}
-          examsByDay={examsByDay}
-          importantByDay={importantByDay}
-          entries={entries}
-          todayKey={todayKey}
-          selectDay={selectDay}
-          setViewMode={setViewMode}
-          courseById={courseById}
-        />
-          ) : (
-          <PlannerDayView
-          selectedDay={selectedDay}
-          isWeekend={isWeekend}
-          loading={loading}
-          selectedClasses={selectedClasses}
-          selectedExams={selectedExams}
-          courseById={courseById}
-          isToday={isToday}
-          nowMinutes={nowMinutes}
-          selectedClassId={selectedClassId}
-          confirmDeleteClassId={confirmDeleteClassId}
-          setSelectedClassId={setSelectedClassId}
-          setConfirmDeleteClassId={setConfirmDeleteClassId}
-          startEditClass={startEditClass}
-          deletingClassId={deletingClassId}
-          removeClass={removeClass}
-          openCreateExam={openCreateExam}
-          deletingExamId={deletingExamId}
-          openExamDialog={openExamDialog}
-          removeExam={removeExam}
-          selectedImportantDates={selectedImportantDates}
-          selectedEvents={selectedEvents}
-          pendingSelected={pendingSelected}
-          setShowTaskForm={setShowTaskForm}
-          showTaskForm={showTaskForm}
-          addTask={addTask}
-          taskTitle={taskTitle}
-          setTaskTitle={setTaskTitle}
-          taskCourseId={taskCourseId}
-          setTaskCourseId={setTaskCourseId}
-          courses={courses}
-          taskTime={taskTime}
-          setTaskTime={setTaskTime}
-          taskMinutes={taskMinutes}
-          setTaskMinutes={setTaskMinutes}
-          addingTask={addingTask}
-          selectedTasks={selectedTasks}
-          busyTaskId={busyTaskId}
-          confirmDeleteId={confirmDeleteId}
-          completeTask={completeTask}
-          setEditingTask={setEditingTask}
-          setConfirmDeleteId={setConfirmDeleteId}
-          removeTask={removeTask}
-        />
-          )}
-        </section>
-      </motion.div>
-            ),
-          },
-        ]}
+        activeSection={activeSection}
+        onSectionChange={setActiveSection}
+        todayLabel={longDate(todayKey)}
+        density={density}
+        allowNavMotion={allowNavMotion}
+        navDuration={navDuration}
+        monthPendingExamCount={monthPendingExamCount}
+        quickAddOpen={quickAddOpen}
+        toggleQuickAdd={toggleQuickAdd}
+        notice={notice}
+        setNotice={setNotice}
       />
 
-      {/* Gestión del horario: añadir, editar, importar y quitar clases */}
-      <PlannerTimetableTools
-          setShowTools={setShowTools}
-          showTools={showTools}
-          startAddClass={startAddClass}
-          classFormRef={classFormRef}
-          saveClass={saveClass}
-          editingClassId={editingClassId}
-          classCourseId={classCourseId}
-          setClassCourseId={setClassCourseId}
-          courses={courses}
-          classDay={classDay}
-          setClassDay={setClassDay}
-          classStart={classStart}
-          setClassStart={setClassStart}
-          classEnd={classEnd}
-          setClassEnd={setClassEnd}
-          classTitle={classTitle}
-          setClassTitle={setClassTitle}
-          classLocation={classLocation}
-          setClassLocation={setClassLocation}
-          savingClass={savingClass}
-          cancelEditClass={cancelEditClass}
-          fileInputRef={fileInputRef}
-          setImportFile={setImportFile}
-          replace={replace}
-          setReplace={setReplace}
-          importSchedule={importSchedule}
-          importing={importing}
-          importFile={importFile}
-          entries={entries}
-          selectedClassId={selectedClassId}
-          setSelectedClassId={setSelectedClassId}
-          setConfirmDeleteClassId={setConfirmDeleteClassId}
-          startEditClass={startEditClass}
-          entriesRef={entriesRef}
-          courseById={courseById}
-          removeClass={removeClass}
-        />
+      <div className="mt-4">
+        {activeSection === "calendar" ? (
+          <div
+            id="planner-panel-calendar"
+            role="tabpanel"
+            aria-labelledby="planner-tab-calendar"
+            className={cn(
+              "grid min-w-0 items-start gap-4",
+              agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_350px]" : "grid-cols-1",
+            )}
+          >
+            <div className="min-w-0 space-y-4">
+              <section
+                id="planner-calendar"
+                className="app-glass min-w-0 rounded-2xl border border-black/[0.07] p-4 sm:p-5 dark:border-white/[0.08]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-lg"
+                        onClick={() => changePeriod(-1)}
+                        aria-label="Periodo anterior"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-lg"
+                        onClick={() => changePeriod(1)}
+                        aria-label="Periodo siguiente"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white sm:text-[21px]">
+                        {viewMode === "month"
+                          ? monthLabel
+                          : viewMode === "week"
+                            ? weekLabel
+                            : longDate(selectedDay)}
+                      </h2>
+                      {density === "detailed" && (
+                        <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
+                          {viewMode === "month"
+                            ? `${monthExamCount} exámenes · ${monthPending} tareas · ${monthImportantCount} fechas importantes`
+                            : viewMode === "week"
+                              ? `${filters.hideWeekends ? "Lunes a viernes" : "Lunes a domingo"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`
+                              : `${selectedClasses.length} clase${selectedClasses.length === 1 ? "" : "s"} · ${selectedExams.length} examen${selectedExams.length === 1 ? "" : "es"} · ${selectedTasks.length} tarea${selectedTasks.length === 1 ? "" : "s"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={goToday}
+                      className="h-8 rounded-lg px-2.5 text-[12px]"
+                    >
+                      Hoy
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label="Vista del calendario"
+                      className="inline-flex rounded-xl border border-black/[0.07] bg-slate-900/[0.04] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.05]"
+                    >
+                      {VIEW_MODES.map((mode) => {
+                        const pressed = viewMode === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => changeViewMode(mode.id)}
+                            aria-pressed={pressed}
+                            className={cn(
+                              "rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
+                              pressed
+                                ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
+                                : "text-slate-500 hover:text-slate-800 dark:text-white/50 dark:hover:text-white/85",
+                            )}
+                          >
+                            {mode.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div ref={filtersContainerRef} className="relative">
+                      <Button
+                        type="button"
+                        variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                        size="sm"
+                        onClick={() => setFiltersOpen((open) => !open)}
+                        aria-expanded={filtersOpen}
+                        aria-controls="planner-filters-popover"
+                        className="h-8 rounded-lg px-2.5 text-[12px]"
+                      >
+                        <Filter className="h-3.5 w-3.5" />
+                        <span>Filtros</span>
+                        {activeFilterCount > 0 && (
+                          <span className="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-semibold text-primary-foreground">
+                            {activeFilterCount}
+                          </span>
+                        )}
+                      </Button>
+
+                      <AnimatePresence>
+                        {filtersOpen ? (
+                          <motion.div
+                            id="planner-filters-popover"
+                            role="region"
+                            aria-label="Filtros del planificador"
+                            initial={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : false}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
+                            transition={{ duration: allowPanelMotion ? panelDuration * 0.75 : 0 }}
+                            className="app-glass-strong absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-black/[0.08] p-3.5 shadow-xl dark:border-white/[0.1]"
+                          >
+                            <div className="space-y-3">
+                              <div className="space-y-1">
+                                <label
+                                  htmlFor="planner-filter-course"
+                                  className="text-[11px] font-semibold text-slate-600 dark:text-white/60"
+                                >
+                                  Asignatura
+                                </label>
+                                <select
+                                  id="planner-filter-course"
+                                  value={filters.courseId}
+                                  onChange={(e) =>
+                                    setFilters((curr) => ({ ...curr, courseId: e.target.value }))
+                                  }
+                                  className="flex h-8 w-full rounded-lg border border-black/[0.08] bg-white/75 px-2.5 text-[12px] text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:border-white/10 dark:bg-white/[0.06] dark:text-white"
+                                >
+                                  <option value="">Todas las asignaturas</option>
+                                  {courses.map((course) => (
+                                    <option key={course.id} value={course.id}>
+                                      {course.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="space-y-1">
+                                <span className="text-[11px] font-semibold text-slate-600 dark:text-white/60">
+                                  Origen de eventos
+                                </span>
+                                <div
+                                  role="group"
+                                  aria-label="Origen de eventos"
+                                  className="grid grid-cols-3 gap-1 rounded-lg border border-black/[0.06] bg-black/[0.03] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+                                >
+                                  {SOURCE_OPTIONS.map((option) => (
+                                    <button
+                                      key={option.id}
+                                      type="button"
+                                      aria-pressed={filters.source === option.id}
+                                      onClick={() =>
+                                        setFilters((curr) => ({ ...curr, source: option.id }))
+                                      }
+                                      className={cn(
+                                        "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+                                        filters.source === option.id
+                                          ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
+                                          : "text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white",
+                                      )}
+                                    >
+                                      {option.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 text-[12px] text-slate-700 dark:text-white/80">
+                                <span>Ocultar fines de semana</span>
+                                <input
+                                  type="checkbox"
+                                  checked={filters.hideWeekends}
+                                  onChange={(e) =>
+                                    setFilters((curr) => ({
+                                      ...curr,
+                                      hideWeekends: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded accent-[#0066FF]"
+                                />
+                              </label>
+
+                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 text-[12px] text-slate-700 dark:text-white/80">
+                                <span>Mostrar clases del horario</span>
+                                <input
+                                  type="checkbox"
+                                  checked={filters.showClasses}
+                                  onChange={(e) =>
+                                    setFilters((curr) => ({
+                                      ...curr,
+                                      showClasses: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded accent-[#0066FF]"
+                                />
+                              </label>
+
+                              {activeFilterCount > 0 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setFilters(DEFAULT_PLANNER_FILTERS)}
+                                  className="h-7 w-full justify-center text-[11.5px]"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Limpiar filtros
+                                </Button>
+                              )}
+                            </div>
+                          </motion.div>
+                        ) : null}
+                      </AnimatePresence>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant={agendaOpen ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => setAgendaOpen((open) => !open)}
+                      aria-expanded={agendaOpen}
+                      aria-controls="planner-agenda-drawer"
+                      className="h-8 rounded-lg px-2.5 text-[12px]"
+                    >
+                      <PanelRight className="h-3.5 w-3.5" />
+                      <span>Agenda</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={viewMode}
+                    initial={allowPanelMotion ? { opacity: 0, y: 4 } : false}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={allowPanelMotion ? { opacity: 0, y: -4 } : { opacity: 0 }}
+                    transition={{ duration: allowPanelMotion ? panelDuration * 0.75 : 0 }}
+                  >
+                    {viewMode === "month" ? (
+                      <PlannerMonthView
+                        monthCells={monthCells}
+                        tasksByDay={tasksByDay}
+                        eventsByDay={eventsByDay}
+                        examsByDay={examsByDay}
+                        importantByDay={importantByDay}
+                        entries={filteredEntries}
+                        showClasses={filters.showClasses}
+                        hideWeekends={filters.hideWeekends}
+                        density={density}
+                        courseById={courseById}
+                        cursor={cursor}
+                        selectedDay={selectedDay}
+                        todayKey={todayKey}
+                        selectDay={selectDay}
+                        onOpenExam={openExamDialog}
+                        onOpenDetail={openDetail}
+                      />
+                    ) : viewMode === "week" ? (
+                      <PlannerWeekView
+                        weekDays={visibleWeekDays}
+                        tasksByDay={tasksByDay}
+                        eventsByDay={eventsByDay}
+                        examsByDay={examsByDay}
+                        importantByDay={importantByDay}
+                        entries={filteredEntries}
+                        showClasses={filters.showClasses}
+                        todayKey={todayKey}
+                        selectedDay={selectedDay}
+                        density={density}
+                        courseById={courseById}
+                        selectDay={selectDay}
+                        onOpenExam={openExamDialog}
+                        onOpenDetail={openDetail}
+                      />
+                    ) : (
+                      <PlannerDayView
+                        selectedDay={selectedDay}
+                        todayKey={todayKey}
+                        density={density}
+                        onOpenDetail={openDetail}
+                        isWeekend={isWeekend}
+                        loading={loading}
+                        selectedClasses={selectedClasses}
+                        selectedExams={selectedExams}
+                        courseById={courseById}
+                        isToday={isToday}
+                        nowMinutes={nowMinutes}
+                        selectedClassId={selectedClassId}
+                        confirmDeleteClassId={confirmDeleteClassId}
+                        setSelectedClassId={setSelectedClassId}
+                        setConfirmDeleteClassId={setConfirmDeleteClassId}
+                        startEditClass={startEditClass}
+                        deletingClassId={deletingClassId}
+                        removeClass={removeClass}
+                        openCreateExam={openCreateExam}
+                        deletingExamId={deletingExamId}
+                        openExamDialog={openExamDialog}
+                        removeExam={removeExam}
+                        selectedImportantDates={selectedImportantDates}
+                        selectedEvents={selectedEvents}
+                        pendingSelected={pendingSelected}
+                        setShowTaskForm={setShowTaskForm}
+                        showTaskForm={showTaskForm}
+                        addTask={addTask}
+                        taskTitle={taskTitle}
+                        setTaskTitle={setTaskTitle}
+                        taskCourseId={taskCourseId}
+                        setTaskCourseId={setTaskCourseId}
+                        courses={courses}
+                        taskTime={taskTime}
+                        setTaskTime={setTaskTime}
+                        taskMinutes={taskMinutes}
+                        setTaskMinutes={setTaskMinutes}
+                        addingTask={addingTask}
+                        selectedTasks={selectedTasks}
+                        busyTaskId={busyTaskId}
+                        confirmDeleteId={confirmDeleteId}
+                        completeTask={completeTask}
+                        setEditingTask={setEditingTask}
+                        setConfirmDeleteId={setConfirmDeleteId}
+                        removeTask={removeTask}
+                      />
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </section>
+
+              <section
+                data-planner-summary
+                className="app-glass-soft flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/[0.07] px-4 py-3 dark:border-white/[0.08]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary dark:bg-primary/20 dark:text-white">
+                    <CalendarDays className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                      Resumen de la semana
+                    </p>
+                    {density === "detailed" && (
+                      <p className="text-[11px] text-slate-500 dark:text-white/45">{weekLabel}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5 sm:gap-7">
+                  <div className="flex items-center gap-2">
+                    <GraduationCap className="h-4 w-4 text-rose-600 dark:text-rose-300" />
+                    <div>
+                      <p className="text-[10.5px] text-slate-500 dark:text-white/45">Exámenes</p>
+                      <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {weekExamCount}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-primary" />
+                    <div>
+                      <p className="text-[10.5px] text-slate-500 dark:text-white/45">Entregas</p>
+                      <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {weekTasks.length}
+                      </p>
+                    </div>
+                  </div>
+
+                  {weekOtherEventsCount > 0 && (
+                    <div className="flex items-center gap-2">
+                      <CalendarDays className="h-4 w-4 text-amber-600 dark:text-amber-300" />
+                      <div>
+                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                          Otros hitos
+                        </p>
+                        <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {weekOtherEventsCount}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {weekEstimatedMinutes > 0 && (
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
+                      <div>
+                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                          Tiempo estimado
+                        </p>
+                        <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {formatMinutes(weekEstimatedMinutes)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <AnimatePresence>
+              {agendaOpen ? (
+                <motion.aside
+                  id="planner-agenda-drawer"
+                  key="planner-agenda-drawer"
+                  aria-label="Agenda lateral"
+                  initial={allowPanelMotion ? { opacity: 0, x: 16 } : false}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={allowPanelMotion ? { opacity: 0, x: 16 } : { opacity: 0 }}
+                  transition={{ duration: allowPanelMotion ? panelDuration : 0, ease: [0.22, 1, 0.36, 1] }}
+                  className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100dvh-5rem)] xl:overflow-y-auto xl:pr-0.5"
+                >
+                  <PlannerOverview
+                    showSelectedDay={viewMode !== "day"}
+                    selectedDay={selectedDay}
+                    todayKey={todayKey}
+                    density={density}
+                    onChangeViewDay={() => changeViewMode("day")}
+                    onClose={() => setAgendaOpen(false)}
+                    selectedExams={selectedExams}
+                    selectedTasks={selectedTasks}
+                    selectedImportantDates={selectedImportantDates}
+                    selectedEvents={selectedEvents}
+                    importantDates={filteredImportantDates}
+                    removeImportantDate={removeImportantDate}
+                    deletingImportantId={deletingImportantId}
+                    upcomingExams={upcomingExams}
+                    courseById={courseById}
+                    openExamDialog={openExamDialog}
+                    onOpenDetail={openDetail}
+                  />
+                </motion.aside>
+              ) : null}
+            </AnimatePresence>
+          </div>
+        ) : (
+          <div
+            id="planner-panel-timetable"
+            role="tabpanel"
+            aria-labelledby="planner-tab-timetable"
+          >
+            <PlannerTimetableTools
+              density={density}
+              startAddClass={startAddClass}
+              classFormRef={classFormRef}
+              saveClass={saveClass}
+              editingClassId={editingClassId}
+              classCourseId={classCourseId}
+              setClassCourseId={setClassCourseId}
+              courses={courses}
+              classDay={classDay}
+              setClassDay={setClassDay}
+              classStart={classStart}
+              setClassStart={setClassStart}
+              classEnd={classEnd}
+              setClassEnd={setClassEnd}
+              classTitle={classTitle}
+              setClassTitle={setClassTitle}
+              classLocation={classLocation}
+              setClassLocation={setClassLocation}
+              savingClass={savingClass}
+              cancelEditClass={cancelEditClass}
+              fileInputRef={fileInputRef}
+              setImportFile={setImportFile}
+              replace={replace}
+              setReplace={setReplace}
+              importSchedule={importSchedule}
+              importing={importing}
+              importFile={importFile}
+              entries={entries}
+              selectedClassId={selectedClassId}
+              setSelectedClassId={setSelectedClassId}
+              setConfirmDeleteClassId={setConfirmDeleteClassId}
+              startEditClass={startEditClass}
+              entriesRef={entriesRef}
+              courseById={courseById}
+              removeClass={removeClass}
+            />
+          </div>
+        )}
+      </div>
 
       {loading && (
-        <motion.div variants={pageItem} className="mt-4 flex items-center justify-center gap-2 text-[11.5px] text-slate-400 dark:text-white/30">
+        <div className="mt-4 flex items-center justify-center gap-2 text-[11.5px] text-slate-400 dark:text-white/35">
           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
           Actualizando tu planificador…
-        </motion.div>
+        </div>
       )}
+
+      <PlannerQuickEventForm
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        triggerRef={quickAddTriggerRef}
+        allowMotion={allowPanelMotion}
+        motionDuration={panelDuration}
+        setQuickType={setQuickType}
+        quickType={quickType}
+        addQuickEvent={addQuickEvent}
+        quickTitleRef={quickTitleRef}
+        quickTitle={quickTitle}
+        setQuickTitle={setQuickTitle}
+        quickDate={quickDate}
+        setQuickDate={setQuickDate}
+        quickTime={quickTime}
+        setQuickTime={setQuickTime}
+        quickCourseId={quickCourseId}
+        setQuickCourseId={setQuickCourseId}
+        courses={courses}
+        quickNotes={quickNotes}
+        setQuickNotes={setQuickNotes}
+        quickBusy={quickBusy}
+      />
+
+      <PlannerEventDetailDialog
+        item={detailItem}
+        triggerRef={detailTriggerRef}
+        courseById={courseById}
+        allowMotion={allowPanelMotion}
+        motionDuration={panelDuration}
+        busyTaskId={busyTaskId}
+        deletingImportantId={deletingImportantId}
+        deletingClassId={deletingClassId}
+        onClose={() => setDetailItem(null)}
+        onCompleteTask={completeTask}
+        onEditTask={setEditingTask}
+        onDeleteTask={removeTask}
+        onDeleteImportantDate={removeImportantDate}
+        onEditClass={startEditClass}
+        onDeleteClass={removeClass}
+      />
 
       <ExamDialog
         open={examDialog !== null}
@@ -1173,6 +1661,6 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
           void load(true);
         }}
       />
-    </motion.div>
+    </div>
   );
 }
