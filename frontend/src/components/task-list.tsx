@@ -81,6 +81,7 @@ interface TaskListProps extends TaskDeliveryActions {
   onDelete: (id: string) => Promise<void> | void;
   /** Se llama después de guardar una edición para refrescar la lista. */
   onTaskUpdated?: (task: Task) => Promise<void> | void;
+  density?: "essential" | "detailed";
   className?: string;
 }
 
@@ -97,8 +98,10 @@ function TaskListComponent({
   onTaskUpdated,
   onDeclareDelivery,
   onUndoDelivery,
+  density = "detailed",
   className,
 }: TaskListProps) {
+  const isDetailed = density === "detailed";
   const [showHistory, setShowHistory] = useState(false);
   const [view, setView] = useState<"pending" | "deliveries">("pending");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -218,33 +221,39 @@ function TaskListComponent({
                   </span>
                 )}
               </span>
-              <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] text-slate-400 dark:text-white/30">
+              <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] text-slate-500 dark:text-white/40">
                 <span className="truncate">{formatDueLabel(task.due_at)}</span>
-                <span aria-hidden>·</span>
-                <span className="shrink-0">{formatMinutes(task.estimated_minutes)}</span>
-                {course && (
+                {isDetailed ? (
                   <>
                     <span aria-hidden>·</span>
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: course.color ?? "#8e8e93" }}
-                      />
-                      <span className="truncate">{course.name}</span>
-                    </span>
+                    <span className="shrink-0">{formatMinutes(task.estimated_minutes)}</span>
+                    {course && (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: course.color ?? "#8e8e93" }}
+                          />
+                          <span className="truncate">{course.name}</span>
+                        </span>
+                      </>
+                    )}
                   </>
-                )}
+                ) : null}
               </span>
             </span>
-            <span
-              className={cn(
-                "mt-0.5 hidden shrink-0 text-[9px] font-medium uppercase tracking-[0.05em] sm:block",
-                isHistory ? "opacity-50" : "opacity-80",
-              )}
-              style={{ color }}
-            >
-              {PRIORITY_LABEL[task.priority] ?? task.priority}
-            </span>
+            {isDetailed ? (
+              <span
+                className={cn(
+                  "mt-0.5 hidden shrink-0 text-[9px] font-medium uppercase tracking-[0.05em] sm:block",
+                  isHistory ? "opacity-50" : "opacity-80",
+                )}
+                style={{ color }}
+              >
+                {PRIORITY_LABEL[task.priority] ?? task.priority}
+              </span>
+            ) : null}
             <ChevronDown
               className={cn(
                 "mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 dark:text-white/25",

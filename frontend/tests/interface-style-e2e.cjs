@@ -95,8 +95,9 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     const contextPanel = page.getByRole('complementary', { name: 'Panel de contexto' });
     await contextPanel.getByText('Próxima tarea').waitFor();
     assert.equal(await contextPanel.getByRole('button', { name: 'Mes anterior' }).count(), 0);
-    await contextPanel.getByRole('button', { name: '5', exact: true }).click();
-    await contextPanel.getByText('5:00', { exact: true }).waitFor();
+    const focusTimer = page.getByRole('region', { name: 'Modo Enfoque' });
+    await focusTimer.getByRole('button', { name: '5', exact: true }).click();
+    await focusTimer.getByText('05:00', { exact: true }).waitFor();
     await navigation.waitFor();
 
     await page.evaluate(() => localStorage.setItem("academic-autopilot-preferences", JSON.stringify({
