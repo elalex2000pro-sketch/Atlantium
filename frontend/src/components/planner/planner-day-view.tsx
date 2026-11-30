@@ -9,11 +9,14 @@ import { type ExamDialogMode } from "@/components/exam-dialog";
 import { Button } from "@/components/ui/button";
 import type { Course, Grade, ImportantDate, Task, TimetableEntry } from "@/lib/types";
 import { cn, formatMinutes } from "@/lib/utils";
-import { courseColor, durationMinutes, formatEventRange, subjectName, subjectSubtitle, timeLabel, timeToMinutes, type EnrichedClassEvent } from "@/lib/planner";
+import { courseColor, durationMinutes, examCountdown, formatEventRange, subjectName, subjectSubtitle, timeLabel, timeToMinutes, type EnrichedClassEvent, type PlannerDetailItem } from "@/lib/planner";
 import { MonthEmpty } from "@/components/planner/month-empty";
 
 type Props = {
   selectedDay: string;
+  todayKey: string;
+  density: "essential" | "detailed";
+  onOpenDetail: (item: PlannerDetailItem, trigger?: HTMLElement | null) => void;
   isWeekend: boolean;
   loading: boolean;
   selectedClasses: TimetableEntry[];
@@ -59,6 +62,9 @@ type Props = {
 
 export function PlannerDayView({
   selectedDay,
+  todayKey,
+  density,
+  onOpenDetail,
   isWeekend,
   loading,
   selectedClasses,
@@ -322,6 +328,11 @@ export function PlannerDayView({
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
+                  {examCountdown(selectedDay, todayKey) && selectedExams.length > 0 && (
+                    <span className="rounded-md bg-rose-500/12 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                      {examCountdown(selectedDay, todayKey)?.label}
+                    </span>
+                  )}
                   <span className="text-[10.5px] text-slate-400 dark:text-white/30">
                     {selectedExams.length}
                   </span>
@@ -333,7 +344,9 @@ export function PlannerDayView({
               {selectedExams.length === 0 ? (
                 <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-slate-900/[0.025] px-3 py-4 text-[11.5px] text-slate-500 dark:bg-white/[0.025] dark:text-white/35">
                   <CalendarClock className="h-4 w-4 shrink-0 text-[#FF3B30]" />
-                  Sin exámenes este día. Pulsa «Añadir examen» para vincularlo a una asignatura.
+                  {density === "detailed"
+                    ? "Sin exámenes este día. Pulsa «Añadir examen» para vincularlo a una asignatura."
+                    : "Sin exámenes este día."}
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -364,22 +377,24 @@ export function PlannerDayView({
                 </div>
                 <div className="mt-2 space-y-1.5">
                   {selectedImportantDates.map((event) => (
-                    <div
+                    <button
                       key={event.id}
-                      className="flex items-start gap-2.5 rounded-xl border border-amber-500/15 bg-amber-500/[0.055] p-2.5 dark:border-amber-400/15 dark:bg-amber-400/[0.06]"
+                      type="button"
+                      onClick={(e) => onOpenDetail({ kind: "important", event }, e.currentTarget)}
+                      className="flex w-full items-start gap-2.5 rounded-xl border border-amber-500/15 bg-amber-500/[0.055] p-2.5 text-left transition-colors hover:bg-amber-500/[0.1] dark:border-amber-400/15 dark:bg-amber-400/[0.06]"
                     >
                       <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[12.5px] font-medium text-slate-700 dark:text-white/80">
                           {event.title}
                         </p>
-                        {event.notes && (
+                        {density === "detailed" && event.notes && (
                           <p className="mt-0.5 truncate text-[10.5px] text-slate-500 dark:text-white/35">
                             {event.notes}
                           </p>
                         )}
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -397,9 +412,11 @@ export function PlannerDayView({
                 </div>
                 <div className="mt-2 space-y-2">
                   {selectedEvents.map((event) => (
-                    <div
+                    <button
                       key={event.id}
-                      className="flex items-start gap-2.5 rounded-xl bg-slate-900/[0.025] p-2.5 dark:bg-white/[0.025]"
+                      type="button"
+                      onClick={(e) => onOpenDetail({ kind: "class_event", event }, e.currentTarget)}
+                      className="flex w-full items-start gap-2.5 rounded-xl bg-slate-900/[0.025] p-2.5 text-left transition-colors hover:bg-slate-900/[0.05] dark:bg-white/[0.025] dark:hover:bg-white/[0.05]"
                     >
                       <span
                         className={cn(
@@ -419,12 +436,12 @@ export function PlannerDayView({
                           )}
                         </div>
                         <p className="mt-0.5 truncate text-[10.5px] text-slate-500 dark:text-white/35">
-                          {event.class_name ? `${event.class_name} · ` : ""}
+                          {density === "detailed" && event.class_name ? `${event.class_name} · ` : ""}
                           {formatEventRange(event)}
-                          {event.location ? ` · ${event.location}` : ""}
+                          {density === "detailed" && event.location ? ` · ${event.location}` : ""}
                         </p>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>

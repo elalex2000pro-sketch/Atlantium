@@ -1,8 +1,32 @@
 import { ApiError } from "@/lib/api";
-import type { ClassEvent, Course, TimetableEntry } from "@/lib/types";
+import type { ClassEvent, Course, ImportantDate, Task, TimetableEntry } from "@/lib/types";
 
 export const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 export const DAYS_LONG = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+export type PlannerSection = "calendar" | "timetable";
+export type PlannerViewMode = "month" | "week" | "day";
+export type PlannerSourceFilter = "all" | "personal" | "classes";
+
+export interface PlannerFilters {
+  courseId: string;
+  source: PlannerSourceFilter;
+  hideWeekends: boolean;
+  showClasses: boolean;
+}
+
+export const DEFAULT_PLANNER_FILTERS: PlannerFilters = {
+  courseId: "",
+  source: "all",
+  hideWeekends: false,
+  showClasses: false,
+};
+
+export type PlannerDetailItem =
+  | { kind: "task"; task: Task }
+  | { kind: "important"; event: ImportantDate }
+  | { kind: "class_event"; event: EnrichedClassEvent }
+  | { kind: "timetable"; entry: TimetableEntry };
 export const MONTHS = [
   "Enero",
   "Febrero",
@@ -149,4 +173,72 @@ export function subjectSubtitle(entry: TimetableEntry, course: Course | undefine
   const title = entry.title?.trim();
   if (title && !isGenericClassTitle(title) && title !== name) return title;
   return course?.code?.trim() || null;
+}
+
+const PLANNER_VIEW_STORAGE_PREFIX = "atlantium:planner-view:";
+
+export function isPlannerViewMode(value: unknown): value is PlannerViewMode {
+  return value === "month" || value === "week" || value === "day";
+}
+
+export function plannerViewStorageKey(userId: string): string {
+  return `${PLANNER_VIEW_STORAGE_PREFIX}${userId}`;
+}
+
+export function readSavedPlannerView(userId: string): PlannerViewMode | null {
+  if (typeof window === "undefined" || !userId) return null;
+  try {
+    const raw = window.localStorage.getItem(plannerViewStorageKey(userId));
+    return isPlannerViewMode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePlannerView(userId: string, view: PlannerViewMode): void {
+  if (typeof window === "undefined" || !userId || !isPlannerViewMode(view)) return;
+  try {
+    window.localStorage.setItem(plannerViewStorageKey(userId), view);
+  } catch {
+    /* Si localStorage está bloqueado, se mantiene en memoria. */
+  }
+}
+
+export function formatTaskTime(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return null;
+  return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+}
+
+export function examCountdown(
+  examKey: string | null,
+  todayKey: string,
+): { days: number; label: string; shortLabel: string; urgent: boolean } | null {
+  if (!examKey) return null;
+  const examDate = parseKey(examKey);
+  const todayDate = parseKey(todayKey);
+  if (!examDate || !todayDate) return null;
+  const diffMs =
+    new Date(examDate.getFullYear(), examDate.getMonth(), examDate.getDate()).getTime() -
+    new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate()).getTime();
+  const days = Math.round(diffMs / 86_400_000);
+  if (days < 0) return null;
+  if (days === 0) return { days: 0, label: "Hoy", shortLabel: "Hoy", urgent: true };
+  if (days === 1) return { days: 1, label: "Mañana", shortLabel: "Mañana", urgent: true };
+  return {
+    days,
+    label: `En ${days} días`,
+    shortLabel: `${days} d`,
+    urgent: days <= 3,
+  };
+}
+
+export function countActiveFilters(filters: PlannerFilters): number {
+  return (
+    (filters.courseId ? 1 : 0) +
+    (filters.source !== "all" ? 1 : 0) +
+    (filters.hideWeekends ? 1 : 0) +
+    (filters.showClasses ? 1 : 0)
+  );
 }
