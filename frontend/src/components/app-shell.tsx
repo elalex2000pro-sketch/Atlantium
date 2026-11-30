@@ -296,8 +296,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Barra superior de escritorio: controles globales fuera del rail. */}
           {!isImmersive ? (
             <header className={cn(
-              "mx-auto hidden w-full max-w-7xl shrink-0 items-center justify-end gap-4 px-6 pb-2 pt-8 md:flex",
-              hasWideContent && "2xl:max-w-content",
+              "mx-auto hidden w-full shrink-0 items-center justify-end gap-4 px-6 pb-2 pt-8 md:flex",
+              isDashboard ? "max-w-none lg:px-8" : "max-w-7xl",
+              hasWideContent && !isDashboard && "2xl:max-w-content",
             )}>
               <motion.div
                 whileHover={reduceMotion ? undefined : { scale: 1.05, y: -2 }}
@@ -350,9 +351,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 "mx-auto w-full",
                 isChat && "px-4 py-4 md:pl-4 md:pr-5",
                 (isChat || isPlanner) && "max-w-content",
-                isDashboard && "max-w-[1720px]",
+                isDashboard && "max-w-none",
                 !isImmersive && !isPlanner && !isDashboard && "max-w-7xl",
-                hasWideContent && "2xl:max-w-content",
+                hasWideContent && !isDashboard && "2xl:max-w-content",
               )}
             >
               <ErrorBoundary resetKey={pathname}>

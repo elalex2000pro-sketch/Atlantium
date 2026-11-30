@@ -7,7 +7,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   BookOpen,
-  CalendarClock,
   Check,
   CheckCircle2,
   Loader2,
@@ -17,7 +16,6 @@ import {
 import { useAuth } from "@/components/auth-provider";
 import { ContextPanel } from "@/components/context-panel";
 import { GamificationCard } from "@/components/gamification-card";
-import { EditablePanels, type EditablePanelDefinition } from "@/components/layout/editable-panels";
 import { usePreferences } from "@/components/preferences-provider";
 import { Input } from "@/components/ui/input";
 import { SyncStatus } from "@/components/sync-status";
@@ -31,6 +29,7 @@ import {
   GRADE_CHANGE_STORAGE_KEY,
   notifyGradeChange,
 } from "@/lib/grade-events";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type {
   Book,
   Course,
@@ -40,15 +39,17 @@ import type {
   OptimizedPlan,
 } from "@/lib/types";
 import { AgendaTimeline } from "@/components/dashboard/agenda-timeline";
+import { DashboardFocusTimer } from "@/components/dashboard/dashboard-focus-timer";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { WeekCalendar } from "@/components/dashboard/week-calendar";
 import {
-  DASHBOARD_ITEM,
-  DASHBOARD_STAGGER,
   capitalize,
+  createDashboardItem,
+  createDashboardStagger,
   gradeOverTen,
   groupByDay,
   localDateKey,
+  minutesBetween,
   parseGradeInput,
 } from "@/lib/dashboard";
 
@@ -62,7 +63,16 @@ const ExamDialog = dynamic(
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { autoStrikeOverdue } = usePreferences();
+  const {
+    autoStrikeOverdue,
+    density,
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+    navigationMotion,
+    animationSpeed,
+  } = usePreferences();
   const [plan, setPlan] = useState<OptimizedPlan | null>(null);
   const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
@@ -75,8 +85,33 @@ export default function DashboardPage() {
   const [gradeNotice, setGradeNotice] = useState<string | null>(null);
   const [editingExam, setEditingExam] = useState<Grade | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedDayKey, setSelectedDayKey] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [, setTick] = useState(0);
+
+  const allowEntryMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+  );
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const staggerVariants = useMemo(
+    () => createDashboardStagger(allowEntryMotion, animationSpeed),
+    [allowEntryMotion, animationSpeed],
+  );
+  const itemVariants = useMemo(
+    () => createDashboardItem(allowEntryMotion, animationSpeed),
+    [allowEntryMotion, animationSpeed],
+  );
+  const panelDuration = animationDuration(0.24, animationSpeed);
+  const progressDuration = animationDuration(0.32, animationSpeed);
+  const isDetailed = density === "detailed";
 
   const {
     activeTasks,
@@ -209,13 +244,10 @@ export default function DashboardPage() {
         return bTime - aTime;
       })[0] ?? null;
 
-  const impulse = continueBook
-    ? `Dedica 15 minutos a “${continueBook.title}”. El lector te devolverá a ${
-        continueBook.current_section_title || `la sección ${continueBook.current_section_index + 1}`
-      }.`
-    : tasks.length > 0
-      ? "Empieza por la tarea más pequeña: reducir la lista también es avanzar. Después, abre un libro quince minutos."
-      : "No hay tareas urgentes. Buen momento para subir ese libro que llevas tiempo queriendo leer o repasar un cuaderno.";
+  const todayKey = localDateKey();
+  const activeDayKey =
+    selectedDayKey && selectedDayKey >= todayKey ? selectedDayKey : todayKey;
+  const isSelectedToday = activeDayKey === todayKey;
 
   const todayItems = [...(agenda?.items ?? [])].sort(
     (a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime(),
@@ -223,20 +255,18 @@ export default function DashboardPage() {
   const endOfToday = new Date();
   endOfToday.setHours(23, 59, 59, 999);
   const upcoming = (plan?.scheduled ?? [])
-    .filter((item) => new Date(item.start_at).getTime() > endOfToday.getTime())
+    .filter((item) => {
+      const start = new Date(item.start_at);
+      return start.getTime() > endOfToday.getTime() && localDateKey(start) !== activeDayKey;
+    })
     .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
   const upcomingPreview = upcoming.slice(0, 10);
   const upcomingGroups = groupByDay(upcomingPreview);
   const hasMoreUpcoming = upcoming.length > upcomingPreview.length;
-  const hasToday = todayItems.length > 0;
-  const hasAnything = hasToday || upcoming.length > 0;
 
-  const totalBlocks = todayItems.length;
   const totalMinutes = agenda?.total_minutes ?? 0;
   const planProgress = Math.round(agenda?.progress_percent ?? 0);
   const urgentCount = tasks.filter((task) => task.priority === "urgent").length;
-
-  const todayKey = localDateKey();
 
   const weekStart = new Date(now);
   weekStart.setHours(12, 0, 0, 0);
@@ -244,17 +274,47 @@ export default function DashboardPage() {
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(weekStart);
     date.setDate(weekStart.getDate() + index);
+    const key = localDateKey(date);
     return {
-      key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+      key,
       weekday: date.toLocaleDateString("es-ES", { weekday: "short" }).replace(".", ""),
       day: date.getDate(),
-      isToday: date.toDateString() === now.toDateString(),
+      isToday: key === todayKey,
+      isPast: key < todayKey,
     };
   });
   const calendarMonth = capitalize(
     weekStart.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
   );
   const calendarPreview = [...todayItems, ...upcoming].slice(0, 3);
+
+  const selectedDateObj = new Date(`${activeDayKey}T12:00:00`);
+  const selectedDateLabel = isSelectedToday
+    ? dateLabel
+    : capitalize(
+        selectedDateObj.toLocaleDateString("es-ES", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        }),
+      );
+  const selectedDayItems = isSelectedToday
+    ? todayItems
+    : (plan?.scheduled ?? [])
+        .filter((item) => localDateKey(new Date(item.start_at)) === activeDayKey)
+        .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+  const selectedDayBlocks = selectedDayItems.length;
+  const selectedDayMinutes = isSelectedToday
+    ? totalMinutes
+    : selectedDayItems.reduce(
+        (sum, item) => sum + minutesBetween(item.start_at, item.end_at),
+        0,
+      );
+  const selectedAgendaHeading = isSelectedToday
+    ? "Agenda de hoy"
+    : selectedDateLabel;
+  const selectedHasDay = selectedDayItems.length > 0;
+  const selectedHasAnything = selectedHasDay || upcoming.length > 0;
 
   const courseById = useMemo(
     () => new Map(courses.map((course) => [course.id, course])),
@@ -352,381 +412,394 @@ export default function DashboardPage() {
     }
   }
 
-  const dashboardPanels: EditablePanelDefinition[] = [
-    {
-      id: "hero",
-      label: "Saludo",
-      minW: 4,
-      minH: 2,
-      node: (
-        <DashboardHero
-          dateLabel={dateLabel}
-          greeting={greeting}
-          name={name}
-          taskCount={tasks.length}
-          planProgress={planProgress}
-          impulse={impulse}
-          urgentCount={urgentCount}
-        />
-      ),
-    },
-    {
-      id: "calendar",
-      label: "Semana",
-      minW: 3,
-      minH: 2,
-      node: (
-        <WeekCalendar
-          month={calendarMonth}
-          days={weekDays}
-          items={calendarPreview}
-          onShiftWeek={(delta) => setWeekOffset((value) => value + delta)}
-        />
-      ),
-    },
-    {
-      id: "agenda",
-      label: "Plan de hoy",
-      minW: 4,
-      minH: 3,
-      node: (
-        <AgendaTimeline
-          loading={loading}
-          dateLabel={dateLabel}
-          planProgress={planProgress}
-          totalBlocks={totalBlocks}
-          totalMinutes={totalMinutes}
-          hasAnything={hasAnything}
-          hasToday={hasToday}
-          todayItems={todayItems}
-          upcomingGroups={upcomingGroups}
-          hasMoreUpcoming={hasMoreUpcoming}
-          onReplan={() => void load()}
-          onComplete={(taskId) => void handleComplete(taskId)}
-        />
-      ),
-    },
-    {
-      id: "tasks",
-      label: "Tareas y lectura",
-      minW: 3,
-      minH: 3,
-      node: (
-        <motion.div variants={DASHBOARD_ITEM} className="min-w-0 space-y-4">
-          {/* ---- Tareas pendientes: activas + historial de vencidas ---- */}
-          <TaskList
-            tasks={tasks}
-            historyTasks={overdueTasks}
-            deliveryTasks={deliveryTasks}
-            loading={tasksLoading}
-            error={tasksError}
-            strikeHistory={autoStrikeOverdue}
-            courses={courses}
-            onComplete={completeTask}
-            onDelete={deleteTask}
-            onDeclareDelivery={async (id, body) => { await declareDelivery(id, body); void load(); }}
-            onUndoDelivery={async (id) => { await undoDelivery(id); void load(); }}
-            onTaskUpdated={() => void load()}
-          />
-
-          {/* ---- Continuar leyendo ---- */}
-          {continueBook ? (
-            <Link
-              href={`/library/${continueBook.id}`}
-              className="app-glass group flex items-center gap-3 rounded-3xl p-3.5 transition-colors hover:bg-slate-100/65 dark:hover:bg-black/30"
-            >
-              <div
-                className="relative flex h-[76px] w-[54px] shrink-0 flex-col justify-between overflow-hidden rounded-xl p-2.5 text-white shadow-[0_8px_20px_-10px_rgba(0,0,0,0.8)]"
-                style={{
-                  background: `linear-gradient(150deg, ${continueBook.cover_color}, #0f172a)`,
-                }}
-              >
-                <span className="absolute inset-x-0 top-0 h-px bg-slate-400/20 dark:bg-white/10" />
-                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-600 text-white shadow-[0_4px_10px_-4px_rgba(37,99,235,0.8)]">
-                  <BookOpen className="h-3.5 w-3.5" strokeWidth={1.9} />
-                </span>
-                <span className="text-[8px] font-semibold uppercase tracking-wider text-white/55">
-                  {continueBook.format}
-                </span>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="text-[9.5px] font-medium uppercase tracking-[0.12em] text-slate-600 dark:text-white/70">
-                  Continuar leyendo
-                </p>
-                <p className="mt-1 truncate text-[13px] font-medium text-slate-900 dark:text-white/90">
-                  {continueBook.title}
-                </p>
-                <p className="mt-0.5 truncate text-[10.5px] text-slate-600 dark:text-white/70">
-                  {continueBook.current_section_title ||
-                    `Sección ${continueBook.current_section_index + 1}`}{" "}
-                  · {Math.round(continueBook.progress_percent)}%
-                </p>
-                <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-900/[0.06] dark:bg-white/[0.08]">
-                  <div
-                    className="h-full rounded-full bg-blue-600 dark:bg-blue-500"
-                    style={{ width: `${Math.max(2, Math.min(100, continueBook.progress_percent))}%` }}
-                  />
-                </div>
-              </div>
-
-              <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/25 dark:group-hover:text-white/65" />
-            </Link>
-          ) : (
-            <Link
-              href="/library"
-              className="app-glass group flex items-center gap-3 rounded-3xl p-3.5 transition-colors hover:bg-slate-100/65 dark:hover:bg-black/30"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0a84ff]/15 text-[#0066FF] ring-1 ring-[#0a84ff]/15 dark:text-[#64a8ff]">
-                <BookOpen className="h-4 w-4" strokeWidth={1.8} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[12.5px] font-medium text-slate-700 dark:text-white/80">
-                  {books.length > 0 ? "Elige tu próximo libro" : "Tu biblioteca te espera"}
-                </p>
-                <p className="mt-0.5 text-[10.5px] text-slate-400 dark:text-white/30">
-                  {books.length > 0
-                    ? "Abre uno y guardaremos tu progreso."
-                    : "Sube un PDF, EPUB o DOCX para empezar."}
-                </p>
-              </div>
-              <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/25 dark:group-hover:text-white/65" />
-            </Link>
-          )}
-
-          <SyncStatus onSynced={load} />
-        </motion.div>
-      ),
-    },
-  ];
-
   return (
     <motion.div
-      variants={DASHBOARD_STAGGER}
-      className="relative mx-auto px-4 pb-12 pt-4 sm:px-6 lg:px-8 lg:pt-6"
+      variants={staggerVariants}
+      data-dashboard-layout="fixed"
+      data-dashboard-density={density}
+      className="relative w-full px-4 pb-12 pt-2 sm:px-6 lg:px-8"
     >
-      {/* Barra de nivel y experiencia, visible al entrar al inicio. */}
-      <div className="mb-4">
-        <GamificationCard />
-      </div>
+      <div
+        data-dashboard-columns
+        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)] xl:gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(380px,2fr)]"
+      >
+        {/* Columna izquierda (~60%): saludo, fecha, XP compacto, acciones pendientes, tareas y lectura */}
+        <div className="min-w-0 space-y-5">
+          <div className="space-y-3">
+            <DashboardHero
+              dateLabel={dateLabel}
+              greeting={greeting}
+              name={name}
+              taskCount={tasks.length}
+              planProgress={planProgress}
+              urgentCount={urgentCount}
+              density={density}
+              variants={itemVariants}
+            />
+            <GamificationCard
+              compact
+              density={density}
+              animate={allowPanelMotion}
+              motionDuration={progressDuration}
+              variants={itemVariants}
+            />
+          </div>
 
-      {/* ---- Registro obligatorio de exámenes pasados sin nota ---- */}
-      {gradeNotice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-4 flex items-start gap-2 rounded-2xl border border-[#34C759]/25 bg-[#34C759]/10 px-4 py-3 text-[11.5px] leading-5 text-[#1a7f3a] dark:border-[#34C759]/20 dark:text-[#7ee69a]"
-        >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{gradeNotice}</span>
-          <button
-            type="button"
-            onClick={() => setGradeNotice(null)}
-            aria-label="Cerrar aviso"
-            className="rounded-lg p-0.5 opacity-60 transition-opacity hover:opacity-100"
-          >
-            ×
-          </button>
-        </div>
-      )}
+          {gradeNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-[12px] leading-5 text-emerald-700 dark:border-emerald-400/20 dark:text-emerald-300"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1">{gradeNotice}</span>
+              <button
+                type="button"
+                onClick={() => setGradeNotice(null)}
+                aria-label="Cerrar aviso"
+                className="rounded-lg p-0.5 opacity-60 transition-opacity hover:opacity-100"
+              >
+                ×
+              </button>
+            </div>
+          )}
 
-      <AnimatePresence>
-        {pendingExams.length > 0 && (
-          <motion.section
-            key="pending-exams"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.28, ease: "easeOut" }}
-            aria-labelledby="pending-exams-title"
-            className="app-glass mt-4 overflow-hidden rounded-3xl border border-[#FF9500]/30 p-4 shadow-[0_24px_60px_-42px_rgba(255,149,0,0.65)] sm:p-5"
+          <AnimatePresence>
+            {pendingExams.length > 0 && (
+              <motion.section
+                key="pending-exams"
+                initial={allowPanelMotion ? { opacity: 0, y: 10 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={allowPanelMotion ? { opacity: 0, y: -6 } : { opacity: 0 }}
+                transition={{ duration: allowPanelMotion ? panelDuration : 0, ease: "easeOut" }}
+                aria-labelledby="pending-exams-title"
+                className="app-glass overflow-hidden rounded-2xl p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2
+                      id="pending-exams-title"
+                      className="text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white"
+                    >
+                      Acciones pendientes
+                    </h2>
+                    {isDetailed ? (
+                      <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
+                        Exámenes pasados sin calificación. Introduce la nota sobre 10 para actualizar la media.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                      {pendingExams.length} pendiente{pendingExams.length === 1 ? "" : "s"}
+                    </span>
+                    <Link
+                      href="/academics"
+                      className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-slate-500 transition-colors hover:bg-black/[0.04] hover:text-slate-900 dark:text-white/50 dark:hover:bg-white/[0.06] dark:hover:text-white"
+                    >
+                      Académico
+                      <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="mt-3.5 grid gap-3 xl:grid-cols-2">
+                  <AnimatePresence>
+                    {pendingExams.map((exam, index) => {
+                      const course = exam.course_id ? courseById.get(exam.course_id) : undefined;
+                      const average = exam.course_id
+                        ? (summaryByCourse.get(exam.course_id)?.average_percent ?? null)
+                        : null;
+                      const saving = savingGradeId === exam.id;
+                      const error = gradeErrors[exam.id];
+                      const draftValue = parseGradeInput(gradeDrafts[exam.id] ?? "");
+                      const converted =
+                        draftValue !== null && draftValue >= 0 && draftValue <= 10
+                          ? Math.round((draftValue / 10) * exam.max_score * 100) / 100
+                          : null;
+                      const color = course?.color?.trim() || "#f59e0b";
+
+                      return (
+                        <motion.div
+                          key={exam.id}
+                          initial={allowPanelMotion ? { opacity: 0, y: 10 } : false}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={allowPanelMotion ? { opacity: 0, y: -6 } : { opacity: 0 }}
+                          transition={{
+                            duration: allowPanelMotion ? panelDuration : 0,
+                            delay: allowPanelMotion
+                              ? Math.min(index * animationDuration(0.04, animationSpeed), animationDuration(0.2, animationSpeed))
+                              : 0,
+                            ease: "easeOut",
+                          }}
+                          className="min-w-0"
+                        >
+                          <form
+                            onSubmit={(event) => void savePendingGrade(event, exam)}
+                            className="rounded-xl border border-black/[0.07] bg-black/[0.02] p-3.5 dark:border-white/[0.08] dark:bg-white/[0.03]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: color }}
+                                  />
+                                  <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white/90">
+                                    {exam.title}
+                                  </p>
+                                </div>
+                                <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-white/45">
+                                  {course?.name ?? "Sin asignatura"} · {formatExamDate(exam)}
+                                  {isDetailed && exam.weight !== null ? ` · peso ${exam.weight}%` : ""}
+                                </p>
+                                {isDetailed ? (
+                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-white/45">
+                                    Media actual:{" "}
+                                    <span className="font-semibold tabular-nums text-slate-700 dark:text-white/75">
+                                      {gradeOverTen(average)}
+                                    </span>
+                                    <span className="text-slate-400 dark:text-white/30">/10</span>
+                                    {saving && (
+                                      <span className="ml-1.5 inline-flex items-center gap-1 text-amber-600 dark:text-amber-300">
+                                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                        recalculando
+                                      </span>
+                                    )}
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingExam(exam)}
+                                  aria-label={`Editar ${exam.title}`}
+                                  title="Editar examen"
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/40 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600 dark:bg-white/[0.08] dark:text-white/60">
+                                  /{exam.max_score}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 flex flex-wrap items-end gap-2">
+                              <label className="min-w-[110px] flex-1">
+                                <span className="text-[10.5px] font-medium text-slate-500 dark:text-white/45">
+                                  Nota sobre 10
+                                </span>
+                                <div className="relative mt-1">
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    max={10}
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    value={gradeDrafts[exam.id] ?? ""}
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      setGradeDrafts((current) => ({ ...current, [exam.id]: value }));
+                                      setGradeErrors((current) => {
+                                        if (!current[exam.id]) return current;
+                                        const next = { ...current };
+                                        delete next[exam.id];
+                                        return next;
+                                      });
+                                    }}
+                                    placeholder="8.5"
+                                    className="h-9 rounded-lg pr-10 tabular"
+                                    aria-label={`Nota de ${exam.title}`}
+                                  />
+                                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-slate-400 dark:text-white/35">
+                                    /10
+                                  </span>
+                                </div>
+                              </label>
+                              <button
+                                type="submit"
+                                disabled={saving || savingGradeId !== null}
+                                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-[12px] font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
+                              >
+                                {saving ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+                                )}
+                                {saving ? "Guardando..." : "Guardar"}
+                              </button>
+                            </div>
+
+                            {isDetailed ? (
+                              <p className="mt-1.5 text-[10px] leading-4 text-slate-500 dark:text-white/35">
+                                {converted !== null
+                                  ? `Se guardará ${converted} / ${exam.max_score} y la media se recalculará.`
+                                  : `Se convierte a la escala de ${exam.max_score} y la media se recalcula al guardar.`}
+                              </p>
+                            ) : null}
+
+                            {error && (
+                              <p
+                                role="alert"
+                                className="mt-2 rounded-lg border border-rose-300/50 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-700 dark:border-rose-400/20 dark:text-rose-200"
+                              >
+                                {error}
+                              </p>
+                            )}
+                          </form>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+
+          <motion.div
+            variants={itemVariants}
+            data-panel-id="tasks"
+            className="min-w-0 space-y-4"
           >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FF9500]/12 text-[#b26a00] ring-1 ring-[#FF9500]/20 dark:bg-[#FF9500]/15 dark:text-[#ffc46b]">
-                <CalendarClock className="h-5 w-5" strokeWidth={1.8} />
-              </span>
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#b26a00] dark:text-[#ffc46b]">
-                  Registro obligatorio
-                </p>
-                <h2
-                  id="pending-exams-title"
-                  className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/90"
+            <TaskList
+              tasks={tasks}
+              historyTasks={overdueTasks}
+              deliveryTasks={deliveryTasks}
+              loading={tasksLoading}
+              error={tasksError}
+              strikeHistory={autoStrikeOverdue}
+              courses={courses}
+              density={density}
+              onComplete={completeTask}
+              onDelete={deleteTask}
+              onDeclareDelivery={async (id, body) => {
+                await declareDelivery(id, body);
+                void load();
+              }}
+              onUndoDelivery={async (id) => {
+                await undoDelivery(id);
+                void load();
+              }}
+              onTaskUpdated={() => void load()}
+            />
+
+            {/* Continuar leyendo + Sincronización */}
+            <div className="space-y-3">
+              {continueBook ? (
+                <Link
+                  href={`/library/${continueBook.id}`}
+                  className="app-glass group flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
                 >
-                  Exámenes pendientes de calificación
-                </h2>
-                <p className="mt-1 max-w-2xl text-[11.5px] leading-5 text-slate-500 dark:text-white/40">
-                  La fecha ya pasó y todavía no tienen nota. Introduce la nota sobre 10 para
-                  actualizar la media de la asignatura al instante.
-                </p>
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                    style={{ backgroundColor: continueBook.cover_color || "#0066FF" }}
+                  >
+                    <BookOpen className="h-4 w-4" strokeWidth={1.8} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white/90">
+                      Continuar leyendo: {continueBook.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-white/45">
+                      {continueBook.current_section_title ||
+                        `Sección ${continueBook.current_section_index + 1}`}{" "}
+                      · {Math.round(continueBook.progress_percent)}%
+                    </p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.09]">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{
+                          width: `${Math.max(2, Math.min(100, continueBook.progress_percent))}%`,
+                          transition: allowPanelMotion ? `width ${progressDuration}s ease-out` : "none",
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/35 dark:group-hover:text-white/80" />
+                </Link>
+              ) : (
+                <Link
+                  href="/library"
+                  className="app-glass group flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <BookOpen className="h-4 w-4" strokeWidth={1.8} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-slate-900 dark:text-white/90">
+                      {books.length > 0 ? "Continuar leyendo" : "Biblioteca"}
+                    </p>
+                    {isDetailed ? (
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-white/45">
+                        {books.length > 0
+                          ? "Abre un libro y guardaremos tu progreso."
+                          : "Sube un PDF, EPUB o DOCX para empezar."}
+                      </p>
+                    ) : null}
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/35 dark:group-hover:text-white/80" />
+                </Link>
+              )}
+
+              <div className="app-glass rounded-2xl px-4 py-2.5">
+                <SyncStatus onSynced={load} />
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="rounded-full border border-[#FF9500]/25 bg-[#FF9500]/10 px-2.5 py-1 text-[10px] font-semibold text-[#b26a00] dark:border-[#FF9500]/20 dark:text-[#ffc46b]">
-                {pendingExams.length} pendiente{pendingExams.length === 1 ? "" : "s"}
-              </span>
-              <Link
-                href="/academics"
-                className="flex h-8 items-center gap-1 rounded-xl px-2.5 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-900/[0.04] hover:text-slate-800 dark:text-white/40 dark:hover:bg-white/[0.06] dark:hover:text-white/80"
-              >
-                Académico
-                <ArrowUpRight className="h-3 w-3" />
-              </Link>
-            </div>
-          </div>
+          </motion.div>
+        </div>
 
-          <div className="mt-4 grid gap-2.5 xl:grid-cols-2">
-            <AnimatePresence>
-              {pendingExams.map((exam, index) => {
-              const course = exam.course_id ? courseById.get(exam.course_id) : undefined;
-              const average = exam.course_id
-                ? (summaryByCourse.get(exam.course_id)?.average_percent ?? null)
-                : null;
-              const saving = savingGradeId === exam.id;
-              const error = gradeErrors[exam.id];
-              const draftValue = parseGradeInput(gradeDrafts[exam.id] ?? "");
-              const converted =
-                draftValue !== null && draftValue >= 0 && draftValue <= 10
-                  ? Math.round((draftValue / 10) * exam.max_score * 100) / 100
-                  : null;
-              const color = course?.color?.trim() || "#FF9500";
+        {/* Columna derecha (~40%): Calendario, Temporizador destacado, Agenda y Próxima tarea */}
+        <div className="min-w-0 space-y-5">
+          <WeekCalendar
+            month={calendarMonth}
+            days={weekDays}
+            items={calendarPreview}
+            selectedDayKey={activeDayKey}
+            onSelectDay={setSelectedDayKey}
+            onShiftWeek={(delta) => setWeekOffset((value) => value + delta)}
+            density={density}
+            animate={allowPanelMotion}
+            motionDuration={panelDuration}
+            variants={itemVariants}
+          />
 
-              return (
-                <motion.div
-                  key={exam.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{
-                    duration: 0.24,
-                    delay: Math.min(index * 0.04, 0.2),
-                    ease: "easeOut",
-                  }}
-                  className="min-w-0"
-                >
-                  <form
-                    onSubmit={(event) => void savePendingGrade(event, exam)}
-                    className="rounded-2xl border border-[#FF9500]/20 bg-white/35 p-3 dark:border-white/10 dark:bg-white/[0.03]"
-                  >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: color }}
-                        />
-                        <p className="truncate text-[12.5px] font-semibold text-slate-800 dark:text-white/85">
-                          {exam.title}
-                        </p>
-                      </div>
-                      <p className="mt-1 truncate text-[10.5px] text-slate-500 dark:text-white/35">
-                        {course?.name ?? "Sin asignatura"} · {formatExamDate(exam)} ·{" "}
-                        {exam.weight !== null ? `peso ${exam.weight}%` : "sin peso"}
-                      </p>
-                      <p className="mt-1 text-[10.5px] text-slate-500 dark:text-white/40">
-                        Media actual:{" "}
-                        <span className="font-semibold tabular-nums text-slate-700 dark:text-white/70">
-                          {gradeOverTen(average)}
-                        </span>
-                        <span className="text-slate-400 dark:text-white/25">/10</span>
-                        {saving && (
-                          <span className="ml-1.5 inline-flex items-center gap-1 text-[#b26a00] dark:text-[#ffc46b]">
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                            recalculando
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditingExam(exam)}
-                        aria-label={`Editar ${exam.title}`}
-                        title="Editar examen"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-[#FF9500]/10 hover:text-[#b26a00] dark:text-white/25 dark:hover:text-[#ffc46b]"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="rounded-xl bg-[#FF9500]/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-[#b26a00] dark:bg-[#FF9500]/15 dark:text-[#ffc46b]">
-                        sobre {exam.max_score}
-                      </span>
-                    </div>
-                  </div>
+          <DashboardFocusTimer
+            density={density}
+            animate={allowPanelMotion}
+            motionDuration={progressDuration}
+            variants={itemVariants}
+          />
 
-                  <div className="mt-3 flex flex-wrap items-end gap-2">
-                    <label className="min-w-[120px] flex-1">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">
-                        Nota (0-10)
-                      </span>
-                      <div className="relative mt-1">
-                        <Input
-                          type="number"
-                          min={0}
-                          max={10}
-                          step="0.01"
-                          inputMode="decimal"
-                          value={gradeDrafts[exam.id] ?? ""}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setGradeDrafts((current) => ({ ...current, [exam.id]: value }));
-                            setGradeErrors((current) => {
-                              if (!current[exam.id]) return current;
-                              const next = { ...current };
-                              delete next[exam.id];
-                              return next;
-                            });
-                          }}
-                          placeholder="8.5"
-                          className="pr-10 tabular"
-                          aria-label={`Nota de ${exam.title}`}
-                        />
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-slate-400 dark:text-white/30">
-                          /10
-                        </span>
-                      </div>
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={saving || savingGradeId !== null}
-                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#FF9500] px-3 text-[11.5px] font-semibold text-white shadow-[0_5px_14px_-7px_rgba(255,149,0,0.9)] transition-[filter,opacity] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-55"
-                    >
-                      {saving ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
-                      )}
-                      {saving ? "Guardando..." : "Guardar Nota"}
-                    </button>
-                  </div>
+          <AgendaTimeline
+            loading={loading}
+            dateLabel={selectedDateLabel}
+            heading={selectedAgendaHeading}
+            isSelectedToday={isSelectedToday}
+            planProgress={isSelectedToday ? planProgress : 0}
+            totalBlocks={selectedDayBlocks}
+            totalMinutes={selectedDayMinutes}
+            hasAnything={selectedHasAnything}
+            hasToday={selectedHasDay}
+            todayItems={selectedDayItems}
+            upcomingGroups={upcomingGroups}
+            hasMoreUpcoming={hasMoreUpcoming}
+            onReplan={() => void load()}
+            onComplete={(taskId) => void handleComplete(taskId)}
+            density={density}
+            animate={allowPanelMotion}
+            motionDuration={progressDuration}
+          />
 
-                  <p className="mt-1.5 text-[9.5px] leading-4 text-slate-400 dark:text-white/25">
-                    {converted !== null
-                      ? `Se guardará ${converted} / ${exam.max_score} y la media se recalculará.`
-                      : `Se convierte a la escala de ${exam.max_score} y la media se recalcula al guardar.`}
-                  </p>
-
-                  {error && (
-                    <p
-                      role="alert"
-                      className="mt-2 rounded-xl border border-rose-300/50 bg-rose-500/10 px-2.5 py-1.5 text-[10.5px] text-rose-700 dark:border-rose-400/20 dark:text-rose-200"
-                    >
-                      {error}
-                    </p>
-                  )}
-                  </form>
-                </motion.div>
-              );
-            })}
-            </AnimatePresence>
-          </div>
-          </motion.section>
-        )}
-      </AnimatePresence>
-
-      <div className="mt-4 grid min-w-0 items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_250px] 2xl:grid-cols-[minmax(0,1fr)_280px]">
-        <EditablePanels section="dashboard" panels={dashboardPanels} />
-        <ContextPanel dashboard />
+          <ContextPanel
+            dashboard
+            embedded
+            hideTimer
+            density={density}
+            animate={allowPanelMotion}
+            motionDuration={panelDuration}
+          />
+        </div>
       </div>
 
       {editingExam ? (

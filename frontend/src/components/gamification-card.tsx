@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { Sparkles } from "lucide-react";
+import { motion, type Variants } from "framer-motion";
+import { ChevronDown, Sparkles } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { RewardShelf } from "@/components/reward-shelf";
@@ -14,6 +14,7 @@ import {
   getLevelInfo,
   type LevelInfo,
 } from "@/lib/gamification";
+import { cn } from "@/lib/utils";
 
 function readLevel(userId: string | undefined): LevelInfo | null {
   if (!userId || typeof window === "undefined") return null;
@@ -21,9 +22,22 @@ function readLevel(userId: string | undefined): LevelInfo | null {
 }
 
 /** Tarjeta de progreso: nivel, título y EXP, integrada en el cristal del Dashboard. */
-export function GamificationCard() {
+export function GamificationCard({
+  compact = false,
+  density = "detailed",
+  animate = true,
+  motionDuration = 0.35,
+  variants = DASHBOARD_ITEM,
+}: {
+  compact?: boolean;
+  density?: "essential" | "detailed";
+  animate?: boolean;
+  motionDuration?: number;
+  variants?: Variants;
+} = {}) {
   const { user } = useAuth();
   const [info, setInfo] = useState<LevelInfo | null>(() => readLevel(user?.id));
+  const [rewardsOpen, setRewardsOpen] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -42,10 +56,86 @@ export function GamificationCard() {
 
   if (!user) return null;
 
+  if (compact) {
+    if (!info) {
+      return (
+        <motion.section
+          variants={variants}
+          aria-busy="true"
+          className="app-glass flex items-center gap-3 rounded-xl px-3.5 py-2.5"
+        >
+          <div className="h-7 w-7 shrink-0 rounded-lg bg-black/[0.06] dark:bg-white/[0.08]" />
+          <div className="h-3 w-36 rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
+        </motion.section>
+      );
+    }
+
+    const progressPct = Math.max(4, Math.round(info.progress * 100));
+    const isDetailed = density === "detailed";
+
+    return (
+      <motion.section
+        variants={variants}
+        aria-label={`Nivel ${info.level}, ${info.title}, ${info.xp} EXP`}
+        className="space-y-1.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[12.5px]">
+            <span className="font-semibold text-slate-900 dark:text-white/90">
+              Nivel <AnimatedCounter value={info.level} /> · {info.title}
+            </span>
+            <span className="text-[11.5px] font-medium tabular-nums text-slate-500 dark:text-white/50">
+              (<AnimatedCounter value={info.xp} />
+              {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} EXP)
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setRewardsOpen((open) => !open)}
+            aria-expanded={rewardsOpen}
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-slate-500 transition-colors hover:bg-black/[0.05] hover:text-slate-900 dark:text-white/50 dark:hover:bg-white/[0.07] dark:hover:text-white"
+          >
+            {isDetailed ? "Recompensas" : "Logros"}
+            <ChevronDown
+              className={cn(
+                "h-3 w-3 transition-transform",
+                rewardsOpen && "rotate-180",
+              )}
+            />
+          </button>
+        </div>
+
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(info.progress * 100)}
+          aria-label={`Progreso al nivel ${info.level + 1}`}
+          className="h-2 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
+        >
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{
+              width: `${progressPct}%`,
+              transition: animate ? `width ${motionDuration}s ease-out` : "none",
+            }}
+          />
+        </div>
+
+        {rewardsOpen ? (
+          <div className="app-glass mt-2 rounded-2xl p-3">
+            <RewardShelf level={info.level} />
+          </div>
+        ) : null}
+      </motion.section>
+    );
+  }
+
   if (!info) {
     return (
       <motion.section
-        variants={DASHBOARD_ITEM}
+        variants={variants}
         aria-busy="true"
         className="app-glass-strong relative max-w-xl overflow-hidden rounded-[26px] border border-white/45 px-4 py-3 shadow-[0_22px_60px_-42px_rgba(15,23,42,0.55)] dark:border-white/10"
       >
@@ -63,7 +153,7 @@ export function GamificationCard() {
 
   return (
     <motion.section
-      variants={DASHBOARD_ITEM}
+      variants={variants}
       aria-label={`Nivel ${info.level}, ${info.title}, ${info.xp} EXP`}
       className="app-glass-strong relative max-w-xl overflow-hidden rounded-[26px] border border-white/45 px-4 py-3 shadow-[0_22px_60px_-42px_rgba(15,23,42,0.55)] dark:border-white/10"
     >
@@ -122,7 +212,6 @@ export function GamificationCard() {
             />
           </div>
         </div>
-
       </div>
 
       <RewardShelf level={info.level} />

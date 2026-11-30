@@ -1,5 +1,7 @@
 import type { Variants } from "framer-motion";
 
+import { animationDuration } from "@/lib/interface-preferences";
+
 export const STATS_STAGGER: Variants = {
   hidden: {},
   visible: {
@@ -22,6 +24,44 @@ export const DASHBOARD_ITEM: Variants = {
     transition: { type: "spring", stiffness: 280, damping: 28 },
   },
 };
+
+export function createDashboardStagger(enabled: boolean, speed: number): Variants {
+  if (!enabled) {
+    return {
+      hidden: {},
+      visible: { transition: { staggerChildren: 0, delayChildren: 0 } },
+    };
+  }
+  return {
+    hidden: {},
+    visible: {
+      transition: {
+        staggerChildren: animationDuration(0.04, speed),
+        delayChildren: animationDuration(0.02, speed),
+      },
+    },
+  };
+}
+
+export function createDashboardItem(enabled: boolean, speed: number): Variants {
+  if (!enabled) {
+    return {
+      hidden: { opacity: 1, y: 0 },
+      visible: { opacity: 1, y: 0, transition: { duration: 0 } },
+    };
+  }
+  return {
+    hidden: { opacity: 0, y: 10 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: {
+        duration: animationDuration(0.28, speed),
+        ease: [0.22, 1, 0.36, 1],
+      },
+    },
+  };
+}
 
 export const PRIORITY_COLOR: Record<string, string> = {
   urgent: "#ff453a",

@@ -86,6 +86,9 @@ async function main() {
   await require('./settings-e2e.cjs').verifySettings(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Ajustes: categorías, búsqueda, teclado, preferencias y movimiento');
   if (process.argv.includes('--settings-only')) return;
+  await require('./dashboard-e2e.cjs').verifyDashboard(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, ContextPanel y movimiento reducido');
+  if (process.argv.includes('--dashboard-only')) return;
   const cookieMotionOnly = process.argv.includes('--cookie-motion-only');
   if (!cookieMotionOnly) {
     execFileSync(process.execPath, [path.join(__dirname, 'sidebar-e2e.cjs')], { stdio: 'inherit', windowsHide: true, env: { ...process.env, SMOKE_API: API, SMOKE_WEB: WEB, REDESIGN_OUTPUT: path.join(output, 'sidebar') } });

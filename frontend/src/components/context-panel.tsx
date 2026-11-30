@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   ListTodo,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   RotateCcw,
@@ -61,8 +64,27 @@ function formatDue(value: string | null): string {
  * Pomodoro rápido. Solo se muestra en pantallas anchas (2xl) y hereda el
  * lenguaje Liquid Glass del resto de la interfaz.
  */
-export function ContextPanel({ dashboard = false }: { dashboard?: boolean }) {
+export function ContextPanel({
+  dashboard = false,
+  embedded = false,
+  collapsible = false,
+  defaultOpen = true,
+  hideTimer = false,
+  density = "detailed",
+  animate = true,
+  motionDuration = 0.25,
+}: {
+  dashboard?: boolean;
+  embedded?: boolean;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  hideTimer?: boolean;
+  density?: "essential" | "detailed";
+  animate?: boolean;
+  motionDuration?: number;
+}) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [open, setOpen] = useState(defaultOpen);
   const [month, setMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -118,6 +140,173 @@ export function ContextPanel({ dashboard = false }: { dashboard?: boolean }) {
   const monthLabel = month.toLocaleDateString("es-ES", { month: "long", year: "numeric" });
   const todayKey = dateKey(new Date());
   const progress = Math.round(((total - secondsLeft) / total) * 100);
+  const isDetailed = density === "detailed";
+  const showBody = !collapsible || open;
+
+  if (dashboard && embedded) {
+    return (
+      <aside
+        aria-label="Panel de contexto"
+        className="app-glass rounded-2xl p-4 sm:p-5"
+      >
+        <Link
+          href="/planner"
+          className="group block rounded-xl transition-colors"
+        >
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-white/50">
+            Próxima tarea
+          </p>
+          {nextTask ? (
+            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-slate-900 group-hover:text-primary dark:text-white/90">
+                {nextTask.title}
+              </p>
+              <span className="shrink-0 text-[11.5px] tabular-nums text-slate-500 dark:text-white/50">
+                {formatDue(nextTask.due_at)}
+              </span>
+            </div>
+          ) : (
+            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-white/50">
+              Nada pendiente. Buen momento para repasar.
+            </p>
+          )}
+        </Link>
+        {isDetailed && tasks.length > 0 ? (
+          <div className="mt-3 flex items-center justify-between border-t border-black/[0.06] pt-2.5 text-[11.5px] text-slate-500 dark:border-white/[0.08] dark:text-white/45">
+            <span>
+              {tasks.length} {tasks.length === 1 ? "tarea activa" : "tareas activas"}
+            </span>
+            <Link href="/planner" className="font-medium text-primary hover:underline">
+              Ver planificador
+            </Link>
+          </div>
+        ) : null}
+      </aside>
+    );
+  }
+
+  if (dashboard && collapsible) {
+    return (
+      <aside
+        aria-label="Panel de contexto"
+        className={cn(
+          "flex min-w-0 flex-col gap-3",
+          open ? "min-[1440px]:w-[260px] 2xl:w-[280px]" : "min-[1440px]:w-auto",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          {open ? (
+            <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-white/40">
+              Contexto
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            aria-label={open ? "Ocultar panel de contexto" : "Mostrar panel de contexto"}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white/60 px-2.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            {open ? (
+              <>
+                <PanelRightClose className="h-3.5 w-3.5" />
+                <span>Ocultar</span>
+              </>
+            ) : (
+              <>
+                <PanelRightOpen className="h-3.5 w-3.5" />
+                <span>Contexto</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {showBody ? (
+            <motion.div
+              key="dashboard-context-body"
+              initial={animate ? { opacity: 0, y: 6 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={animate ? { opacity: 0, y: -4 } : { opacity: 0 }}
+              transition={{ duration: animate ? motionDuration : 0, ease: "easeOut" }}
+              className="flex min-w-0 flex-col gap-3"
+            >
+              <Link
+                href="/planner"
+                className="app-glass group rounded-2xl p-4 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.07]"
+              >
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-white/40">
+                  <ListTodo className="h-3.5 w-3.5" /> Próxima tarea
+                </p>
+                {nextTask ? (
+                  <>
+                    <p className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-5 text-slate-900 dark:text-white/90">
+                      {nextTask.title}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-white/45">
+                      {formatDue(nextTask.due_at)}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1.5 text-[12px] leading-5 text-slate-500 dark:text-white/45">
+                    Nada pendiente. Buen momento para repasar.
+                  </p>
+                )}
+              </Link>
+
+              {isDetailed ? (
+                <section className="app-glass rounded-2xl p-4">
+                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-white/40">
+                    <CalendarDays className="h-3.5 w-3.5" /> Resumen rápido
+                  </p>
+                  <p className="mt-1.5 text-[12px] text-slate-600 dark:text-white/60">
+                    {tasks.length === 0
+                      ? "Sin tareas activas registradas."
+                      : `${tasks.length} ${tasks.length === 1 ? "tarea activa" : "tareas activas"} en tu lista.`}
+                  </p>
+                  <Link
+                    href="/planner"
+                    className="mt-2.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-primary hover:underline"
+                  >
+                    Abrir planificador
+                  </Link>
+                </section>
+              ) : null}
+
+              {!hideTimer ? (
+                <section className="app-glass rounded-2xl p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-white/40">
+                      <Timer className="h-3.5 w-3.5" /> Enfoque
+                    </p>
+                  </div>
+                  <p className="mt-1.5 text-center text-[28px] font-semibold leading-none tabular-nums text-slate-900 dark:text-white">
+                    {clock(secondsLeft)}
+                  </p>
+                  <div className="mt-3 flex gap-1.5">
+                    <Button size="sm" onClick={toggle} disabled={timerDisabled} className="h-8 flex-1 rounded-lg text-[11.5px]">
+                      {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      {running ? "Pausar" : secondsLeft > 0 && secondsLeft < total ? "Continuar" : "Empezar"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={reset}
+                      disabled={timerDisabled}
+                      aria-label="Reiniciar temporizador"
+                      className="h-8 w-8 rounded-lg p-0"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </aside>
+    );
+  }
 
   return (
     <aside
