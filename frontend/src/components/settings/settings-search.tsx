@@ -1,0 +1,144 @@
+"use client";
+
+import { memo, useState } from "react";
+import { Search, X } from "lucide-react";
+
+import { Input } from "@/components/ui/input";
+import { SETTINGS_TABS, type SettingsTabId } from "./settings-ui";
+
+export interface SettingsResult {
+  id: string;
+  tab: SettingsTabId;
+  label: string;
+  keywords?: string;
+  panel?: string;
+  fallback?: string;
+}
+
+const RESULTS: SettingsResult[] = [
+  { tab: "general", id: "setting-theme", label: "Tema", keywords: "claro oscuro sistema" },
+  { tab: "general", id: "setting-interface", label: "Estilo de interfaz", keywords: "estilo visual cristal sólido fondo" },
+  { tab: "general", id: "setting-glass", label: "Estilo de cristal", keywords: "Liquid Glass Pure Glass", fallback: "setting-interface" },
+  { tab: "general", id: "setting-wallpaper", label: "Fondo de pantalla", keywords: "imagen ambiente wallpaper", fallback: "setting-interface" },
+  { tab: "general", id: "setting-sidebar-side", label: "Lado de la barra", keywords: "navegación izquierda derecha" },
+  { tab: "general", id: "setting-sidebar-names", label: "Mostrar nombres en la barra", keywords: "etiquetas navegación" },
+  { tab: "general", id: "setting-notifications", label: "Notificaciones", keywords: "permiso probar aviso sistema chat" },
+  { tab: "general", id: "setting-overdue", label: "Atenuar actividades vencidas", keywords: "estudio historial tareas entregas" },
+  { tab: "general", id: "setting-layout", label: "Modo edición", keywords: "diseño personalizado mover paneles" },
+  { tab: "general", id: "setting-layout-reset", label: "Restablecer diseño predeterminado", keywords: "distribución paneles" },
+  { tab: "general", id: "setting-window", label: "Modo Marco Transparente", keywords: "ventana escritorio macOS barra Windows" },
+  { tab: "performance", id: "setting-performance", label: "Perfil de rendimiento", keywords: "ahorro fluidez calidad liquid glass" },
+  { tab: "performance", id: "setting-motion", label: "Nivel de animaciones", keywords: "movimiento reducidas estándar ultra" },
+  { tab: "performance", id: "setting-performance-reset", label: "Valores recomendados", keywords: "restablecer rendimiento animaciones" },
+  { tab: "integrations", id: "setting-moodle", label: "Moodle", keywords: "token URL plataforma", panel: "moodle" },
+  { tab: "integrations", id: "setting-google", label: "Google Classroom", keywords: "autorizar Google plataforma", panel: "google" },
+  { tab: "integrations", id: "setting-ai-provider", label: "Proveedor de IA", keywords: "motor IA Studio Gemini ChatGPT Claude OpenRouter Ollama local" },
+  { tab: "integrations", id: "aiKey", label: "Clave de API", keywords: "API key credenciales Gemini", fallback: "setting-ai-provider" },
+  { tab: "integrations", id: "aiModel", label: "Modelo de IA", keywords: "visión Flash Lite modelo personalizado", fallback: "setting-ai-provider" },
+  { tab: "integrations", id: "aiBaseUrl", label: "URL de la API", keywords: "endpoint base servidor personalizado", fallback: "setting-ai-provider" },
+  { tab: "integrations", id: "setting-telegram", label: "Recordatorios por Telegram", keywords: "bot chat id token hora aviso" },
+  { tab: "integrations", id: "setting-availability", label: "Disponibilidad semanal", keywords: "bloque horario planificador" },
+  { tab: "account", id: "setting-account", label: "Tu cuenta", keywords: "perfil correo sesión cerrar" },
+  { tab: "account", id: "setting-timezone", label: "Zona horaria" },
+  { tab: "account", id: "setting-sync", label: "Sincronización", keywords: "sincronizar ahora historial Moodle Classroom" },
+  { tab: "account", id: "setting-export", label: "Exportar tu información", keywords: "datos excel xlsx tareas cuadernos" },
+  { tab: "account", id: "setting-recovery", label: "Recuperación de contraseña", keywords: "pregunta seguridad respuesta" },
+  { tab: "account", id: "setting-verification", label: "Verificación institucional", keywords: "correo educativo tick azul" },
+  { tab: "account", id: "setting-install", label: "Instalador y actualizaciones", keywords: "descargar instalador versión buscar actualizaciones escritorio Windows" },
+  { tab: "account", id: "setting-timetable", label: "Restablecer horario oficial de 1.º SMR" },
+  { tab: "account", id: "setting-preferences-reset", label: "Restablecer preferencias de la app" },
+];
+
+function normalize(value: string) {
+  return value.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
+
+export const SettingsSearch = memo(function SettingsSearch({
+  onSelect,
+}: {
+  onSelect: (result: SettingsResult) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const normalizedQuery = normalize(query).trim();
+  const words = normalizedQuery.split(/\s+/).filter(Boolean);
+  const results = words.length
+    ? RESULTS.filter(({ label, keywords }) => {
+        const searchable = normalize(`${label} ${keywords ?? ""}`);
+        return words.every((word) => searchable.includes(word));
+      }).sort((first, second) =>
+        Number(normalize(second.label).includes(normalizedQuery)) - Number(normalize(first.label).includes(normalizedQuery))
+      )
+    : [];
+
+  function select(result: SettingsResult) {
+    setQuery("");
+    onSelect(result);
+  }
+
+  return (
+    <div className="settings-search"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && query) {
+          event.stopPropagation();
+          setQuery("");
+          document.getElementById("settings-search")?.focus();
+        }
+      }}
+    >
+      <div className="relative">
+        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id="settings-search"
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && results[0]) {
+              event.preventDefault();
+              select(results[0]);
+            }
+          }}
+          aria-label="Buscar ajustes"
+          aria-controls={words.length ? "settings-results" : undefined}
+          placeholder="Buscar ajustes…"
+          autoComplete="off"
+          className="h-10 rounded-lg bg-background/65 pl-9 pr-9 text-sm [&::-webkit-search-cancel-button]:hidden"
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="Borrar búsqueda"
+            className="settings-search-clear"
+            onClick={() => {
+              setQuery("");
+              document.getElementById("settings-search")?.focus();
+            }}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        )}
+      </div>
+      <span className="sr-only" role="status">
+        {words.length ? `${results.length} resultados de búsqueda` : ""}
+      </span>
+      {words.length > 0 && (
+        <div id="settings-results" className="settings-results" aria-label="Resultados de búsqueda">
+          {results.length ? (
+            <ul>
+              {results.map((result) => (
+                <li key={result.id}>
+                  <button type="button" onClick={() => select(result)}>
+                    <span>{result.label}</span>
+                    <small>{SETTINGS_TABS.find(({ id }) => id === result.tab)?.label}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="p-3 text-sm text-muted-foreground">No se encontraron ajustes.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});

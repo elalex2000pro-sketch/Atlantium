@@ -1,8 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
-
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -11,6 +8,7 @@ import {
   BellRing,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   Cpu,
   Database,
@@ -42,10 +40,13 @@ import {
   SETTINGS_TABS,
   SettingRow,
   SettingsCard,
-  SettingsGroup,
+  SettingsAdvanced,
   SettingsTabs,
   type SettingsTabId,
 } from "@/components/settings/settings-ui";
+import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
+import { SettingsPreview } from "@/components/settings/settings-preview";
+import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VerifiedTick } from "@/components/verified-tick";
 import { UpdateCheckButton } from "@/components/update-check-button";
@@ -185,6 +186,8 @@ export function SettingsView() {
   const searchParams = useSearchParams();
   const { user, logout, refreshUser } = useAuth();
   const {
+    animationLevel,
+    performanceProfile,
     autoStrikeOverdue,
     setAutoStrikeOverdue,
     useCustomTitlebar,
@@ -197,6 +200,10 @@ export function SettingsView() {
   } = usePreferences();
 
   const [tab, setTab] = useState<SettingsTabId>("general");
+  const [result, setResult] = useState<SettingsResult | null>(null);
+  const [systemReducedMotion, setSystemReducedMotion] = useState(true);
+  const animateSettings = !systemReducedMotion && animationLevel !== "reduced" && performanceProfile !== "efficiency";
+  const category = SETTINGS_TABS.find((definition) => definition.id === tab)!;
   const [openPanel, setOpenPanel] = useState<string | null>(null);
 
   const [integrations, setIntegrations] = useState<Integration[]>([]);
@@ -276,6 +283,14 @@ export function SettingsView() {
     }
   }, []);
 
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setSystemReducedMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   // Sincroniza el formulario de recordatorios.
   useEffect(() => {
     if (!reminders) return;
@@ -346,12 +361,37 @@ export function SettingsView() {
   }, [searchParams, loadData]);
 
   const selectTab = useCallback((next: SettingsTabId) => {
+    setResult(null);
     setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
     window.scrollTo({ top: 0 });
   }, []);
+
+  const selectResult = useCallback((match: SettingsResult) => {
+    selectTab(match.tab);
+    if (match.panel) setOpenPanel(match.panel);
+    setResult({ ...match });
+  }, [selectTab]);
+
+  useEffect(() => {
+    if (!result || result.tab !== tab) return;
+    const target = document.getElementById(result.id) ??
+      (result.fallback ? document.getElementById(result.fallback) : null);
+    if (!target) return;
+
+    // Open the exact disclosure path without writing any preference.
+    const disclosures = [];
+    let parent = target.parentElement?.closest("details");
+    while (parent) {
+      disclosures.unshift(parent);
+      parent = parent.parentElement?.closest("details");
+    }
+    for (const disclosure of disclosures) disclosure.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [result, tab]);
 
   const togglePanel = useCallback((id: string) => {
     setOpenPanel((current) => (current === id ? null : id));
@@ -671,127 +711,105 @@ export function SettingsView() {
   }, []);
 
   return (
-    <motion.div variants={pageStagger} className="mx-auto max-w-5xl space-y-5 px-5 pb-12 pt-7 sm:px-8 lg:pt-9">
-      <motion.header variants={pageItem}>
-        <p className="label-caps">Configuración</p>
-        <h1 className="mt-2 text-[30px] font-semibold leading-tight tracking-[-0.035em] text-slate-800 dark:text-white/90">
-          Ajustes
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-[13px] leading-5 text-slate-500 dark:text-white/45">
-          Apariencia, rendimiento, integraciones y cuenta en un solo lugar.
-        </p>
-      </motion.header>
+    <div className="settings-layout" data-motion={animateSettings ? "on" : "off"}>
+      <aside className="settings-sidebar app-glass-soft">
+        <h1>Ajustes</h1>
+        <SettingsSearch onSelect={selectResult} />
+        <SettingsTabs active={tab} animate={animateSettings} onChange={selectTab} />
+      </aside>
 
-      <SettingsTabs active={tab} onChange={selectTab} />
+      <div className="settings-main">
+        <header className="settings-page-header">
+          <category.icon aria-hidden className="size-6 shrink-0 text-muted-foreground" />
+          <div>
+            <h2>{category.label}</h2>
+            <p>{category.description}</p>
+          </div>
+        </header>
 
-      {notice && (
-        <motion.div variants={pageItem}
-          role="status"
-          aria-live="polite"
-          className="flex items-start gap-3 rounded-2xl border border-slate-300/40 bg-slate-100/60 px-4 py-3 text-[12.5px] leading-5 text-slate-700 shadow-lg shadow-slate-900/5 backdrop-blur-2xl dark:border-white/[0.07] dark:bg-white/[0.05] dark:text-white/75"
-        >
-          <span className="min-w-0 flex-1">{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="Cerrar aviso"
-            className="mt-0.5 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 dark:text-white/35 dark:hover:bg-white/[0.07] dark:hover:text-white/80"
+        {notice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-3 rounded-2xl border border-slate-300/40 bg-slate-100/60 px-4 py-3 text-[12.5px] leading-5 text-slate-700 shadow-lg shadow-slate-900/5 backdrop-blur-2xl dark:border-white/[0.07] dark:bg-white/[0.05] dark:text-white/75"
           >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </motion.div>
-      )}
+            <span className="min-w-0 flex-1">{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Cerrar aviso"
+              className="mt-0.5 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 dark:text-white/35 dark:hover:bg-white/[0.07] dark:hover:text-white/80"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
-      <motion.div variants={pageItem}
-        key={tab}
-        id={`settings-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`settings-tab-${tab}`}
-        tabIndex={0}
-        className="animate-fade-up space-y-5 focus:outline-none"
-      >
+        <div
+          key={tab}
+          id={`settings-panel-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${tab}`}
+          tabIndex={0}
+          className="settings-panel"
+        >
         {tab === "general" && (
-          <div className="space-y-5">
+          <div className="settings-stack">
             <SettingsCard
               icon={Palette}
               title="Apariencia"
-              description="Tema y estilo de la interfaz."
+              className="settings-group-flush"
             >
-              <div className="space-y-4">
-                <ThemeToggle className="max-w-md" />
-                <p className="text-[11px] leading-4 text-slate-500 dark:text-white/35">
-                  Con «Sistema» se sigue automáticamente la preferencia de tu dispositivo.
-                </p>
-                <div className="border-t border-slate-300/40 pt-4 dark:border-white/[0.06]">
-                  <InterfaceStylePicker label="Estilo de interfaz" value={interfaceStyle} onChange={setInterfaceStyle} />
+              <div className="settings-appearance">
+                <div className="min-w-0">
+                  <SettingRow id="setting-theme" title="Tema" description="Elige el tema de la app o sigue el de tu dispositivo.">
+                    <ThemeToggle className="settings-segments" />
+                  </SettingRow>
+                  <SettingRow id="setting-interface" title="Estilo de interfaz" description="Elige el acabado de los fondos y paneles.">
+                    <InterfaceStylePicker compact label="Estilo de interfaz" value={interfaceStyle} onChange={setInterfaceStyle} />
+                  </SettingRow>
                 </div>
-                {interfaceStyle === "wallpaper" ? (
-                  <label className="block space-y-2 text-sm font-medium">
-                    <span>Fondo de pantalla</span>
-                    <select
-                      className="block w-full max-w-md rounded-xl border border-input bg-card p-2 text-foreground"
-                      value={wallpaperPreset}
-                      onChange={(event) => {
-                        const preset = WALLPAPER_PRESETS.find(({ value }) => value === event.target.value);
-                        if (preset) setWallpaperPreset(preset.value);
-                      }}
-                    >
-                      {WALLPAPER_PRESETS.map(({ value, label }) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                  </label>
-                ) : interfaceStyle === "glass" ? (
-                  <div className="space-y-4 border-t border-slate-300/40 pt-4 dark:border-white/[0.06]">
-                    <GlassStylePicker />
-                    <WallpaperPicker />
-                  </div>
-                ) : null}
+                <SettingsPreview />
               </div>
+              {interfaceStyle === "wallpaper" ? (
+                <label className="settings-body border-t border-border block space-y-2 text-sm font-medium">
+                  <span>Fondo de pantalla</span>
+                  <select
+                    id="setting-wallpaper" className="settings-select block"
+                    value={wallpaperPreset}
+                    onChange={(event) => {
+                      const preset = WALLPAPER_PRESETS.find(({ value }) => value === event.target.value);
+                      if (preset) setWallpaperPreset(preset.value);
+                    }}
+                  >
+                    {WALLPAPER_PRESETS.map(({ value, label }) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : interfaceStyle === "glass" ? (
+                <details className="settings-disclosure settings-appearance-options">
+                  <summary className="setting-row">
+                    <span className="settings-row-label settings-row-title">Cristal y fondo</span>
+                    <ChevronDown aria-hidden className="settings-chevron" />
+                  </summary>
+                  <div className="settings-disclosure-content">
+                    <div className="settings-body space-y-4">
+                      <div id="setting-glass" tabIndex={-1}><GlassStylePicker /></div>
+                      <div id="setting-wallpaper" tabIndex={-1}><WallpaperPicker /></div>
+                    </div>
+                  </div>
+                </details>
+              ) : null}
             </SettingsCard>
 
-            <SettingsCard
-              icon={LayoutDashboard}
-              title="Diseño personalizado"
-              description="Mueve y redimensiona los paneles del inicio y elige dónde vive la barra."
-            >
-              <div className="space-y-4">
-                <SettingRow
-                  title="Modo edición"
-                  titleId="layout-edit-label"
-                  description="Muestra guías punteadas y asas para arrastrar y redimensionar los paneles de cualquier sección: inicio, Documentos, Planificador, Biblioteca y Académico. Cada sección guarda su propio diseño en este dispositivo."
-                >
-                  <Switch
-                    checked={layoutEditing}
-                    onCheckedChange={setLayoutEditing}
-                    aria-labelledby="layout-edit-label"
-                  />
-                </SettingRow>
-
-                {layoutEditing ? (
-                  <Link
-                    href="/"
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.07] px-3 py-2 text-[11.5px] font-medium text-[#0b63c7] transition-colors hover:bg-[#0a84ff]/[0.12] dark:text-[#9dcaff]"
-                  >
-                    Abrir el inicio para colocar tus paneles
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                ) : null}
-
-                <div className="border-t border-slate-300/40 pt-4 dark:border-white/[0.06]">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium text-slate-700 dark:text-white/80">
-                        Lado de la barra
-                      </p>
-                      <p className="mt-0.5 text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                        La navegación puede vivir a la izquierda o a la derecha.
-                      </p>
-                    </div>
+            <SettingsCard icon={LayoutDashboard} title="Navegación" className="settings-group-flush">
+              <SettingRow
+                id="setting-sidebar-side" title="Lado de la barra" description="Coloca la navegación a la izquierda o a la derecha.">
                     <div
                       role="group"
                       aria-label="Lado de la barra"
-                      className="flex shrink-0 gap-1 rounded-xl border border-slate-300/40 bg-slate-100/70 p-1 dark:border-white/10 dark:bg-white/[0.05]"
+                      className="settings-segments"
                     >
                       {(["left", "right"] as const).map((side) => (
                         <button
@@ -799,51 +817,27 @@ export function SettingsView() {
                           type="button"
                           onClick={() => updateSidebar({ side })}
                           aria-pressed={sidebarLayout.side === side}
-                          className={cn(
-                            "h-7 rounded-lg px-3 text-[11px] font-medium transition-colors",
-                            sidebarLayout.side === side
-                              ? "bg-white text-slate-900 shadow-sm dark:bg-white/[0.14] dark:text-white"
-                              : "text-slate-500 hover:text-slate-800 dark:text-white/40 dark:hover:text-white/75",
-                          )}
                         >
                           {side === "left" ? "Izquierda" : "Derecha"}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-300/40 pt-4 dark:border-white/[0.06]">
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-medium text-slate-700 dark:text-white/80">
-                        Mostrar nombres en la barra
-                      </p>
-                      <p className="mt-0.5 text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                        Muestra las etiquetas junto a los iconos de navegación.
-                      </p>
-                    </div>
+              </SettingRow>
+              <SettingRow
+                id="setting-sidebar-names" title="Mostrar nombres en la barra" description="Muestra las etiquetas junto a los iconos de navegación.">
                     <Switch
                       checked={!sidebarLayout.collapsed}
                       onCheckedChange={(value) => updateSidebar({ collapsed: !value })}
                       aria-label="Mostrar nombres en la barra"
                     />
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-300/40 pt-4 dark:border-white/[0.06]">
-                    <Button variant="outline" size="sm" onClick={handleResetLayout}>
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Restablecer diseño predeterminado
-                    </Button>
-                    <span className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                      Devuelve los paneles y la barra al diseño de fábrica.
-                    </span>
-                  </div>
-                </div>
-              </div>
+              </SettingRow>
             </SettingsCard>
 
             <SettingsCard
               icon={BellRing}
+              id="setting-notifications"
               title="Notificaciones"
+              collapsible
               description="Avisos del sistema para los mensajes nuevos del chat, exámenes y entregas."
             >
               <div className="space-y-3">
@@ -865,55 +859,57 @@ export function SettingsView() {
             </SettingsCard>
 
             <SettingsCard
-              icon={ShieldCheck}
-              title="Verificación"
-              description="Consigue el tick azul en el chat acreditando tu correo institucional."
+              icon={CheckCircle2}
+              title="Preferencias de estudio"
+              className="settings-group-flush"
+              description="Cómo se muestran tus tareas y entregas."
             >
-              {user?.is_verified ? (
-                <div className="flex items-center gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.06] px-3 py-2.5">
-                  <VerifiedTick className="h-4 w-4" />
-                  <span className="min-w-0 flex-1 text-[11.5px] font-medium text-[#0b63c7] dark:text-[#9dcaff]">
-                    Cuenta verificada
-                    {user.institutional_email ? ` con ${user.institutional_email}` : ""}. El
-                    tick aparece junto a tu nombre en el chat.
-                  </span>
-                </div>
-              ) : (
-                <form onSubmit={handleRequestVerification} className="space-y-2.5">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="verification-email">Correo institucional</Label>
-                    <Input
-                      id="verification-email"
-                      type="email"
-                      value={verificationEmail}
-                      onChange={(event) => setVerificationEmail(event.target.value)}
-                      placeholder="tu.nombre@universidad.edu"
-                      required
-                    />
-                  </div>
-                  <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                    Aceptamos dominios educativos (.edu, .edu.mx, .ac.uk…). No cambia tu correo
-                    de acceso; solo acredita la cuenta para mostrar el tick.
-                  </p>
-                  <Button type="submit" size="sm" disabled={verificationBusy}>
-                    {verificationBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                    )}
-                    Verificar mi cuenta
-                  </Button>
-                </form>
-              )}
+              <SettingRow
+                id="setting-overdue"
+                title="Atenuar actividades vencidas en el historial"
+                titleId="auto-strike-label"
+                description="Las entregas vencidas se mueven a «Historial / Vencidas». Este ajuste solo cambia su aspecto dentro de ese historial."
+              >
+                <Switch
+                  checked={autoStrikeOverdue}
+                  onCheckedChange={setAutoStrikeOverdue}
+                  aria-labelledby="auto-strike-label"
+                />
+              </SettingRow>
             </SettingsCard>
 
-            <SettingsCard
-              icon={AppWindow}
-              title="Ventana y escritorio"
-              description="Marco transparente, instalador y actualizaciones."
-            >
-              <div className="space-y-4">
+            <SettingsAdvanced>
                 <SettingRow
+                  id="setting-layout"
+                  title="Modo edición"
+                  titleId="layout-edit-label"
+                  description="Muestra guías punteadas y asas para arrastrar y redimensionar los paneles de cualquier sección: inicio, Documentos, Planificador, Biblioteca y Académico. Cada sección guarda su propio diseño en este dispositivo."
+                >
+                  <Switch
+                    checked={layoutEditing}
+                    onCheckedChange={setLayoutEditing}
+                    aria-labelledby="layout-edit-label"
+                  />
+                </SettingRow>
+
+                {layoutEditing ? (
+                  <Link
+                    href="/"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.07] px-3 py-2 text-[11.5px] font-medium text-[#0b63c7] transition-colors hover:bg-[#0a84ff]/[0.12] dark:text-[#9dcaff]"
+                  >
+                    Abrir el inicio para colocar tus paneles
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
+                ) : null}
+              <SettingRow id="setting-layout-reset" title="Restablecer diseño predeterminado"
+                description="Devuelve los paneles y la barra a su distribución inicial.">
+                    <Button variant="outline" size="sm" onClick={handleResetLayout}>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Restablecer diseño predeterminado
+                    </Button>
+              </SettingRow>
+                <SettingRow
+                  id="setting-window"
                   title="Modo Marco Transparente (Estilo macOS / Sin barra de Windows)"
                   titleId="custom-titlebar-label"
                   description={
@@ -930,50 +926,19 @@ export function SettingsView() {
                     aria-labelledby="custom-titlebar-label"
                   />
                 </SettingRow>
-
-                <div className="flex flex-col gap-3 border-t border-slate-300/40 pt-4 dark:border-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <InstallAppButton label="Descargar instalador" />
-                    <span className="max-w-sm text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                      Windows 10 u 11, 64 bits. La app conserva tu sesión y una copia local de tus
-                      datos.
-                    </span>
-                  </div>
-                  <UpdateCheckButton />
-                </div>
-              </div>
-            </SettingsCard>
-
-            <SettingsCard
-              icon={CheckCircle2}
-              title="Preferencias de estudio"
-              description="Cómo se muestran tus tareas y entregas."
-            >
-              <SettingRow
-                title="Atenuar actividades vencidas en el historial"
-                titleId="auto-strike-label"
-                description="Las entregas vencidas se mueven a «Historial / Vencidas». Este ajuste solo cambia su aspecto dentro de ese historial."
-              >
-                <Switch
-                  checked={autoStrikeOverdue}
-                  onCheckedChange={setAutoStrikeOverdue}
-                  aria-labelledby="auto-strike-label"
-                />
-              </SettingRow>
-            </SettingsCard>
+            </SettingsAdvanced>
           </div>
         )}
 
         {tab === "performance" && <PerformanceSettings />}
 
         {tab === "integrations" && (
-          <div className="space-y-5">
-            <SettingsGroup
+          <div className="settings-stack">
+            <SettingsCard
               icon={GraduationCap}
               title="Plataformas académicas"
-              description="Sincroniza cursos, tareas y calificaciones."
+              className="settings-group-flush"
             >
-              <div className="grid items-start gap-3 md:grid-cols-2">
                 <CompactIntegrationCard
                   id="moodle"
                   name="Moodle"
@@ -1122,12 +1087,13 @@ export function SettingsView() {
                     </div>
                   )}
                 </CompactIntegrationCard>
-              </div>
-            </SettingsGroup>
+            </SettingsCard>
 
             <SettingsCard
               icon={Cpu}
               title="Motor de IA Studio"
+              id="setting-ai"
+              collapsible
               description="Elige con qué IA responde el chat, la visión y las herramientas."
               action={
                 <Badge variant={aiProfile?.configured ? "success" : "outline"}>
@@ -1142,7 +1108,7 @@ export function SettingsView() {
 
               <form onSubmit={saveAiProfile} className="mt-3 space-y-3">
                 <div className="space-y-1.5">
-                  <Label className="text-[10.5px]">Proveedor</Label>
+                  <p id="setting-ai-provider" tabIndex={-1} className="settings-row-title">Proveedor</p>
                   <div className="grid grid-cols-2 gap-1.5 md:grid-cols-3">
                     {(["local", "gemini", "openai", "claude", "openrouter", "custom"] as const).map(
                       (value) => (
@@ -1311,6 +1277,8 @@ export function SettingsView() {
             <SettingsCard
               icon={BellRing}
               title="Recordatorios por Telegram"
+              id="setting-telegram"
+              collapsible
               description="Un aviso diario con las tareas que vencen y los exámenes."
               action={
                 <Badge variant={reminders?.enabled ? "success" : "outline"}>
@@ -1428,105 +1396,113 @@ export function SettingsView() {
               </form>
             </SettingsCard>
 
-            <SettingsCard
-              icon={CalendarRange}
-              title="Disponibilidad semanal"
-              description="Bloques de tiempo que el planificador puede usar."
-            >
-              <form onSubmit={addBlock} className="grid gap-2.5 md:grid-cols-5 sm:items-end">
-                <div className="space-y-1.5">
-                  <Label className="text-[10.5px]">Día</Label>
-                  <select
-                    className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
-                    value={day}
-                    onChange={(event) => setDay(Number(event.target.value))}
-                  >
-                    {DAYS.map((dayName, index) => (
-                      <option key={dayName} value={index} className="bg-background">
-                        {dayName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[10.5px]">Desde</Label>
-                  <Input
-                    type="time"
-                    value={start}
-                    onChange={(event) => setStart(event.target.value)}
-                    className="h-8 text-[12px]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[10.5px]">Hasta</Label>
-                  <Input
-                    type="time"
-                    value={end}
-                    onChange={(event) => setEnd(event.target.value)}
-                    className="h-8 text-[12px]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[10.5px]">Etiqueta</Label>
-                  <Input
-                    value={label}
-                    onChange={(event) => setLabel(event.target.value)}
-                    className="h-8 text-[12px]"
-                  />
-                </div>
-                <Button type="submit" size="sm" disabled={busy} className="h-8 text-[11.5px]">
-                  <Plus className="h-3.5 w-3.5" />
-                  Añadir
-                </Button>
-              </form>
-
-              <div className="mt-3 space-y-1.5">
-                {blocks.map((block) => (
-                  <div
-                    key={block.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-1.5 text-[11.5px] dark:border-white/[0.06] dark:bg-white/[0.025]"
-                  >
-                    <span className="min-w-0">
-                      <span className="font-medium text-slate-700 dark:text-white/70">
-                        {DAYS[block.day_of_week]}
-                      </span>{" "}
-                      <span className="text-slate-500 dark:text-white/35">
-                        {block.start_time.slice(0, 5)}–{block.end_time.slice(0, 5)}
-                      </span>
-                      {block.label && (
-                        <span className="text-slate-500 dark:text-white/35"> · {block.label}</span>
-                      )}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 shrink-0 rounded-md"
-                      onClick={() => void removeBlock(block.id)}
-                      aria-label={`Quitar ${DAYS[block.day_of_week]} ${block.start_time}`}
+            <SettingsAdvanced>
+              <SettingsCard
+                icon={CalendarRange}
+                title="Disponibilidad semanal"
+                id="setting-availability"
+                description="Bloques de tiempo que el planificador puede usar."
+              >
+                <form onSubmit={addBlock} className="grid gap-2.5 sm:grid-cols-2 sm:items-end xl:grid-cols-5">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="availability-day" className="text-[10.5px]">Día</Label>
+                    <select
+                      className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
+                      id="availability-day"
+                      value={day}
+                      onChange={(event) => setDay(Number(event.target.value))}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                      {DAYS.map((dayName, index) => (
+                        <option key={dayName} value={index} className="bg-background">
+                          {dayName}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                ))}
-                {blocks.length === 0 && (
-                  <p className="text-[11px] text-slate-500 dark:text-white/35">
-                    Sin disponibilidad definida. Ej: tardes de 16:30 a 20:30.
-                  </p>
-                )}
-              </div>
-            </SettingsCard>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="availability-start" className="text-[10.5px]">Desde</Label>
+                    <Input
+                      type="time"
+                      id="availability-start"
+                      value={start}
+                      onChange={(event) => setStart(event.target.value)}
+                      className="h-8 text-[12px]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="availability-end" className="text-[10.5px]">Hasta</Label>
+                    <Input
+                      type="time"
+                      id="availability-end"
+                      value={end}
+                      onChange={(event) => setEnd(event.target.value)}
+                      className="h-8 text-[12px]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="availability-label" className="text-[10.5px]">Etiqueta</Label>
+                    <Input
+                      id="availability-label"
+                      value={label}
+                      onChange={(event) => setLabel(event.target.value)}
+                      className="h-8 text-[12px]"
+                    />
+                  </div>
+                  <Button type="submit" size="sm" disabled={busy} className="h-8 text-[11.5px]">
+                    <Plus className="h-3.5 w-3.5" />
+                    Añadir
+                  </Button>
+                </form>
+
+                <div className="mt-3 space-y-1.5">
+                  {blocks.map((block) => (
+                    <div
+                      key={block.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-1.5 text-[11.5px] dark:border-white/[0.06] dark:bg-white/[0.025]"
+                    >
+                      <span className="min-w-0">
+                        <span className="font-medium text-slate-700 dark:text-white/70">
+                          {DAYS[block.day_of_week]}
+                        </span>{" "}
+                        <span className="text-slate-500 dark:text-white/35">
+                          {block.start_time.slice(0, 5)}–{block.end_time.slice(0, 5)}
+                        </span>
+                        {block.label && (
+                          <span className="text-slate-500 dark:text-white/35"> · {block.label}</span>
+                        )}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 shrink-0 rounded-md"
+                        onClick={() => void removeBlock(block.id)}
+                        aria-label={`Quitar ${DAYS[block.day_of_week]} ${block.start_time}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                  {blocks.length === 0 && (
+                    <p className="text-[11px] text-slate-500 dark:text-white/35">
+                      Sin disponibilidad definida. Ej: tardes de 16:30 a 20:30.
+                    </p>
+                  )}
+                </div>
+              </SettingsCard>
+            </SettingsAdvanced>
           </div>
         )}
 
         {tab === "account" && (
-          <div className="space-y-5">
+          <div className="settings-stack">
             <SettingsCard
               icon={UserRound}
               title="Tu cuenta"
+              id="setting-account"
               description="Sesión, perfil y zona horaria."
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0066FF] to-[#6aa6ff] text-[15px] font-semibold text-white shadow-lg shadow-[#0066FF]/25">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[15px] font-semibold text-primary">
                   {initials}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1549,99 +1525,20 @@ export function SettingsView() {
                 </Button>
               </div>
 
-              <div className="mt-4 grid gap-2 md:grid-cols-2">
-                <div className="rounded-xl border border-slate-300/45 bg-slate-100/50 p-3 dark:border-white/[0.06] dark:bg-white/[0.025]">
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-white/25">
-                    Zona horaria
-                  </p>
-                  <p className="mt-0.5 text-[12px] font-medium text-slate-700 dark:text-white/70">
-                    {user?.timezone ?? "—"}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-300/45 bg-slate-100/50 p-3 dark:border-white/[0.06] dark:bg-white/[0.025]">
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-white/25">
-                    Cuenta creada
-                  </p>
-                  <p className="mt-0.5 text-[12px] font-medium text-slate-700 dark:text-white/70">
-                    {formatDate(user?.created_at)}
-                  </p>
-                </div>
+              <div className="mt-4 border-t border-border">
+                <SettingRow id="setting-timezone" title="Zona horaria">
+                  <span className="text-sm">{user?.timezone ?? "—"}</span>
+                </SettingRow>
+                <SettingRow title="Cuenta creada">
+                  <span className="text-sm">{formatDate(user?.created_at)}</span>
+                </SettingRow>
               </div>
-            </SettingsCard>
-
-            <SettingsCard
-              icon={KeyRound}
-              title="Recuperación de contraseña"
-              description="Pregunta de seguridad para volver a entrar si olvidas la contraseña."
-            >
-              <form onSubmit={(event) => void saveRecovery(event)} className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={user?.has_recovery ? "success" : "warning"}>
-                    {user?.has_recovery ? "Configurada" : "Sin configurar"}
-                  </Badge>
-                  <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                    Se usa en «¿Has olvidado tu contraseña?» de la pantalla de acceso.
-                  </p>
-                </div>
-
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="accountRecoveryQuestion">Pregunta</Label>
-                    <Input
-                      id="accountRecoveryQuestion"
-                      value={recoveryQuestion}
-                      onChange={(event) => setRecoveryQuestion(event.target.value)}
-                      placeholder="¿Cómo se llamaba tu primera mascota?"
-                      maxLength={200}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="accountRecoveryAnswer">Respuesta nueva</Label>
-                    <Input
-                      id="accountRecoveryAnswer"
-                      value={recoveryAnswer}
-                      onChange={(event) => setRecoveryAnswer(event.target.value)}
-                      placeholder="Escribe la respuesta para guardarla"
-                      maxLength={72}
-                      autoComplete="off"
-                    />
-                  </div>
-                </div>
-
-                <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                  La respuesta se guarda cifrada y nunca se muestra. Si cambias la pregunta,
-                  escribe también una respuesta nueva.
-                </p>
-
-                {recoveryNotice && (
-                  <p
-                    role={recoveryNotice.tone === "error" ? "alert" : "status"}
-                    className={cn(
-                      "rounded-lg border px-3 py-2 text-[11px] leading-4",
-                      recoveryNotice.tone === "success"
-                        ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : "border-rose-300/50 bg-rose-500/10 text-rose-700 dark:border-rose-400/20 dark:text-rose-200",
-                    )}
-                  >
-                    {recoveryNotice.text}
-                  </p>
-                )}
-
-                <Button type="submit" size="sm" disabled={recoveryBusy}>
-                  {recoveryBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <KeyRound className="h-3.5 w-3.5" />
-                  )}
-                  Guardar pregunta
-                </Button>
-              </form>
             </SettingsCard>
 
             <SettingsCard
               icon={Cloud}
               title="Sincronización"
+              id="setting-sync"
               description="Últimos movimientos de Moodle y Google Classroom."
               action={
                 <Button
@@ -1695,34 +1592,9 @@ export function SettingsView() {
               </p>
             </SettingsCard>
 
-            <SettingsCard
-              icon={Database}
-              title="Datos y respaldo"
-              description="Horario local, exportaciones y preferencias de este dispositivo."
-            >
-              <div className="space-y-3">
+            <SettingsCard icon={Database} title="Datos y respaldo" className="settings-group-flush">
                 <SettingRow
-                  title="Horario oficial de 1.º SMR"
-                  description="Restaura las 7 asignaturas y las 30 franjas oficiales de lunes a viernes. Se descartan los cambios guardados en este dispositivo."
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void resetTimetable()}
-                    disabled={resettingTimetable}
-                    className="h-auto whitespace-normal py-2 text-left"
-                  >
-                    {resettingTimetable ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-4 w-4" />
-                    )}
-                    Restablecer horario
-                  </Button>
-                </SettingRow>
-
-                <SettingRow
+                  id="setting-export"
                   title="Exportar tu información"
                   description="Descarga tus tareas o cuadernos en formato .xlsx."
                 >
@@ -1755,8 +1627,161 @@ export function SettingsView() {
                     </Button>
                   </div>
                 </SettingRow>
+            </SettingsCard>
 
+            <SettingsAdvanced>
+              <SettingsCard
+                icon={KeyRound}
+                title="Recuperación de contraseña"
+                id="setting-recovery"
+                description="Pregunta de seguridad para volver a entrar si olvidas la contraseña."
+              >
+                <form onSubmit={(event) => void saveRecovery(event)} className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={user?.has_recovery ? "success" : "warning"}>
+                      {user?.has_recovery ? "Configurada" : "Sin configurar"}
+                    </Badge>
+                    <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
+                      Se usa en «¿Has olvidado tu contraseña?» de la pantalla de acceso.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="accountRecoveryQuestion">Pregunta</Label>
+                      <Input
+                        id="accountRecoveryQuestion"
+                        value={recoveryQuestion}
+                        onChange={(event) => setRecoveryQuestion(event.target.value)}
+                        placeholder="¿Cómo se llamaba tu primera mascota?"
+                        maxLength={200}
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="accountRecoveryAnswer">Respuesta nueva</Label>
+                      <Input
+                        id="accountRecoveryAnswer"
+                        value={recoveryAnswer}
+                        onChange={(event) => setRecoveryAnswer(event.target.value)}
+                        placeholder="Escribe la respuesta para guardarla"
+                        maxLength={72}
+                        autoComplete="off"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
+                    La respuesta se guarda cifrada y nunca se muestra. Si cambias la pregunta,
+                    escribe también una respuesta nueva.
+                  </p>
+
+                  {recoveryNotice && (
+                    <p
+                      role={recoveryNotice.tone === "error" ? "alert" : "status"}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 text-[11px] leading-4",
+                        recoveryNotice.tone === "success"
+                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "border-rose-300/50 bg-rose-500/10 text-rose-700 dark:border-rose-400/20 dark:text-rose-200",
+                      )}
+                    >
+                      {recoveryNotice.text}
+                    </p>
+                  )}
+
+                  <Button type="submit" size="sm" disabled={recoveryBusy}>
+                    {recoveryBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    )}
+                    Guardar pregunta
+                  </Button>
+                </form>
+              </SettingsCard>
+
+              <SettingsCard
+                icon={ShieldCheck}
+                id="setting-verification"
+                title="Verificación institucional"
+                description="Consigue el tick azul en el chat acreditando tu correo institucional."
+              >
+                {user?.is_verified ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.06] px-3 py-2.5">
+                    <VerifiedTick className="h-4 w-4" />
+                    <span className="min-w-0 flex-1 text-[11.5px] font-medium text-[#0b63c7] dark:text-[#9dcaff]">
+                      Cuenta verificada
+                      {user.institutional_email ? ` con ${user.institutional_email}` : ""}. El
+                      tick aparece junto a tu nombre en el chat.
+                    </span>
+                  </div>
+                ) : (
+                  <form onSubmit={handleRequestVerification} className="space-y-2.5">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="verification-email">Correo institucional</Label>
+                      <Input
+                        id="verification-email"
+                        type="email"
+                        value={verificationEmail}
+                        onChange={(event) => setVerificationEmail(event.target.value)}
+                        placeholder="tu.nombre@universidad.edu"
+                        required
+                      />
+                    </div>
+                    <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
+                      Aceptamos dominios educativos (.edu, .edu.mx, .ac.uk…). No cambia tu correo
+                      de acceso; solo acredita la cuenta para mostrar el tick.
+                    </p>
+                    <Button type="submit" size="sm" disabled={verificationBusy}>
+                      {verificationBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      )}
+                      Verificar mi cuenta
+                    </Button>
+                  </form>
+                )}
+              </SettingsCard>
+
+              <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <InstallAppButton label="Descargar instalador" />
+                    <span className="max-w-sm text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
+                      Windows 10 u 11, 64 bits. La app conserva tu sesión y una copia local de tus
+                      datos.
+                    </span>
+                  </div>
+                  <UpdateCheckButton />
+                </div>
+              </SettingsCard>
+
+              <div className="settings-group app-glass-soft">
                 <SettingRow
+                  id="setting-timetable"
+                  title="Horario oficial de 1.º SMR"
+                  description="Restaura las 7 asignaturas y las 30 franjas oficiales de lunes a viernes. Se descartan los cambios guardados en este dispositivo."
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void resetTimetable()}
+                    disabled={resettingTimetable}
+                    className="h-auto whitespace-normal py-2 text-left"
+                  >
+                    {resettingTimetable ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-4 w-4" />
+                    )}
+                    Restablecer horario
+                  </Button>
+                </SettingRow>
+                <SettingRow
+                  id="setting-preferences-reset"
                   title="Preferencias de la app"
                   description="Animaciones, perfil de rendimiento, atenuado del historial y marco de ventana."
                 >
@@ -1772,10 +1797,11 @@ export function SettingsView() {
                   </Button>
                 </SettingRow>
               </div>
-            </SettingsCard>
+            </SettingsAdvanced>
           </div>
         )}
-      </motion.div>
+        </div>
+      </div>
 
       {SETTINGS_TABS.filter((definition) => definition.id !== tab).map((definition) => (
         <div
@@ -1786,6 +1812,6 @@ export function SettingsView() {
           hidden
         />
       ))}
-    </motion.div>
+    </div>
   );
 }

@@ -1,0 +1,210 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const categories = [
+  ['general', 'General y apariencia'],
+  ['performance', 'Rendimiento y animaciones'],
+  ['integrations', 'Integraciones y herramientas'],
+  ['account', 'Sincronización y cuenta'],
+];
+
+async function verifySettings(browser, { WEB, request, output }) {
+  const { access_token: token } = await request('/auth/register', null, 'POST', {
+    email: `settings-${Date.now()}@example.com`,
+    password: 'SettingsBrowserTest123',
+    full_name: 'Cuenta de prueba',
+  });
+  const user = await request('/auth/me', token);
+
+  for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'no-preference' });
+    try {
+      await context.addInitScript(({ token, user }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+      }, { token, user });
+
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
+      const layout = page.locator('.settings-layout');
+      const tabs = layout.getByRole('tablist');
+      const panel = page.getByRole('tabpanel');
+      const search = page.getByRole('searchbox', { name: 'Buscar ajustes' });
+      const heading = name => page.getByRole('heading', { name, exact: true });
+      const tab = name => page.getByRole('tab', { name, exact: true });
+      const motionLevel = panel.getByRole('combobox', { name: 'Nivel de animaciones' });
+      const profile = panel.getByRole('combobox', { name: 'Perfil de rendimiento' });
+      const uiStyle = name => panel.getByRole('group', { name: 'Estilo de interfaz' }).getByRole('button', { name, exact: true });
+      const theme = name => panel.getByRole('group', { name: 'Tema de la aplicación' }).getByRole('button', { name, exact: true });
+
+      async function expectFocus(id) {
+        await page.waitForFunction(id => document.activeElement?.id === id, id);
+      }
+
+      async function findSetting(terms, id) {
+        await search.fill(terms);
+        await search.press('Enter');
+        await expectFocus(id);
+      }
+
+      await heading('General y apariencia').waitFor();
+      assert.equal(await tabs.count(), 1);
+      assert.equal(await page.getByRole('tab').count(), 4);
+      await page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' }).waitFor();
+
+      await theme('Claro').click();
+      for (const [id, name] of categories) {
+        await tab(name).click();
+        await heading(name).waitFor();
+        assert.equal(await tab(name).getAttribute('aria-selected'), 'true');
+        assert.equal(await panel.locator('.settings-advanced').evaluate(element => element.open), false);
+        assert.equal(await layout.evaluate(element => element.scrollWidth <= element.clientWidth), true, `Ajustes desborda en ${viewport.width}px: ${id}`);
+        if (output) {
+          await page.evaluate(async () => { await document.fonts.ready; });
+          await page.waitForFunction(() => document.querySelector(".settings-layout").getAnimations({ subtree: true }).length === 0);
+          await page.locator(".settings-tab-selection").evaluate(element => {
+            const parent = element.parentElement.getBoundingClientRect();
+            const selection = element.getBoundingClientRect();
+            if (Math.abs(parent.y - selection.y) > 1) throw Error("Indicador de categoría fuera de su fila");
+          });
+          await page.screenshot({ path: path.join(output, `ajustes-${viewport.width}-${id}.png`), fullPage: true, animations: 'disabled' });
+        }
+      }
+
+      await tab('Sincronización y cuenta').press('Home');
+      await expectFocus('settings-tab-general');
+      await page.keyboard.press('ArrowDown');
+      await expectFocus('settings-tab-performance');
+      await page.keyboard.press('End');
+      await expectFocus('settings-tab-account');
+      assert.equal(await tab('Sincronización y cuenta').evaluate(element => getComputedStyle(element).outlineStyle), 'solid');
+
+      await search.fill('nada coincide en ajustes');
+      await page.getByText('No se encontraron ajustes.').waitFor();
+      await search.press('Escape');
+      assert.equal(await search.inputValue(), '');
+      await expectFocus('settings-search');
+
+      await findSetting('marco transparente', 'setting-window');
+      assert.equal(await page.locator('#setting-window').evaluate(element => element.closest('details').open), true);
+      await panel.getByRole('switch', { name: /Modo Marco Transparente/ }).waitFor();
+
+      await findSetting('estilo de cristal', 'setting-glass');
+      await panel.getByRole('radiogroup', { name: 'Estilo de cristal' }).waitFor();
+      const previewButton = panel.getByRole('button', { name: 'Ampliar vista previa de apariencia' });
+      await previewButton.click();
+      const preview = page.getByRole('dialog', { name: 'Vista previa de apariencia' });
+      await preview.waitFor();
+      await page.keyboard.press('Escape');
+      await preview.waitFor({ state: 'hidden' });
+      assert.equal(await previewButton.evaluate(element => element === document.activeElement), true);
+
+      await theme('Oscuro').click();
+      await uiStyle('Sólido').click();
+      await page.locator('html.dark[data-interface-style="solid"]').waitFor();
+      await findSetting('fondo de pantalla', 'setting-interface');
+      await uiStyle('Fondo').click();
+      await findSetting('fondo de pantalla', 'setting-wallpaper');
+      await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).selectOption('forest');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('html.dark[data-interface-style="wallpaper"][data-wallpaper-preset="forest"]').waitFor();
+      assert.equal(await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).inputValue(), 'forest');
+      await theme('Sistema').click();
+      assert.equal(await theme('Sistema').getAttribute('aria-pressed'), 'true');
+      await uiStyle('Cristal').click();
+
+      await findSetting('perfil de rendimiento', 'setting-performance');
+      await profile.selectOption('efficiency');
+      await motionLevel.selectOption('ultra');
+      await page.locator('html[data-performance="efficiency"][data-animations="ultra"]').waitFor();
+      assert.equal(await layout.getAttribute('data-motion'), 'off');
+      assert.equal(await layout.locator('.settings-sidebar').evaluate(element => getComputedStyle(element).backdropFilter), 'none');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('html[data-performance="efficiency"][data-animations="ultra"]').waitFor();
+      assert.equal(await profile.inputValue(), 'efficiency');
+      assert.equal(await motionLevel.inputValue(), 'ultra');
+
+      await profile.selectOption('quality');
+      await page.locator('.settings-layout[data-motion="on"]').waitFor();
+      await motionLevel.selectOption('reduced');
+      await page.locator('html[data-animations="reduced"] .settings-layout[data-motion="off"]').waitFor();
+      await findSetting('valores recomendados', 'setting-performance-reset');
+      await page.keyboard.press('Enter');
+      await page.locator('html[data-performance="quality"][data-animations="standard"]').waitFor();
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('.settings-layout[data-motion="off"]').waitFor();
+      assert.equal(await panel.evaluate(element => getComputedStyle(element).animationName), 'none');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.locator('.settings-layout[data-motion="on"]').waitFor();
+
+      await search.fill('Moodle');
+      await page.getByRole('button', { name: /^Moodle Integraciones/ }).click();
+      await expectFocus('setting-moodle');
+      await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor();
+      await findSetting('Google Classroom', 'setting-google');
+      assert.equal(await page.locator('#setting-google').getAttribute('aria-expanded'), 'true');
+      await panel.getByRole('button', { name: 'Autorizar con Google' }).waitFor();
+      await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor({ state: 'hidden' });
+      await findSetting('proveedor de IA', 'setting-ai-provider');
+      await panel.getByRole('button', { name: 'Guardar motor IA' }).waitFor();
+      await findSetting('Telegram', 'setting-telegram');
+      await panel.getByRole('button', { name: 'Guardar recordatorios' }).waitFor();
+      await findSetting('disponibilidad semanal', 'setting-availability');
+      await panel.getByRole('button', { name: 'Añadir', exact: true }).waitFor();
+
+      await findSetting('correo educativo', 'setting-verification');
+      await panel.getByLabel('Correo institucional').waitFor();
+      await panel.getByRole('button', { name: 'Sincronizar ahora' }).waitFor();
+      await panel.getByRole('button', { name: 'Tareas', exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Cuadernos', exact: true }).waitFor();
+      await findSetting('instalador', 'setting-install');
+      await panel.getByRole('button', { name: /Buscar actualizaciones/ }).waitFor();
+      await findSetting('recuperacion de contrasena', 'setting-recovery');
+      const question = '¿Cuál es el color de prueba?';
+      await panel.getByLabel('Pregunta', { exact: true }).fill(question);
+      await panel.getByLabel('Respuesta nueva').fill('azul de prueba');
+      const save = page.waitForResponse(response => response.url().endsWith('/auth/recovery') && response.request().method() === 'PUT');
+      await panel.getByRole('button', { name: 'Guardar pregunta' }).click();
+      assert.equal((await save).ok(), true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await findSetting('recuperacion de contrasena', 'setting-recovery');
+      await page.waitForFunction(question => document.getElementById('accountRecoveryQuestion')?.value === question, question);
+
+      if (viewport.width === 1440 && output) {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Performance.enable');
+        async function measure(profileName) {
+          await tab('Rendimiento y animaciones').click();
+          await profile.selectOption(profileName);
+          await tab('General y apariencia').click();
+          const before = await cdp.send('Performance.getMetrics');
+          for (const [, name] of categories) {
+            await tab(name).click();
+            await heading(name).waitFor();
+          }
+          await page.waitForFunction(() => document.querySelector('.settings-layout').getAnimations({ subtree: true }).length === 0);
+          const after = await cdp.send('Performance.getMetrics');
+          const measureDelta = name => after.metrics.find(metric => metric.name === name).value -
+            before.metrics.find(metric => metric.name === name).value;
+          return { layouts: measureDelta('LayoutCount'), taskMs: Math.round(1000 * measureDelta('TaskDuration')), activeSettingsAnimationsAtEnd: 0 };
+        }
+        const quality = await measure('quality');
+        const efficiency = await measure('efficiency');
+        await fs.writeFile(path.join(output, 'ajustes-rendimiento.json'), JSON.stringify({
+          browser: browser.version(), viewport, scope: 'Cambio de cuatro categorías en Chrome local con servidor de pruebas', quality, efficiency,
+        }, null, 2));
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+module.exports = { verifySettings };

@@ -18,7 +18,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     const picker = page.getByRole('group', { name: 'Estilo de interfaz' });
     const style = (name) => picker.getByRole('button', { name, exact: true });
     const applied = (value) => page.locator(`html[data-interface-style="${value}"] main`).first().waitFor();
-    const appearance = page.getByRole('heading', { name: 'Apariencia' });
+    const appearance = page.getByRole('heading', { name: 'Apariencia', exact: true });
     const openSettings = () => page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
 
     await openSettings();
