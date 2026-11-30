@@ -32,6 +32,7 @@ import {
   isActive,
 } from "@/lib/navigation";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
+import { APPEARANCE_DEFAULTS } from "@/lib/interface-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -83,7 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const cookieOutfit = outfitKey ? outfitKey.split(",") : [];
   const pathname = usePathname();
   const router = useRouter();
-  const { animationLevel } = usePreferences();
+  const { animationLevel, dashboardMargin, dashboardMaxWidth } = usePreferences();
   const { sidebar: sidebarLayout } = useSidebarPreferences();
   const systemReducedMotion = useReducedMotion();
   const reduceMotion = animationLevel === "reduced" || Boolean(systemReducedMotion);
@@ -295,11 +296,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Barra superior de escritorio: controles globales fuera del rail. */}
           {!isImmersive ? (
-            <header className={cn(
-              "mx-auto hidden w-full shrink-0 items-center justify-end gap-4 px-6 pb-2 pt-8 md:flex",
-              isDashboard ? "max-w-none lg:px-8" : "max-w-7xl",
-              hasWideContent && !isDashboard && "2xl:max-w-content",
-            )}>
+            <header
+              style={
+                isDashboard &&
+                (dashboardMaxWidth !== "full" ||
+                  dashboardMargin !== APPEARANCE_DEFAULTS.dashboardMargin)
+                  ? ({
+                      ...(dashboardMaxWidth !== "full"
+                        ? { maxWidth: `${dashboardMaxWidth}px` }
+                        : {}),
+                      ...(dashboardMargin !== APPEARANCE_DEFAULTS.dashboardMargin
+                        ? { "--dashboard-margin": `${dashboardMargin}px` }
+                        : {}),
+                    } as React.CSSProperties)
+                  : undefined
+              }
+              className={cn(
+                "mx-auto hidden w-full shrink-0 items-center justify-end gap-4 px-6 pb-2 pt-8 md:flex",
+                isDashboard
+                  ? cn(
+                      dashboardMaxWidth === "full" && "max-w-none",
+                      dashboardMargin === APPEARANCE_DEFAULTS.dashboardMargin
+                        ? "lg:px-8"
+                        : "lg:px-[var(--dashboard-margin)]",
+                    )
+                  : "max-w-7xl",
+                hasWideContent && !isDashboard && "2xl:max-w-content",
+              )}
+            >
               <motion.div
                 whileHover={reduceMotion ? undefined : { scale: 1.05, y: -2 }}
                 transition={{ type: "spring", stiffness: 300, damping: 30 }}

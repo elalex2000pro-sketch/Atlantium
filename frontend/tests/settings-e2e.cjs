@@ -173,6 +173,30 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole("slider", { name: "Tamaño del texto" }).press("ArrowLeft");
       await panel.getByRole("button", { name: "Restablecer color" }).click();
 
+      // Apartado Dashboard: búsqueda, controles, vista previa, persistencia y restablecimiento independiente.
+      await panel.getByRole("switch", { name: "Degradados" }).check();
+      await findSetting("margen lateral del dashboard", "setting-dashboard-margin");
+      const dashboardMarginSlider = panel.getByRole("slider", { name: "Margen lateral del Dashboard" });
+      const dashboardRatioSlider = panel.getByRole("slider", { name: "Proporción entre columnas del Dashboard" });
+      const dashboardMaxWidthGroup = panel.getByRole("group", { name: "Anchura máxima del Dashboard" });
+      assert.equal(await dashboardMarginSlider.inputValue(), "32");
+      assert.equal(await dashboardRatioSlider.inputValue(), "60");
+      assert.equal(await dashboardMaxWidthGroup.getByRole("button", { name: "Completa", exact: true }).getAttribute("aria-pressed"), "true");
+      await dashboardMarginSlider.press("ArrowRight");
+      await dashboardRatioSlider.press("ArrowRight");
+      await dashboardMaxWidthGroup.getByRole("button", { name: "1400 px", exact: true }).click();
+      await page.locator('[data-dashboard-preview][data-preview-margin="36"][data-preview-ratio="65/35"][data-preview-max-width="1400"]').waitFor();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await findSetting("proporcion entre columnas", "setting-dashboard-ratio");
+      assert.equal(await panel.getByRole("slider", { name: "Margen lateral del Dashboard" }).inputValue(), "36");
+      assert.equal(await panel.getByRole("slider", { name: "Proporción entre columnas del Dashboard" }).inputValue(), "65");
+      assert.equal(await panel.getByRole("group", { name: "Anchura máxima del Dashboard" }).getByRole("button", { name: "1400 px", exact: true }).getAttribute("aria-pressed"), "true");
+      await findSetting("restablecer dashboard", "setting-dashboard-reset");
+      await page.keyboard.press("Enter");
+      await page.locator('[data-dashboard-preview][data-preview-margin="32"][data-preview-ratio="60/40"][data-preview-max-width="full"]').waitFor();
+      assert.equal(await page.locator("html").getAttribute("data-gradients"), "on");
+      await panel.getByRole("switch", { name: "Degradados" }).uncheck();
+
       await theme('Oscuro').click();
       await uiStyle('Sólido').click();
       await page.locator('html.dark[data-interface-style="solid"]').waitFor();

@@ -100,7 +100,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
 
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-dashboard-layout="fixed"]').waitFor({ timeout: 30000 });
-      await page.getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.getByText('Examen de UD2-3 DAS').waitFor({ timeout: 20000 });
       await page.waitForTimeout(500);
 
@@ -109,6 +109,10 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       }
       assert.equal(await page.evaluate(() => localStorage.getItem('layout_dashboard')), savedOldLayout);
       assert.equal(await page.locator('html').getAttribute('data-gradients'), 'off');
+      // Preferencias antiguas (sin claves de Dashboard) deben resolver exactamente a los defaults de PR #67.
+      assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-margin'), '32');
+      assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-ratio'), '60/40');
+      assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-max-width'), 'full');
 
       // Verify 60/40 2-column layout without 3rd column and fluid width at 1920px.
       const columnsBox = await page.locator('[data-dashboard-columns]').boundingBox();
@@ -244,7 +248,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       await page.locator(`[data-dashboard-density="${cfg.density}"]`).waitFor({ timeout: 30000 });
-      await page.getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.waitForTimeout(450);
 
       assert.ok(
@@ -272,6 +276,152 @@ async function verifyDashboard(browser, { WEB, request, output }) {
         await page.screenshot({ path: path.join(shotDir, cfg.shot), fullPage: false });
       }
       assert.deepEqual(errors, [], `Dashboard ${cfg.width}px browser errors`);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 3. Fase 2.1D: personalización del Dashboard (valores extremos, normalización de
+  // preferencias corruptas/antiguas y ausencia de desbordamientos en 390, 1024, 1920 y 2560 px).
+  const customCases = [
+    {
+      name: '390-extreme',
+      width: 390,
+      height: 844,
+      prefs: { dashboardMargin: 64, dashboardColumnRatio: 70, dashboardMaxWidth: '1400' },
+      expected: { margin: '64', ratio: '70/30', maxWidth: '1400' },
+      stacked: true,
+      shot: 'dashboard-2-1d-390-extreme.png',
+    },
+    {
+      name: '1024-default',
+      width: 1024,
+      height: 768,
+      prefs: {},
+      expected: { margin: '32', ratio: '60/40', maxWidth: 'full' },
+      stacked: false,
+      shot: 'dashboard-2-1d-1024-default.png',
+    },
+    {
+      name: '1024-extreme-max',
+      width: 1024,
+      height: 768,
+      prefs: { dashboardMargin: 999, dashboardColumnRatio: 95, dashboardMaxWidth: '1400' },
+      expected: { margin: '64', ratio: '70/30', maxWidth: '1400' },
+      stacked: false,
+      shot: 'dashboard-2-1d-1024-extreme.png',
+    },
+    {
+      name: '1024-extreme-min',
+      width: 1024,
+      height: 768,
+      prefs: { dashboardMargin: 2, dashboardColumnRatio: 10, dashboardMaxWidth: 'invalid' },
+      expected: { margin: '8', ratio: '50/50', maxWidth: 'full' },
+      stacked: false,
+    },
+    {
+      name: '1920-70-30-1400',
+      width: 1920,
+      height: 1080,
+      prefs: { dashboardMargin: 64, dashboardColumnRatio: 70, dashboardMaxWidth: '1400' },
+      expected: { margin: '64', ratio: '70/30', maxWidth: '1400' },
+      stacked: false,
+      maxContainerWidth: 1401,
+      ratioMin: 2.0,
+      shot: 'dashboard-2-1d-1920-70-30-1400.png',
+    },
+    {
+      name: '1920-50-50-full',
+      width: 1920,
+      height: 1080,
+      prefs: { dashboardMargin: 8, dashboardColumnRatio: 50, dashboardMaxWidth: 'full' },
+      expected: { margin: '8', ratio: '50/50', maxWidth: 'full' },
+      stacked: false,
+      equalColumns: true,
+    },
+    {
+      name: '2560-65-35-1800',
+      width: 2560,
+      height: 1440,
+      prefs: { dashboardMargin: 48, dashboardColumnRatio: 65, dashboardMaxWidth: '1800' },
+      expected: { margin: '48', ratio: '65/35', maxWidth: '1800' },
+      stacked: false,
+      maxContainerWidth: 1801,
+      shot: 'dashboard-2-1d-2560-65-35-1800.png',
+    },
+  ];
+
+  for (const cfg of customCases) {
+    const context = await browser.newContext({
+      viewport: { width: cfg.width, height: cfg.height },
+      serviceWorkers: 'block',
+      reducedMotion: 'no-preference',
+    });
+    try {
+      await context.addInitScript(({ token, user, savedOldLayout, prefs }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        localStorage.setItem('layout_dashboard', savedOldLayout);
+        localStorage.setItem('academic-autopilot-theme-v18', 'dark');
+        localStorage.setItem(
+          'academic-autopilot-preferences',
+          JSON.stringify({
+            density: 'detailed',
+            gradients: false,
+            interfaceStyle: 'glass',
+            performanceProfile: 'quality',
+            animationLevel: 'standard',
+            ...prefs,
+          }),
+        );
+        localStorage.setItem(
+          'autopilot:gamification:' + user.id,
+          JSON.stringify({ xp: 420, awardedTasks: [], equippedBadge: null, equippedTheme: null }),
+        );
+        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
+      }, { token, user, savedOldLayout, prefs: cfg.prefs });
+
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
+      const root = page.locator('[data-dashboard-layout="fixed"]');
+      await root.waitFor({ timeout: 30000 });
+      await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
+      await page.waitForTimeout(350);
+
+      assert.equal(await root.getAttribute('data-dashboard-margin'), cfg.expected.margin, `${cfg.name} margin`);
+      assert.equal(await root.getAttribute('data-dashboard-ratio'), cfg.expected.ratio, `${cfg.name} ratio`);
+      assert.equal(await root.getAttribute('data-dashboard-max-width'), cfg.expected.maxWidth, `${cfg.name} maxWidth`);
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+        `No horizontal scroll in ${cfg.name} (${cfg.width}px)`,
+      );
+
+      const rootBox = await root.boundingBox();
+      const tasksBox = await page.locator('[data-panel-id="tasks"]').boundingBox();
+      const calendarBox = await page.locator('[data-panel-id="calendar"]').boundingBox();
+      assert.ok(rootBox && tasksBox && calendarBox, `${cfg.name} bounding boxes`);
+
+      if (cfg.stacked) {
+        assert.ok(calendarBox.y >= tasksBox.y + tasksBox.height - 4, `${cfg.name} must stack in 1 column`);
+      } else {
+        assert.ok(tasksBox.x < calendarBox.x, `${cfg.name} must keep 2 columns`);
+      }
+      if (cfg.maxContainerWidth) {
+        assert.ok(rootBox.width <= cfg.maxContainerWidth, `${cfg.name} width ${rootBox.width} <= ${cfg.maxContainerWidth}`);
+      }
+      if (cfg.equalColumns) {
+        assert.ok(Math.abs(tasksBox.width - calendarBox.width) <= 8, `${cfg.name} equal columns: ${tasksBox.width} vs ${calendarBox.width}`);
+      }
+      if (cfg.ratioMin) {
+        assert.ok(tasksBox.width / calendarBox.width >= cfg.ratioMin, `${cfg.name} left/right ratio >= ${cfg.ratioMin}`);
+      }
+      if (shotDir && cfg.shot) {
+        await page.screenshot({ path: path.join(shotDir, cfg.shot), fullPage: false });
+      }
+      assert.deepEqual(errors, [], `${cfg.name} browser errors`);
     } finally {
       await context.close();
     }
