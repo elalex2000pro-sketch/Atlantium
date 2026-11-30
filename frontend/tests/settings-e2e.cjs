@@ -21,6 +21,13 @@ async function verifySettings(browser, { WEB, request, output }) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'no-preference' });
     try {
       await context.addInitScript(({ token, user }) => {
+        const battery = new EventTarget();
+        battery.charging = true;
+        Object.defineProperty(navigator, "getBattery", { value: () => Promise.resolve(battery) });
+        window.setChargingFixture = (value) => {
+          battery.charging = value;
+          battery.dispatchEvent(new Event("chargingchange"));
+        };
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
@@ -230,15 +237,34 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.locator('html[data-performance-selected="auto"][data-animations="standard"]').waitFor();
       await profile.selectOption('quality');
 
+      await panel.getByRole("switch", { name: "Ahorro de batería" }).check();
+      await page.evaluate(() => window.setChargingFixture(false));
+      await page.locator('html[data-performance-selected="quality"][data-performance="efficiency"]').waitFor();
+      await page.evaluate(() => window.setChargingFixture(true));
+      await page.locator('html[data-performance-selected="quality"][data-performance="quality"]').waitFor();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      assert.equal(await panel.getByRole("switch", { name: "Ahorro de batería" }).getAttribute("aria-checked"), "true");
+      await panel.getByRole("switch", { name: "Ahorro de batería" }).uncheck();
+
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.locator('.settings-layout[data-motion="off"]').waitFor();
       assert.equal(await panel.evaluate(element => getComputedStyle(element).animationName), 'none');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.locator('.settings-layout[data-motion="on"]').waitFor();
 
+      const syncStatusRoute = '**/api/v1/sync/status';
+      await page.route(syncStatusRoute, (route) => route.fulfill({ json: [
+        {
+          id: "moodle-fixture", provider: "moodle", status: "error",
+          started_at: "2026-11-29T15:12:00Z", finished_at: "2026-11-29T15:12:01Z",
+          created: 0, updated: 0, removed: 0, message: null, errors: [],
+        },
+      ] }));
       await search.fill('Moodle');
       await page.getByRole('button', { name: /^Moodle Integraciones/ }).click();
       await expectFocus('setting-moodle');
+      await panel.getByText(/Último intento: error/).waitFor();
+      await page.unroute(syncStatusRoute);
       await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor();
       await findSetting('Google Classroom', 'setting-google');
       assert.equal(await page.locator('#setting-google').getAttribute('aria-expanded'), 'true');
@@ -277,6 +303,8 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole('button', { name: 'Cuadernos', exact: true }).waitFor();
       await findSetting('instalador', 'setting-install');
       await panel.getByRole('button', { name: /Buscar actualizaciones/ }).waitFor();
+      await findSetting("almacenamiento local", "setting-local-storage");
+      await panel.getByText("Uso estimado del sitio").waitFor();
       await findSetting("editar perfil", "setting-edit-profile");
       await panel.getByLabel("Nombre visible").fill("Perfil de prueba actualizado");
       await panel.getByRole("textbox", { name: "Zona horaria" }).fill("Europe/Madrid");
@@ -312,6 +340,10 @@ async function verifySettings(browser, { WEB, request, output }) {
           if (id === "performance") {
             await panel.getByText(/Cadencia de callbacks del navegador/).scrollIntoViewIfNeeded();
             await panel.getByText(/callbacks por segundo/).waitFor();
+          }
+          if (id === "account") {
+            await findSetting("almacenamiento local", "setting-local-storage");
+            await panel.getByText("Uso estimado del sitio").waitFor();
           }
           if (id === "integrations") {
             await findSetting("claves Gemini", "setting-gemini-keys");

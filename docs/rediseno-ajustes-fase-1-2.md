@@ -53,7 +53,7 @@ Registro Maestro v1.2 §12A–D, Anexo v1.2 y fichas locales UI y Animaciones. L
 | 6 | Importar horarios personalizados | Acceso al importador real de Planificador. Ajustes comprueba el enlace; las rutas de horario se recorren en el smoke. |
 | 7 | Calendarios externos | Pendiente. Hace falta definir proveedores, permisos de escritura, conflictos y desconexión. |
 | 8 | Correo institucional como integración | Pendiente. La verificación de cuenta existente no conecta un buzón; hace falta definir servicios y permisos del correo. |
-| 9 | Estado de integraciones | Parcial. Estado real de Moodle, Classroom y Telegram e historial de sincronización en Cuenta. Falta asociar eventos y errores a cada fila. |
+| 9 | Estado de integraciones | Parcial. Estado real de Moodle, Classroom y Telegram; las dos plataformas académicas muestran fecha y resultado de su último intento cuando hay historial. Ajustes verifica la presentación de un error de sincronización. |
 
 ## 12D · Sincronización y cuenta
 
@@ -66,7 +66,7 @@ Registro Maestro v1.2 §12A–D, Anexo v1.2 y fichas locales UI y Animaciones. L
 | 5 | Dispositivos y sesiones | Pendiente. El esquema actual versiona JWT por usuario; para listar o revocar una sesión individual falta identidad de sesión y desconexión de sockets ya abiertos. |
 | 6 | Privacidad del perfil y Chat | Pendiente. Se requieren reglas aplicadas a búsqueda, invitaciones, miembros y presencia, y decidir los valores iniciales. |
 | 7 | Usuarios bloqueados | Pendiente. Hace falta una relación de bloqueo y reglas simétricas para mensajes, grupos y presencia. |
-| 8 | Centro de datos y almacenamiento | Parcial. Conserva exportaciones XLSX y controles de copia local existentes. Falta inventario completo por almacén local y remoto. |
+| 8 | Centro de datos y almacenamiento | Parcial. Panel local con recuentos, estimación de uso del sitio y fecha de copia, a partir del almacén real. Conserva exportaciones XLSX. Falta inventario remoto integral. |
 | 9 | Copia de seguridad y restauración | Pendiente. Los almacenes local y nube tienen formatos diferentes; restaurar exige un esquema versionado y una política de conflictos. |
 | 10 | Exportar todos mis datos | Parcial. Se conservan tareas y cuadernos XLSX. Falta inventario y decisión de qué incluir en datos compartidos y archivos. |
 | 11 | Eliminar cuenta y datos | Pendiente. Requiere definir retención, propiedad de contenido compartido y borrado de archivos y sesiones. |

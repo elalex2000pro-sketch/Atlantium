@@ -46,6 +46,7 @@ import {
 } from "@/components/settings/settings-ui";
 import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
 import { GeminiCredentials } from "@/components/settings/gemini-credentials";
 import { CookieCustomization } from "@/components/cookie-progress";
@@ -125,6 +126,13 @@ function formatDate(value: string | null | undefined, withTime = false): string 
     "es-ES",
     withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" },
   ).format(date);
+}
+
+function integrationSyncDescription(logs: SyncLog[], provider: SyncLog["provider"], description: string) {
+  const latest = logs.find((log) => log.provider === provider);
+  return latest
+    ? `${description} · Último intento: ${SYNC_STATUS_LABEL[latest.status].toLowerCase()} · ${formatDate(latest.started_at, true)}`
+    : description;
 }
 
 function syncBadgeVariant(status: SyncLog["status"]): "success" | "warning" | "destructive" {
@@ -326,7 +334,7 @@ export function SettingsView() {
   }, [loadData]);
 
   useEffect(() => {
-    if (tab !== "account") return;
+    if (tab !== "account" && tab !== "integrations") return;
     void refreshSync();
   }, [tab, refreshSync]);
 
@@ -912,11 +920,10 @@ export function SettingsView() {
                 <CompactIntegrationCard
                   id="moodle"
                   name="Moodle"
-                  description={
+                  description={integrationSyncDescription(syncLogs, "moodle",
                     moodle?.status === "connected"
                       ? integrationDetails(moodle) || "Plataforma conectada"
-                      : "Cursos, tareas y calificaciones"
-                  }
+                      : "Cursos, tareas y calificaciones")}
                   icon={GraduationCap}
                   status={moodle?.status === "connected" ? "connected" : "disconnected"}
                   expanded={openPanel === "moodle"}
@@ -1007,11 +1014,10 @@ export function SettingsView() {
                 <CompactIntegrationCard
                   id="google"
                   name="Google Classroom"
-                  description={
+                  description={integrationSyncDescription(syncLogs, "google_classroom",
                     google?.status === "connected"
                       ? "Cuenta de Google conectada"
-                      : "Cursos y tareas de Classroom"
-                  }
+                      : "Cursos y tareas de Classroom")}
                   icon={LayoutDashboard}
                   status={google?.status === "connected" ? "connected" : "disconnected"}
                   expanded={openPanel === "google"}
@@ -1611,6 +1617,8 @@ export function SettingsView() {
                   </div>
                 </SettingRow>
             </SettingsCard>
+
+            <LocalStorageStatus />
 
             <SettingsAdvanced>
               <AccountPreferences key={user?.id} />

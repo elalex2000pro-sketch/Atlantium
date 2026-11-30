@@ -57,6 +57,7 @@ const RESULTS: SettingsResult[] = [
   { tab: "account", id: "setting-account", label: "Tu cuenta", keywords: "perfil correo sesión cerrar" },
   { tab: "account", id: "setting-timezone", label: "Zona horaria" },
   { tab: "account", id: "setting-sync", label: "Sincronización", keywords: "sincronizar ahora historial Moodle Classroom" },
+  { tab: "account", id: "setting-local-storage", label: "Almacenamiento local", keywords: "uso datos copia dispositivo navegador" },
   { tab: "account", id: "setting-export", label: "Exportar tu información", keywords: "datos excel xlsx tareas cuadernos" },
   { tab: "account", id: "setting-recovery", label: "Recuperación de contraseña", keywords: "pregunta seguridad respuesta" },
   { tab: "account", id: "setting-verification", label: "Verificación institucional", keywords: "correo educativo tick azul" },
