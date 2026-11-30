@@ -237,6 +237,17 @@ function extractErrorMessage(status: number, data: unknown): string {
   return `Error ${status}`;
 }
 
+export interface GeminiCredentialsResponse {
+  credentials: { id: string; label: string; active: boolean }[];
+  primary_present: boolean;
+  primary_active: boolean;
+}
+
+interface GeminiCredentialInput {
+  label: string;
+  api_key?: string;
+}
+
 export const api = {
   // --- Auth ---
   register: (body: {
@@ -432,6 +443,26 @@ export const api = {
     request<AssistantStatus>(`/api/v1/assistant/profile/keys/${encodeURIComponent(provider)}`, {
       method: "DELETE",
     }),
+  checkGeminiConnection: () =>
+    request<{ model: string; input_token_limit: number | null; output_token_limit: number | null }>(
+      "/api/v1/assistant/profile/gemini-check", { method: "POST" },
+    ),
+  getGeminiCredentials: () =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys"),
+  createGeminiCredential: (body: GeminiCredentialInput) =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  selectGeminiCredential: (id: string | null) =>
+    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys/active", {
+      method: "PUT", body: JSON.stringify({ id }),
+    }),
+  editGeminiCredential: (id: string, body: GeminiCredentialInput) =>
+    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, {
+      method: "PATCH", body: JSON.stringify(body),
+    }),
+  removeGeminiCredential: (id: string) =>
+    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, { method: "DELETE" }),
   updateAiProfile: (body: {
     provider: string;
     api_key?: string | null;

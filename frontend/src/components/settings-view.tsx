@@ -48,6 +48,7 @@ import { SettingsSearch, type SettingsResult } from "@/components/settings/setti
 import { CookieCustomization } from "@/components/cookie-progress";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import { GeminiCredentials } from "@/components/settings/gemini-credentials";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -497,6 +498,22 @@ export function SettingsView() {
       );
     } catch (e) {
       setNotice(e instanceof ApiError ? e.message : "Error al guardar la IA");
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function checkGeminiConnection() {
+    setAiBusy(true);
+    setNotice(null);
+    try {
+      const result = await api.checkGeminiConnection();
+      const limits = result.input_token_limit && result.output_token_limit
+        ? ` Límites por petición del modelo: ${result.input_token_limit} tokens de entrada y ${result.output_token_limit} de salida.`
+        : "";
+      setNotice(`Gemini permite consultar ${result.model}.${limits}`);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "No se pudo comprobar Gemini.");
     } finally {
       setAiBusy(false);
     }
@@ -1281,8 +1298,18 @@ export function SettingsView() {
                   {aiBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Guardar motor IA
                 </Button>
+                {savedAiProvider === "gemini" && aiProvider === "gemini" && aiKeySaved && (
+                  <Button type="button" variant="outline" size="sm" disabled={aiBusy}
+                    onClick={() => void checkGeminiConnection()}>
+                    Probar conexión de Gemini
+                  </Button>
+                )}
               </form>
             </SettingsCard>
+
+            <GeminiCredentials onChange={() => void api.getAiProfile().then(setAiProfile).catch(() => {
+              setNotice("No se pudo actualizar el estado del proveedor de IA.");
+            })} />
 
             <SettingsCard
               icon={BellRing}

@@ -51,6 +51,9 @@ jobs:
       - name: Migrar cuenta ficticia de 0029 a 0030
         working-directory: backend
         run: python tests/atl108_migration_ci.py
+      - name: Migrar a la revisión actual y comprobar las claves existentes
+        working-directory: backend
+        run: python tests/gemini_credentials_migration_ci.py
       - name: Validar concurrencia, aislamiento y recuperacion
         working-directory: backend
         run: |

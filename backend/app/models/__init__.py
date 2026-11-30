@@ -36,6 +36,7 @@ from app.models.task import Task
 from app.models.timetable_entry import TimetableEntry
 from app.models.upload_session import UploadSession
 from app.models.user import User
+from app.models.gemini_credential import GeminiCredential
 from app.models.user_ai_key import UserAiKey
 
 __all__ = [
@@ -76,6 +77,7 @@ __all__ = [
     "TimetableEntry",
     "UploadSession",
     "User",
+    "GeminiCredential",
     "UserAiKey",
     "IntegrationStatus",
     "Provider",

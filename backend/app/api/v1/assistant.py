@@ -4,8 +4,6 @@ El asistente puede ademas OPERAR la app mediante herramientas (crear/editar
 elementos). Las operaciones destructivas se devuelven como accion pendiente y
 solo se ejecutan cuando el usuario confirma (endpoint /confirm).
 """
-from __future__ import annotations
-
 import base64
 import binascii
 import os
@@ -13,8 +11,8 @@ import uuid
 from datetime import timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import delete, select
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import undefer
 from starlette.concurrency import run_in_threadpool
 
@@ -22,9 +20,11 @@ from app.api.deps import CurrentUser, DbSession
 from app.core import crypto
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.rate_limit import limiter
 from app.db.base import utcnow
 from app.models.assistant_message import AssistantMessage
 from app.models.document import Document
+from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
 from app.models.user_ai_key import UserAiKey
 from app.schemas.assistant import (
@@ -37,6 +37,11 @@ from app.schemas.assistant import (
     ChatRequest,
     ChatResponse,
     ConfirmRequest,
+    GeminiConnectionRead,
+    GeminiCredentialRead,
+    GeminiCredentialSelection,
+    GeminiCredentialsRead,
+    GeminiCredentialWrite,
     MessageAttachment,
     PanelChatRequest,
     PanelPreview,
@@ -61,7 +66,14 @@ _ATTACHMENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
 @router.get("/status", response_model=AssistantStatus)
 async def assistant_status(current_user: CurrentUser, db: DbSession) -> AssistantStatus:
     profile = await ai_gateway.load_profile(db, current_user)
-    providers = await db.scalars(select(UserAiKey.provider).where(UserAiKey.user_id == current_user.id))
+    providers = set(await db.scalars(select(UserAiKey.provider).where(UserAiKey.user_id == current_user.id)))
+    if "gemini" not in providers and (
+        (profile.provider == "gemini" and profile.api_key)
+        or await db.scalar(select(GeminiCredential.id).where(
+            GeminiCredential.user_id == current_user.id, GeminiCredential.active.is_(True),
+        ))
+    ):
+        providers.add("gemini")
     return AssistantStatus(
         enabled=settings.ai_enabled,
         configured=profile.configured,
@@ -88,6 +100,16 @@ async def _lock_profile(current_user: User, db: DbSession) -> None:
 
 
 async def _store_key(current_user: User, db: DbSession, provider: AiProvider, key: str) -> None:
+    if provider == "gemini":
+        active = await db.scalar(select(GeminiCredential).where(
+            GeminiCredential.user_id == current_user.id, GeminiCredential.active.is_(True),
+        ))
+        if active is not None:
+            if key:
+                active.encrypted_key = crypto.encrypt(key)
+            else:
+                await db.delete(active)
+            return
     saved = await db.get(
         UserAiKey, (current_user.id, provider), options=[undefer(UserAiKey.encrypted_key)],
     )
@@ -141,6 +163,110 @@ async def delete_profile_key(provider: AiProvider, current_user: CurrentUser, db
     await _store_key(current_user, db, provider, "")
     await db.commit()
     return await assistant_status(current_user, db)
+
+
+@router.get("/profile/gemini-keys", response_model=GeminiCredentialsRead)
+async def list_gemini_keys(current_user: CurrentUser, db: DbSession) -> GeminiCredentialsRead:
+    credentials = (await db.scalars(
+        select(GeminiCredential).where(GeminiCredential.user_id == current_user.id)
+        .order_by(GeminiCredential.created_at, GeminiCredential.id)
+    )).all()
+    primary = await db.get(UserAiKey, (current_user.id, "gemini"))
+    return GeminiCredentialsRead(
+        credentials=[
+            GeminiCredentialRead(id=key.id, label=key.label, active=key.active)
+            for key in credentials
+        ],
+        primary_present=primary is not None,
+        primary_active=primary is not None and not any(key.active for key in credentials),
+    )
+
+
+async def _owned_gemini_key(db: DbSession, user_id: uuid.UUID, key_id: uuid.UUID) -> GeminiCredential:
+    credential = await db.scalar(select(GeminiCredential).where(
+        GeminiCredential.id == key_id, GeminiCredential.user_id == user_id,
+    ))
+    if credential is None:
+        raise HTTPException(status_code=404, detail="Credencial Gemini no encontrada.")
+    return credential
+
+
+def _gemini_key_fields(payload: GeminiCredentialWrite, *, creating: bool) -> tuple[str, str | None]:
+    label = payload.label.strip()
+    key = payload.api_key.get_secret_value().strip() if payload.api_key is not None else None
+    if not label or (creating and not key) or (key is not None and (not key or len(key) > 500)):
+        raise HTTPException(status_code=400, detail="Revisa el nombre y la longitud de la clave.")
+    return label, key
+
+
+@router.post("/profile/gemini-keys", response_model=GeminiCredentialsRead, status_code=201)
+async def create_gemini_key(
+    payload: GeminiCredentialWrite, current_user: CurrentUser, db: DbSession,
+) -> GeminiCredentialsRead:
+    label, key = _gemini_key_fields(payload, creating=True)
+    assert key is not None
+    await _lock_profile(current_user, db)
+    db.add(GeminiCredential(user_id=current_user.id, label=label, encrypted_key=crypto.encrypt(key)))
+    await db.commit()
+    return await list_gemini_keys(current_user, db)
+
+
+@router.put("/profile/gemini-keys/active", response_model=GeminiCredentialsRead)
+async def select_gemini_key(
+    payload: GeminiCredentialSelection, current_user: CurrentUser, db: DbSession,
+) -> GeminiCredentialsRead:
+    await _lock_profile(current_user, db)
+    if payload.id is None:
+        if await db.get(UserAiKey, (current_user.id, "gemini")) is None:
+            raise HTTPException(status_code=404, detail="La cuenta no tiene una clave principal.")
+        credential = None
+    else:
+        credential = await _owned_gemini_key(db, current_user.id, payload.id)
+    await db.execute(
+        update(GeminiCredential).where(
+            GeminiCredential.user_id == current_user.id, GeminiCredential.active.is_(True),
+        ).values(active=False)
+    )
+    if credential is not None:
+        credential.active = True
+    await db.commit()
+    return await list_gemini_keys(current_user, db)
+
+
+@router.patch("/profile/gemini-keys/{key_id}", response_model=GeminiCredentialsRead)
+async def edit_gemini_key(
+    key_id: uuid.UUID, payload: GeminiCredentialWrite, current_user: CurrentUser, db: DbSession,
+) -> GeminiCredentialsRead:
+    label, key = _gemini_key_fields(payload, creating=False)
+    await _lock_profile(current_user, db)
+    credential = await _owned_gemini_key(db, current_user.id, key_id)
+    credential.label = label
+    if key is not None:
+        credential.encrypted_key = crypto.encrypt(key)
+    await db.commit()
+    return await list_gemini_keys(current_user, db)
+
+
+@router.delete("/profile/gemini-keys/{key_id}", response_model=GeminiCredentialsRead)
+async def delete_gemini_key(
+    key_id: uuid.UUID, current_user: CurrentUser, db: DbSession,
+) -> GeminiCredentialsRead:
+    await _lock_profile(current_user, db)
+    await db.delete(await _owned_gemini_key(db, current_user.id, key_id))
+    await db.commit()
+    return await list_gemini_keys(current_user, db)
+
+
+@router.post("/profile/gemini-check", response_model=GeminiConnectionRead)
+@limiter.limit("6/minute")
+async def check_gemini_connection(request: Request, current_user: CurrentUser, db: DbSession) -> GeminiConnectionRead:
+    profile = await ai_gateway.load_profile(db, current_user)
+    if profile.provider != "gemini":
+        raise HTTPException(status_code=400, detail="Selecciona y guarda Gemini como proveedor antes de comprobar el modelo.")
+    try:
+        return GeminiConnectionRead.model_validate(await ai_gateway.test_gemini_model(profile))
+    except AiRequestRejected as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from None
 
 
 @router.get("/messages", response_model=list[AssistantMessageRead])
