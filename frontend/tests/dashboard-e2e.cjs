@@ -156,10 +156,40 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.waitForTimeout(450);
 
       // Timer still running, no duplicate session POST, all key controls accessible.
-      await page.getByRole('region', { name: 'Modo Enfoque' }).getByRole('button', { name: 'Pausar', exact: true }).waitFor();
+      const essentialTimer = page.getByRole('region', { name: 'Modo Enfoque' });
+      await essentialTimer.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
       assert.equal(focusPosts, 0, 'Running timer must not duplicate session POST');
-      await page.getByRole('region', { name: 'Modo Enfoque' }).getByRole('button', { name: 'Pausar', exact: true }).click();
-      await page.getByRole('region', { name: 'Modo Enfoque' }).getByRole('button', { name: 'Reiniciar temporizador' }).click();
+      await essentialTimer.getByRole('button', { name: 'Pausar', exact: true }).click();
+      await essentialTimer.getByRole('button', { name: 'Reiniciar temporizador' }).click();
+
+      // Fix 2 regression: focus (25) and break (5) controls remain available in Essential density.
+      await essentialTimer.getByRole('button', { name: '5', exact: true }).click();
+      await essentialTimer.getByText('05:00', { exact: true }).waitFor();
+      await essentialTimer.getByRole('button', { name: '25', exact: true }).click();
+      await essentialTimer.getByText('25:00', { exact: true }).waitFor();
+
+      // Fix 1 regression: selecting a future day updates AgendaTimeline; past days are disabled with limitation notice.
+      const calendarPanel = page.locator('[data-panel-id="calendar"]');
+      const agendaPanel = page.locator('[data-panel-id="agenda"]');
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const tomorrowDay = String(tomorrow.getDate());
+      const tomorrowButton = calendarPanel.locator('button[aria-pressed]:not([disabled])').filter({ hasText: new RegExp(`\\b${tomorrowDay}$`) }).first();
+      if (await tomorrowButton.count()) {
+        await tomorrowButton.click();
+        await page.waitForFunction(
+          day => {
+            const h3 = document.querySelector('[data-panel-id="agenda"] h3');
+            return Boolean(h3 && h3.textContent && h3.textContent !== 'Hoy' && h3.textContent.includes(day));
+          },
+          tomorrowDay,
+        );
+      }
+      await calendarPanel.getByRole('button', { name: 'Semana anterior' }).click();
+      await calendarPanel.getByText('Solo se muestran bloques desde hoy según tu plan actual.').waitFor();
+      const disabledPast = await calendarPanel.locator('button[aria-pressed][disabled]').count();
+      assert.ok(disabledPast > 0, 'Past days must be disabled in WeekCalendar');
+      await calendarPanel.getByRole('button', { name: 'Semana siguiente' }).click();
+      await agendaPanel.waitFor();
 
       if (shotDir) {
         await page.screenshot({ path: path.join(shotDir, 'dashboard-1440-essential-light.png'), fullPage: false });

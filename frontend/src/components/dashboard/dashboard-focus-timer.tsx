@@ -73,38 +73,44 @@ export function DashboardFocusTimer({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {isDetailed ? (
-            <div className="flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/10 dark:bg-white/[0.05]">
-              <button
-                type="button"
-                onClick={() => changeMode("focus")}
-                disabled={disabled}
-                aria-pressed={mode === "focus"}
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors",
-                  mode === "focus"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
-                )}
-              >
-                {DURATIONS.focus / 60}
-              </button>
-              <button
-                type="button"
-                onClick={() => changeMode("break")}
-                disabled={disabled}
-                aria-pressed={mode === "break"}
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors",
-                  mode === "break"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
-                )}
-              >
-                {DURATIONS.break / 60}
-              </button>
-            </div>
-          ) : null}
+          <div
+            role="group"
+            aria-label="Modo del temporizador"
+            className="flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/10 dark:bg-white/[0.05]"
+          >
+            <button
+              type="button"
+              onClick={() => changeMode("focus")}
+              disabled={disabled}
+              aria-pressed={mode === "focus"}
+              title="Concentración"
+              className={cn(
+                "rounded-md font-semibold transition-colors",
+                isDetailed ? "px-2 py-0.5 text-[10.5px]" : "px-1.5 py-0.5 text-[10px]",
+                mode === "focus"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
+              )}
+            >
+              {DURATIONS.focus / 60}
+            </button>
+            <button
+              type="button"
+              onClick={() => changeMode("break")}
+              disabled={disabled}
+              aria-pressed={mode === "break"}
+              title="Descanso"
+              className={cn(
+                "rounded-md font-semibold transition-colors",
+                isDetailed ? "px-2 py-0.5 text-[10.5px]" : "px-1.5 py-0.5 text-[10px]",
+                mode === "break"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
+              )}
+            >
+              {DURATIONS.break / 60}
+            </button>
+          </div>
           <Link
             href="/focus"
             aria-label="Abrir Modo Enfoque"

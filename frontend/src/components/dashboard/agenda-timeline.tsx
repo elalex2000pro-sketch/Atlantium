@@ -26,6 +26,8 @@ export type TimelineItem = {
 export function AgendaTimeline({
   loading,
   dateLabel,
+  heading,
+  isSelectedToday = true,
   planProgress,
   totalBlocks,
   totalMinutes,
@@ -43,6 +45,8 @@ export function AgendaTimeline({
 }: {
   loading: boolean;
   dateLabel: string;
+  heading?: string;
+  isSelectedToday?: boolean;
   planProgress: number;
   totalBlocks: number;
   totalMinutes: number;
@@ -60,6 +64,7 @@ export function AgendaTimeline({
 }) {
   const isDetailed = density === "detailed";
   const progressWidth = `${Math.max(0, Math.min(100, planProgress))}%`;
+  const resolvedHeading = heading ?? (isDetailed ? "Línea de tiempo de hoy" : "Hoy");
 
   return (
     <section
@@ -72,7 +77,7 @@ export function AgendaTimeline({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-[14px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white/90">
-            {isDetailed ? "Línea de tiempo de hoy" : "Hoy"}
+            {resolvedHeading}
           </h3>
           {isDetailed ? (
             <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
@@ -129,11 +134,13 @@ export function AgendaTimeline({
               <CalendarClock className="h-4 w-4" strokeWidth={1.7} />
             </span>
             <p className="mt-2.5 text-[13px] font-medium text-slate-800 dark:text-white/80">
-              Sin bloques hoy
+              {isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
             </p>
             {isDetailed ? (
               <p className="mt-1 max-w-xs text-[11.5px] leading-5 text-slate-500 dark:text-white/45">
-                Añade una tarea o planifica tu estudio desde el planificador.
+                {isSelectedToday
+                  ? "Añade una tarea o planifica tu estudio desde el planificador."
+                  : "No hay bloques programados en tu plan actual para este día."}
               </p>
             ) : null}
             <Link
@@ -235,7 +242,7 @@ export function AgendaTimeline({
             ) : (
               <div className="flex items-center gap-2 px-2 py-4 text-[12px] text-slate-500 dark:text-white/45">
                 <CalendarClock className="h-4 w-4 shrink-0 text-slate-400 dark:text-white/30" strokeWidth={1.7} />
-                Hoy está libre.
+                {isSelectedToday ? "Hoy está libre." : "Sin bloques programados para este día."}
               </div>
             )}
 

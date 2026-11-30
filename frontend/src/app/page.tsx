@@ -50,6 +50,7 @@ import {
   gradeOverTen,
   groupByDay,
   localDateKey,
+  minutesBetween,
   parseGradeInput,
 } from "@/lib/dashboard";
 
@@ -264,6 +265,9 @@ export default function DashboardPage() {
   const urgentCount = tasks.filter((task) => task.priority === "urgent").length;
 
   const todayKey = localDateKey();
+  const activeDayKey =
+    selectedDayKey && selectedDayKey >= todayKey ? selectedDayKey : todayKey;
+  const isSelectedToday = activeDayKey === todayKey;
 
   const weekStart = new Date(now);
   weekStart.setHours(12, 0, 0, 0);
@@ -271,17 +275,49 @@ export default function DashboardPage() {
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(weekStart);
     date.setDate(weekStart.getDate() + index);
+    const key = localDateKey(date);
     return {
-      key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+      key,
       weekday: date.toLocaleDateString("es-ES", { weekday: "short" }).replace(".", ""),
       day: date.getDate(),
-      isToday: date.toDateString() === now.toDateString(),
+      isToday: key === todayKey,
+      isPast: key < todayKey,
     };
   });
   const calendarMonth = capitalize(
     weekStart.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
   );
   const calendarPreview = [...todayItems, ...upcoming].slice(0, 3);
+
+  const selectedDateObj = new Date(`${activeDayKey}T12:00:00`);
+  const selectedDateLabel = isSelectedToday
+    ? dateLabel
+    : capitalize(
+        selectedDateObj.toLocaleDateString("es-ES", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        }),
+      );
+  const selectedDayItems = isSelectedToday
+    ? todayItems
+    : (plan?.scheduled ?? [])
+        .filter((item) => localDateKey(new Date(item.start_at)) === activeDayKey)
+        .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+  const selectedDayBlocks = selectedDayItems.length;
+  const selectedDayMinutes = isSelectedToday
+    ? totalMinutes
+    : selectedDayItems.reduce(
+        (sum, item) => sum + minutesBetween(item.start_at, item.end_at),
+        0,
+      );
+  const selectedAgendaHeading = isSelectedToday
+    ? isDetailed
+      ? "Línea de tiempo de hoy"
+      : "Hoy"
+    : selectedDateLabel;
+  const selectedHasDay = selectedDayItems.length > 0;
+  const selectedHasAnything = selectedHasDay || upcoming.length > 0;
 
   const courseById = useMemo(
     () => new Map(courses.map((course) => [course.id, course])),
@@ -731,7 +767,7 @@ export default function DashboardPage() {
                 month={calendarMonth}
                 days={weekDays}
                 items={calendarPreview}
-                selectedDayKey={selectedDayKey}
+                selectedDayKey={activeDayKey}
                 onSelectDay={setSelectedDayKey}
                 onShiftWeek={(delta) => setWeekOffset((value) => value + delta)}
                 density={density}
@@ -742,13 +778,15 @@ export default function DashboardPage() {
               <AgendaTimeline
                 embedded
                 loading={loading}
-                dateLabel={dateLabel}
-                planProgress={planProgress}
-                totalBlocks={totalBlocks}
-                totalMinutes={totalMinutes}
-                hasAnything={hasAnything}
-                hasToday={hasToday}
-                todayItems={todayItems}
+                dateLabel={selectedDateLabel}
+                heading={selectedAgendaHeading}
+                isSelectedToday={isSelectedToday}
+                planProgress={isSelectedToday ? planProgress : 0}
+                totalBlocks={selectedDayBlocks}
+                totalMinutes={selectedDayMinutes}
+                hasAnything={selectedHasAnything}
+                hasToday={selectedHasDay}
+                todayItems={selectedDayItems}
                 upcomingGroups={upcomingGroups}
                 hasMoreUpcoming={hasMoreUpcoming}
                 onReplan={() => void load()}

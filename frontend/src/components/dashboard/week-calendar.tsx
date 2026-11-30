@@ -7,7 +7,7 @@ import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-re
 import { DASHBOARD_ITEM, PRIORITY_COLOR, formatTime } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 
-type WeekDay = { key: string; weekday: string; day: number; isToday: boolean };
+type WeekDay = { key: string; weekday: string; day: number; isToday: boolean; isPast?: boolean };
 type CalendarItem = { start_at: string; title: string; priority: string };
 
 export function WeekCalendar({
@@ -81,14 +81,24 @@ export function WeekCalendar({
 
       <div className="mt-3 grid grid-cols-7 gap-1">
         {days.map((day) => {
-          const isSelected = day.key === activeKey;
+          const isSelected = day.key === activeKey && !day.isPast;
+          const disabled = Boolean(day.isPast);
           return (
             <button
               key={day.key}
               type="button"
-              onClick={() => onSelectDay?.(day.key)}
+              disabled={disabled}
+              title={disabled ? "No hay historial de días anteriores en esta vista" : undefined}
+              onClick={() => {
+                if (!disabled) onSelectDay?.(day.key);
+              }}
               aria-pressed={isSelected}
-              className="relative flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-center transition-colors hover:bg-black/[0.035] dark:hover:bg-white/[0.05]"
+              className={cn(
+                "relative flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-center transition-colors",
+                disabled
+                  ? "cursor-not-allowed opacity-40"
+                  : "hover:bg-black/[0.035] dark:hover:bg-white/[0.05]",
+              )}
             >
               {isSelected ? (
                 animate ? (
@@ -124,6 +134,12 @@ export function WeekCalendar({
           );
         })}
       </div>
+
+      {days.some((day) => day.isPast) ? (
+        <p className="mt-2 text-[10.5px] text-slate-500 dark:text-white/40">
+          Solo se muestran bloques desde hoy según tu plan actual.
+        </p>
+      ) : null}
 
       {!embedded ? (
         <>
