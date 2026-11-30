@@ -472,25 +472,25 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .settings-layout[data-motion="on"] .settings-panel {
-    animation: settings-panel-in 250ms ease-out;
+  .settings-layout[data-motion="on"][data-motion-navigation="on"] .settings-panel {
+    animation: settings-panel-in calc(250ms * var(--user-motion-scale, 1)) ease-out;
   }
 
-  .settings-layout[data-motion="on"] .settings-disclosure[open] > .settings-disclosure-content,
-  .settings-layout[data-motion="on"] button[aria-expanded="true"] + .settings-disclosure-content {
-    animation: settings-disclosure-in 180ms ease-out;
+  .settings-layout[data-motion="on"][data-motion-panels="on"] .settings-disclosure[open] > .settings-disclosure-content,
+  .settings-layout[data-motion="on"][data-motion-panels="on"] button[aria-expanded="true"] + .settings-disclosure-content {
+    animation: settings-disclosure-in calc(180ms * var(--user-motion-scale, 1)) ease-out;
   }
 
-  .settings-layout[data-motion="on"] :is(.settings-preview-dialog[open], .settings-motion-sample) {
-    animation: settings-preview-in 250ms ease-out;
+  .settings-layout[data-motion="on"][data-motion-preview="on"] :is(.settings-preview-dialog[open], .settings-motion-sample) {
+    animation: settings-preview-in calc(250ms * var(--user-motion-scale, 1)) ease-out;
   }
 
-  .settings-layout[data-motion="on"] .settings-sample {
-    transition: background-color 250ms ease-out;
+  .settings-layout[data-motion="on"][data-motion-preview="on"] .settings-sample {
+    transition: background-color calc(250ms * var(--user-motion-scale, 1)) ease-out;
   }
 
-  .settings-layout[data-motion="on"] .settings-sample-wallpaper {
-    transition: opacity 300ms ease-out;
+  .settings-layout[data-motion="on"][data-motion-preview="on"] .settings-sample-wallpaper {
+    transition: opacity calc(300ms * var(--user-motion-scale, 1)) ease-out;
   }
 }
 
@@ -541,3 +541,9 @@ html[data-density="essential"] .settings-layout :is(.settings-row-description, .
   background-image: linear-gradient(150deg, hsl(var(--primary) / 0.12), transparent 56%);
 }
 html[data-gradients="on"] .settings-sample-gradient { display: block; }
+
+
+html[data-interface-visibility="hidden"][data-background-effects="reduced"]
+  .settings-layout :is(.settings-panel, .settings-disclosure-content, .settings-motion-sample, .settings-preview-dialog) {
+  animation-play-state: paused;
+}

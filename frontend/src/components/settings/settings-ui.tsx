@@ -52,10 +52,11 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
 interface SettingsTabsProps {
   active: SettingsTabId;
   animate: boolean;
+  motionDuration: number;
   onChange: (tab: SettingsTabId) => void;
 }
 
-export function SettingsTabs({ active, animate, onChange }: SettingsTabsProps) {
+export function SettingsTabs({ active, animate, motionDuration, onChange }: SettingsTabsProps) {
   function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex = index;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
@@ -98,7 +99,7 @@ export function SettingsTabs({ active, animate, onChange }: SettingsTabsProps) {
             >
               {selected && (animate ? (
                 <motion.span aria-hidden className="settings-tab-selection" layoutId="settings-tab-selection"
-                  transition={{ duration: 0.25, ease: "easeOut" }} />
+                  transition={{ duration: motionDuration, ease: "easeOut" }} />
               ) : <span aria-hidden className="settings-tab-selection" />)}
               <Icon aria-hidden className="size-[18px] shrink-0" strokeWidth={1.8} />
               <span>{tab.label}</span>
@@ -118,6 +119,8 @@ interface SettingsCardProps {
   children: ReactNode;
   id?: string;
   collapsible?: boolean;
+  nested?: boolean;
+  onToggle?: (open: boolean) => void;
   className?: string;
 }
 
@@ -129,11 +132,14 @@ export function SettingsCard({
   children,
   id,
   collapsible = false,
+  nested = false,
+  onToggle,
   className,
 }: SettingsCardProps) {
   if (collapsible) {
     return (
-      <details className={cn("settings-disclosure app-glass-soft", className)}>
+      <details className={cn("settings-disclosure", !nested && "app-glass-soft", className)}
+        onToggle={onToggle ? (event) => onToggle(event.currentTarget.open) : undefined}>
         <summary id={id} className="setting-row">
           <Icon aria-hidden className="settings-row-icon" />
           <span className="settings-row-label">

@@ -12,7 +12,9 @@ const GLOW_SELECTOR =
 /** La luz se apaga con movimiento reducido o con el perfil de ahorro. */
 function glowEnabled(): boolean {
   const root = document.documentElement;
-  return root.dataset.animations !== "reduced" && root.dataset.performance !== "efficiency";
+  return root.dataset.animations !== "reduced" && root.dataset.performance !== "efficiency"
+    && !(document.hidden && root.dataset.backgroundEffects === "reduced")
+    && root.dataset.systemReducedMotion !== "true";
 }
 
 /**
@@ -47,6 +49,7 @@ export function CursorGlow() {
     };
 
     const onMove = (event: PointerEvent) => {
+      if (!glowEnabled()) return;
       last = event;
       if (frame) return;
       frame = window.requestAnimationFrame(update);

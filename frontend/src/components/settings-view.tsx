@@ -47,6 +47,7 @@ import {
 import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
 import { CookieCustomization } from "@/components/cookie-progress";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -189,7 +190,12 @@ export function SettingsView() {
   const { user, logout, refreshUser } = useAuth();
   const {
     animationLevel,
-    performanceProfile,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    animationSpeed,
+    navigationMotion,
+    panelMotion,
+    previewMotion,
     autoStrikeOverdue,
     setAutoStrikeOverdue,
     useCustomTitlebar,
@@ -203,8 +209,7 @@ export function SettingsView() {
 
   const [tab, setTab] = useState<SettingsTabId>("general");
   const [result, setResult] = useState<SettingsResult | null>(null);
-  const [systemReducedMotion, setSystemReducedMotion] = useState(true);
-  const animateSettings = !systemReducedMotion && animationLevel !== "reduced" && performanceProfile !== "efficiency";
+  const animateSettings = motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, true);
   const category = SETTINGS_TABS.find((definition) => definition.id === tab)!;
   const [openPanel, setOpenPanel] = useState<string | null>(null);
 
@@ -283,14 +288,6 @@ export function SettingsView() {
         e instanceof Error ? e.message : "No se pudo leer el estado de sincronización.",
       );
     }
-  }, []);
-
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setSystemReducedMotion(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
   }, []);
 
   // Sincroniza el formulario de recordatorios.
@@ -713,11 +710,14 @@ export function SettingsView() {
   }, []);
 
   return (
-    <div className="settings-layout" data-motion={animateSettings ? "on" : "off"}>
+    <div className="settings-layout" data-motion={animateSettings ? "on" : "off"}
+      data-motion-navigation={navigationMotion ? "on" : "off"}
+      data-motion-panels={panelMotion ? "on" : "off"}
+      data-motion-preview={previewMotion ? "on" : "off"}>
       <aside className="settings-sidebar app-glass-soft">
         <h1>Ajustes</h1>
         <SettingsSearch onSelect={selectResult} />
-        <SettingsTabs active={tab} animate={animateSettings} onChange={selectTab} />
+        <SettingsTabs active={tab} animate={animateSettings && navigationMotion} motionDuration={animationDuration(0.25, animationSpeed)} onChange={selectTab} />
       </aside>
 
       <div className="settings-main">
