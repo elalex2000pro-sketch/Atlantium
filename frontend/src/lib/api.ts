@@ -278,6 +278,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateAccount: (body: { full_name: string; timezone: string }) =>
+    request<User>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
+  changeAccountPassword: (body: { current_password: string; new_password: string }) =>
+    request<{ access_token: string }>("/api/v1/auth/password", { method: "PUT", body: JSON.stringify(body) }),
   setRecovery: (body: { question: string; answer: string }) =>
     request<User>("/api/v1/auth/recovery", {
       method: "PUT",

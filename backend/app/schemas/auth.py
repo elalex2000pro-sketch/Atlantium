@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 
 
 class UserRegister(BaseModel):
@@ -68,3 +68,13 @@ class PasswordResetRequest(BaseModel):
 class RecoverySetup(BaseModel):
     question: str = Field(min_length=4, max_length=200)
     answer: str = Field(min_length=2, max_length=72)
+
+
+class AccountProfileUpdate(BaseModel):
+    full_name: str = Field(max_length=200)
+    timezone: str = Field(min_length=1, max_length=64)
+
+
+class AccountPasswordUpdate(BaseModel):
+    current_password: SecretStr
+    new_password: SecretStr

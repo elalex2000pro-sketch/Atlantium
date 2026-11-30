@@ -2,6 +2,7 @@
 
 import re
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import func, select
@@ -17,6 +18,8 @@ from app.core.security import (
 )
 from app.models.user import User
 from app.schemas.auth import (
+    AccountPasswordUpdate,
+    AccountProfileUpdate,
     PasswordResetRequest,
     RecoveryQuestionRead,
     RecoveryQuestionRequest,
@@ -133,6 +136,39 @@ async def login(request: Request, payload: UserLogin, db: DbSession) -> Token:
 async def me(current_user: CurrentUser) -> User:
     """Devuelve el perfil del usuario autenticado."""
     return current_user
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_account_profile(payload: AccountProfileUpdate, current_user: CurrentUser, db: DbSession) -> User:
+    timezone = payload.timezone.strip()
+    try:
+        ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=422, detail="Introduce una zona horaria válida, como Europe/Madrid.") from None
+    current_user.full_name = payload.full_name.strip() or None
+    current_user.timezone = timezone
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.put("/password", response_model=Token)
+@limiter.limit("5/minute")
+async def change_account_password(
+    request: Request, payload: AccountPasswordUpdate, current_user: CurrentUser, db: DbSession,
+) -> Token:
+    current = payload.current_password.get_secret_value()
+    replacement = payload.new_password.get_secret_value()
+    if len(replacement) < 8 or len(replacement.encode("utf-8")) > 72:
+        raise HTTPException(status_code=422, detail="Usa al menos 8 caracteres y un máximo de 72 bytes.")
+    await db.refresh(current_user, with_for_update=True)
+    if len(current) > 128 or not verify_password(current, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="La contraseña actual no es correcta.")
+    current_user.hashed_password = hash_password(replacement)
+    current_user.token_version = int(current_user.token_version or 0) + 1
+    await db.commit()
+    await db.refresh(current_user)
+    return _token_for(current_user)
 
 
 @router.post("/recovery/question", response_model=RecoveryQuestionRead)

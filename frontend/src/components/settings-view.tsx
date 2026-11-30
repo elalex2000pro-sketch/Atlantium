@@ -45,10 +45,11 @@ import {
   type SettingsTabId,
 } from "@/components/settings/settings-ui";
 import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import { AccountPreferences } from "@/components/settings/account-preferences";
+import { GeminiCredentials } from "@/components/settings/gemini-credentials";
 import { CookieCustomization } from "@/components/cookie-progress";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
-import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
-import { GeminiCredentials } from "@/components/settings/gemini-credentials";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -62,7 +63,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
-import { resetCustomTimetable } from "@/lib/custom-timetable";
 import {
   resetAllLayouts,
   setLayoutEditing,
@@ -218,7 +218,6 @@ export function SettingsView() {
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [resettingTimetable, setResettingTimetable] = useState(false);
 
   // Formulario Moodle
   const [moodleUrl, setMoodleUrl] = useState("");
@@ -569,32 +568,6 @@ export function SettingsView() {
     }
   }
 
-  async function resetTimetable() {
-    if (resettingTimetable) return;
-
-    const confirmed = window.confirm(
-      "¿Restablecer el Horario Oficial de 1.º SMR? Se perderán los cambios guardados en este dispositivo.",
-    );
-    if (!confirmed) return;
-
-    setResettingTimetable(true);
-    setNotice(null);
-    try {
-      // Si la API no responde, el horario oficial se guarda igualmente con los
-      // nombres de las asignaturas; el planificador rellenará los course_id
-      // cuando vuelva a tener la lista de cursos.
-      const courseList = await api.courses().catch(() => []);
-      const restored = resetCustomTimetable(courseList);
-      setNotice(
-        `Horario oficial restaurado: ${restored.length} franjas de 1.º SMR. Abre el Planificador para verlo.`,
-      );
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : "No se pudo restablecer el horario.");
-    } finally {
-      setResettingTimetable(false);
-    }
-  }
-
   async function runSync() {
     setSyncBusy(true);
     setNotice(null);
@@ -697,12 +670,6 @@ export function SettingsView() {
     },
     [refreshUser, verificationEmail],
   );
-
-  const handleResetLayout = useCallback(() => {
-    resetAllLayouts();
-    setLayoutEditing(false);
-    setNotice("Diseño restablecido: paneles y barra han vuelto a su sitio de fábrica.");
-  }, []);
 
   const handleEnableNotifications = useCallback(async () => {
     const granted = await ensureSystemNotificationPermission();
@@ -906,35 +873,11 @@ export function SettingsView() {
             </SettingsCard>
 
             <SettingsAdvanced>
-                <SettingRow
-                  id="setting-layout"
-                  title="Modo edición"
-                  titleId="layout-edit-label"
-                  description="Muestra guías punteadas y asas para arrastrar y redimensionar los paneles de cualquier sección: inicio, Documentos, Planificador, Biblioteca y Académico. Cada sección guarda su propio diseño en este dispositivo."
-                >
-                  <Switch
-                    checked={layoutEditing}
-                    onCheckedChange={setLayoutEditing}
-                    aria-labelledby="layout-edit-label"
-                  />
-                </SettingRow>
-
-                {layoutEditing ? (
-                  <Link
-                    href="/"
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.07] px-3 py-2 text-[11.5px] font-medium text-[#0b63c7] transition-colors hover:bg-[#0a84ff]/[0.12] dark:text-[#9dcaff]"
-                  >
-                    Abrir el inicio para colocar tus paneles
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                ) : null}
-              <SettingRow id="setting-layout-reset" title="Restablecer diseño predeterminado"
-                description="Devuelve los paneles y la barra a su distribución inicial.">
-                    <Button variant="outline" size="sm" onClick={handleResetLayout}>
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Restablecer diseño predeterminado
-                    </Button>
-              </SettingRow>
+              {layoutEditing && (
+                <Button type="button" variant="outline" onClick={() => setLayoutEditing(false)}>
+                  Salir del modo edición antiguo
+                </Button>
+              )}
                 <SettingRow
                   id="setting-window"
                   title="Modo Marco Transparente (Estilo macOS / Sin barra de Windows)"
@@ -1434,6 +1377,9 @@ export function SettingsView() {
             </SettingsCard>
 
             <SettingsAdvanced>
+              <SettingsCard icon={CalendarRange} title="Importar horario" id="setting-import-timetable">
+                <Button variant="outline" size="sm" asChild><Link href="/schedule">Abrir importador de horario</Link></Button>
+              </SettingsCard>
               <SettingsCard
                 icon={CalendarRange}
                 title="Disponibilidad semanal"
@@ -1667,6 +1613,8 @@ export function SettingsView() {
             </SettingsCard>
 
             <SettingsAdvanced>
+              <AccountPreferences key={user?.id} />
+
               <SettingsCard
                 icon={KeyRound}
                 title="Recuperación de contraseña"
@@ -1783,7 +1731,7 @@ export function SettingsView() {
               </SettingsCard>
 
               <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-col gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <InstallAppButton label="Descargar instalador" />
                     <span className="max-w-sm text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
@@ -1791,32 +1739,11 @@ export function SettingsView() {
                       datos.
                     </span>
                   </div>
-                  <UpdateCheckButton />
+                  <UpdateCheckButton className="min-w-0" />
                 </div>
               </SettingsCard>
 
               <div className="settings-group app-glass-soft">
-                <SettingRow
-                  id="setting-timetable"
-                  title="Horario oficial de 1.º SMR"
-                  description="Restaura las 7 asignaturas y las 30 franjas oficiales de lunes a viernes. Se descartan los cambios guardados en este dispositivo."
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void resetTimetable()}
-                    disabled={resettingTimetable}
-                    className="h-auto whitespace-normal py-2 text-left"
-                  >
-                    {resettingTimetable ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-4 w-4" />
-                    )}
-                    Restablecer horario
-                  </Button>
-                </SettingRow>
                 <SettingRow
                   id="setting-preferences-reset"
                   title="Preferencias de la app"
