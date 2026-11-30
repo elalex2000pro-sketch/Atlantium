@@ -65,6 +65,7 @@ import {
 } from "@/lib/local-cache";
 
 const TOKEN_KEY = "autopilot_token";
+const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
 
 // Resuelve la base de la API en tiempo de ejecucion:
 // - Desplegada (Vercel, Render, Caddy...): MISMO origen (rutas relativas). El
@@ -94,9 +95,8 @@ export function apiBase(): string {
 // backend (NEXT_PUBLIC_API_URL) cuando esta configurado, porque los proxies
 // HTTP no garantizan el reenvio de conexiones WebSocket de larga duracion;
 // sin URL configurada se usa el mismo origen (dev/Caddy).
-export function realtimeUrl(): string {
+export function realtimeUrl(token: string): string {
   if (typeof window === "undefined") return "";
-  const token = tokenStore.get();
   const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
   const base =
     configured &&
@@ -105,7 +105,7 @@ export function realtimeUrl(): string {
       ? configured
       : resolveApiBase();
   const origin = (base || window.location.origin).replace(/^http/, "ws");
-  return `${origin}/api/v1/ws?token=${encodeURIComponent(token ?? "")}`;
+  return `${origin}/api/v1/ws?token=${encodeURIComponent(token)}`;
 }
 
 export const tokenStore = {
@@ -115,9 +115,24 @@ export const tokenStore = {
   },
   set(token: string) {
     window.localStorage.setItem(TOKEN_KEY, token);
+    window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
   clear() {
     window.localStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
+  },
+  subscribe(listener: () => void): () => void {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea === window.localStorage && (event.key === TOKEN_KEY || event.key === null)) {
+        listener();
+      }
+    };
+    window.addEventListener(TOKEN_CHANGED_EVENT, listener);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(TOKEN_CHANGED_EVENT, listener);
+      window.removeEventListener("storage", onStorage);
+    };
   },
 };
 

@@ -33,6 +33,18 @@ export function useRealtimeConnected() {
   return useContext(RealtimeConnectedContext);
 }
 
+// Solo comprueba la coherencia con el contexto. El servidor valida el JWT.
+function tokenMatchesUser(token: string, userId: string): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return false;
+  try {
+    const claims = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return claims?.sub === userId;
+  } catch {
+    return false;
+  }
+}
+
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id;
@@ -68,18 +80,17 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.close();
     };
 
-    const canReconnect = () => {
-      const token = tokenStore.get();
-      return !stopped && navigator.onLine && Boolean(token) && token !== rejectedToken.current;
-    };
+    const canReconnect = (token = tokenStore.get()) =>
+      !stopped && navigator.onLine && Boolean(token) && token !== rejectedToken.current;
 
     const connect = () => {
-      if (!canReconnect()) return;
+      const token = tokenStore.get();
+      if (!token || !canReconnect(token) || !tokenMatchesUser(token, userId)) return;
+      rejectedToken.current = null;
       clearRetry();
       closeSocket();
       setConnected(false);
-      const token = tokenStore.get();
-      const socket = new WebSocket(realtimeUrl());
+      const socket = new WebSocket(realtimeUrl(token));
       const isCurrent = () => !stopped && ws === socket && tokenStore.get() === token;
       ws = socket;
       lastActivity = Date.now();
@@ -149,24 +160,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       closeSocket();
       setConnected(false);
       retry = 0;
-      if (!token || token === rejectedToken.current) return;
-      rejectedToken.current = null;
       connect();
     };
-
-    // El proveedor raíz observa las escrituras locales de tokenStore mientras está montado.
-    const { set, clear } = tokenStore;
-    tokenStore.set = (token) => {
-      set(token);
-      syncToken();
-    };
-    tokenStore.clear = () => {
-      clear();
-      syncToken();
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.storageArea === window.localStorage) syncToken();
-    };
+    const unsubscribeToken = tokenStore.subscribe(syncToken);
 
     // El servidor envía ping cada 15 s: una conexión muda no está sana.
     const watchdog = setInterval(() => {
@@ -185,7 +181,6 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       clearRetry();
       ws?.close();
     };
-    window.addEventListener("storage", onStorage);
     window.addEventListener("online", resume);
     window.addEventListener("offline", offline);
     window.addEventListener("focus", resume);
@@ -196,9 +191,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setConnected(false);
       clearRetry();
       clearInterval(watchdog);
-      tokenStore.set = set;
-      tokenStore.clear = clear;
-      window.removeEventListener("storage", onStorage);
+      unsubscribeToken();
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", offline);
       window.removeEventListener("focus", resume);

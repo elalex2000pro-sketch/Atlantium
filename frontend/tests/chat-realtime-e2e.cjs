@@ -283,6 +283,17 @@ async function main() {
       await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'reconnect from storage event');
     pass('storage de otra pestaña reanuda el WebSocket');
 
+    attemptsBefore = socketAttempts;
+    await storageTab.evaluate(token => localStorage.setItem('autopilot_token', token), bob.token);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await advance(60000);
+    assert.equal(socketAttempts, attemptsBefore, 'never opens a socket as a different account');
+    assert.ok(await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.CLOSED), 'previous session socket closes');
+    await storageTab.evaluate(token => localStorage.setItem('autopilot_token', token), nextToken);
+    await until(async () => socketAttempts === attemptsBefore + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'matching account reconnects');
+    pass('cambio de cuenta en otra pestaña desconecta sin adoptar la otra identidad');
+
     await storageTab.close();
 
     // Deliver the retired handler after the replacement socket has opened.
