@@ -29,7 +29,12 @@ import {
   GRADE_CHANGE_STORAGE_KEY,
   notifyGradeChange,
 } from "@/lib/grade-events";
-import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import {
+  APPEARANCE_DEFAULTS,
+  animationDuration,
+  motionAllowed,
+} from "@/lib/interface-preferences";
+import { cn } from "@/lib/utils";
 import type {
   Book,
   Course,
@@ -66,6 +71,9 @@ export default function DashboardPage() {
   const {
     autoStrikeOverdue,
     density,
+    dashboardMargin,
+    dashboardColumnRatio,
+    dashboardMaxWidth,
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
@@ -412,16 +420,41 @@ export default function DashboardPage() {
     }
   }
 
+  const rightColumnRatio = 100 - dashboardColumnRatio;
+  const isDefaultDashboardMargin = dashboardMargin === APPEARANCE_DEFAULTS.dashboardMargin;
+  const dashboardContainerStyle: React.CSSProperties | undefined =
+    dashboardMaxWidth !== "full" || !isDefaultDashboardMargin
+      ? ({
+          ...(dashboardMaxWidth !== "full" ? { maxWidth: `${dashboardMaxWidth}px` } : {}),
+          ...(!isDefaultDashboardMargin ? { "--dashboard-margin": `${dashboardMargin}px` } : {}),
+        } as React.CSSProperties)
+      : undefined;
+
   return (
     <motion.div
       variants={staggerVariants}
       data-dashboard-layout="fixed"
       data-dashboard-density={density}
-      className="relative w-full px-4 pb-12 pt-2 sm:px-6 lg:px-8"
+      data-dashboard-margin={dashboardMargin}
+      data-dashboard-ratio={`${dashboardColumnRatio}/${rightColumnRatio}`}
+      data-dashboard-max-width={dashboardMaxWidth}
+      style={dashboardContainerStyle}
+      className={cn(
+        "relative mx-auto w-full pb-12 pt-2",
+        isDefaultDashboardMargin
+          ? "px-4 sm:px-6 lg:px-8"
+          : "px-[min(var(--dashboard-margin),24px)] sm:px-[min(var(--dashboard-margin),32px)] lg:px-[var(--dashboard-margin)]",
+      )}
     >
       <div
         data-dashboard-columns
-        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)] xl:gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(380px,2fr)]"
+        style={
+          {
+            "--dashboard-left-fr": `${dashboardColumnRatio}fr`,
+            "--dashboard-right-fr": `${rightColumnRatio}fr`,
+          } as React.CSSProperties
+        }
+        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] xl:gap-6 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): saludo, fecha, XP compacto, acciones pendientes, tareas y lectura */}
         <div className="min-w-0 space-y-5">

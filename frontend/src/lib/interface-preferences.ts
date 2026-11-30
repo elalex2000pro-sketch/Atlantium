@@ -1,9 +1,18 @@
+export type DashboardMaxWidth = "full" | "1800" | "1400";
+
+export const DASHBOARD_APPEARANCE_DEFAULTS = {
+  dashboardMargin: 32,
+  dashboardColumnRatio: 60,
+  dashboardMaxWidth: "full" as DashboardMaxWidth,
+};
+
 export const APPEARANCE_DEFAULTS = {
   density: "detailed" as "essential" | "detailed",
   gradients: false,
   accentColor: "" as string,
   typography: "default" as "default" | "system" | "serif",
   textScale: 100,
+  ...DASHBOARD_APPEARANCE_DEFAULTS,
 };
 
 export const EFFECT_DEFAULTS = {
@@ -38,6 +47,12 @@ export function normalizeVisualPreferences(input: Partial<VisualPreferences>): V
     accentColor: validAccent(input.accentColor) ? input.accentColor : "",
     typography: input.typography === "system" || input.typography === "serif" ? input.typography : "default",
     textScale: bounded(input.textScale, 100, 90, 125, 5),
+    dashboardMargin: bounded(input.dashboardMargin, DASHBOARD_APPEARANCE_DEFAULTS.dashboardMargin, 8, 64, 4),
+    dashboardColumnRatio: bounded(input.dashboardColumnRatio, DASHBOARD_APPEARANCE_DEFAULTS.dashboardColumnRatio, 50, 70, 5),
+    dashboardMaxWidth:
+      input.dashboardMaxWidth === "1800" || input.dashboardMaxWidth === "1400"
+        ? input.dashboardMaxWidth
+        : DASHBOARD_APPEARANCE_DEFAULTS.dashboardMaxWidth,
     animationSpeed: bounded(input.animationSpeed, 100, 50, 150, 25),
     crystalIntensity: bounded(input.crystalIntensity, 100, 0, 100, 5),
     navigationMotion: input.navigationMotion !== false,
