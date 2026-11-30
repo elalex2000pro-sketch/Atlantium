@@ -133,7 +133,7 @@ export function SettingsCard({
 }: SettingsCardProps) {
   if (collapsible) {
     return (
-      <details className="settings-disclosure">
+      <details className={cn("settings-disclosure app-glass-soft", className)}>
         <summary id={id} className="setting-row">
           <Icon aria-hidden className="settings-row-icon" />
           <span className="settings-row-label">
