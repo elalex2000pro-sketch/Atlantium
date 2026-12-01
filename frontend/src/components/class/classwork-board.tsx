@@ -1,10 +1,21 @@
 "use client";
+
 import { useCallback, useEffect, useState } from "react";
-import { classworkApi as api } from "@/lib/api";
+import { ClipboardCheck, FolderPlus, Kanban, List, Pencil, Trash2 } from "lucide-react";
+
 import { useAuth } from "@/components/auth-provider";
+import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
+import { classworkApi as api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { AssignmentCard } from "./assignment-card";
-import type { Task, Topic } from "./classwork-types";
+import type { Task, Topic, WorkState } from "./classwork-types";
+
+const BOARD_COLUMNS: { state: WorkState; label: string; accent: string }[] = [
+  { state: "pending", label: "Pendiente", accent: "border-t-slate-400/70" },
+  { state: "in_progress", label: "En progreso", accent: "border-t-sky-500/70" },
+  { state: "done", label: "Hecha", accent: "border-t-emerald-500/70" },
+];
 
 export function ClassworkBoard({
   classId,
@@ -14,10 +25,14 @@ export function ClassworkBoard({
   isOwner: boolean;
 }) {
   const { user } = useAuth();
+  const { density } = usePreferences();
+  const isDetailed = density === "detailed";
   const [tasks, setTasks] = useState<Task[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [viewMode, setViewMode] = useState<"list" | "board">("list");
+
   const base = `/api/v1/classes/${classId}`;
   const load = useCallback(async () => {
     try {
@@ -31,12 +46,15 @@ export function ClassworkBoard({
       setError(String(e));
     }
   }, [base]);
+
   useEffect(() => {
     void load();
   }, [load]);
+
   useRealtime((e) => {
     if (e.event === "classes" && e.data?.class_id === classId) void load();
   });
+
   async function topic(t?: Topic) {
     const title = window.prompt("Título del tema", t?.title ?? "");
     if (!title?.trim()) return;
@@ -64,6 +82,7 @@ export function ClassworkBoard({
       setBusy(false);
     }
   }
+
   async function remove(t: Topic) {
     if (!confirm("¿Eliminar el tema? Sus tareas quedarán sin tema.")) return;
     try {
@@ -73,65 +92,192 @@ export function ClassworkBoard({
       setError(String(e));
     }
   }
+
   return (
-    <section aria-label="Trabajo de clase" className="app-glass order-4 min-w-0 space-y-4 rounded-2xl p-5 xl:col-span-full xl:row-start-2">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Trabajo de clase</h2>
-        <button
-          disabled={busy}
-          className="rounded-xl border border-border px-3 py-2"
-          onClick={() => void topic()}
-        >
-          Nuevo tema
-        </button>
+    <section
+      aria-label="Trabajo de clase"
+      className={cn(
+        "app-glass min-w-0 rounded-xl border border-border/60 shadow-sm",
+        isDetailed ? "space-y-4 p-5" : "space-y-3 p-4",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <ClipboardCheck className="h-4 w-4 text-primary" />
+            Trabajo de clase
+            <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+              {tasks.length}
+            </span>
+          </h2>
+          {isDetailed && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Organiza tareas por tema o estado y comparte avances con tus compañeros.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Vista de trabajo de clase"
+            className="inline-flex rounded-lg border border-border/60 bg-background/60 p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors",
+                viewMode === "list"
+                  ? "bg-primary/12 text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <List className="h-3.5 w-3.5" />
+              Lista
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "board"}
+              onClick={() => setViewMode("board")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors",
+                viewMode === "board"
+                  ? "bg-primary/12 text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Kanban className="h-3.5 w-3.5" />
+              Tablero
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-background/80 px-3 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-accent disabled:opacity-50"
+            onClick={() => void topic()}
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            Nuevo tema
+          </button>
+        </div>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Organiza tareas y comparte lo que quieras con tus compañeros.
-      </p>
+
       {error && (
-        <p role="alert" className="text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
           {error}
         </p>
       )}
+
       <AssignmentCard
         classId={classId}
         topics={topics}
         isOwner={isOwner}
         onChange={load}
       />
-      {[...topics, { id: "", title: "Sin tema", order: 0, created_by: "" }].map(
-        (t) => (
-          <details
-            key={t.id}
-            open
-            className="rounded-xl border border-border bg-background/30 p-3"
-          >
-            <summary className="cursor-pointer font-medium">
-              {t.title} (
-              {tasks.filter((a) => (a.topic_id ?? "") === t.id).length})
-            </summary>
-            {t.id && (isOwner || t.created_by === user?.id) && (
-              <div className="my-2 flex gap-3 text-xs">
-                <button onClick={() => void topic(t)}>Editar tema</button>
-                <button onClick={() => void remove(t)}>Eliminar tema</button>
+
+      {viewMode === "list" ? (
+        <div className="space-y-3">
+          {[...topics, { id: "", title: "Sin tema", order: 0, created_by: "" }].map(
+            (t) => {
+              const topicTasks = tasks.filter((a) => (a.topic_id ?? "") === t.id);
+              return (
+                <details
+                  key={t.id}
+                  open
+                  className="rounded-xl border border-border/60 bg-background/40 p-3.5"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+                    <span>
+                      {t.title} ({topicTasks.length})
+                    </span>
+                  </summary>
+                  {t.id && (isOwner || t.created_by === user?.id) && (
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => void topic(t)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        <Pencil className="h-3 w-3" /> Editar tema
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void remove(t)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="h-3 w-3" /> Eliminar tema
+                      </button>
+                    </div>
+                  )}
+                  <div className="mt-3 space-y-2.5">
+                    {topicTasks.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No hay tareas en este tema.
+                      </p>
+                    ) : (
+                      topicTasks.map((task) => (
+                        <AssignmentCard
+                          key={task.id}
+                          task={task}
+                          classId={classId}
+                          topics={topics}
+                          isOwner={isOwner}
+                          onChange={load}
+                        />
+                      ))
+                    )}
+                  </div>
+                </details>
+              );
+            },
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-3 lg:grid-cols-3">
+          {BOARD_COLUMNS.map((col) => {
+            const colTasks = tasks.filter((a) => a.my_state === col.state);
+            return (
+              <div
+                key={col.state}
+                className={cn(
+                  "flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 border-t-2 bg-background/40 p-3",
+                  col.accent,
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {col.label}
+                  </h3>
+                  <span className="rounded-md border border-border/60 bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    {colTasks.length}
+                  </span>
+                </div>
+                {colTasks.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border/60 p-3 text-xs text-muted-foreground">
+                    Sin tareas en «{col.label}».
+                  </p>
+                ) : (
+                  colTasks.map((task) => (
+                    <AssignmentCard
+                      key={task.id}
+                      task={task}
+                      classId={classId}
+                      topics={topics}
+                      isOwner={isOwner}
+                      onChange={load}
+                    />
+                  ))
+                )}
               </div>
-            )}
-            <div className="mt-3 space-y-3">
-              {tasks
-                .filter((a) => (a.topic_id ?? "") === t.id)
-                .map((task) => (
-                  <AssignmentCard
-                    key={task.id}
-                    task={task}
-                    classId={classId}
-                    topics={topics}
-                    isOwner={isOwner}
-                    onChange={load}
-                  />
-                ))}
-            </div>
-          </details>
-        ),
+            );
+          })}
+        </div>
       )}
     </section>
   );

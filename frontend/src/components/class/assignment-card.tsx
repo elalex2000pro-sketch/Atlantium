@@ -1,14 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-
-import { classworkApi as api, api as mainApi } from "@/lib/api";
+import { Paperclip, Pencil, Trash2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
-
+import { api as mainApi, classworkApi as api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import type { Comment, Task, Topic, WorkState } from "./classwork-types";
 import { PersonalWork } from "./personal-work";
 
-import type { Task, Topic, Comment } from "./classwork-types";
+const STATE_BADGES: Record<WorkState, { label: string; className: string }> = {
+  pending: {
+    label: "Pendiente",
+    className: "border-border/60 bg-muted/50 text-muted-foreground",
+  },
+  in_progress: {
+    label: "En progreso",
+    className: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  },
+  done: {
+    label: "Hecha",
+    className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+};
 
 export function AssignmentCard({
   task,
@@ -61,6 +75,7 @@ export function AssignmentCard({
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setBusy(true);
+    setError("");
     try {
       await api.mutate(path, task ? "PATCH" : "POST", {
         title: form.get("title"),
@@ -93,6 +108,7 @@ export function AssignmentCard({
   async function comment(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError("");
     try {
       await api.mutate(path + "/comments", "POST", { content: text });
       setText("");
@@ -109,170 +125,247 @@ export function AssignmentCard({
     new Date(task.due_at) < new Date() &&
     task.my_state !== "done";
 
+  const stateBadge = task ? STATE_BADGES[task.my_state] : null;
+
   return (
-    <article className="rounded-xl border border-border bg-background/40 p-4">
+    <article className="rounded-xl border border-border/60 bg-background/60 p-3.5 transition-colors hover:border-border">
       {error && (
-        <p role="alert" className="text-destructive">
+        <p
+          role="alert"
+          className="mb-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+        >
           {error}
         </p>
       )}
       {!task && !editing && (
-        <button onClick={() => setEditing(true)}>+ Nueva tarea</button>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+        >
+          + Nueva tarea
+        </button>
       )}
       {task && (
         <details>
-          <summary className="cursor-pointer font-semibold">
-            {task.title}{" "}
-            {overdue && (
-              <span className="ml-2 rounded bg-rose-500/15 px-2 text-xs text-rose-600">
-                Con retraso
-              </span>
-            )}
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+            <span className="min-w-0 break-words">{task.title}</span>
+            <span className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {stateBadge && (
+                <span
+                  className={cn(
+                    "rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
+                    stateBadge.className,
+                  )}
+                >
+                  {stateBadge.label}
+                </span>
+              )}
+              {overdue && (
+                <span className="rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  Con retraso
+                </span>
+              )}
+            </span>
           </summary>
-          <p className="mt-3 whitespace-pre-wrap text-sm">{task.description}</p>
-          <p className="my-2 text-xs text-muted-foreground">
+
+          {task.description && (
+            <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+              {task.description}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">
             {task.due_at
-              ? new Date(task.due_at).toLocaleString("es-ES")
+              ? `Fecha límite: ${new Date(task.due_at).toLocaleString("es-ES")}`
               : "Sin fecha límite"}
           </p>
-          <div className="space-y-2">
-            {task.attachments.map((f) => (
-              <button
-                className="block underline"
-                key={f.id}
-                onClick={() =>
-                  void api
-                    .download(`/api/v1/files/${f.id}/download`, f.name)
-                    .catch((e) => setError(String(e)))
-                }
-              >
-                {f.name}
-              </button>
-            ))}
-          </div>
-          <p className="my-3 text-sm">
-            {task.completed_count} de {task.total_members} han terminado
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {task.finished.map((p) => (
-              <span
-                key={p.id}
-                title={p.name}
-                className="rounded-full border border-border px-2 py-1 text-xs"
-              >
-                <span
-                  aria-hidden="true"
-                  className="mr-1 inline-block rounded-full bg-primary/15 px-1"
+
+          {task.attachments.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {task.attachments.map((f) => (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                  key={f.id}
+                  onClick={() =>
+                    void api
+                      .download(`/api/v1/files/${f.id}/download`, f.name)
+                      .catch((e) => setError(String(e)))
+                  }
                 >
-                  {p.name.slice(0, 1)}
-                </span>
-                @{p.username}
-              </span>
-            ))}
-          </div>
-          {(isOwner || task.created_by === user?.id) && (
-            <div className="my-3 flex gap-3 text-sm">
-              <button onClick={() => setEditing(true)}>Editar tarea</button>
-              <button onClick={() => void remove()}>Eliminar tarea</button>
+                  <Paperclip className="h-3 w-3 text-muted-foreground" />
+                  {f.name}
+                </button>
+              ))}
             </div>
           )}
-          <PersonalWork task={task} classId={classId} onChange={onChange} />
-          <h4 className="mt-5 font-medium">Comentarios</h4>
-          {comments.map((c) => (
-            <div
-              key={c.id}
-              className="mt-2 rounded-lg bg-background/40 p-2 text-sm"
-            >
-              <p className="text-xs text-muted-foreground">
-                @{c.author.username} ·{" "}
-                {new Date(c.created_at).toLocaleString("es-ES")}
-              </p>
-              <p className="whitespace-pre-wrap">{c.content}</p>
+
+          <p className="mt-3 text-xs font-medium text-muted-foreground">
+            {task.completed_count} de {task.total_members} han terminado
+          </p>
+          {task.finished.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {task.finished.map((p) => (
+                <span
+                  key={p.id}
+                  title={p.name}
+                  className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-xs"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-4 w-4 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary"
+                  >
+                    {p.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  @{p.username}
+                </span>
+              ))}
             </div>
-          ))}
-          <form onSubmit={comment} className="mt-2 flex gap-2">
-            <input
-              aria-label="Comentario"
-              required
-              maxLength={4000}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              className="min-w-0 flex-1 rounded border border-border bg-transparent p-2"
-            />
-            <button disabled={busy || !text.trim()}>Comentar</button>
-          </form>
+          )}
+
+          {(isOwner || task.created_by === user?.id) && (
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <Pencil className="h-3 w-3" /> Editar tarea
+              </button>
+              <button
+                type="button"
+                onClick={() => void remove()}
+                className="inline-flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="h-3 w-3" /> Eliminar tarea
+              </button>
+            </div>
+          )}
+
+          <PersonalWork task={task} classId={classId} onChange={onChange} />
+
+          <div className="mt-4 border-t border-border/50 pt-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Comentarios
+            </h4>
+            {comments.map((c) => (
+              <div
+                key={c.id}
+                className="mt-2 rounded-lg border border-border/40 bg-background/50 px-3 py-2 text-sm"
+              >
+                <p className="text-xs text-muted-foreground">
+                  @{c.author.username} · {new Date(c.created_at).toLocaleString("es-ES")}
+                </p>
+                <p className="mt-0.5 whitespace-pre-wrap">{c.content}</p>
+              </div>
+            ))}
+            <form onSubmit={comment} className="mt-2 flex gap-2">
+              <input
+                aria-label="Comentario"
+                required
+                maxLength={4000}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Añade un comentario sobre esta tarea…"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-border/70 bg-background/60 px-3 text-xs outline-none focus:border-primary/50"
+              />
+              <button
+                type="submit"
+                disabled={busy || !text.trim()}
+                className="inline-flex h-9 shrink-0 items-center rounded-lg border border-border/70 bg-background/80 px-3 text-xs font-medium transition-colors hover:bg-accent disabled:opacity-50"
+              >
+                Comentar
+              </button>
+            </form>
+          </div>
         </details>
       )}
+
       {editing && (
-        <form onSubmit={save} className="mt-3 space-y-3">
+        <form onSubmit={save} className="mt-3 space-y-3 rounded-lg border border-border/60 bg-background/50 p-3">
           <input
             name="title"
             aria-label="Título de la tarea"
+            placeholder="Título de la tarea"
             defaultValue={task?.title}
             required
             maxLength={300}
-            className="w-full rounded border border-border bg-transparent p-2"
+            className="h-9 w-full rounded-lg border border-border/70 bg-background px-3 text-sm outline-none focus:border-primary/50"
           />
           <textarea
             name="description"
             aria-label="Descripción"
+            placeholder="Descripción o indicaciones (opcional)"
             defaultValue={task?.description ?? ""}
             maxLength={4000}
-            className="w-full rounded border border-border bg-transparent p-2"
+            rows={3}
+            className="w-full rounded-lg border border-border/70 bg-background px-3 py-2 text-sm outline-none focus:border-primary/50"
           />
-          <input
-            type="datetime-local"
-            name="due_at"
-            aria-label="Fecha límite"
-            defaultValue={
-              task?.due_at
-                ? new Date(
-                    new Date(task.due_at).getTime() -
-                      new Date(task.due_at).getTimezoneOffset() * 60000,
-                  )
-                    .toISOString()
-                    .slice(0, 16)
-                : ""
-            }
-          />
-          <select
-            name="topic_id"
-            aria-label="Tema"
-            defaultValue={task?.topic_id ?? ""}
-            className="rounded border border-border bg-background p-2"
-          >
-            <option value="">Sin tema</option>
-            {topics.map((t) => (
-              <option value={t.id} key={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-          <fieldset>
-            <legend className="text-sm">
-              Adjuntos de los archivos de la clase
-            </legend>
-            {files.map((f) => (
-              <label className="block text-sm" key={f.id}>
-                <input
-                  type="checkbox"
-                  name="attachments"
-                  value={f.id}
-                  defaultChecked={task?.attachments.some((a) => a.id === f.id)}
-                />
-                {f.filename}
-              </label>
-            ))}
-          </fieldset>
-          <button
-            disabled={busy}
-            className="mr-3 rounded bg-primary px-3 py-2 text-primary-foreground"
-          >
-            Guardar tarea
-          </button>
-          <button type="button" onClick={() => setEditing(false)}>
-            Cancelar
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="datetime-local"
+              name="due_at"
+              aria-label="Fecha límite"
+              className="h-9 rounded-lg border border-border/70 bg-background px-2.5 text-xs outline-none focus:border-primary/50"
+              defaultValue={
+                task?.due_at
+                  ? new Date(
+                      new Date(task.due_at).getTime() -
+                        new Date(task.due_at).getTimezoneOffset() * 60000,
+                    )
+                      .toISOString()
+                      .slice(0, 16)
+                  : ""
+              }
+            />
+            <select
+              name="topic_id"
+              aria-label="Tema"
+              defaultValue={task?.topic_id ?? ""}
+              className="h-9 rounded-lg border border-border/70 bg-background px-2.5 text-xs outline-none focus:border-primary/50"
+            >
+              <option value="">Sin tema</option>
+              {topics.map((t) => (
+                <option value={t.id} key={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          {files.length > 0 && (
+            <fieldset className="space-y-1 rounded-lg border border-border/50 p-2.5">
+              <legend className="px-1 text-xs font-medium text-muted-foreground">
+                Adjuntos de los archivos de la clase
+              </legend>
+              {files.map((f) => (
+                <label className="flex items-center gap-2 text-xs" key={f.id}>
+                  <input
+                    type="checkbox"
+                    name="attachments"
+                    value={f.id}
+                    defaultChecked={task?.attachments.some((a) => a.id === f.id)}
+                  />
+                  <span className="truncate">{f.filename}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              Guardar tarea
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="inline-flex h-8 items-center rounded-lg px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              Cancelar
+            </button>
+          </div>
         </form>
       )}
     </article>

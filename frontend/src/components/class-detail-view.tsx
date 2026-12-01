@@ -15,6 +15,7 @@ import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  BookOpen,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -29,7 +30,10 @@ import {
   Loader2,
   Megaphone,
   MessageSquare,
+  MoreHorizontal,
   NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Pin,
   PinOff,
@@ -41,6 +45,7 @@ import {
   X,
 } from "lucide-react";
 
+import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -51,7 +56,9 @@ import { useRealtime } from "@/components/realtime-provider";
 import { api, ApiError } from "@/lib/api";
 import { getDeletedClassIds } from "@/lib/class-cache";
 import { normalizeFilename } from "@/lib/filename";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { uploadFileInChunks, type UploadProgress } from "@/lib/upload";
+import { cn } from "@/lib/utils";
 import type {
   ClassAssignment,
   ClassDetail,
@@ -224,6 +231,25 @@ function formatEventRange(event: ClassEvent): string {
 
 export default function ClassDetailView() {
   const reduceMotion = useReducedMotion();
+  const {
+    density,
+    gradients,
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    navigationMotion,
+    panelMotion,
+  } = usePreferences();
+  const isDetailed = density === "detailed";
+  const allowNavMotion =
+    !reduceMotion &&
+    motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, navigationMotion);
+  const allowPanelMotion =
+    !reduceMotion &&
+    motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, panelMotion);
+  const tabTransitionDuration = allowNavMotion ? animationDuration(0.18, animationSpeed) : 0;
+
   const params = useParams<{ id: string }>();
   const classId = (params?.id as string) ?? "";
   const router = useRouter();
@@ -240,6 +266,10 @@ export default function ClassDetailView() {
   const [shareDatesOpen, setShareDatesOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("news");
   const [copied, setCopied] = useState(false);
+  const [navPinned, setNavPinned] = useState(false);
+  const [navHovered, setNavHovered] = useState(false);
+  const [navFocused, setNavFocused] = useState(false);
+  const navExpanded = navPinned || navHovered || navFocused;
 
   const isOwner = detail?.my_role === "owner";
 
@@ -946,7 +976,7 @@ export default function ClassDetailView() {
   // ------------------------------------------------------------------ render
   if (loading) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6">
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando clase...
         </p>
@@ -956,149 +986,433 @@ export default function ClassDetailView() {
 
   if (!detail) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4 p-6">
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">
+      <div className="mx-auto w-full max-w-[1680px] space-y-4 px-4 py-6 sm:px-6">
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
+        >
           {error ?? "No se pudo cargar la clase"}
         </div>
-        <Link href="/classes" className="text-sm text-primary underline-offset-4 hover:underline">
-          Volver a Aulas
+        <Link
+          href="/classes"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" /> Volver a Aulas
         </Link>
       </div>
     );
   }
 
-  return (
-    <div className="mx-auto space-y-4 p-4 sm:p-6">
-      <Link
-        href="/classes"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" /> Aulas
-      </Link>
+  const headerAccentClass = gradients
+    ? "bg-gradient-to-r from-primary/14 via-primary/6 to-transparent"
+    : "bg-primary/[0.06] dark:bg-primary/[0.10]";
 
-      {/* Cabecera de la clase */}
-      <Card>
-        <CardHeader className="space-y-2 pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+  return (
+    <div
+      data-class-detail-density={density}
+      className={cn(
+        "mx-auto w-full max-w-[1680px] px-4 py-4 sm:px-6",
+        isDetailed ? "space-y-4" : "space-y-3",
+      )}
+    >
+      {/* Miga de navegación */}
+      <nav aria-label="Ruta del aula" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Link
+          href="/classes"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Aulas
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span className="truncate font-medium text-foreground">{detail.name}</span>
+      </nav>
+
+      {/* Cabecera refinada del aula */}
+      <header className="app-glass overflow-visible rounded-xl border border-border/60 shadow-sm">
+        <div
+          className={cn(
+            "relative flex flex-wrap items-start justify-between gap-3 rounded-t-xl border-b border-border/40 px-4 sm:px-5",
+            isDetailed ? "py-4" : "py-3",
+            headerAccentClass,
+          )}
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background/80 text-primary shadow-sm"
+            >
+              <BookOpen className="h-5 w-5" />
+            </span>
             <div className="min-w-0">
-              <CardTitle className="text-xl">{detail.name}</CardTitle>
-              {detail.description && (
-                <p className="mt-1 text-sm text-muted-foreground">{detail.description}</p>
-              )}
-              <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                <Users className="h-3.5 w-3.5" />
-                {detail.member_count} {detail.member_count === 1 ? "miembro" : "miembros"}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={copyCode}
-                title="Copiar codigo para invitar"
-                className="inline-flex items-center gap-1.5 rounded-md border border-border/60 px-2.5 py-1.5 font-mono text-sm tracking-widest transition-colors hover:bg-accent"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-                {detail.code}<span className="font-sans tracking-normal">{copied?"Copiado":"Copiar"}</span>
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                )}
-              </button>
-              {isOwner && (
-                <details
-                  onKeyDown={(event) => {
-                    if (event.key !== "Escape" || !event.currentTarget.open) return;
-                    event.preventDefault();
-                    closeClassOptions(event.currentTarget);
-                  }}
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">
+                  {detail.name}
+                </h1>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                    isOwner
+                      ? "border-primary/25 bg-primary/10 text-primary"
+                      : "border-border/60 bg-background/70 text-muted-foreground",
+                  )}
                 >
-                  <summary className="flex min-h-11 cursor-pointer items-center rounded-md border border-border/60 px-2.5 text-sm hover:bg-accent">
-                    Opciones de la clase
-                  </summary>
-                  <div className="mt-2 grid gap-1">
-                    <Button variant="outline" size="sm" onClick={(event) => {
-                      const options = event.currentTarget.closest("details");
-                      if (options) closeClassOptions(options);
-                      startEditing();
-                    }}>
-                      Renombrar
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => void regenerateCode()}>
-                      Nuevo código
-                    </Button>
-                    <Button variant="destructive" size="sm" onClick={() => void deleteClass()}>
-                      <Trash2 className="h-4 w-4" /> Eliminar
-                    </Button>
-                  </div>
-                </details>
+                  {isOwner ? "Propietario" : "Miembro"}
+                </span>
+              </div>
+              {detail.description && (
+                <p
+                  className={cn(
+                    "mt-0.5 text-muted-foreground",
+                    isDetailed ? "text-sm" : "line-clamp-1 text-xs",
+                  )}
+                >
+                  {detail.description}
+                </p>
               )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3.5 w-3.5" />
+                  {detail.member_count} {detail.member_count === 1 ? "miembro" : "miembros"}
+                </span>
+                {isDetailed && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {assignments.length} {assignments.length === 1 ? "tarea" : "tareas"}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {files.length + notebooks.length}{" "}
+                      {files.length + notebooks.length === 1 ? "material" : "materiales"}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          {editing && (
-            <form onSubmit={saveEditing} className="space-y-2 rounded-md border border-border/60 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={copyCode}
+              title="Copiar código para invitar"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/60 bg-background/80 px-2.5 font-mono text-xs tracking-widest transition-colors hover:border-primary/40 hover:bg-accent"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>{detail.code}</span>
+              <span className="font-sans text-xs tracking-normal text-muted-foreground">
+                {copied ? "Copiado" : "Copiar"}
+              </span>
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-500" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+              )}
+            </button>
+            {isOwner && (
+              <details
+                className="relative"
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || !event.currentTarget.open) return;
+                  event.preventDefault();
+                  closeClassOptions(event.currentTarget);
+                }}
+              >
+                <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border/60 bg-background/80 px-3 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-accent">
+                  <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
+                  <span>Opciones de la clase</span>
+                </summary>
+                <div className="app-glass absolute right-0 z-30 mt-1.5 grid min-w-[180px] gap-1 rounded-xl border border-border/70 bg-card p-1.5 shadow-lg">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start rounded-lg"
+                    onClick={(event) => {
+                      const options = event.currentTarget.closest("details");
+                      if (options) closeClassOptions(options);
+                      startEditing();
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Renombrar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start rounded-lg"
+                    onClick={() => void regenerateCode()}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" /> Nuevo código
+                  </Button>
+                  <div className="my-0.5 h-px bg-border/60" />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => void deleteClass()}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                  </Button>
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+
+        {editing && (
+          <form onSubmit={saveEditing} className="space-y-3 p-4">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label htmlFor="edit-name">Nombre</Label>
+                <Label htmlFor="edit-name" className="text-xs">
+                  Nombre
+                </Label>
                 <Input
                   id="edit-name"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   maxLength={200}
+                  className="rounded-lg"
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="edit-description">Descripcion</Label>
+                <Label htmlFor="edit-description" className="text-xs">
+                  Descripción
+                </Label>
                 <Input
                   id="edit-description"
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   maxLength={2000}
+                  className="rounded-lg"
                 />
               </div>
-              <div className="flex gap-2">
-                <Button type="submit" size="sm" disabled={!editName.trim()}>
-                  Guardar
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
-                  Cancelar
-                </Button>
-              </div>
-            </form>
-          )}
-        </CardHeader>
-      </Card>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" className="rounded-lg" disabled={!editName.trim()}>
+                Guardar
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="rounded-lg"
+                onClick={() => setEditing(false)}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </form>
+        )}
+      </header>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive"
+        >
           {error}
         </div>
       )}
 
-      {/* Pestanas */}
-      <div role="tablist" aria-label="Secciones de la clase" className="app-glass isolate flex gap-1 overflow-x-auto rounded-xl border border-border/60 p-1">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            aria-selected={tab === id} role="tab" className={`relative flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${
-              tab === id ? "text-primary" : "text-muted-foreground hover:bg-accent"
-            }`}
-          >
-            {tab === id && <motion.span initial={false} layoutId="class-tab-indicator" className="absolute inset-0 -z-10 rounded-lg bg-primary/10" transition={{type:"spring",stiffness:400,damping:35}} />}
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* Cuerpo del aula: navegación secundaria lateral expandible (escritorio) / barra horizontal (móvil) + contenido */}
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
+        <nav
+          aria-label="Navegación del aula"
+          data-class-nav-expanded={navExpanded ? "true" : "false"}
+          onMouseEnter={() => setNavHovered(true)}
+          onMouseLeave={() => setNavHovered(false)}
+          onFocus={() => setNavFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setNavFocused(false);
+            }
+          }}
+          className={cn(
+            "app-glass shrink-0 rounded-xl border border-border/60 p-1.5 shadow-sm",
+            allowPanelMotion && "transition-[width] duration-200 ease-out",
+            "w-full lg:sticky lg:top-4",
+            navExpanded ? "lg:w-56" : "lg:w-14",
+          )}
+        >
+          <div className="mb-1 hidden items-center gap-2 px-1 pb-1 lg:flex lg:border-b lg:border-border/50">
+            <button
+              type="button"
+              onClick={() => setNavPinned((prev) => !prev)}
+              aria-expanded={navPinned}
+              aria-label={
+                navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"
+              }
+              title={navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            >
+              {navPinned ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" />
+              )}
+            </button>
+            {navExpanded && (
+              <span className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Secciones
+              </span>
+            )}
+          </div>
 
-      <AnimatePresence mode="wait" initial={false}><motion.div key={tab} data-class-tab={tab} role="tabpanel" initial={{opacity:0,x:reduceMotion?0:16}} animate={{opacity:1,x:0}} exit={{opacity:0,x:reduceMotion?0:-16}} transition={{duration:reduceMotion?0:0.16}} className="min-w-0">
-      {tab === "news" && <ClassNewsTab classId={classId} messages={messages} isOwner={isOwner} userId={user?.id??""} onRefresh={loadAll} onPin={togglePin} onDelete={removeMessage} assignments={assignments} events={events} />}
-      {/* ------------------------------------------------------------- Calendario */}
-      {tab === "calendar" && (
-        <ClassCalendarTab setMonth={setMonth} month={month} monthLabel={monthLabel} setShareDatesOpen={setShareDatesOpen} WEEKDAYS={WEEKDAYS} grid={grid} localDayKey={localDayKey} eventsByDay={eventsByDay} eventDate={eventDate} setEventDate={setEventDate} editingEventId={editingEventId} eventFormOpen={eventFormOpen} toggleEventForm={toggleEventForm} eventFormRef={eventFormRef} createEvent={createEvent} eventTitle={eventTitle} setEventTitle={setEventTitle} eventStart={eventStart} setEventStart={setEventStart} eventEnd={eventEnd} setEventEnd={setEventEnd} eventLocation={eventLocation} setEventLocation={setEventLocation} eventDescription={eventDescription} setEventDescription={setEventDescription} eventIsExam={eventIsExam} setEventIsExam={setEventIsExam} savingEvent={savingEvent} resetEventForm={resetEventForm} upcomingEvents={upcomingEvents} formatEventRange={formatEventRange} user={user} isOwner={isOwner} startEditEvent={startEditEvent} removeEvent={removeEvent} />
-      )}
+          <div
+            role="tablist"
+            aria-label="Secciones de la clase"
+            className="isolate flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"
+          >
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={label}
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    "relative flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                    active
+                      ? "text-primary"
+                      : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                    !navExpanded && "lg:justify-center lg:px-2",
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      initial={false}
+                      layoutId="class-tab-indicator"
+                      className="absolute inset-0 -z-10 rounded-lg border border-primary/20 bg-primary/10"
+                      transition={
+                        allowNavMotion
+                          ? { type: "spring", stiffness: 420, damping: 36 }
+                          : { duration: 0 }
+                      }
+                    />
+                  )}
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span
+                    className={cn(
+                      "whitespace-nowrap",
+                      !navExpanded && "lg:sr-only",
+                    )}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        <div className="min-w-0 flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={tab}
+              data-class-tab={tab}
+              role="tabpanel"
+              initial={{ opacity: 0, x: allowNavMotion ? 12 : 0 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: allowNavMotion ? -12 : 0 }}
+              transition={{ duration: tabTransitionDuration }}
+              className="min-w-0"
+            >
+              {tab === "news" && (
+                <ClassNewsTab
+                  classId={classId}
+                  messages={messages}
+                  isOwner={isOwner}
+                  userId={user?.id ?? ""}
+                  onRefresh={loadAll}
+                  onPin={togglePin}
+                  onDelete={removeMessage}
+                  assignments={assignments}
+                  events={events}
+                />
+              )}
+              {/* ------------------------------------------------------------- Calendario */}
+              {tab === "calendar" && (
+                <ClassCalendarTab
+                  setMonth={setMonth}
+                  month={month}
+                  monthLabel={monthLabel}
+                  setShareDatesOpen={setShareDatesOpen}
+                  WEEKDAYS={WEEKDAYS}
+                  grid={grid}
+                  localDayKey={localDayKey}
+                  eventsByDay={eventsByDay}
+                  eventDate={eventDate}
+                  setEventDate={setEventDate}
+                  editingEventId={editingEventId}
+                  eventFormOpen={eventFormOpen}
+                  toggleEventForm={toggleEventForm}
+                  eventFormRef={eventFormRef}
+                  createEvent={createEvent}
+                  eventTitle={eventTitle}
+                  setEventTitle={setEventTitle}
+                  eventStart={eventStart}
+                  setEventStart={setEventStart}
+                  eventEnd={eventEnd}
+                  setEventEnd={setEventEnd}
+                  eventLocation={eventLocation}
+                  setEventLocation={setEventLocation}
+                  eventDescription={eventDescription}
+                  setEventDescription={setEventDescription}
+                  eventIsExam={eventIsExam}
+                  setEventIsExam={setEventIsExam}
+                  savingEvent={savingEvent}
+                  resetEventForm={resetEventForm}
+                  upcomingEvents={upcomingEvents}
+                  formatEventRange={formatEventRange}
+                  user={user}
+                  isOwner={isOwner}
+                  startEditEvent={startEditEvent}
+                  removeEvent={removeEvent}
+                />
+              )}
+
+              {/* ----------------------------------------------------------- Trabajo */}
+              {tab === "work" && <ClassworkBoard classId={classId} isOwner={isOwner} />}
+
+              {tab === "notebooks" && (
+                <ClassResourcesTab>
+                  {/* -------------------------------------------------------------- Cuadernos */}
+                  <ClassNotebooksTab
+                    notebooks={notebooks}
+                    user={user}
+                    openSharedNotebook={openSharedNotebook}
+                  />
+
+                  {/* -------------------------------------------------------------- Archivos */}
+                  <ClassFilesTab
+                    fileInputRef={fileInputRef}
+                    ACCEPT={ACCEPT}
+                    onFileChange={onFileChange}
+                    uploading={uploading}
+                    progress={progress}
+                    formatBytes={formatBytes}
+                    files={files}
+                    SharedFileRow={SharedFileRow}
+                    canDeleteFile={canDeleteFile}
+                    downloadFile={downloadFile}
+                    removeFile={removeFile}
+                  />
+                </ClassResourcesTab>
+              )}
+
+              {tab === "people" && (
+                <ClassPeopleTab
+                  detail={detail}
+                  userId={user?.id ?? ""}
+                  onLeave={isOwner && detail.members.length === 1 ? deleteClass : leaveClass}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
 
       {shareDatesOpen && detail ? (
         <ShareDatesDialog
@@ -1109,34 +1423,21 @@ export default function ClassDetailView() {
         />
       ) : null}
 
-      {/* ----------------------------------------------------------- Trabajo */}
-      {tab === "work" && <ClassworkBoard classId={classId} isOwner={isOwner} />}
-
-      {tab === "notebooks" && <ClassResourcesTab>
-      {/* -------------------------------------------------------------- Cuadernos */}
-      {tab === "notebooks" && (
-        <ClassNotebooksTab notebooks={notebooks} user={user} openSharedNotebook={openSharedNotebook} />
-      )}
-
-      {/* -------------------------------------------------------------- Archivos */}
-      <ClassFilesTab fileInputRef={fileInputRef} ACCEPT={ACCEPT} onFileChange={onFileChange} uploading={uploading} progress={progress} formatBytes={formatBytes} files={files} SharedFileRow={SharedFileRow} canDeleteFile={canDeleteFile} downloadFile={downloadFile} removeFile={removeFile} />
-
-      </ClassResourcesTab>}
-      {tab === "people" && <ClassPeopleTab detail={detail} userId={user?.id??""} onLeave={isOwner&&detail.members.length===1?deleteClass:leaveClass} />}
-      </motion.div></AnimatePresence>
-
       {openNotebook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={openNotebook.title}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
           onClick={() => setOpenNotebook(null)}
         >
           <div
-            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-xl"
+            className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border/70 bg-card p-5 shadow-xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-bold">{openNotebook.title}</h2>
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/50 pb-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-semibold">{openNotebook.title}</h2>
                 <p className="text-xs text-muted-foreground">
                   {openNotebook.share_permission === "edit"
                     ? "Puedes editar este cuaderno"
@@ -1144,7 +1445,12 @@ export default function ClassDetailView() {
                   {openNotebook.user_id === user?.id ? " · Es tuyo" : ""}
                 </p>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => setOpenNotebook(null)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="rounded-lg"
+                onClick={() => setOpenNotebook(null)}
+              >
                 Cerrar
               </Button>
             </div>
@@ -1152,7 +1458,7 @@ export default function ClassDetailView() {
               value={notebookDraft}
               readOnly={!canEditNotebook}
               onChange={(event) => setNotebookDraft(event.target.value)}
-              className="mt-3 min-h-[360px] w-full resize-y rounded-xl border border-border bg-background p-3 text-sm leading-6 outline-none focus:border-primary/40 read-only:bg-muted/40"
+              className="mt-3 min-h-[360px] w-full resize-y rounded-lg border border-border/70 bg-background p-3 text-sm leading-6 outline-none focus:border-primary/50 read-only:bg-muted/40"
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
@@ -1164,19 +1470,36 @@ export default function ClassDetailView() {
                   minute: "2-digit",
                 })}
               </span>
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setOpenNotebook(null)}>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => setOpenNotebook(null)}
+                >
                   Volver
                 </Button>
-                <NotebookChat key={openNotebook.id} notebookId={openNotebook.id}
-                  disabled={savingNotebook || (canEditNotebook && notebookDraft !== openNotebook.content)}
+                <NotebookChat
+                  key={openNotebook.id}
+                  notebookId={openNotebook.id}
+                  disabled={
+                    savingNotebook || (canEditNotebook && notebookDraft !== openNotebook.content)
+                  }
                   onNotebookChanged={(updated) => {
                     setOpenNotebook(updated);
                     setNotebookDraft(updated.content);
-                    setNotebooks((current) => current.map((item) => item.id === updated.id ? updated : item));
-                  }} />
+                    setNotebooks((current) =>
+                      current.map((item) => (item.id === updated.id ? updated : item)),
+                    );
+                  }}
+                />
                 {canEditNotebook && (
-                  <Button size="sm" onClick={saveSharedNotebook} disabled={savingNotebook}>
+                  <Button
+                    size="sm"
+                    className="rounded-lg"
+                    onClick={saveSharedNotebook}
+                    disabled={savingNotebook}
+                  >
                     {savingNotebook && <Loader2 className="h-4 w-4 animate-spin" />}
                     Guardar cambios
                   </Button>
@@ -1203,22 +1526,40 @@ const SharedFileRow = memo(function SharedFileRow({
 }) {
   const filename = normalizeFilename(file.filename);
   return (
-    <div className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm">
-      <span className="flex min-w-0 items-center gap-2">
-        <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium" title={filename}>
-          {filename}
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-sm transition-colors hover:border-border">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
+          <FileText className="h-4 w-4" />
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {formatBytes(file.size_bytes)}
+        <span className="min-w-0">
+          <span className="block truncate font-medium" title={filename}>
+            {filename}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {formatBytes(file.size_bytes)}
+          </span>
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" size="icon" onClick={() => onDownload(file)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 rounded-lg"
+          aria-label={`Descargar ${filename}`}
+          title={`Descargar ${filename}`}
+          onClick={() => onDownload(file)}
+        >
           <Download className="h-4 w-4" />
         </Button>
         {canDelete && (
-          <Button variant="ghost" size="icon" onClick={() => onRemove(file)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+            aria-label={`Borrar ${filename}`}
+            title={`Borrar ${filename}`}
+            onClick={() => onRemove(file)}
+          >
             <Trash2 className="h-4 w-4" />
           </Button>
         )}
@@ -1398,7 +1739,7 @@ function ShareDatesDialog({
                       <span className="flex items-center gap-2">
                         <span className="truncate font-medium">{item.title}</span>
                         {item.isExam ? (
-                          <span className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-600">
+                          <span className="shrink-0 rounded bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                             Examen
                           </span>
                         ) : null}

@@ -1,7 +1,22 @@
 "use client";
+
 import { useState } from "react";
+import {
+  CalendarClock,
+  MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
+  Pin,
+  PinOff,
+  Send,
+  Trash2,
+} from "lucide-react";
+
+import { usePreferences } from "@/components/preferences-provider";
 import { api } from "@/lib/api";
-import type { ClassMessage, ClassAssignment, ClassEvent } from "@/lib/types";
+import type { ClassAssignment, ClassEvent, ClassMessage } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
 export function ClassNewsTab({
   classId,
   messages,
@@ -23,15 +38,20 @@ export function ClassNewsTab({
   assignments: ClassAssignment[];
   events: ClassEvent[];
 }) {
+  const { density } = usePreferences();
+  const isDetailed = density === "detailed";
   const [draft, setDraft] = useState("");
   const [announcement, setAnnouncement] = useState(false);
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [upcomingOpen, setUpcomingOpen] = useState(true);
+
   async function send(parent?: string) {
     const content = (parent ? replies[parent] : draft)?.trim();
     if (!content || busy) return;
     setBusy(true);
+    setError("");
     try {
       await api.sendClassMessage(classId, {
         content,
@@ -39,7 +59,10 @@ export function ClassNewsTab({
         ...(parent ? { parent_id: parent } : {}),
       });
       if (parent) setReplies((v) => ({ ...v, [parent]: "" }));
-      else setDraft("");
+      else {
+        setDraft("");
+        setAnnouncement(false);
+      }
       await onRefresh();
     } catch (e) {
       setError(String(e));
@@ -47,6 +70,7 @@ export function ClassNewsTab({
       setBusy(false);
     }
   }
+
   const posts = messages
     .filter((m) => !m.parent_id)
     .sort(
@@ -54,172 +78,291 @@ export function ClassNewsTab({
         Number(b.pinned) - Number(a.pinned) ||
         Date.parse(b.created_at) - Date.parse(a.created_at),
     );
-  const now = Date.now(),
-    end = now + 7 * 86400000;
+
+  const now = Date.now();
+  const end = now + 7 * 86400000;
   const upcoming = [
     ...assignments
       .filter((a) => !a.my_completed && a.due_at)
-      .map((a) => ({ id: a.id, title: a.title, date: a.due_at! })),
+      .map((a) => ({ id: a.id, title: a.title, date: a.due_at!, isExam: false })),
     ...events.map((e) => ({
       id: e.id,
       title: (e.is_exam ? "Examen: " : "") + e.title,
       date: e.start_at,
+      isExam: e.is_exam,
     })),
   ]
     .filter((a) => Date.parse(a.date) >= now && Date.parse(a.date) <= end)
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
-      <section className="min-w-0 space-y-4" aria-label="Publicaciones">
+    <div
+      className={cn(
+        "grid min-w-0 gap-4",
+        upcomingOpen ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "grid-cols-1",
+      )}
+    >
+      <section className={cn("min-w-0", isDetailed ? "space-y-4" : "space-y-3")} aria-label="Publicaciones">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold">Novedades</h2>
+            <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              {posts.length}
+            </span>
+          </div>
+          {!upcomingOpen && (
+            <button
+              type="button"
+              onClick={() => setUpcomingOpen(true)}
+              aria-expanded={upcomingOpen}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              Mostrar próximas entregas
+            </button>
+          )}
+        </div>
+
         <form
-          className="app-glass space-y-3 rounded-2xl p-4"
+          className={cn(
+            "app-glass rounded-xl border border-border/60 shadow-sm",
+            isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
+          )}
           onSubmit={(e) => {
             e.preventDefault();
             void send();
           }}
         >
-          <label className="block text-sm font-medium" htmlFor="class-post">
+          <label className="block text-xs font-medium text-muted-foreground" htmlFor="class-post">
             Compartir algo con tu clase
           </label>
           <textarea
             id="class-post"
-            className="w-full rounded-xl border border-border bg-background/40 p-3"
+            rows={isDetailed ? 3 : 2}
+            placeholder="Escribe un aviso, duda o recurso para tus compañeros…"
+            className="w-full resize-y rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-sm outline-none transition-colors focus:border-primary/50"
             value={draft}
             maxLength={4000}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <div className="flex flex-wrap justify-between gap-3">
-            {isOwner && (
-              <label className="text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {isOwner ? (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                 <input
                   type="checkbox"
                   checked={announcement}
                   onChange={(e) => setAnnouncement(e.target.checked)}
-                />{" "}
+                />
                 Publicar como anuncio fijado
               </label>
+            ) : (
+              <span />
             )}
             <button
+              type="submit"
               disabled={busy || !draft.trim()}
-              className="rounded-xl bg-primary px-4 py-2 text-primary-foreground"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
             >
+              <Send className="h-3.5 w-3.5" />
               Publicar
             </button>
           </div>
         </form>
-        {error && <p role="alert">{error}</p>}
-        {!posts.length && (
-          <p className="app-glass rounded-2xl p-5">
-            Comparte la primera publicación con tus compañeros.
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            {error}
           </p>
         )}
-        {posts.map((m) => (
-          <article
-            data-post-id={m.id}
-            data-pinned={m.pinned}
-            key={m.id}
-            className="app-glass space-y-3 rounded-2xl p-4"
-          >
-            <header className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                {m.author_name} ·{" "}
-                {new Date(m.created_at).toLocaleString("es-ES")}
-                {m.pinned && " · Fijada"}
-              </span>
-              <span>
-                {isOwner && (
-                  <button
-                    onClick={() =>
-                      void onPin(m).catch((e) => setError(String(e)))
-                    }
-                    className="mr-3"
+
+        {!posts.length && (
+          <div className="app-glass rounded-xl border border-border/60 p-6 text-center text-sm text-muted-foreground">
+            Comparte la primera publicación con tus compañeros.
+          </div>
+        )}
+
+        {posts.map((m) => {
+          const postReplies = messages
+            .filter((r) => r.parent_id === m.id)
+            .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+          return (
+            <article
+              data-post-id={m.id}
+              data-pinned={m.pinned}
+              key={m.id}
+              className={cn(
+                "app-glass rounded-xl border shadow-sm transition-colors",
+                m.pinned ? "border-primary/35" : "border-border/60",
+                isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
+              )}
+            >
+              <header className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-semibold text-primary"
                   >
-                    {m.pinned ? "Desfijar" : "Fijar"}
-                  </button>
-                )}
-                {(isOwner || m.user_id === userId) && (
-                  <button
-                    onClick={() =>
-                      void onDelete(m).catch((e) => setError(String(e)))
-                    }
-                  >
-                    Borrar mensaje
-                  </button>
-                )}
-              </span>
-            </header>
-            <p className="whitespace-pre-wrap break-words">{m.content}</p>
-            <div className="space-y-2 border-t border-border pt-3">
-              {messages
-                .filter((r) => r.parent_id === m.id)
-                .sort(
-                  (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
-                )
-                .map((r) => (
-                  <div
-                    key={r.id}
-                    className="rounded-lg bg-background/40 p-2 text-sm"
-                  >
-                    <p className="text-xs text-muted-foreground">
-                      {r.author_name} ·{" "}
-                      {new Date(r.created_at).toLocaleString("es-ES")}
+                    {(m.author_name || "?").slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">{m.author_name}</span>
+                      {m.pinned && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                          <Pin className="h-3 w-3" /> Fijada
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {new Date(m.created_at).toLocaleString("es-ES")}
                     </p>
-                    <p className="whitespace-pre-wrap break-words">
-                      {r.content}
-                    </p>
-                    {(isOwner || r.user_id === userId) && (
-                      <button
-                        className="text-xs"
-                        onClick={() =>
-                          void onDelete(r).catch((e) => setError(String(e)))
-                        }
-                      >
-                        Borrar respuesta
-                      </button>
-                    )}
                   </div>
-                ))}
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send(m.id);
-                }}
-              >
-                <input
-                  aria-label={`Responder a ${m.author_name}`}
-                  maxLength={4000}
-                  value={replies[m.id] ?? ""}
-                  onChange={(e) =>
-                    setReplies((v) => ({ ...v, [m.id]: e.target.value }))
-                  }
-                  placeholder="Responder a tus compañeros"
-                  className="min-w-0 flex-1 rounded-xl border border-border bg-transparent p-2"
-                />
-                <button disabled={busy || !replies[m.id]?.trim()}>
-                  Responder
-                </button>
-              </form>
-            </div>
-          </article>
-        ))}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1 text-xs">
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => void onPin(m).catch((e) => setError(String(e)))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-muted-foreground transition-colors hover:border-border/60 hover:bg-accent hover:text-foreground"
+                    >
+                      {m.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                      {m.pinned ? "Desfijar" : "Fijar"}
+                    </button>
+                  )}
+                  {(isOwner || m.user_id === userId) && (
+                    <button
+                      type="button"
+                      onClick={() => void onDelete(m).catch((e) => setError(String(e)))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Borrar mensaje
+                    </button>
+                  )}
+                </div>
+              </header>
+
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.content}</p>
+
+              <div className="space-y-2 border-t border-border/50 pt-3">
+                {postReplies.length > 0 && (
+                  <div className="space-y-2 border-l-2 border-border/60 pl-3">
+                    {postReplies.map((r) => (
+                      <div
+                        key={r.id}
+                        className="rounded-lg border border-border/40 bg-background/50 px-3 py-2 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground/90">
+                            {r.author_name}{" "}
+                            <span className="font-normal text-muted-foreground">
+                              · {new Date(r.created_at).toLocaleString("es-ES")}
+                            </span>
+                          </span>
+                          {(isOwner || r.user_id === userId) && (
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground transition-colors hover:text-destructive"
+                              onClick={() => void onDelete(r).catch((e) => setError(String(e)))}
+                            >
+                              Borrar respuesta
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm">{r.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void send(m.id);
+                  }}
+                >
+                  <input
+                    aria-label={`Responder a ${m.author_name}`}
+                    maxLength={4000}
+                    value={replies[m.id] ?? ""}
+                    onChange={(e) =>
+                      setReplies((v) => ({ ...v, [m.id]: e.target.value }))
+                    }
+                    placeholder="Responder a tus compañeros…"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-border/70 bg-background/60 px-3 text-xs outline-none transition-colors focus:border-primary/50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !replies[m.id]?.trim()}
+                    className="inline-flex h-9 shrink-0 items-center rounded-lg border border-border/70 bg-background/80 px-3 text-xs font-medium transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    Responder
+                  </button>
+                </form>
+              </div>
+            </article>
+          );
+        })}
       </section>
-      <aside className="app-glass h-fit rounded-2xl p-4">
-        <h2 className="font-semibold">Próximas entregas</h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Los próximos siete días
-        </p>
+
+      <aside
+        hidden={!upcomingOpen}
+        aria-label="Próximas entregas"
+        className="app-glass h-fit rounded-xl border border-border/60 p-4 shadow-sm"
+      >
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+              <CalendarClock className="h-4 w-4 text-primary" />
+              Próximas entregas
+            </h2>
+            {isDetailed && (
+              <p className="mt-0.5 text-xs text-muted-foreground">Los próximos siete días</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setUpcomingOpen(false)}
+            aria-label="Ocultar próximas entregas"
+            title="Ocultar próximas entregas"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <PanelRightClose className="h-4 w-4" />
+          </button>
+        </div>
+
         {upcoming.length ? (
-          upcoming.map((a) => (
-            <div key={a.id} className="border-t border-border py-2 text-sm">
-              <p>{a.title}</p>
-              <time className="text-xs text-muted-foreground">
-                {new Date(a.date).toLocaleString("es-ES")}
-              </time>
-            </div>
-          ))
+          <div className="divide-y divide-border/50">
+            {upcoming.map((a) => (
+              <div key={a.id} className="py-2.5 text-sm first:pt-1 last:pb-0">
+                <p
+                  className={cn(
+                    "font-medium leading-snug",
+                    a.isExam && "text-rose-700 dark:text-rose-300",
+                  )}
+                >
+                  {a.title}
+                </p>
+                <time className="mt-0.5 block text-xs text-muted-foreground">
+                  {new Date(a.date).toLocaleString("es-ES", {
+                    weekday: "short",
+                    day: "2-digit",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </div>
+            ))}
+          </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p className="pt-1 text-xs text-muted-foreground">
             No hay entregas ni eventos próximos.
           </p>
         )}
