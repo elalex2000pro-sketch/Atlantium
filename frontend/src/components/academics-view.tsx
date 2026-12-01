@@ -416,7 +416,11 @@ export function AcademicsView() {
   const modalExitDuration = allowPanelMotion ? animationDuration(0.18, animationSpeed) : 0;
 
   const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const newCourseTriggerRef = useRef<HTMLElement | null>(null);
+  const newCourseDialogRef = useRef<HTMLFormElement | null>(null);
+  const courseDialogRef = useRef<HTMLDivElement | null>(null);
   const modalCloseRef = useRef<HTMLButtonElement | null>(null);
+  const wasExamDialogOpenRef = useRef(false);
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
@@ -796,34 +800,130 @@ export function AcademicsView() {
   }, []);
 
   const openCourseModal = useCallback((courseId: string, trigger?: HTMLElement | null) => {
-    if (trigger) lastTriggerRef.current = trigger;
+    lastTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
     setSelectedCourseId(courseId);
+  }, []);
+
+  const openNewCourseModal = useCallback((trigger?: HTMLElement | null) => {
+    newCourseTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
+    setShowCourseForm(true);
+  }, []);
+
+  const closeNewCourseModal = useCallback(() => {
+    setShowCourseForm(false);
+    window.requestAnimationFrame(() => {
+      newCourseTriggerRef.current?.focus();
+    });
   }, []);
 
   useEffect(() => {
     if (!selectedCourseId && !showCourseForm) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (examDialog) return;
-      if (showCourseForm && !savingCourse) {
+
+    const trapFocus = (event: KeyboardEvent, dialog: HTMLElement | null) => {
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null);
+
+      if (focusable.length === 0) {
         event.preventDefault();
-        setShowCourseForm(false);
-      } else if (selectedCourseId) {
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (!dialog.contains(active)) {
         event.preventDefault();
-        closeCourseModal();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+
+      if (event.shiftKey && (active === first || active === dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (examDialog) return;
+
+      if (event.key === "Escape") {
+        if (showCourseForm && !savingCourse) {
+          event.preventDefault();
+          closeNewCourseModal();
+        } else if (selectedCourseId) {
+          event.preventDefault();
+          closeCourseModal();
+        }
+        return;
+      }
+
+      if (event.key === "Tab") {
+        if (showCourseForm) {
+          trapFocus(event, newCourseDialogRef.current);
+        } else if (selectedCourseId) {
+          trapFocus(event, courseDialogRef.current);
+        }
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedCourseId, showCourseForm, examDialog, savingCourse, closeCourseModal]);
+  }, [selectedCourseId, showCourseForm, examDialog, savingCourse, closeCourseModal, closeNewCourseModal]);
 
   useEffect(() => {
-    if (!selectedCourseId || showGradeForm) return;
+    if (!showCourseForm) return;
+    const frame = window.requestAnimationFrame(() => {
+      const dialog = newCourseDialogRef.current;
+      if (!dialog || dialog.contains(document.activeElement)) return;
+      const firstFocusable = dialog.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      (firstFocusable ?? dialog).focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showCourseForm]);
+
+  useEffect(() => {
+    if (!selectedCourseId || examDialog) return;
     const timer = window.setTimeout(() => {
-      modalCloseRef.current?.focus();
+      const dialog = courseDialogRef.current;
+      if (!dialog) return;
+      if (dialog.contains(document.activeElement)) return;
+      if (showGradeForm) {
+        const gradeInput = dialog.querySelector<HTMLElement>(
+          '#academic-add-grade input:not([disabled]):not([type="hidden"])',
+        );
+        (gradeInput ?? modalCloseRef.current ?? dialog).focus();
+      } else {
+        (modalCloseRef.current ?? dialog).focus();
+      }
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [selectedCourseId, showGradeForm]);
+  }, [selectedCourseId, showGradeForm, examDialog]);
+
+  useEffect(() => {
+    const isOpen = Boolean(examDialog);
+    if (wasExamDialogOpenRef.current && !isOpen && selectedCourseId) {
+      const frame = window.requestAnimationFrame(() => {
+        const dialog = courseDialogRef.current;
+        if (dialog && !dialog.contains(document.activeElement)) {
+          (modalCloseRef.current ?? dialog).focus();
+        }
+      });
+      wasExamDialogOpenRef.current = isOpen;
+      return () => window.cancelAnimationFrame(frame);
+    }
+    wasExamDialogOpenRef.current = isOpen;
+  }, [examDialog, selectedCourseId]);
 
   const resetGradeDraft = useCallback(() => {
     setGradeTitle("");
@@ -859,7 +959,7 @@ export function AcademicsView() {
       setCourseTeacher("");
       setCourseCode("");
       setCourseColor("#0066FF");
-      setShowCourseForm(false);
+      closeNewCourseModal();
       setNotice({ tone: "success", text: "Asignatura creada." });
       await load(true);
     } catch (error) {
@@ -1028,7 +1128,7 @@ export function AcademicsView() {
         </div>
 
         <Button
-          onClick={() => setShowCourseForm(true)}
+          onClick={(event) => openNewCourseModal(event.currentTarget)}
           className="h-9 rounded-lg px-3.5 text-[13px]"
         >
           <Plus className="h-4 w-4" /> Nueva asignatura
@@ -1391,13 +1491,15 @@ export function AcademicsView() {
             exit={allowPanelMotion ? { opacity: 0 } : undefined}
             transition={{ duration: allowPanelMotion ? modalDuration : 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
-            onClick={() => !savingCourse && setShowCourseForm(false)}
+            onClick={() => !savingCourse && closeNewCourseModal()}
           >
             <motion.form
+              ref={newCourseDialogRef}
               key="new-course-dialog"
               role="dialog"
               aria-modal="true"
               aria-labelledby="new-course-title"
+              tabIndex={-1}
               initial={allowPanelMotion ? { opacity: 0, y: 12, scale: 0.98 } : false}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={
@@ -1424,7 +1526,7 @@ export function AcademicsView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowCourseForm(false)}
+                  onClick={closeNewCourseModal}
                   disabled={savingCourse}
                   className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-black/[0.05] hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
                   aria-label="Cerrar"
@@ -1492,7 +1594,7 @@ export function AcademicsView() {
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setShowCourseForm(false)}
+                  onClick={closeNewCourseModal}
                   disabled={savingCourse}
                   className="rounded-lg"
                 >
@@ -1529,10 +1631,12 @@ export function AcademicsView() {
             onClick={closeCourseModal}
           >
             <motion.div
+              ref={courseDialogRef}
               key={selectedCourse.id}
               role="dialog"
               aria-modal="true"
               aria-labelledby="course-detail-title"
+              tabIndex={-1}
               initial={allowPanelMotion ? { opacity: 0, y: 12, scale: 0.985 } : false}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={
