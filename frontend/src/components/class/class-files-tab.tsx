@@ -1,10 +1,13 @@
 "use client";
+
+import { FileText, Loader2, Upload } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import type { DocumentFile } from "@/lib/types";
 import { type UploadProgress } from "@/lib/upload";
-import { Loader2, Upload } from "lucide-react";
+
 export function ClassFilesTab({
   fileInputRef,
   ACCEPT,
@@ -36,9 +39,15 @@ export function ClassFilesTab({
   removeFile: (file: DocumentFile) => Promise<void>;
 }) {
   return (
-    <Card className="min-w-0">
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-        <CardTitle className="text-base">Archivos de la clase</CardTitle>
+    <Card className="app-glass min-w-0 rounded-xl border-border/60 shadow-sm">
+      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b border-border/40 pb-3">
+        <div className="flex items-center gap-2">
+          <FileText className="h-4 w-4 text-primary" />
+          <CardTitle className="text-sm font-semibold">Archivos de la clase</CardTitle>
+          <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            {files.length}
+          </span>
+        </div>
         <div>
           <input
             ref={fileInputRef}
@@ -49,26 +58,26 @@ export function ClassFilesTab({
           />
           <Button
             size="sm"
+            className="h-8 rounded-lg text-xs"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
           >
             {uploading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Upload className="h-4 w-4" />
+              <Upload className="h-3.5 w-3.5" />
             )}
             Subir archivo
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-2 pt-3">
         {uploading && progress && (
-          <div className="space-y-1 rounded-md border border-border/60 px-3 py-2">
+          <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Subiendo... {progress.percent}%</span>
+              <span className="font-medium text-foreground">Subiendo… {progress.percent}%</span>
               <span>
-                {formatBytes(progress.uploadedBytes)} /{" "}
-                {formatBytes(progress.totalBytes)}
+                {formatBytes(progress.uploadedBytes)} / {formatBytes(progress.totalBytes)}
               </span>
             </div>
             <Progress value={progress.percent} />
@@ -76,8 +85,8 @@ export function ClassFilesTab({
         )}
 
         {files.length === 0 && !uploading && (
-          <p className="text-sm text-muted-foreground">
-            No hay archivos compartidos todavia (hasta 20 GB por archivo).
+          <p className="rounded-lg border border-dashed border-border/60 p-4 text-xs text-muted-foreground">
+            No hay archivos compartidos todavía (hasta 20 GB por archivo).
           </p>
         )}
 

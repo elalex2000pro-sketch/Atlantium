@@ -1,17 +1,27 @@
 "use client";
+
+import { useState } from "react";
+import {
+  CalendarDays,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  PanelRightClose,
+  PanelRightOpen,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+
+import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ClassEvent } from "@/lib/types";
-import {
-  CalendarPlus,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { cn } from "@/lib/utils";
+
 export function ClassCalendarTab({
   setMonth,
   month,
@@ -85,51 +95,90 @@ export function ClassCalendarTab({
   startEditEvent: (event: ClassEvent) => void;
   removeEvent: (event: ClassEvent) => Promise<void>;
 }) {
+  const { density } = usePreferences();
+  const isDetailed = density === "detailed";
+  const [agendaOpen, setAgendaOpen] = useState(true);
+
   return (
-    <div className="order-4 space-y-4 xl:col-span-full xl:row-start-2">
-      <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() =>
-              setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))
-            }
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <CardTitle className="text-base">{monthLabel}</CardTitle>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() =>
-              setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))
-            }
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              Comparte una fecha de tu calendario personal para que la vea toda
-              la clase.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setShareDatesOpen(true)}
-            >
-              <CalendarPlus className="h-4 w-4" />
-              Compartir fechas de mi calendario
-            </Button>
+    <div
+      className={cn(
+        "grid min-w-0 gap-4",
+        agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : "grid-cols-1",
+      )}
+    >
+      <Card className="app-glass min-w-0 rounded-xl border-border/60 shadow-sm">
+        <CardHeader className="space-y-3 border-b border-border/40 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-lg"
+                aria-label="Mes anterior"
+                onClick={() =>
+                  setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))
+                }
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <CalendarDays className="h-4 w-4 text-primary" />
+                {monthLabel}
+              </CardTitle>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-lg"
+                aria-label="Mes siguiente"
+                onClick={() =>
+                  setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))
+                }
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 rounded-lg text-xs"
+                onClick={() => setShareDatesOpen(true)}
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                Compartir fechas de mi calendario
+              </Button>
+              {!agendaOpen && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-lg text-xs"
+                  aria-expanded={agendaOpen}
+                  onClick={() => setAgendaOpen(true)}
+                >
+                  <PanelRightOpen className="h-3.5 w-3.5" />
+                  Mostrar agenda
+                </Button>
+              )}
+            </div>
           </div>
+          {isDetailed && (
+            <p className="text-xs text-muted-foreground">
+              Selecciona un día para consultar o añadir eventos compartidos con toda el aula.
+            </p>
+          )}
+        </CardHeader>
+
+        <CardContent className="pt-3">
           <div className="grid grid-cols-7 gap-1">
             {WEEKDAYS.map((day) => (
               <div
                 key={day}
-                className="pb-1 text-center text-xs text-muted-foreground"
+                className="pb-1.5 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
               >
                 {day}
               </div>
@@ -148,35 +197,42 @@ export function ClassCalendarTab({
                   type="button"
                   data-touch-compact
                   onClick={() => setEventDate(key)}
-                  className={`min-h-[64px] rounded-md border p-1 text-left transition-colors hover:border-primary/50 ${
-                    isSelected ? "border-primary" : "border-border/50"
-                  } ${isToday ? "bg-primary/5" : ""}`}
+                  className={cn(
+                    "rounded-lg border p-1.5 text-left transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                    isDetailed ? "min-h-[76px]" : "min-h-[58px]",
+                    isSelected
+                      ? "border-primary bg-primary/[0.06]"
+                      : "border-border/50 bg-background/40",
+                    isToday && !isSelected && "bg-primary/[0.04]",
+                  )}
                 >
                   <span
-                    className={`text-xs ${
+                    className={cn(
+                      "inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs",
                       isToday
-                        ? "font-semibold text-primary"
-                        : "text-muted-foreground"
-                    }`}
+                        ? "bg-primary font-semibold text-primary-foreground"
+                        : "text-muted-foreground",
+                    )}
                   >
                     {day.getDate()}
                   </span>
-                  <div className="mt-0.5 space-y-0.5">
-                    {dayEvents.slice(0, 2).map((event) => (
+                  <div className="mt-1 space-y-0.5">
+                    {dayEvents.slice(0, isDetailed ? 2 : 1).map((event) => (
                       <div
                         key={event.id}
-                        className={`truncate rounded px-1 py-0.5 text-[10px] ${
+                        className={cn(
+                          "truncate rounded px-1 py-0.5 text-[10px] font-medium",
                           event.is_exam
-                            ? "bg-red-50 font-semibold text-red-600"
-                            : "bg-primary/10 text-primary"
-                        }`}
+                            ? "bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                            : "bg-primary/12 text-primary",
+                        )}
                       >
                         {event.title}
                       </div>
                     ))}
-                    {dayEvents.length > 2 && (
+                    {dayEvents.length > (isDetailed ? 2 : 1) && (
                       <div className="text-[10px] text-muted-foreground">
-                        +{dayEvents.length - 2} mas
+                        +{dayEvents.length - (isDetailed ? 2 : 1)} más
                       </div>
                     )}
                   </div>
@@ -187,106 +243,133 @@ export function ClassCalendarTab({
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
+      {/* Agenda lateral plegable (permanece montada con hidden para no perder borrador de evento) */}
+      <aside hidden={!agendaOpen} aria-label="Agenda del aula" className="min-w-0 space-y-4">
+        <Card className="app-glass rounded-xl border-border/60 shadow-sm">
+          <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b border-border/40 pb-3">
+            <CardTitle className="text-sm font-semibold">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="h-8 rounded-lg text-xs"
                 aria-expanded={eventFormOpen}
                 aria-controls="class-event-form"
                 disabled={savingEvent}
                 onClick={toggleEventForm}
               >
-                {eventFormOpen ? "Plegar formulario" : editingEventId ? "Editar evento" : "Añadir evento"}
+                <Plus className="h-3.5 w-3.5" />
+                {eventFormOpen
+                  ? "Plegar formulario"
+                  : editingEventId
+                    ? "Editar evento"
+                    : "Añadir evento"}
               </Button>
             </CardTitle>
-          </CardHeader>
-          <CardContent id="class-event-form" hidden={!eventFormOpen}>
-            <form
-              ref={eventFormRef}
-              onSubmit={createEvent}
-              className="space-y-3"
+            <button
+              type="button"
+              onClick={() => setAgendaOpen(false)}
+              aria-label="Ocultar agenda lateral"
+              title="Ocultar agenda lateral"
+              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+          </CardHeader>
+          <CardContent id="class-event-form" hidden={!eventFormOpen} className="pt-3">
+            <form ref={eventFormRef} onSubmit={createEvent} className="space-y-3">
               <div className="space-y-1">
-                <Label htmlFor="event-title">Titulo</Label>
+                <Label htmlFor="event-title" className="text-xs">
+                  Título
+                </Label>
                 <Input
                   id="event-title"
                   value={eventTitle}
                   onChange={(e) => setEventTitle(e.target.value)}
-                  placeholder="Examen de Calculo"
+                  placeholder="Examen de Cálculo"
                   maxLength={300}
+                  className="rounded-lg"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-3 space-y-1 sm:col-span-1">
-                  <Label htmlFor="event-date">Dia</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="col-span-2 space-y-1">
+                  <Label htmlFor="event-date" className="text-xs">
+                    Día
+                  </Label>
                   <Input
                     id="event-date"
                     type="date"
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
+                    className="rounded-lg"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="event-start">Inicio</Label>
+                  <Label htmlFor="event-start" className="text-xs">
+                    Inicio
+                  </Label>
                   <Input
                     id="event-start"
                     type="time"
                     value={eventStart}
                     onChange={(e) => setEventStart(e.target.value)}
+                    className="rounded-lg"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="event-end">Fin (opcional)</Label>
+                  <Label htmlFor="event-end" className="text-xs">
+                    Fin (opcional)
+                  </Label>
                   <Input
                     id="event-end"
                     type="time"
                     value={eventEnd}
                     onChange={(e) => setEventEnd(e.target.value)}
+                    className="rounded-lg"
                   />
                 </div>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="event-location">Lugar (opcional)</Label>
+                <Label htmlFor="event-location" className="text-xs">
+                  Lugar (opcional)
+                </Label>
                 <Input
                   id="event-location"
                   value={eventLocation}
                   onChange={(e) => setEventLocation(e.target.value)}
-                  placeholder="Aula 3 / Zoom"
+                  placeholder="Aula 3 / Videollamada"
                   maxLength={200}
+                  className="rounded-lg"
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="event-description">
-                  Descripcion (opcional)
+                <Label htmlFor="event-description" className="text-xs">
+                  Descripción (opcional)
                 </Label>
                 <Input
                   id="event-description"
                   value={eventDescription}
                   onChange={(e) => setEventDescription(e.target.value)}
                   maxLength={2000}
+                  className="rounded-lg"
                 />
               </div>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                 <input
                   type="checkbox"
                   checked={eventIsExam}
                   onChange={(e) => setEventIsExam(e.target.checked)}
                 />
-                Es un examen (se resalta en rojo para toda la clase)
+                Es un examen (se resalta para toda la clase)
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="submit"
                   size="sm"
+                  className="rounded-lg"
                   disabled={!eventTitle.trim() || savingEvent}
                 >
-                  {savingEvent ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : null}
+                  {savingEvent ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                   {editingEventId ? "Guardar cambios" : "Crear evento"}
                 </Button>
                 {editingEventId && (
@@ -294,6 +377,7 @@ export function ClassCalendarTab({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    className="rounded-lg"
                     onClick={resetEventForm}
                   >
                     Cancelar
@@ -304,66 +388,72 @@ export function ClassCalendarTab({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Proximos eventos</CardTitle>
+        <Card className="app-glass rounded-xl border-border/60 shadow-sm">
+          <CardHeader className="border-b border-border/40 pb-3">
+            <CardTitle className="flex items-center justify-between text-sm font-semibold">
+              <span>Próximos eventos</span>
+              <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                {upcomingEvents.length}
+              </span>
+            </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="space-y-2 pt-3">
             {upcomingEvents.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                No hay eventos proximos. Crea uno para que lo vea toda la clase.
+              <p className="text-xs text-muted-foreground">
+                No hay eventos próximos. Crea uno para que lo vea toda la clase.
               </p>
             )}
             {upcomingEvents.map((event) => (
               <div
                 key={event.id}
-                className={`flex items-start justify-between gap-2 rounded-md border px-3 py-2 text-sm ${
+                className={cn(
+                  "flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-sm",
                   event.is_exam
-                    ? "border-red-300 bg-red-50/70"
-                    : "border-border/60"
-                }`}
+                    ? "border-rose-500/35 bg-rose-500/[0.08]"
+                    : "border-border/60 bg-background/50",
+                )}
               >
                 <div className="min-w-0">
-                  <p className="flex items-center gap-2 truncate font-medium">
+                  <p className="flex items-center gap-1.5 truncate font-medium">
                     {event.is_exam && (
-                      <span className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-600">
+                      <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                         Examen
                       </span>
                     )}
                     <span className="truncate">{event.title}</span>
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {formatEventRange(event)}
-                    {event.location ? ` - ${event.location}` : ""}
+                    {event.location ? ` · ${event.location}` : ""}
                   </p>
-                  {event.description && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {event.description}
+                  {isDetailed && event.description && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{event.description}</p>
+                  )}
+                  {isDetailed && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Creado por {event.creator_name ?? "alguien"}
                     </p>
                   )}
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Creado por {event.creator_name ?? "alguien"}
-                  </p>
                 </div>
                 {(event.created_by === user?.id || isOwner) && (
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
                       onClick={() => startEditEvent(event)}
                       title="Editar evento"
                       aria-label={`Editar ${event.title}`}
-                      className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-[#0066FF] dark:hover:text-[#8ab9ff]"
+                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
                     >
-                      <Pencil className="h-4 w-4" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => removeEvent(event)}
                       title="Eliminar evento"
                       aria-label={`Eliminar ${event.title}`}
-                      className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-rose-500"
+                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
@@ -371,7 +461,7 @@ export function ClassCalendarTab({
             ))}
           </CardContent>
         </Card>
-      </div>
+      </aside>
     </div>
   );
 }

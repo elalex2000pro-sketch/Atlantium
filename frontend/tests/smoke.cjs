@@ -107,6 +107,11 @@ async function main() {
     console.log('PASS Repaso: espacio Fuentes/Chat/Studio plegable, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
     return;
   }
+  if (process.argv.includes('--classes-only')) {
+    await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
+    return;
+  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -163,6 +168,8 @@ async function main() {
   console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
   await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Repaso: espacio Fuentes/Chat/Studio plegable, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
+  await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }
