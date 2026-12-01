@@ -1,0 +1,384 @@
+﻿const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+function studyPdf(pageCount) {
+  const font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  const pageId = (page) => 7 + (page - 1) * 2;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
+    '<< /Type /Pages /Count ' + pageCount + ' /Kids [' +
+      Array.from({ length: pageCount }, (_, index) => pageId(index + 1) + ' 0 R').join(' ') + '] >>',
+    font,
+    '<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>',
+    '<< /Title (Lectura guiada) /Parent 4 0 R /Dest [' + pageId(2) + ' 0 R /Fit] >>',
+    '<< /Type /Annot /Subtype /Link /Rect [45 530 240 550] /Border [0 0 0] /A << /S /URI /URI (https://example.com/) >> >>',
+  ];
+  for (let page = 1; page <= pageCount; page += 1) {
+    const topic = page === pageCount ? 'Soluciones del capítulo' : 'Membranas celulares';
+    const findMe = page === pageCount ? 'Referencia final Halora' : 'Guía de lectura';
+    const body = [
+      'BT /F1 11 Tf 0.19 0.39 0.64 rg 45 784 Td (BIOLOGÍA / CAPÍTULO ' + page + ') Tj ET',
+      'BT /F1 31 Tf 0.1 0.15 0.23 rg 45 735 Td (' + topic + ') Tj ET',
+      'BT /F1 13 Tf 0.18 0.25 0.36 rg 45 697 Td (' + findMe + ') Tj',
+      '0 -31 Td (La membrana separa el interior de la célula de su entorno.) Tj',
+      '0 -20 Td (Los fosfolípidos forman una bicapa con cabezas hidrófilas) Tj',
+      '0 -20 Td (y colas que se orientan hacia el interior.) Tj ET',
+      '0.15 0.41 0.78 rg 45 590 42 17 re f',
+      'BT /F1 11 Tf 0.18 0.34 0.57 rg 96 594 Td (Modelo de la bicapa lipídica) Tj ET',
+      '0.89 0.93 0.96 rg 45 425 505 133 re f',
+      '0.33 0.54 0.68 rg 80 466 435 51 re f',
+      '0.71 0.83 0.74 rg 80 493 435 7 re f',
+      'BT /F1 11 Tf 0.15 0.22 0.31 rg 45 399 Td (Figura 1. La bicapa regula el intercambio de sustancias.) Tj ET',
+      'BT /F1 17 Tf 0.1 0.15 0.23 rg 45 348 Td (Transporte a través de la membrana) Tj ET',
+      'BT /F1 13 Tf 0.18 0.25 0.36 rg 45 314 Td (La difusión pasiva sigue el gradiente de concentración.) Tj',
+      '0 -20 Td (El transporte activo consume energía para mover moléculas) Tj',
+      '0 -20 Td (en contra de ese gradiente.) Tj ET',
+    ].join('\n');
+    objects.push(
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
+        (pageId(page) + 1) + ' 0 R' + (page === 1 ? ' /Annots [6 0 R]' : '') + ' >>',
+      '<< /Length ' + Buffer.byteLength(body, 'latin1') + ' >>\nstream\n' + body + '\nendstream',
+    );
+  }
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((value, index) => {
+    offsets.push(Buffer.byteLength(pdf, 'latin1'));
+    pdf += (index + 1) + ' 0 obj\n' + value + '\nendobj\n';
+  });
+  const start = Buffer.byteLength(pdf, 'latin1');
+  pdf += 'xref\n0 ' + offsets.length + '\n0000000000 65535 f \n' +
+    offsets.slice(1).map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
+  return Buffer.from(pdf, 'latin1');
+}
+
+async function setup(page, web, token, user) {
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem('autopilot_token', token);
+    localStorage.setItem('autopilot_user', JSON.stringify(user));
+    localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+    if (!localStorage.getItem('academic-autopilot-theme-v18')) {
+      localStorage.setItem('academic-autopilot-theme-v18', 'light');
+    }
+    sessionStorage.setItem('atlantium:cookie-welcome:' + user.id, '1');
+  }, { token, user });
+  await page.goto(web + '/library');
+}
+
+async function importBook(page, name, count) {
+  await page.locator('input[type=file]').setInputFiles({
+    name: name + '.pdf', mimeType: 'application/pdf', buffer: studyPdf(count),
+  });
+  const link = page.locator('a[href^="/library/"]:visible').filter({ hasText: name }).first();
+  await link.waitFor({ timeout: 45000 });
+  return link.getAttribute('href');
+}
+
+const pdfPage = (page, number) => page.locator('.pdf-reader-pages [data-page="' + number + '"]');
+const pageField = (page) => page.getByRole('spinbutton', { name: 'Ir a la página' });
+const sidebar = (page) => page.getByRole('complementary', { name: 'Panel del documento' });
+const reader = (page) => page.getByRole('region', { name: 'Páginas del PDF' });
+const waitForPage = (page, number) => page.waitForFunction(
+  (value) => document.querySelector('input[aria-label="Ir a la página"]')?.value === String(value), number,
+);
+async function goToPage(page, number) {
+  await pageField(page).fill(String(number));
+  await pageField(page).press('Enter');
+  await pdfPage(page, number).locator('.textLayer').waitFor();
+  await waitForPage(page, number);
+}
+const viewerHandles = (page) => reader(page).evaluate((region) => {
+  window.readerDocument = region.querySelector('.react-pdf__Document');
+  window.readerCanvas = region.querySelector('canvas');
+});
+async function assertSameDocument(page) {
+  assert.ok(await reader(page).evaluate((region) =>
+    window.readerDocument === region.querySelector('.react-pdf__Document'),
+  ), 'No se remonta el documento');
+  assert.ok(await reader(page).evaluate((region) =>
+    window.readerCanvas === region.querySelector('canvas'),
+  ), 'Los paneles y preferencias visuales conservan el lienzo');
+}
+
+async function waitForInk(page) {
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.pdf-reader-pages [data-page="1"] canvas');
+    if (!canvas || canvas.width < 260) return false;
+    const pixels = canvas.getContext('2d').getImageData(
+      Math.floor(canvas.width * 65 / 595), Math.floor(canvas.height * (1 - 598 / 842)), 1, 1,
+    ).data;
+    return pixels[2] > 170 && pixels[0] < 60 && pixels[3] === 255;
+  });
+  return pdfPage(page, 1).locator('canvas').evaluate((canvas) => Array.from(canvas.getContext('2d').getImageData(
+    Math.floor(canvas.width * 65 / 595), Math.floor(canvas.height * (1 - 598 / 842)), 1, 1,
+  ).data));
+}
+
+async function verifyCookie(page, shotDir) {
+  const payloads = [];
+  let sends = 0;
+  await page.route('**/api/v1/assistant/status', (route) => route.fulfill({ json: {
+    enabled: true, configured: true, provider: 'local', model: 'prueba', has_api_key: false,
+  } }));
+  await page.route('**/api/v1/assistant/panel/preview', (route) => {
+    const payload = route.request().postDataJSON();
+    payloads.push(payload);
+    return route.fulfill({ json: {
+      provider: 'local', model: 'prueba', approval: 'prueba-local', characters: 34, image_bytes: 0,
+      sections: { document: [{ role: 'user', content: payload.context.page_text }] },
+    } });
+  });
+  await page.route('**/api/v1/assistant/panel/chat', (route) => {
+    sends += 1;
+    return route.abort();
+  });
+  const launcher = page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
+  await launcher.click();
+  const panel = page.getByRole('dialog', { name: 'Panel de IA' });
+  await panel.getByRole('heading', { name: 'Cookie' }).waitFor();
+  assert.equal(await panel.getAttribute('aria-modal'), null, 'Cookie acoplada a la derecha');
+  const usePdf = panel.getByRole('checkbox', { name: 'Documento o PDF abierto' });
+  assert.equal(await usePdf.isChecked(), false, 'El PDF se autoriza explícitamente');
+  await page.getByRole('button', { name: 'Página siguiente' }).click();
+  await waitForPage(page, 2);
+  await usePdf.check();
+  const chooser = panel.getByRole('combobox', { name: 'Elegir documento o PDF' });
+  assert.match(await chooser.locator('option[value="open-pdf"]').innerText(), /pág\. 2/);
+  await chooser.selectOption('open-pdf');
+  await panel.getByRole('textbox', { name: 'Mensaje para la IA' }).fill('Resume el fragmento');
+  assert.equal(await panel.getByRole('button', { name: 'Enviar mensaje' }).isDisabled(), true);
+  assert.deepEqual(payloads, []);
+  await panel.getByRole('button', { name: 'Revisar envío' }).click();
+  await panel.getByText('Revisando…').waitFor({ state: 'hidden' });
+  assert.equal(payloads.length, 1);
+  assert.match(payloads[0].context.page_label, /2/);
+  assert.match(payloads[0].context.page_text, /Membranas celulares/);
+  assert.equal(sends, 0);
+  if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-1920-cookie.png') });
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  assert.ok(await launcher.evaluate((element) => document.activeElement === element));
+  await assertSameDocument(page);
+}
+
+async function verifyReader(browser, { WEB, request, output }) {
+  const { access_token: token } = await request('/auth/register', null, 'POST', {
+    email: 'reader-' + Date.now() + '@example.com', password: 'ReaderSmoke2026', full_name: 'Lector de prueba',
+  });
+  const user = await request('/auth/me', token);
+  const shotDir = output && path.join(output, 'lector-2-6');
+  if (shotDir) await fs.mkdir(shotDir, { recursive: true });
+
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', serviceWorkers: 'block',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await setup(page, WEB, token, user);
+    const smallHref = await importBook(page, 'Biologia celular', 3);
+    const largeHref = await importBook(page, 'Manual de biologia', 240);
+    const smallId = smallHref.split('/').at(-1);
+    await page.evaluate((id) => {
+      localStorage.setItem('autopilot_reader_highlights_v1', JSON.stringify({
+        [id]: [{ id: 'existing', page: 1, rects: [{ x: 0.075, y: 0.16, w: 0.18, h: 0.019 }], createdAt: 1 }],
+      }));
+    }, smallId);
+    await page.goto(WEB + smallHref);
+    const first = pdfPage(page, 1);
+    const marks = first.locator('.pdf-highlight:not(.pdf-highlight-draft)');
+    await marks.first().waitFor({ timeout: 45000 });
+    assert.equal(await marks.count(), 1);
+    await first.locator('.annotationLayer a[href="https://example.com/"]').waitFor({ state: 'attached' });
+    assert.equal(await page.getByRole('navigation', { name: 'Navegación principal' }).count(), 0);
+    const originalPixel = await waitForInk(page);
+    const originalWidth = (await first.locator('canvas').boundingBox()).width;
+    await viewerHandles(page);
+
+    const close = sidebar(page).getByRole('button', { name: 'Cerrar barra lateral' });
+    await close.focus();
+    await page.keyboard.press('Escape');
+    await sidebar(page).waitFor({ state: 'hidden' });
+    const opener = page.getByRole('button', { name: 'Mostrar panel lateral' });
+    assert.ok(await opener.evaluate((element) => document.activeElement === element));
+    await opener.click();
+    await sidebar(page).getByRole('button', { name: 'Miniaturas' }).waitFor();
+    await assertSameDocument(page);
+
+    if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-1920-claro.png') });
+    await page.getByRole('button', { name: /Tema claro\. Cambiar tema/ }).click();
+    await page.locator('html.dark').waitFor({ state: 'attached' });
+    assert.deepEqual(await waitForInk(page), originalPixel, 'El tema no cambia el color del PDF');
+    await assertSameDocument(page);
+    if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-1920-oscuro.png') });
+
+    const line = first.locator('.textLayer').getByText('La membrana separa', { exact: false });
+    await line.waitFor();
+    const text = await line.boundingBox();
+    await page.mouse.move(text.x + 2, text.y + text.height * 0.55);
+    await page.mouse.down();
+    await page.mouse.move(text.x + text.width * 0.52, text.y + text.height * 0.55, { steps: 10 });
+    await page.mouse.up();
+    assert.match(await page.evaluate(() => getSelection().toString()), /La membrana/);
+    await page.getByRole('button', { name: 'Subrayar texto' }).click();
+    await page.mouse.move(text.x + 2, text.y + text.height * 0.55);
+    await page.mouse.down();
+    await page.mouse.move(text.x + text.width * 0.52, text.y + text.height * 0.55, { steps: 10 });
+    await page.mouse.up();
+    await marks.nth(1).waitFor();
+    assert.equal(await page.evaluate(() => getSelection().toString()), '');
+    assert.ok((await marks.nth(1).evaluate((mark) => mark.getBoundingClientRect().height)) < text.height * 1.5);
+    const pageBox = await first.locator('canvas').boundingBox();
+    await page.mouse.move(pageBox.x + 85, pageBox.y + 405);
+    await page.mouse.down();
+    await page.mouse.move(pageBox.x + 182, pageBox.y + 425, { steps: 6 });
+    await page.mouse.up();
+    await marks.nth(2).waitFor();
+    await page.getByRole('button', { name: 'Seleccionar texto' }).click();
+
+    await sidebar(page).getByRole('button', { name: 'Índice' }).click();
+    await sidebar(page).getByRole('button', { name: /Lectura guiada/ }).click();
+    await waitForPage(page, 2);
+    await pdfPage(page, 2).locator('canvas').waitFor();
+    await page.getByRole('button', { name: 'Guardar marcapáginas' }).click();
+    await sidebar(page).getByRole('button', { name: 'Marcas' }).click();
+    await sidebar(page).getByRole('button', { name: 'Página 2', exact: true }).waitFor();
+    await sidebar(page).getByRole('button', { name: 'Notas' }).click();
+    await sidebar(page).getByRole('textbox', { name: 'Notas del libro' }).fill('Revisar el transporte activo');
+
+    await page.keyboard.press('Control+f');
+    const search = sidebar(page).getByRole('textbox', { name: 'Buscar texto en el PDF' });
+    assert.ok(await search.evaluate((element) => document.activeElement === element));
+    await search.fill('Halora');
+    await search.press('Enter');
+    await sidebar(page).getByRole('button', { name: /Página 3/ }).click();
+    await waitForPage(page, 3);
+    await pdfPage(page, 3).locator('.pdf-search-hit').waitFor();
+
+    const third = pdfPage(page, 3);
+    const beforeZoom = (await third.boundingBox()).y;
+    await page.getByRole('button', { name: 'Aumentar zoom' }).click();
+    await page.waitForFunction((width) => document.querySelector('.pdf-reader-pages [data-page="3"] canvas')?.width > width, originalWidth);
+    await waitForPage(page, 3);
+    assert.ok(Math.abs((await third.boundingBox()).y - beforeZoom) < 12, 'El zoom conserva el ancla vertical');
+    await waitForInk(page);
+    assert.ok(await reader(page).evaluate((region) => window.readerDocument === region.querySelector('.react-pdf__Document')));
+    await viewerHandles(page);
+
+    const customize = page.getByText('Barra de herramientas', { exact: true });
+    const settings = page.locator('summary[aria-label="Personalizar barra de herramientas"]');
+    await settings.click();
+    await customize.waitFor();
+    await page.getByRole('button', { name: 'Subir «Subrayar texto»' }).click();
+    assert.equal(await page.locator('[data-reader-tool]').first().getAttribute('data-reader-tool'), 'highlight');
+    await page.getByRole('checkbox', { name: 'Ajustar al alto', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Desplazar la navegación a la derecha' }).check();
+    await page.keyboard.press('Escape');
+    assert.ok(await settings.evaluate((element) => document.activeElement === element));
+    await page.getByRole('button', { name: 'Plegar herramientas' }).click();
+    await page.locator('#pdf-reader-tools').waitFor({ state: 'hidden' });
+    await assertSameDocument(page);
+
+    await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
+    await page.waitForURL(WEB + '/library');
+    await page.locator('a[href="' + smallHref + '"]:visible').first().click();
+    await waitForPage(page, 3);
+    await third.locator('.textLayer').waitFor();
+    await page.waitForFunction(() => document.querySelector('.pdf-reader-pages [data-page="3"]').getBoundingClientRect().top < 170);
+    assert.equal(await page.locator('.pdf-reader-zoom').innerText(), '110%');
+    await page.getByRole('button', { name: 'Mostrar herramientas', exact: true }).click();
+    assert.equal(await page.locator('[data-reader-tool]').first().getAttribute('data-reader-tool'), 'highlight');
+    assert.equal(await page.getByRole('button', { name: 'Ajustar al alto' }).count(), 0);
+    await sidebar(page).getByRole('button', { name: 'Notas' }).click();
+    assert.equal(await sidebar(page).getByRole('textbox', { name: 'Notas del libro' }).inputValue(), 'Revisar el transporte activo');
+    await sidebar(page).getByRole('button', { name: 'Marcas' }).click();
+    await sidebar(page).getByRole('button', { name: 'Página 2', exact: true }).waitFor();
+    await goToPage(page, 1);
+    await marks.nth(2).waitFor();
+    assert.equal(await marks.count(), 3);
+
+    await page.goto(WEB + largeHref);
+    await waitForInk(page);
+    assert.equal(await reader(page).locator('[data-page]').count(), 240);
+    assert.ok(await reader(page).locator('canvas').count() < 12, 'Las páginas distantes siguen diferidas');
+    await viewerHandles(page);
+    await verifyCookie(page, shotDir);
+    await page.keyboard.press('Control+f');
+    const largeSearch = sidebar(page).getByRole('textbox', { name: 'Buscar texto en el PDF' });
+    await largeSearch.fill('Halora');
+    await largeSearch.press('Enter');
+    await sidebar(page).getByRole('button', { name: /Página 240/ }).click();
+    await pdfPage(page, 240).locator('.pdf-search-hit').waitFor();
+    await waitForPage(page, 240);
+    await sidebar(page).getByRole('button', { name: 'Miniaturas' }).click();
+    await goToPage(page, 180);
+    const activeThumbnail = sidebar(page).locator('button[aria-current="page"]');
+    assert.equal(await activeThumbnail.getAttribute('aria-label'), 'Ir a la página 180');
+    await activeThumbnail.locator('canvas[width="112"]').waitFor();
+    await reader(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await waitForPage(page, 181);
+    await pdfPage(page, 181).locator('.textLayer').waitFor();
+
+    await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
+    await page.waitForURL(WEB + '/library');
+    await page.locator('a[href="' + largeHref + '"]:visible').first().click();
+    await pdfPage(page, 181).locator('.textLayer').waitFor();
+    await waitForPage(page, 181);
+    assert.deepEqual(errors, []);
+
+    for (const viewport of [{ width: 2560, height: 1440 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto(WEB + largeHref);
+      await goToPage(page, 1);
+      const canvas = first.locator('canvas');
+      const pixel = await waitForInk(page);
+      const width = (await canvas.boundingBox()).width;
+      if (viewport.width === 2560) assert.ok(width > originalWidth + 100);
+      else {
+        assert.ok(width < 390);
+        for (const name of ['Mostrar panel lateral', 'Buscar en el documento', 'Página siguiente', 'Aumentar zoom']) {
+          const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= 390, name + ' permanece en pantalla');
+        }
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-' + viewport.width + '-oscuro.png') });
+      await page.getByRole('button', { name: /Tema oscuro\. Cambiar tema/ }).click();
+      // Reduced-motion contexts default to the light system theme.
+      await page.locator('html:not(.dark)').waitFor({ state: 'attached' });
+      await page.getByRole('button', { name: /Tema del sistema\. Cambiar tema/ }).click();
+      assert.deepEqual(await waitForInk(page), pixel);
+      if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-' + viewport.width + '-claro.png') });
+      if (viewport.width === 390) {
+        await page.getByRole('button', { name: 'Mostrar panel lateral' }).click();
+        const closeMobile = sidebar(page).getByRole('button', { name: 'Cerrar barra lateral' });
+        assert.ok(await closeMobile.evaluate((element) => document.activeElement === element));
+        assert.equal(await sidebar(page).evaluate((element) => getComputedStyle(element).animationName), 'none');
+        await sidebar(page).getByRole('button', { name: 'Ir a la página 2', exact: true }).click();
+        await sidebar(page).waitFor({ state: 'hidden' });
+        await waitForPage(page, 2);
+        await page.getByRole('button', { name: 'Abrir panel de IA' }).click();
+        const panel = page.getByRole('dialog', { name: 'Panel de IA' });
+        await panel.getByRole('heading', { name: 'Cookie' }).waitFor();
+        assert.equal(await panel.getAttribute('aria-modal'), 'true');
+        await panel.getByRole('button', { name: 'Cerrar panel de IA' }).click();
+        await panel.waitFor({ state: 'hidden' });
+      } else {
+        await page.getByRole('button', { name: /Tema claro\. Cambiar tema/ }).click();
+        await page.locator('html.dark').waitFor({ state: 'attached' });
+      }
+    }
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    if (shotDir) await page.screenshot({ path: path.join(shotDir, 'fallo.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+module.exports = { verifyReader };
