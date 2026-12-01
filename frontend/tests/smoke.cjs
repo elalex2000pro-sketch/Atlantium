@@ -97,6 +97,11 @@ async function main() {
     console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas, Cookie y PDF de 240 páginas');
     return;
   }
+  if (process.argv.includes('--documents-only')) {
+    await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
+    return;
+  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -149,6 +154,8 @@ async function main() {
   console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas, Cookie y PDF de 240 páginas');
   await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
   console.log('PASS Documents: delayed canvas creation, one board per click');
+  await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }
