@@ -32,7 +32,7 @@ import {
   isActive,
 } from "@/lib/navigation";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
-import { APPEARANCE_DEFAULTS } from "@/lib/interface-preferences";
+import { animationDuration, APPEARANCE_DEFAULTS } from "@/lib/interface-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +70,18 @@ const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/doc
 const HEADER_BUTTON =
   "h-9 w-9 rounded-full text-literal-3f3852 hover:bg-white/60 hover:text-text-on-selection dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white";
 
+const READER_COOKIE_DOCK = "(min-width: 1280px)";
+
+function subscribeReaderCookieDock(onChange: () => void) {
+  const media = window.matchMedia(READER_COOKIE_DOCK);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function canDockReaderCookie() {
+  return window.matchMedia(READER_COOKIE_DOCK).matches;
+}
+
 function subscribeCookieOutfit(onChange: () => void) {
   const events = [COOKIE_OUTFIT_EVENT, XP_EVENT, "storage"];
   events.forEach((event) => window.addEventListener(event, onChange));
@@ -83,8 +95,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const outfitKey = useSyncExternalStore(subscribeCookieOutfit, readOutfit, () => "");
   const cookieOutfit = outfitKey ? outfitKey.split(",") : [];
   const pathname = usePathname();
+  const isBookReader = pathname.startsWith("/library/");
   const router = useRouter();
-  const { animationLevel, dashboardMargin, dashboardMaxWidth } = usePreferences();
+  const { animationLevel, animationSpeed, dashboardMargin, dashboardMaxWidth } = usePreferences();
   const { sidebar: sidebarLayout } = useSidebarPreferences();
   const systemReducedMotion = useReducedMotion();
   const reduceMotion = animationLevel === "reduced" || Boolean(systemReducedMotion);
@@ -98,12 +111,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const aiDialog = useRef<HTMLElement>(null);
   const cookieAnchor = useRef<HTMLButtonElement>(null);
   const cookieTrigger = useRef<HTMLButtonElement | null>(null);
+  const wasBookReader = useRef(isBookReader);
   const quickAiExpanded = aiMode === "cookie" || aiMode === "quick";
+  const readerQuickPanel = isBookReader && quickAiExpanded;
+  const wideReader = useSyncExternalStore(subscribeReaderCookieDock, canDockReaderCookie, () => false);
+  const dockedReaderAi = readerQuickPanel && wideReader;
+  const readerPanelDuration = reduceMotion ? 0 : animationDuration(0.16, animationSpeed);
   const closeAi = () => setAiMode(null);
 
   useEffect(() => {
     const dialog = toastSlot?.parentElement;
-    if (!dialog) return;
+    if (!dialog || dockedReaderAi) return;
     const trapTab = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const items = Array.from(dialog.querySelectorAll<HTMLElement>(
@@ -120,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     dialog.addEventListener("keydown", trapTab);
     return () => dialog.removeEventListener("keydown", trapTab);
-  }, [toastSlot]);
+  }, [dockedReaderAi, toastSlot]);
 
   // Guard de rutas: sin sesión -> /login.
   useEffect(() => {
@@ -165,14 +183,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setAiMode(null);
     };
-    const releaseScrollLock = lockBodyScroll();
     window.addEventListener("keydown", onKey);
     return () => {
-      releaseScrollLock();
       window.removeEventListener("keydown", onKey);
       if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
     };
   }, [aiMode]);
+
+  useEffect(() => {
+    if (aiMode && !dockedReaderAi) return lockBodyScroll();
+  }, [aiMode, dockedReaderAi]);
+
+  useEffect(() => {
+    if (wasBookReader.current && !isBookReader) setAiMode(null);
+    wasBookReader.current = isBookReader;
+  }, [isBookReader]);
 
   const finishOnboarding = useCallback(() => {
     markOnboardingCompleted();
@@ -202,7 +227,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Studio y el lector de libros ocupan toda la altura disponible y ya
   // gestionan su propia cabecera; el inset del shell les haría desbordar.
-  const isBookReader = pathname.startsWith("/library/");
   const isOffice = pathname === "/office";
   const isDashboard = pathname === "/";
   const isPlanner =
@@ -217,14 +241,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SystemNotifications />
       <OverdueTaskPrompt key={`overdue:${user.id}`} />
       <div
+        data-reader-cookie-open={dockedReaderAi || undefined}
         className={cn(
           "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
-          sidebarLayout.side === "right"
+          !isBookReader && (sidebarLayout.side === "right"
             ? cn("md:flex-row-reverse", sidebarLayout.collapsed ? "md:[--shell-right-rail:5.25rem]" : "md:[--shell-right-rail:14.75rem]")
-            : sidebarLayout.collapsed ? "md:[--shell-left-rail:5.25rem]" : "md:[--shell-left-rail:14.75rem]",
+            : sidebarLayout.collapsed ? "md:[--shell-left-rail:5.25rem]" : "md:[--shell-left-rail:14.75rem]"),
         )}
       >
-        <Sidebar reduceMotion={reduceMotion} logout={logout} name={name} email={user.email} />
+        {!isBookReader && <Sidebar reduceMotion={reduceMotion} logout={logout} name={name} email={user.email} />}
 
         <div className="flex min-w-0 flex-1 flex-col bg-transparent">
           {/* Cabecera móvil: el rail de escritorio empieza en `md`. */}
@@ -431,36 +456,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <motion.div
             key="ai-drawer"
             className={cn(
-              "fixed inset-0 z-[95] flex justify-end bg-slate-950/35 backdrop-blur-sm",
-              quickAiExpanded && "items-end pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+              "fixed inset-0 z-[95] flex justify-end",
+              dockedReaderAi ? "pdf-reader-cookie-dock" : "bg-slate-950/35 backdrop-blur-sm",
+              quickAiExpanded && !dockedReaderAi && "items-end pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={closeAi}
+            transition={readerQuickPanel ? { duration: readerPanelDuration } : undefined}
+            onClick={dockedReaderAi ? undefined : closeAi}
           >
             <motion.aside
               ref={aiDialog}
               data-cookie-ai-dialog
               role="dialog"
-              aria-modal="true"
+              aria-modal={dockedReaderAi ? undefined : true}
               aria-label={quickAiExpanded ? "Panel de IA" : "IA Studio"}
               tabIndex={-1}
               className={cn(
                 "flex w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-white/15 shadow-[shadow:var(--elevation-app-shell-4)] outline-none backdrop-blur-3xl dark:border-white/10",
-                quickAiExpanded
+                dockedReaderAi
+                  ? "pdf-reader-cookie-panel"
+                  : quickAiExpanded
                   ? "h-full max-h-[48rem] origin-bottom-right rounded-[24px] border bg-background/95"
                   : "h-dvh border-l bg-literal-f4f4f7/92 dark:bg-literal-0b0f18/94",
               )}
-              style={quickAiExpanded && cookieOrigin ? {
+              style={quickAiExpanded && !readerQuickPanel && cookieOrigin ? {
                 transformOrigin: `calc(100% + max(0.75rem, env(safe-area-inset-right)) - ${cookieOrigin.right}px) calc(100% + max(0.75rem, env(safe-area-inset-bottom)) - ${cookieOrigin.bottom}px)`,
               } : undefined}
-              initial={reduceMotion ? { opacity: 0 } : quickAiExpanded ? { scale: 0.18, opacity: 0 } : { x: 64, opacity: 0 }}
-              animate={reduceMotion ? { opacity: 1 } : quickAiExpanded ? { scale: [0.18, 1.025, 1], opacity: [0, 1, 1] } : { x: 0, opacity: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : quickAiExpanded
+              initial={reduceMotion ? { opacity: 0 } : readerQuickPanel ? { x: 16, opacity: 0 } : quickAiExpanded ? { scale: 0.18, opacity: 0 } : { x: 64, opacity: 0 }}
+              animate={reduceMotion ? { opacity: 1 } : quickAiExpanded && !readerQuickPanel ? { scale: [0.18, 1.025, 1], opacity: [0, 1, 1] } : { x: 0, opacity: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : quickAiExpanded && !readerQuickPanel
                 ? { scale: 0.18, opacity: 0, transition: { duration: 0.24, ease: "easeIn" } }
-                : { x: 64, opacity: 0 }}
-              transition={reduceMotion ? { duration: 0.12 } : quickAiExpanded
+                : { x: readerQuickPanel ? 16 : 64, opacity: 0 }}
+              transition={readerQuickPanel ? { duration: readerPanelDuration, ease: "easeOut" } : reduceMotion ? { duration: 0.12 } : quickAiExpanded
                 ? { duration: 0.5, delay: cookieOrigin ? 0.1 : 0, times: [0, 0.82, 1], ease: "easeOut" }
                 : { type: "spring", stiffness: 320, damping: 34 }}
               onClick={(event) => event.stopPropagation()}
@@ -483,7 +512,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ) : null}
       </AnimatePresence>
       <AnimatePresence>
-        {aiMode === "cookie" && cookieOrigin && !reduceMotion && (
+        {aiMode === "cookie" && cookieOrigin && !reduceMotion && !isBookReader && (
           <motion.div key="cookie-panel-flight" data-cookie-panel-flight aria-hidden="true"
             className="pointer-events-none fixed z-[96] flex h-14 w-14 translate-x-1/2 translate-y-1/2 items-center justify-center"
             style={{ right: cookieOrigin.right, bottom: cookieOrigin.bottom }}>
