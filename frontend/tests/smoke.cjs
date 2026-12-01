@@ -87,6 +87,11 @@ async function main() {
     console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
     return;
   }
+  if (process.argv.includes('--library-only')) {
+    await require('./library-e2e.cjs').verifyLibrary(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
+    return;
+  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -125,6 +130,8 @@ async function main() {
   console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
   await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
+  await require('./library-e2e.cjs').verifyLibrary(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
   await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
   console.log('PASS Documents: delayed canvas creation, one board per click');
   if (process.env.SMOKE_WEB_MODE === 'start') {
