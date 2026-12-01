@@ -109,8 +109,8 @@ export function DocumentsView() {
   const [pendingNew, setPendingNew] = useState<"notes" | null>(null);
   const [canvasRequested, setCanvasRequested] = useState(false);
   const canvasPending = useRef(false);
-  const [formalSignal, setFormalSignal] = useState(0);
-  const [formalKind, setFormalKind] = useState<FormalKind>("document");
+  const [formalRequested, setFormalRequested] = useState(false);
+  const formalPending = useRef<FormalKind | null>(null);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [barCollapsed, setBarCollapsed] = useState(false);
 
@@ -164,6 +164,15 @@ export function DocumentsView() {
     canvasPending.current = false;
     setCanvasRequested(false);
     return true;
+  }, []);
+
+  const consumeFormalRequest = useCallback(() => {
+    // Claim synchronously so remounting AcademicOfficeView never creates a duplicate file.
+    const next = formalPending.current;
+    if (!next) return null;
+    formalPending.current = null;
+    setFormalRequested(false);
+    return next;
   }, []);
 
   const closeChooser = useCallback(() => {
@@ -221,8 +230,8 @@ export function DocumentsView() {
     lastFocusRef.current = null;
     setKind(next);
     if (next === "formal") {
-      setFormalKind(officeKind);
-      setFormalSignal((value) => value + 1);
+      formalPending.current = officeKind;
+      setFormalRequested(true);
     } else if (next === "canvas") {
       canvasPending.current = true;
       setCanvasRequested(true);
@@ -389,7 +398,9 @@ export function DocumentsView() {
         {kind === "notes" ? (
           <NotebooksPage />
         ) : kind === "formal" ? (
-          <AcademicOfficeView newSignal={formalSignal} newKind={formalKind} />
+          <AcademicOfficeView
+            consumeCreateRequest={formalRequested ? consumeFormalRequest : undefined}
+          />
         ) : (
           <CanvasView consumeCreateRequest={canvasRequested ? consumeCanvasRequest : undefined} />
         )}

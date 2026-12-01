@@ -197,6 +197,13 @@ export function OfficeLibrary({
     }
   }
 
+  async function openDoc(id: string) {
+    await run(async () => {
+      await onOpen(id);
+      onClose();
+    });
+  }
+
   async function rename(doc: OfficeDocument, move = false) {
     const value = window.prompt(
       move ? "Carpeta (vacío para quitarla)" : "Nombre del documento",
@@ -499,7 +506,7 @@ export function OfficeLibrary({
                         key={doc.id}
                         type="button"
                         className="flex min-w-0 items-start gap-2.5 rounded-lg border border-black/[0.07] bg-white/80 p-2.5 text-left transition-colors hover:border-black/[0.15] hover:bg-white dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
-                        onClick={() => void run(() => onOpen(doc.id))}
+                        onClick={() => void openDoc(doc.id)}
                       >
                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-black/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-white/75">
                           <Icon className="h-3.5 w-3.5" />
@@ -599,13 +606,8 @@ export function OfficeLibrary({
               doc={doc}
               viewMode={grid ? "grid" : "list"}
               density={density}
-              onOpenTitle={() =>
-                void run(async () => {
-                  await onOpen(doc.id);
-                  onClose();
-                })
-              }
-              onOpen={() => void run(() => onOpen(doc.id))}
+              onOpenTitle={() => void openDoc(doc.id)}
+              onOpen={() => void openDoc(doc.id)}
               onSavePc={() => void run(() => savePc(doc))}
               onRename={() => void run(() => rename(doc))}
               onMove={() => void run(() => rename(doc, true))}

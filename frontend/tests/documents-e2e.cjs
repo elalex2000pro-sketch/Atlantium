@@ -148,9 +148,51 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       await page.getByLabel('Filtrar por tipo', { exact: true }).selectOption('');
       await page.waitForFunction(() => document.querySelectorAll('[data-office-list] article').length === 2, { timeout: 5000 });
 
-      // Open document in WriterEditor, type text, and verify collapsing workspace & editor toolbars
-      // does NOT remount the CKEditor instance or lose content!
-      await page.locator('[data-office-list] article button').filter({ hasText: 'Memoria de Laboratorio' }).first().click();
+      // Expand Recientes again and verify opening from Recientes in /documents opens the editor directly.
+      await page.getByRole('button', { name: 'Mostrar recientes' }).click();
+      await page.locator('[data-office-recents] button').filter({ hasText: 'Memoria de Laboratorio' }).first().click();
+      await page.locator('.ck-editor__editable[contenteditable=true]').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('[data-office-library]').count(), 0, 'Opening from Recientes must show editor');
+      await page.getByRole('button', { name: 'Mis documentos', exact: true }).click();
+      await page.locator('[data-office-library]').waitFor({ timeout: 20000 });
+
+      // Verify creating a sheet via "+ Nuevo", switching to another tab and returning does NOT create extra records.
+      const beforeCreateCount = (await request('/office/documents', token)).length;
+      await page.getByRole('button', { name: 'Nuevo', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /Hoja de cálculo/ }).click();
+      await page.getByRole('status').filter({ hasText: /Guardado|Sin guardar/ }).first().waitFor({ timeout: 10000 });
+      await page.waitForFunction(
+        async ({ expected, token }) => {
+          const res = await fetch('/api/v1/office/documents', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) return false;
+          const items = await res.json();
+          return items.length === expected;
+        },
+        { expected: beforeCreateCount + 1, token },
+        { timeout: 15000 },
+      );
+
+      // Switch away to Cuadernos and back to Documentos y hojas: count must remain beforeCreateCount + 1!
+      await page.getByRole('tab', { name: /Cuadernos/ }).click();
+      await page.getByRole('tab', { name: /Documentos y hojas/ }).click();
+      await page.locator('[data-office-library]').waitFor({ timeout: 20000 });
+      await page.waitForTimeout(400);
+      const afterRemountCount = (await request('/office/documents', token)).length;
+      assert.equal(
+        afterRemountCount,
+        beforeCreateCount + 1,
+        'Remounting AcademicOfficeView after tab switch must NOT create duplicate records',
+      );
+
+      // Open document via Acciones -> Abrir and verify editor opens, then test toolbar collapse.
+      const openCard = page
+        .locator('[data-office-list] article')
+        .filter({ has: page.locator('strong', { hasText: 'Memoria de Laboratorio' }) })
+        .first();
+      await openCard.locator('summary').click();
+      await openCard.getByRole('button', { name: 'Abrir', exact: true }).click();
       const editable = page.locator('.ck-editor__editable[contenteditable=true]');
       await editable.waitFor({ timeout: 60000 });
       await editable.fill('Texto activo protegido en memoria');

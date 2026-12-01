@@ -95,12 +95,10 @@ function OfficeActionButton({
 }
 
 export function AcademicOfficeView({
-  newSignal = 0,
-  newKind = "document",
+  consumeCreateRequest,
   documentId,
 }: {
-  newSignal?: number;
-  newKind?: OfficeModule;
+  consumeCreateRequest?: () => OfficeModule | null;
   documentId?: string;
 }) {
   const router = useRouter();
@@ -164,9 +162,10 @@ export function AcademicOfficeView({
     else void storage.save();
   }
   useEffect(() => {
-    if (newSignal > 0) void createNew(newKind);
+    const requested = consumeCreateRequest?.();
+    if (requested) void createNew(requested);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newSignal]);
+  }, [consumeCreateRequest]);
 
   async function createNew(kind: OfficeModule) {
     await storage.fresh({
