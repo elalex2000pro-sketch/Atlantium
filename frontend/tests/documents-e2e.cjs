@@ -9,10 +9,22 @@ async function assertNoHorizontalOverflow(page, label) {
   assert.ok(overflow <= 2, `${label}: horizontal overflow ${overflow}px`);
 }
 
+async function switchOfficeAccount(page, WEB, email, password) {
+  const sidebar = page.getByRole('complementary', { name: 'Barra lateral' });
+  await sidebar.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+  await page.waitForURL('**/login');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Contraseña', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await page.waitForURL(`${WEB}/`);
+  await page.goto(WEB + '/office', { waitUntil: 'domcontentloaded' });
+}
+
 async function verifyDocuments(browser, { WEB, request, output } = {}) {
+  const password = 'DocumentsTest123';
   const { access_token: token } = await request('/auth/register', null, 'POST', {
     email: `documents-e2e-${Date.now()}@example.com`,
-    password: 'DocumentsTest123',
+    password,
     full_name: 'Estudiante Documentos',
   });
   const user = await request('/auth/me', token);
@@ -48,8 +60,11 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
     });
     try {
       await context.addInitScript(({ token, user, savedOldLayout }) => {
-        localStorage.setItem('autopilot_token', token);
-        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        if (!sessionStorage.getItem('documents-e2e-session-seeded')) {
+          localStorage.setItem('autopilot_token', token);
+          localStorage.setItem('autopilot_user', JSON.stringify(user));
+          sessionStorage.setItem('documents-e2e-session-seeded', '1');
+        }
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
         if (!localStorage.getItem('layout_documents')) {
           localStorage.setItem('layout_documents', savedOldLayout);
@@ -135,7 +150,10 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
 
       // Verify recents collapse & grid/list view mode persist per user.
       await page.getByRole('button', { name: 'Lista', exact: true }).click();
-      await page.locator('[data-office-list][data-view-mode="list"]').waitFor({ timeout: 5000 });
+      const listView = page.locator('[data-office-list][data-view-mode="list"]');
+      await listView.waitFor({ timeout: 5000 });
+      const viewModeKey = `atlantium:office:view-mode:${user.id}`;
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), viewModeKey), 'list');
       await page.getByRole('button', { name: 'Ocultar recientes' }).click();
       await page.getByRole('button', { name: 'Mostrar recientes' }).waitFor({ timeout: 5000 });
 
@@ -242,9 +260,9 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       // Return to /office and verify draft recovery, duplicate, and history.
       await page.getByRole('button', { name: 'Volver a Office', exact: true }).click();
       await page.waitForURL('**/office');
-      await page.locator('[data-office-library]').waitFor({ timeout: 20000 });
-      // List view persisted per user!
-      assert.equal(await page.locator('[data-office-list]').getAttribute('data-view-mode'), 'list');
+      // Office reads the saved mode after mount. The outgoing grid stays during its exit animation.
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), viewModeKey), 'list');
+      await listView.waitFor({ timeout: 20000 });
 
       // Seed local legacy draft and recover it.
       await page.evaluate(() => {
@@ -254,6 +272,7 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
         );
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
+      await listView.waitFor({ timeout: 20000 });
       await page.getByRole('button', { name: 'Guardar en la app', exact: true }).click();
       await page.waitForURL(/\/office\/[a-f0-9-]+$/);
       assert.equal(await page.evaluate(() => localStorage.getItem('academic-office-document-v1')), null);
@@ -268,6 +287,39 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       await row.locator('summary').click();
       await row.getByRole('button', { name: 'Duplicar', exact: true }).click();
       await page.locator('[data-office-list] article strong').filter({ hasText: '(copia)' }).first().waitFor({ timeout: 10000 });
+
+      const otherEmail = `documents-other-${Date.now()}@example.com`;
+      const { access_token: otherToken } = await request('/auth/register', null, 'POST', {
+        email: otherEmail,
+        password,
+        full_name: 'Segunda cuenta Documentos',
+      });
+      const otherUser = await request('/auth/me', otherToken);
+      const otherDoc = await request('/office/documents', otherToken, 'POST', {
+        title: 'Documento de la segunda cuenta',
+        kind: 'document',
+        content: '<p>Contenido de prueba</p>',
+      });
+      await switchOfficeAccount(page, WEB, otherEmail, password);
+      const gridView = page.locator('[data-office-list][data-view-mode="grid"]');
+      const otherGridCard = gridView.getByText(otherDoc.title, { exact: true });
+      await otherGridCard.waitFor({ timeout: 20000 });
+      await page.getByRole('button', { name: 'Lista', exact: true }).click();
+      await listView.getByText(otherDoc.title, { exact: true }).waitFor({ timeout: 5000 });
+      await page.getByRole('button', { name: 'Cuadrícula', exact: true }).click();
+      await otherGridCard.waitFor({ timeout: 5000 });
+      const otherViewModeKey = `atlantium:office:view-mode:${otherUser.id}`;
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), otherViewModeKey), 'grid');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await otherGridCard.waitFor({ timeout: 20000 });
+      await otherGridCard.click();
+      await page.waitForURL(`**/office/${otherDoc.id}`);
+      await page.getByRole('button', { name: 'Volver a Office', exact: true }).click();
+      await page.waitForURL('**/office');
+      await otherGridCard.waitFor({ timeout: 20000 });
+
+      await switchOfficeAccount(page, WEB, user.email, password);
+      await listView.getByText(seededDoc.title, { exact: true }).waitFor({ timeout: 20000 });
 
       // Switch to Essential density on /documents and verify no overflow and actions intact.
       await page.evaluate(() => {
