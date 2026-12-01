@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Brain,
   CheckCircle2,
   ChevronRight,
+  Eye,
   Gamepad2,
   GraduationCap,
   Layers,
@@ -19,7 +20,8 @@ import {
 } from "lucide-react";
 
 import Link from "next/link";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { usePreferences } from "@/components/preferences-provider";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import type { StudyTarget } from "@/components/review/review-studio";
 import { StudyGames } from "@/components/review/study-games";
@@ -27,10 +29,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Flashcard, FlashcardStats, Notebook, Quiz, QuizResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Tab = "decks" | "games" | "exams";
+const LAST_NOTEBOOK_KEY = "atlantium:review-last-notebook";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -52,29 +56,31 @@ function ReviewRing({
   total,
   label,
   color,
-  size = 82,
+  size = 76,
+  durationMs = 420,
 }: {
   value: number;
   total: number;
   label: string;
   color: string;
   size?: number;
+  durationMs?: number;
 }) {
-  const stroke = 8;
+  const stroke = 7;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const percent = total > 0 ? Math.min(100, (value / total) * 100) : 0;
   return (
     <div className="flex items-center gap-3">
       <div className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="-rotate-90">
+        <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
             fill="none"
             strokeWidth={stroke}
-            className="text-slate-900/[0.07] dark:text-white/10"
+            className="text-slate-900/[0.08] dark:text-white/10"
             stroke="currentColor"
           />
           <circle
@@ -87,18 +93,23 @@ function ReviewRing({
             stroke={color}
             strokeDasharray={circumference}
             strokeDashoffset={circumference - (percent / 100) * circumference}
-            style={{ transition: "stroke-dashoffset 500ms cubic-bezier(0.22,1,0.36,1)" }}
+            style={{
+              transition:
+                durationMs > 0
+                  ? `stroke-dashoffset ${durationMs}ms cubic-bezier(0.22,1,0.36,1)`
+                  : "none",
+            }}
           />
         </svg>
-        <span className="absolute inset-0 flex items-center justify-center text-[18px] font-semibold tabular-nums tracking-[-0.04em] text-slate-800 dark:text-white/90">
+        <span className="absolute inset-0 flex items-center justify-center text-[17px] font-semibold tabular-nums tracking-[-0.03em] text-slate-900 dark:text-white/95">
           {value}
         </span>
       </div>
       <div>
-        <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-white/30">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-white/45">
           {label}
         </p>
-        <p className="mt-0.5 text-[12px] font-medium text-slate-600 dark:text-white/55">
+        <p className="mt-0.5 text-[12.5px] font-medium text-slate-600 dark:text-white/60">
           {total > 0 ? `${Math.round(percent)}% del total` : "Sin tarjetas"}
         </p>
       </div>
@@ -107,10 +118,35 @@ function ReviewRing({
 }
 
 export default function ReviewPage() {
+  const {
+    density,
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    navigationMotion,
+    panelMotion,
+  } = usePreferences();
+  const isDetailed = density === "detailed";
+  const allowNavMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+  );
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const navDuration = allowNavMotion ? animationDuration(0.2, animationSpeed) : 0;
+  const panelDuration = allowPanelMotion ? animationDuration(0.22, animationSpeed) : 0;
+  const tabIndicatorId = useId();
+
   const [tab, setTab] = useState<Tab>("decks");
   const [study, setStudy] = useState<StudyTarget | null>(null);
   const [selectedId, setSelectedId] = useState("");
-  const reduced = useReducedMotion();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [stats, setStats] = useState<FlashcardStats>({ total: 0, due: 0 });
@@ -128,7 +164,14 @@ export default function ReviewPage() {
       ]);
       setNotebooks(notebookList);
       setSelectedId((current) => {
-        const requested = current || new URLSearchParams(window.location.search).get("notebook");
+        let remembered: string | null = null;
+        try {
+          remembered = window.localStorage.getItem(LAST_NOTEBOOK_KEY);
+        } catch {
+          remembered = null;
+        }
+        const fromUrl = new URLSearchParams(window.location.search).get("notebook");
+        const requested = current || fromUrl || remembered;
         return notebookList.find((item) => item.id === requested)?.id ?? notebookList[0]?.id ?? "";
       });
       setCards(cardList);
@@ -144,6 +187,15 @@ export default function ReviewPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!selectedId) return;
+    try {
+      window.localStorage.setItem(LAST_NOTEBOOK_KEY, selectedId);
+    } catch {
+      /* El almacenamiento puede estar bloqueado. */
+    }
+  }, [selectedId]);
+
   const notebook = notebooks.find((item) => item.id === selectedId);
   function enterStudy(target: StudyTarget) {
     setTab(target.tab);
@@ -152,98 +204,210 @@ export default function ReviewPage() {
 
   if (!study) {
     return (
-      <div className="space-y-4 pb-10">
-        <header className="app-glass flex flex-wrap items-end justify-between gap-3 rounded-2xl p-4">
-          <div className="min-w-0">
-            <h1 className="mb-2 text-2xl font-semibold tracking-tight">Repaso</h1>
-            <label className="block text-sm text-muted-foreground">
-              Cuaderno
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className="ml-2 max-w-full rounded-lg border border-border bg-background/70 p-2 text-foreground">
+      <div
+        className="mx-auto w-full max-w-[2200px] space-y-4 pb-10"
+        data-review-view
+        data-review-mode="workspace"
+        data-review-density={density}
+      >
+        <header
+          className={cn(
+            "app-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+            isDetailed ? "px-5 py-4" : "px-4 py-3",
+          )}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.03em] text-slate-900 sm:text-[24px] dark:text-white/95">
+                <Brain className="h-5 w-5 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
+                Repaso
+              </h1>
+              {isDetailed && (
+                <p className="mt-0.5 text-[12.5px] text-slate-500 dark:text-white/50">
+                  Tu espacio de estudio, repaso y evaluación.
+                </p>
+              )}
+            </div>
+            <label className="flex items-center gap-2 text-[12.5px] font-medium text-slate-600 dark:text-white/60">
+              <span>Cuaderno</span>
+              <select
+                value={selectedId}
+                onChange={(event) => setSelectedId(event.target.value)}
+                className="h-9 max-w-[240px] rounded-xl border border-black/[0.09] bg-white/80 px-3 text-[13px] font-medium text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
+              >
                 {notebooks.length === 0 && <option value="">{loading ? "Cargando…" : "Sin cuadernos"}</option>}
                 {notebooks.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               </select>
             </label>
           </div>
-          <Button variant="outline" onClick={() => enterStudy({ tab: "decks" })}>Modo de estudio</Button>
+
+          <div
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-black/[0.07] bg-black/[0.025] p-1 dark:border-white/[0.09] dark:bg-white/[0.04]"
+            aria-label="Modos de estudio"
+          >
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-slate-700 hover:bg-white hover:text-slate-900 dark:text-white/75 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              onClick={() => enterStudy({ tab: "decks" })}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden /> Mazos
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-slate-700 hover:bg-white hover:text-slate-900 dark:text-white/75 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              onClick={() => enterStudy({ tab: "games" })}
+            >
+              <Gamepad2 className="h-3.5 w-3.5" aria-hidden /> Minijuegos
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-slate-700 hover:bg-white hover:text-slate-900 dark:text-white/75 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              onClick={() => enterStudy({ tab: "exams" })}
+            >
+              <GraduationCap className="h-3.5 w-3.5" aria-hidden /> Modo examen
+            </Button>
+          </div>
         </header>
-        {notice && <p role="status" className="text-sm">{notice}</p>}
+
+        {notice && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-800 dark:border-amber-400/25 dark:text-amber-200"
+          >
+            <span className="min-w-0 flex-1">{notice}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso">
+              <XCircle className="h-4 w-4 opacity-70" />
+            </button>
+          </div>
+        )}
+
         <AnimatePresence mode="wait" initial={false}>
           {notebook && (
-            <motion.div key={notebook.id} initial={{ opacity: 0, x: reduced ? 0 : 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: reduced ? 0 : -8 }}>
-              <ReviewWorkspace notebook={notebook} cards={cards} onNotebookChanged={(updated) => setNotebooks((list) => list.map((item) => item.id === updated.id ? updated : item))} onMaterialChanged={() => load(true)} onStudy={enterStudy} />
+            <motion.div
+              key={notebook.id}
+              initial={allowPanelMotion ? { opacity: 0, x: 8 } : false}
+              animate={{ opacity: 1, x: 0 }}
+              exit={allowPanelMotion ? { opacity: 0, x: -8 } : { opacity: 1 }}
+              transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <ReviewWorkspace
+                notebook={notebook}
+                cards={cards}
+                onNotebookChanged={(updated) =>
+                  setNotebooks((list) =>
+                    list.map((item) => (item.id === updated.id ? updated : item)),
+                  )
+                }
+                onMaterialChanged={() => load(true)}
+                onStudy={enterStudy}
+              />
             </motion.div>
           )}
         </AnimatePresence>
-        {!loading && !notebook && <p className="app-glass rounded-2xl p-4 text-sm">Crea un <Link className="underline" href="/notebooks">cuaderno</Link> para consultar sus fuentes.</p>}
+
+        {!loading && !notebook && (
+          <p className="app-glass rounded-2xl border border-black/[0.07] p-5 text-[13.5px] text-slate-600 dark:border-white/[0.09] dark:text-white/70">
+            Crea un{" "}
+            <Link className="font-medium text-[#0066FF] underline dark:text-[#8ab9ff]" href="/notebooks">
+              cuaderno
+            </Link>{" "}
+            para consultar sus fuentes.
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 pb-10 2xl:max-w-none">
-      <Button variant="ghost" onClick={() => { setStudy(null); setNotice(null); }}>
-        <ArrowLeft className="h-4 w-4" /> Volver al cuaderno
-      </Button>
-      <header className="app-glass rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="mt-1 flex items-center gap-2 text-[28px] font-semibold tracking-[-0.045em] text-slate-900 dark:text-white/95">
-              <Brain className="h-7 w-7 text-[#0066FF]" />
-              Repaso
-            </h1>
-            <p className="mt-1 max-w-xl text-[12px] leading-5 text-slate-500 dark:text-white/40">
-              Abre un mazo y decide cuándo repasar cada tarjeta.
-            </p>
+    <div
+      className="mx-auto w-full max-w-[2200px] space-y-4 pb-10"
+      data-review-view
+      data-review-mode="study"
+      data-review-density={density}
+    >
+      <header
+        className={cn(
+          "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+          isDetailed ? "px-5 py-4" : "px-4 py-3",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 rounded-xl px-2.5 text-[12.5px] text-slate-600 hover:text-slate-900 dark:text-white/70 dark:hover:text-white"
+              onClick={() => {
+                setStudy(null);
+                setNotice(null);
+              }}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden /> Volver al cuaderno
+            </Button>
+            <div className="hidden h-5 w-px bg-black/[0.08] sm:block dark:bg-white/[0.1]" aria-hidden />
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.03em] text-slate-900 sm:text-[22px] dark:text-white/95">
+                <Brain className="h-5 w-5 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
+                Repaso
+              </h1>
+              {isDetailed && (
+                <p className="text-[12px] text-slate-500 dark:text-white/50">
+                  Abre un mazo y decide cuándo repasar cada tarjeta.
+                </p>
+              )}
+            </div>
           </div>
-          <div className="flex rounded-full border border-slate-300/40 bg-slate-100/60 p-0.5 shadow-inner backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.06]">
-            <button
-              type="button"
-              onClick={() => setTab("decks")}
-              aria-pressed={tab === "decks"}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors",
-                tab === "decks"
-                  ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                  : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-              )}
-            >
-              <Layers className="h-3.5 w-3.5" /> Mazos
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("games")}
-              aria-pressed={tab === "games"}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors",
-                tab === "games"
-                  ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                  : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-              )}
-            >
-              <Gamepad2 className="h-3.5 w-3.5" /> Minijuegos
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("exams")}
-              aria-pressed={tab === "exams"}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors",
-                tab === "exams"
-                  ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                  : "text-slate-500 hover:text-slate-800 dark:text-white/45 dark:hover:text-white/80",
-              )}
-            >
-              <GraduationCap className="h-3.5 w-3.5" /> Modo examen
-            </button>
+
+          <div
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-black/[0.07] bg-black/[0.03] p-1 dark:border-white/[0.09] dark:bg-white/[0.05]"
+            role="group"
+            aria-label="Secciones de repaso"
+          >
+            {(
+              [
+                { id: "decks", label: "Mazos", icon: Layers },
+                { id: "games", label: "Minijuegos", icon: Gamepad2 },
+                { id: "exams", label: "Modo examen", icon: GraduationCap },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                aria-pressed={tab === id}
+                className={cn(
+                  "relative isolate flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
+                  tab === id
+                    ? "text-slate-900 dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white/85",
+                )}
+              >
+                {tab === id && (
+                  <motion.span
+                    layoutId={tabIndicatorId}
+                    initial={false}
+                    transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0 -z-10 rounded-lg bg-white shadow-sm dark:bg-white/15"
+                  />
+                )}
+                <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
+              </button>
+            ))}
           </div>
         </div>
       </header>
 
       {notice && (
-        <div className="flex items-start gap-2 rounded-2xl border border-amber-300/40 bg-amber-500/10 px-4 py-3 text-[12px] text-amber-800 backdrop-blur-2xl dark:text-amber-200">
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-800 dark:border-amber-400/25 dark:text-amber-200"
+        >
           <span className="min-w-0 flex-1">{notice}</span>
           <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso">
-            <XCircle className="h-3.5 w-3.5 opacity-60" />
+            <XCircle className="h-4 w-4 opacity-70" />
           </button>
         </div>
       )}
@@ -296,6 +460,24 @@ function DecksView({
   reload: (silent?: boolean) => Promise<void>;
   initialTarget?: StudyTarget;
 }) {
+  const {
+    density,
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    panelMotion,
+  } = usePreferences();
+  const isDetailed = density === "detailed";
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const flipMs = allowPanelMotion ? Math.round(animationDuration(380, animationSpeed)) : 0;
+  const barMs = allowPanelMotion ? Math.round(animationDuration(360, animationSpeed)) : 0;
+
   const [activeDeck, setActiveDeck] = useState<string | null>(initialTarget?.id ?? null);
   const [dueOnly, setDueOnly] = useState(!initialTarget?.id);
   const [queue, setQueue] = useState<Flashcard[]>(() => cards.filter((card) =>
@@ -530,36 +712,41 @@ function DecksView({
     const progress = queue.length > 0 ? Math.round((index / queue.length) * 100) : 0;
     return (
       <div className="space-y-4">
-        <section className="app-glass rounded-3xl p-4 sm:p-5">
+        <section
+          className={cn(
+            "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+            isDetailed ? "p-4 sm:p-5" : "p-3.5 sm:p-4",
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setActiveDeck(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100/70 dark:text-white/50 dark:hover:bg-white/10"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
                 aria-label="Volver a los mazos"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
               <div className="min-w-0">
-                <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-white/30">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
                   Sesión de repaso
                 </p>
-                <h2 className="truncate text-[19px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/90">
+                <h2 className="truncate text-[18px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95">
                   {activeDeckData.name}
                 </h2>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <div className="flex rounded-full border border-slate-300/40 bg-slate-100/60 p-0.5 dark:border-white/10 dark:bg-white/[0.06]">
+              <div className="flex rounded-xl border border-black/[0.08] bg-black/[0.03] p-0.5 dark:border-white/[0.1] dark:bg-white/[0.05]">
                 <button
                   type="button"
                   onClick={() => changeDueOnly(true)}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold",
+                    "rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
                     dueOnly
-                      ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 dark:text-white/45",
+                      ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white",
                   )}
                 >
                   Pendientes
@@ -568,10 +755,10 @@ function DecksView({
                   type="button"
                   onClick={() => changeDueOnly(false)}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold",
+                    "rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
                     !dueOnly
-                      ? "bg-slate-100/90 text-slate-800 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 dark:text-white/45",
+                      ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white",
                   )}
                 >
                   Todas
@@ -586,140 +773,204 @@ function DecksView({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center gap-2">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-900/[0.06] dark:bg-white/10">
+          <div className="mt-3.5 flex items-center gap-3">
+            <span className="text-[12px] font-semibold tabular-nums text-slate-700 dark:text-white/75">
+              {Math.min(index, queue.length)} de {queue.length}
+            </span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-900/[0.08] dark:bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#0066FF] to-[#AF52DE] transition-all duration-500"
-                style={{ width: `${progress}%` }}
+                className="h-full rounded-full bg-[#0066FF]"
+                style={{
+                  width: `${progress}%`,
+                  transition: barMs > 0 ? `width ${barMs}ms cubic-bezier(0.22,1,0.36,1)` : "none",
+                }}
               />
             </div>
-            <span className="text-[10px] tabular-nums text-slate-400 dark:text-white/30">
-              {Math.min(index, queue.length)} / {queue.length}
+            <span className="text-[12px] font-medium tabular-nums text-slate-500 dark:text-white/50">
+              {progress}%
             </span>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[9.5px] font-medium">
-            <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-600 dark:text-rose-300">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+            <span className="rounded-full bg-rose-500/10 px-2.5 py-0.5 text-rose-700 dark:text-rose-300">
               Otra vez {sessionStats.again}
             </span>
-            <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+            <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-amber-800 dark:text-amber-300">
               Difícil {sessionStats.hard}
             </span>
-            <span className="rounded-full bg-[#0066FF]/10 px-2 py-0.5 text-[#0066FF] dark:text-[#8ab9ff]">
+            <span className="rounded-full bg-[#0066FF]/10 px-2.5 py-0.5 text-[#0066FF] dark:text-[#8ab9ff]">
               Bien {sessionStats.good}
             </span>
-            <span className="rounded-full bg-[#34C759]/10 px-2 py-0.5 text-[#1a9e3a] dark:text-[#7ee69a]">
+            <span className="rounded-full bg-[#34C759]/10 px-2.5 py-0.5 text-[#1a9e3a] dark:text-[#7ee69a]">
               Fácil {sessionStats.easy}
             </span>
           </div>
         </section>
 
         {queue.length === 0 ? (
-          <section className="app-glass rounded-3xl p-4 text-center md:p-8">
-            <CheckCircle2 className="mx-auto h-10 w-10 text-[#34C759]" />
-            <h3 className="mt-3 text-[18px] font-semibold text-slate-800 dark:text-white/90">
+          <section className="app-glass mx-auto max-w-2xl rounded-2xl border border-black/[0.07] p-6 text-center md:p-8 dark:border-white/[0.09]">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-[#34C759]" aria-hidden />
+            <h3 className="mt-3 text-[18px] font-semibold text-slate-900 dark:text-white/95">
               {dueOnly ? "No quedan tarjetas pendientes" : "Este mazo está vacío"}
             </h3>
-            <p className="mt-1 text-[12px] text-slate-500 dark:text-white/40">
+            <p className="mt-1 text-[13px] text-slate-500 dark:text-white/55">
               {dueOnly
                 ? "Cambia a «Todas» para repasar también las que ya están aprendidas."
                 : "Genera tarjetas desde un cuaderno o añade una manualmente."}
             </p>
             <Button className="mt-4" variant="secondary" onClick={() => setActiveDeck(null)}>
-              <ArrowLeft className="h-4 w-4" /> Volver a los mazos
+              <ArrowLeft className="h-4 w-4" aria-hidden /> Volver a los mazos
             </Button>
           </section>
         ) : index >= queue.length ? (
-          <section className="app-glass rounded-3xl p-4 text-center md:p-8">
-            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#34C759]/12 text-[#34C759]">
-              <CheckCircle2 className="h-7 w-7" />
+          <section className="app-glass mx-auto max-w-2xl rounded-2xl border border-black/[0.07] p-6 text-center md:p-8 dark:border-white/[0.09]">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#34C759]/12 text-[#1a9e3a] dark:bg-[#34C759]/18 dark:text-[#7ee69a]">
+              <CheckCircle2 className="h-7 w-7" aria-hidden />
             </span>
-            <h3 className="mt-3 text-[20px] font-semibold tracking-[-0.03em] text-slate-800 dark:text-white/90">
+            <h3 className="mt-3 text-[20px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
               Sesión completada
             </h3>
-            <p className="mt-1 text-[12px] text-slate-500 dark:text-white/40">
+            <p className="mt-1 text-[13px] text-slate-500 dark:text-white/55">
               Has repasado {queue.length} tarjeta{queue.length === 1 ? "" : "s"}. El repaso espaciado
               volverá a traerlas en el momento adecuado.
             </p>
-            <div className="mt-4 flex justify-center gap-2">
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => openDeck(activeDeckData.id)}>
-                <RotateCcw className="h-4 w-4" /> Repetir
+                <RotateCcw className="h-4 w-4" aria-hidden /> Repetir
               </Button>
               <Button onClick={() => setActiveDeck(null)}>Volver a los mazos</Button>
             </div>
           </section>
         ) : current ? (
-          <section className="app-glass rounded-3xl p-4 sm:p-6">
+          <section className="app-glass mx-auto max-w-4xl rounded-2xl border border-black/[0.07] p-4 sm:p-6 lg:p-8 dark:border-white/[0.09]">
             <div className="flex items-center justify-between gap-3">
-              <Badge variant="secondary" className="rounded-full text-[10px]">
+              <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px] font-medium">
                 Tarjeta {index + 1} de {queue.length}
               </Badge>
               <button
                 type="button"
                 onClick={() => void removeCard(current.id)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 dark:text-white/30"
+                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-500/10 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/35 dark:text-white/40 dark:hover:text-rose-300"
                 aria-label="Eliminar tarjeta actual"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mx-auto mt-4 max-w-2xl [perspective:1400px]">
+            <div className="mx-auto mt-5 max-w-3xl [perspective:1400px]">
               <button
                 type="button"
                 onClick={() => setFlipped((value) => !value)}
-                className="group relative min-h-[250px] w-full rounded-3xl text-left transition-transform duration-500 [transform-style:preserve-3d] sm:min-h-[290px]"
-                style={{ transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)" }}
+                className="group relative min-h-[280px] w-full rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/40 [transform-style:preserve-3d] sm:min-h-[340px]"
+                style={{
+                  transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)",
+                  transition:
+                    flipMs > 0
+                      ? `transform ${flipMs}ms cubic-bezier(0.22,1,0.36,1)`
+                      : "none",
+                }}
                 aria-label={flipped ? "Ver pregunta" : "Ver respuesta"}
               >
-                <span className="absolute inset-0 flex flex-col items-center justify-center rounded-3xl border border-slate-300/40 bg-slate-100/70 p-6 text-center shadow-[0_28px_70px_-35px_rgba(32,39,48,0.35)] backdrop-blur-3xl [backface-visibility:hidden] dark:border-white/10 dark:bg-white/[0.08]">
-                  <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#0066FF] dark:text-[#8ab9ff]">
+                <span className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] bg-white/90 p-6 text-center shadow-sm [backface-visibility:hidden] sm:p-10 dark:border-white/[0.1] dark:bg-white/[0.05]">
+                  <span className="rounded-full bg-[#0066FF]/10 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]">
                     Pregunta
                   </span>
-                  <span className="mt-4 whitespace-pre-wrap text-[20px] font-semibold leading-relaxed tracking-[-0.02em] text-slate-800 dark:text-white/90 sm:text-[24px]">
+                  <span className="mt-5 whitespace-pre-wrap text-[22px] font-semibold leading-snug tracking-[-0.025em] text-slate-900 sm:text-[28px] dark:text-white/95">
                     {current.front}
                   </span>
-                  <span className="mt-5 text-[10.5px] text-slate-400 dark:text-white/30">
-                    Toca para girar la tarjeta
+                  <span className="mt-6 text-[12px] text-slate-400 dark:text-white/40">
+                    Toca la tarjeta o pulsa Espacio para ver la respuesta
                   </span>
                 </span>
-                <span className="absolute inset-0 flex flex-col items-center justify-center rounded-3xl border border-[#0066FF]/25 bg-[#0066FF]/[0.08] p-6 text-center shadow-[0_28px_70px_-35px_rgba(0,102,255,0.7)] backdrop-blur-3xl [backface-visibility:hidden] [transform:rotateY(180deg)] dark:border-[#0066FF]/30 dark:bg-[#0066FF]/15">
-                  <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#0066FF] dark:text-[#8ab9ff]">
+                <span className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl border border-[#0066FF]/25 bg-[#0066FF]/[0.05] p-6 text-center shadow-sm [backface-visibility:hidden] [transform:rotateY(180deg)] sm:p-10 dark:border-[#6ea8ff]/30 dark:bg-[#0066FF]/12">
+                  <span className="rounded-full bg-[#0066FF]/12 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#6ea8ff]/20 dark:text-[#8ab9ff]">
                     Respuesta
                   </span>
-                  <span className="mt-4 whitespace-pre-wrap text-[18px] font-medium leading-relaxed text-slate-800 dark:text-white/90 sm:text-[22px]">
+                  <span className="mt-5 whitespace-pre-wrap text-[20px] font-medium leading-relaxed text-slate-900 sm:text-[24px] dark:text-white/95">
                     {current.back}
                   </span>
-                  <span className="mt-5 text-[10.5px] text-slate-500 dark:text-white/35">
-                    ¿La recordabas?
+                  <span className="mt-6 text-[12px] text-slate-500 dark:text-white/45">
+                    ¿Qué tan bien la recordabas?
                   </span>
                 </span>
               </button>
             </div>
 
+            <div className="mx-auto mt-5 flex max-w-3xl justify-center">
+              <Button
+                type="button"
+                variant={flipped ? "secondary" : "default"}
+                onClick={() => setFlipped((value) => !value)}
+                className="min-w-[200px] gap-2 rounded-xl"
+              >
+                <Eye className="h-4 w-4" aria-hidden />
+                {flipped ? "Ver pregunta" : "Mostrar respuesta"}
+              </Button>
+            </div>
+
             {flipped && (
-              <div className="mx-auto mt-5 grid max-w-2xl grid-cols-2 gap-2 md:grid-cols-4">
-                <Button variant="secondary" onClick={() => void review(1)} disabled={sessionBusy} className="gap-2">
-                  <span className="rounded bg-slate-900/[0.06] px-1 text-[9px] dark:bg-white/10">1</span>
-                  Otra vez
-                </Button>
-                <Button variant="secondary" onClick={() => void review(3)} disabled={sessionBusy} className="gap-2">
-                  <span className="rounded bg-slate-900/[0.06] px-1 text-[9px] dark:bg-white/10">2</span>
-                  Difícil
-                </Button>
-                <Button onClick={() => void review(4)} disabled={sessionBusy} className="gap-2">
-                  <span className="rounded bg-white/20 px-1 text-[9px]">3</span>
-                  Bien
-                </Button>
-                <Button variant="secondary" onClick={() => void review(5)} disabled={sessionBusy} className="gap-2">
-                  <span className="rounded bg-slate-900/[0.06] px-1 text-[9px] dark:bg-white/10">4</span>
-                  Fácil
-                </Button>
+              <div className="mx-auto mt-5 max-w-3xl rounded-2xl border border-black/[0.07] bg-black/[0.02] p-3.5 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                {isDetailed && (
+                  <p className="mb-2.5 text-center text-[12px] font-medium text-slate-600 dark:text-white/60">
+                    ¿Qué tan bien lo recordaste?
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Button
+                    variant="secondary"
+                    onClick={() => void review(1)}
+                    disabled={sessionBusy}
+                    className="h-10 gap-2 rounded-xl border border-black/[0.07] bg-white/85 text-slate-800 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/90"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-rose-500" aria-hidden />
+                    <span>Otra vez</span>
+                    <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-white/55">
+                      1
+                    </span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void review(3)}
+                    disabled={sessionBusy}
+                    className="h-10 gap-2 rounded-xl border border-black/[0.07] bg-white/85 text-slate-800 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/90"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden />
+                    <span>Difícil</span>
+                    <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-white/55">
+                      2
+                    </span>
+                  </Button>
+                  <Button
+                    onClick={() => void review(4)}
+                    disabled={sessionBusy}
+                    className="h-10 gap-2 rounded-xl"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-white/90" aria-hidden />
+                    <span>Bien</span>
+                    <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px]">
+                      3
+                    </span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void review(5)}
+                    disabled={sessionBusy}
+                    className="h-10 gap-2 rounded-xl border border-black/[0.07] bg-white/85 text-slate-800 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/90"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-[#34C759]" aria-hidden />
+                    <span>Fácil</span>
+                    <span className="rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-white/55">
+                      4
+                    </span>
+                  </Button>
+                </div>
               </div>
             )}
-            <p className="mt-4 text-center text-[10.5px] text-slate-400 dark:text-white/30">
-              Espacio para girar · 1–4 para valorar · SM-2 calcula la próxima fecha según tu respuesta.
-            </p>
+            {isDetailed && (
+              <p className="mt-4 text-center text-[11.5px] text-slate-400 dark:text-white/40">
+                Espacio para girar · 1–4 para valorar · SM-2 calcula la próxima fecha según tu respuesta.
+              </p>
+            )}
           </section>
         ) : null}
       </div>
@@ -728,52 +979,68 @@ function DecksView({
 
   return (
     <div className="space-y-4">
-      <section className="app-glass rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <section
+        className={cn(
+          "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+          isDetailed ? "p-5" : "p-4",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-white/40">
               Tu progreso
             </p>
-            <h2 className="mt-1 text-[20px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/90">
+            <h2 className="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95">
               {stats.total} tarjeta{stats.total === 1 ? "" : "s"} en total
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
-            <ReviewRing value={learned} total={stats.total} label="Aprendidas" color="#34C759" />
-            <ReviewRing value={stats.due} total={stats.total} label="Para repasar" color="#FF9500" />
+          <div className="flex flex-wrap items-center gap-6">
+            <ReviewRing value={learned} total={stats.total} label="Aprendidas" color="#34C759" durationMs={barMs} />
+            <ReviewRing value={stats.due} total={stats.total} label="Para repasar" color="#FF9500" durationMs={barMs} />
           </div>
         </div>
-        <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-900/[0.06] dark:bg-white/10">
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/10">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#34C759] to-[#0066FF] transition-all duration-500"
-            style={{ width: `${100 - duePercent}%` }}
+            className="h-full rounded-full bg-[#0066FF]"
+            style={{
+              width: `${100 - duePercent}%`,
+              transition: barMs > 0 ? `width ${barMs}ms cubic-bezier(0.22,1,0.36,1)` : "none",
+            }}
           />
         </div>
       </section>
 
-      <section className="app-glass rounded-3xl p-4 sm:p-5">
+      <section
+        className={cn(
+          "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+          isDetailed ? "p-5" : "p-4",
+        )}
+      >
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-white/40">
               Mazos
             </p>
-            <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/90">
+            <h2 className="mt-0.5 text-[18px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
               Elige un mazo para empezar
             </h2>
           </div>
-          <span className="text-[10.5px] text-slate-400 dark:text-white/30">
+          <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
             {decks.length} mazo{decks.length === 1 ? "" : "s"}
           </span>
         </div>
 
         {loading ? (
-          <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3 min-[1800px]:grid-cols-4">
-            {[0, 1, 2].map((item) => (
-              <div key={item} className="h-40 animate-pulse rounded-3xl border border-slate-300/40 bg-slate-200/45 dark:border-white/5 dark:bg-white/[0.03]" />
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            {[0, 1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="h-44 animate-pulse rounded-2xl border border-black/[0.07] bg-black/[0.03] dark:border-white/[0.08] dark:bg-white/[0.03]"
+              />
             ))}
           </div>
         ) : (
-          <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3 min-[1800px]:grid-cols-4">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {decks.map((deck) => {
               const {
                 due: deckDue,
@@ -783,56 +1050,68 @@ function DecksView({
               return (
                 <div
                   key={deck.id}
-                  className="group relative overflow-hidden rounded-3xl border border-slate-300/40 bg-slate-100/60 shadow-[0_18px_45px_-32px_rgba(32,39,48,0.3)] backdrop-blur-3xl transition-all duration-200 ease-mac hover:-translate-y-0.5 hover:border-white/80 hover:bg-white/45 dark:border-white/10 dark:bg-black/25 dark:hover:border-white/20 dark:hover:bg-white/[0.06]"
+                  data-review-deck-card
+                  className={cn(
+                    "group relative flex h-full flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white/75 transition-colors hover:border-[#0066FF]/35 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.04] dark:hover:border-[#6ea8ff]/35 dark:hover:bg-white/[0.07]",
+                    isDetailed ? "min-h-[184px]" : "min-h-[152px]",
+                  )}
                 >
-                  <span
-                    className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full opacity-20 blur-2xl"
-                    style={{ backgroundColor: deck.color }}
-                  />
                   <button
                     type="button"
                     onClick={() => openDeck(deck.id)}
-                    className="relative block w-full p-4 pr-12 text-left"
+                    className={cn(
+                      "relative flex h-full w-full flex-1 flex-col justify-between text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0066FF]/40",
+                      isDetailed ? "p-4 pr-11" : "p-3.5 pr-11",
+                    )}
                   >
-                    <span className="flex items-start justify-between gap-3">
-                      <span
-                        className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-lg"
-                        style={{ background: `linear-gradient(145deg, ${deck.color}, ${deck.color}aa)` }}
-                      >
-                        <Layers className="h-4 w-4" />
+                    <div>
+                      <span className="flex items-center justify-between gap-2">
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                          style={{ backgroundColor: deck.color }}
+                        >
+                          <Layers className="h-4 w-4" aria-hidden />
+                        </span>
+                        <span className="rounded-full border border-black/[0.07] bg-black/[0.03] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/60">
+                          {deck.cards.length} tarjeta{deck.cards.length === 1 ? "" : "s"}
+                        </span>
                       </span>
-                      <span className="rounded-full border border-slate-300/40 bg-slate-100/60 px-2 py-1 text-[9.5px] font-medium text-slate-500 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.06] dark:text-white/45">
-                        {deck.cards.length} tarjeta{deck.cards.length === 1 ? "" : "s"}
+                      <span className="mt-3.5 line-clamp-2 block min-h-[2.5rem] text-[15px] font-semibold leading-5 tracking-[-0.015em] text-slate-900 dark:text-white/95">
+                        {deck.name}
                       </span>
-                    </span>
-                    <span className="mt-4 line-clamp-2 block text-[15px] font-semibold leading-tight tracking-[-0.02em] text-slate-900 dark:text-white/90">
-                      {deck.name}
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-2 text-[10.5px]">
-                      <span className="text-[#1a9e3a] dark:text-[#7ee69a]">
-                        {deckLearned} aprendida{deckLearned === 1 ? "" : "s"}
+                    </div>
+
+                    <div className="mt-3">
+                      <span className="flex items-center justify-between gap-2 text-[11.5px] font-medium tabular-nums">
+                        <span className="text-[#1a9e3a] dark:text-[#7ee69a]">
+                          {deckLearned} aprendida{deckLearned === 1 ? "" : "s"}
+                        </span>
+                        <span className="text-[#c27400] dark:text-[#ffc266]">
+                          {deckDue} pendiente{deckDue === 1 ? "" : "s"}
+                        </span>
                       </span>
-                      <span className="text-[#c27400] dark:text-[#ffc266]">
-                        {deckDue} pendiente{deckDue === 1 ? "" : "s"}
+                      <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-slate-900/[0.08] dark:bg-white/10">
+                        <span
+                          className="block h-full rounded-full"
+                          style={{
+                            width: `${percent}%`,
+                            backgroundColor: deck.color,
+                            transition: barMs > 0 ? `width ${barMs}ms cubic-bezier(0.22,1,0.36,1)` : "none",
+                          }}
+                        />
                       </span>
-                    </span>
-                    <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/10">
-                      <span
-                        className="block h-full rounded-full transition-[width] duration-500"
-                        style={{ width: `${percent}%`, backgroundColor: deck.color }}
-                      />
-                    </span>
-                    <span className="mt-3 flex items-center justify-end text-[10px] font-semibold text-[#0066FF] dark:text-[#8ab9ff]">
-                      Abrir mazo
-                      <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                    </span>
+                      <span className="mt-2.5 flex items-center justify-end text-[11.5px] font-semibold text-[#0066FF] dark:text-[#8ab9ff]">
+                        Abrir mazo
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                      </span>
+                    </div>
                   </button>
 
                   {deck.id !== "all" && deck.cards.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setDeckToDelete(deck.id)}
-                      className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg bg-white/60 text-slate-400 opacity-100 backdrop-blur-xl transition-colors hover:bg-rose-500/10 hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 dark:bg-black/20 dark:text-white/30 dark:hover:text-rose-300"
+                      className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg bg-white/80 text-slate-400 opacity-100 transition-colors hover:bg-rose-500/10 hover:text-rose-600 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/35 sm:opacity-0 sm:group-hover:opacity-100 dark:bg-black/30 dark:text-white/40 dark:hover:text-rose-300"
                       title={`Eliminar las tarjetas de ${deck.name}`}
                       aria-label={`Eliminar el mazo ${deck.name}`}
                     >
@@ -841,11 +1120,11 @@ function DecksView({
                   )}
 
                   {deckToDelete === deck.id && (
-                    <div className="absolute inset-0 z-20 flex flex-col justify-center gap-3 bg-white/90 p-4 backdrop-blur-2xl dark:bg-[#0b0f18]/95">
-                      <p className="text-[12px] font-semibold text-slate-800 dark:text-white/85">
+                    <div className="absolute inset-0 z-20 flex flex-col justify-center gap-3 bg-white/95 p-4 backdrop-blur-xl dark:bg-[#0b0f18]/95">
+                      <p className="text-[13px] font-semibold text-slate-900 dark:text-white/90">
                         ¿Eliminar el mazo «{deck.name}»?
                       </p>
-                      <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/40">
+                      <p className="text-[11.5px] leading-4 text-slate-500 dark:text-white/55">
                         Se borrarán sus {deck.cards.length} tarjeta
                         {deck.cards.length === 1 ? "" : "s"} y su progreso de repaso. El cuaderno de
                         apuntes no se elimina.
@@ -854,17 +1133,17 @@ function DecksView({
                         <Button
                           size="sm"
                           variant="destructive"
-                          className="h-7 px-2.5 text-[11px]"
+                          className="h-8 px-3 text-[12px]"
                           onClick={() => void deleteDeck(deck.id)}
                           disabled={deletingDeck}
                         >
-                          {deletingDeck ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                          {deletingDeck ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                           Eliminar
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2.5 text-[11px]"
+                          className="h-8 px-3 text-[12px]"
                           onClick={() => setDeckToDelete(null)}
                           disabled={deletingDeck}
                         >
@@ -881,18 +1160,25 @@ function DecksView({
       </section>
 
       <section className="grid gap-3 lg:grid-cols-2">
-        <div className="app-glass rounded-3xl p-4 sm:p-5">
-          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-white/85">
-            <Sparkles className="h-4 w-4 text-[#AF52DE]" /> Generar desde un cuaderno
+        <div
+          className={cn(
+            "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+            isDetailed ? "p-5" : "p-4",
+          )}
+        >
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900 dark:text-white/95">
+            <Sparkles className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Generar desde un cuaderno
           </h2>
-          <p className="mt-1 text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-            La IA crea las tarjetas; si no hay modelo configurado, se extraen del texto del cuaderno.
-          </p>
+          {isDetailed && (
+            <p className="mt-1 text-[12px] leading-5 text-slate-500 dark:text-white/50">
+              La IA crea las tarjetas; si no hay modelo configurado, se extraen del texto del cuaderno.
+            </p>
+          )}
           <div className="mt-3 flex gap-2">
             <select
               value={generateNotebook}
               onChange={(event) => setGenerateNotebook(event.target.value)}
-              className="h-9 min-w-0 flex-1 rounded-xl border border-slate-300/40 bg-slate-100/65 px-3 text-[12px] text-slate-800 shadow-inner backdrop-blur-xl outline-none focus:border-[#0066FF] dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90"
+              className="h-9 min-w-0 flex-1 rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
               aria-label="Cuaderno de origen"
             >
               <option value="">Selecciona un cuaderno</option>
@@ -909,9 +1195,14 @@ function DecksView({
           </div>
         </div>
 
-        <div className="app-glass rounded-3xl p-4 sm:p-5">
-          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-white/85">
-            <Plus className="h-4 w-4 text-[#0066FF]" /> Añadir tarjeta manual
+        <div
+          className={cn(
+            "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+            isDetailed ? "p-5" : "p-4",
+          )}
+        >
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900 dark:text-white/95">
+            <Plus className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Añadir tarjeta manual
           </h2>
           <div className="mt-3 space-y-2">
             <Input
@@ -924,7 +1215,7 @@ function DecksView({
               value={back}
               onChange={(event) => setBack(event.target.value)}
               placeholder="Respuesta o definición"
-              className="min-h-[70px] w-full rounded-xl border border-slate-300/40 bg-slate-100/65 px-3 py-2 text-[12px] text-slate-800 shadow-inner backdrop-blur-xl outline-none placeholder:text-slate-400 focus:border-[#0066FF] dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90 dark:placeholder:text-white/25"
+              className="min-h-[72px] w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90 dark:placeholder:text-white/35"
               aria-label="Respuesta de la tarjeta"
             />
             <Button onClick={() => void addCard()} disabled={adding} className="w-full">
@@ -954,6 +1245,8 @@ function ExamsTab({
   busy: boolean;
   setBusy: (value: boolean) => void;
 }) {
+  const { density } = usePreferences();
+  const isDetailed = density === "detailed";
   const [notebookId, setNotebookId] = useState(notebooks[0]?.id ?? "");
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const pendingQuiz = useRef(initialId);
@@ -1047,16 +1340,21 @@ function ExamsTab({
 
   return (
     <div className="space-y-4">
-      <section className="app-glass rounded-3xl p-4 sm:p-5">
+      <section
+        className={cn(
+          "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+          isDetailed ? "p-5" : "p-4",
+        )}
+      >
         <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-[220px] flex-1 text-[12px]">
-            <span className="mb-1 block font-medium text-slate-500 dark:text-white/40">
+          <label className="min-w-[220px] flex-1 text-[12.5px]">
+            <span className="mb-1 block font-medium text-slate-600 dark:text-white/55">
               Cuaderno para el examen
             </span>
             <select
               value={notebookId}
               onChange={(event) => setNotebookId(event.target.value)}
-              className="h-9 w-full rounded-xl border border-slate-300/40 bg-slate-100/65 px-3 text-[12px] text-slate-800 shadow-inner backdrop-blur-xl outline-none focus:border-[#0066FF] dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90"
+              className="h-9 w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
             >
               <option value="">Selecciona un cuaderno</option>
               {notebooks.map((notebook) => (
@@ -1071,21 +1369,28 @@ function ExamsTab({
             Crear examen
           </Button>
         </div>
-        <p className="mt-2 text-[10.5px] text-slate-500 dark:text-white/35">
-          Preguntas tipo test con cuatro opciones y explicación de cada respuesta.
-        </p>
+        {isDetailed && (
+          <p className="mt-2 text-[12px] text-slate-500 dark:text-white/50">
+            Preguntas tipo test con cuatro opciones y explicación de cada respuesta.
+          </p>
+        )}
       </section>
 
       {active && (
-        <section className="app-glass space-y-4 rounded-3xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+        <section
+          className={cn(
+            "app-glass space-y-4 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+            isDetailed ? "p-5" : "p-4",
+          )}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-black/[0.07] pb-3.5 dark:border-white/[0.08]">
             <div>
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/90">
+              <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
                 {active.title}
               </h2>
-              <p className="text-[10.5px] text-slate-500 dark:text-white/35">
+              <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
                 {active.questions.length} preguntas
-                {result ? ` · Nota: ${result.score}/${result.total}` : ""}
+                {result ? ` · Nota: ${result.score}/${result.total}` : ` · ${answered} respondidas`}
               </p>
             </div>
             <Button
@@ -1096,123 +1401,184 @@ function ExamsTab({
                 setResult(null);
               }}
             >
-              <ArrowLeft className="h-4 w-4" /> Salir
+              <ArrowLeft className="h-4 w-4" aria-hidden /> Salir
             </Button>
           </div>
 
-          <div className="space-y-3">
-            {active.questions.map((question, questionIndex) => {
-              const detail = result?.details[questionIndex];
-              return (
-                <div
-                  key={questionIndex}
-                  className="rounded-2xl border border-slate-300/40 bg-slate-100/60 p-4 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04]"
-                >
-                  <p className="text-[13px] font-semibold text-slate-800 dark:text-white/85">
-                    {questionIndex + 1}. {question.question}
-                  </p>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    {question.options.map((option, optionIndex) => {
-                      const selected = answers[questionIndex] === optionIndex;
-                      const correct = result && question.answer === optionIndex;
-                      const wrong = result && selected && !correct;
-                      return (
-                        <button
-                          key={optionIndex}
-                          type="button"
-                          disabled={Boolean(result)}
-                          onClick={() => {
-                            const next = [...answers];
-                            next[questionIndex] = optionIndex;
-                            setAnswers(next);
-                          }}
-                          className={cn(
-                            "flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-[12px] transition-all",
-                            correct
-                              ? "border-[#34C759]/40 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
-                              : wrong
-                                ? "border-rose-300/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                                : selected
-                                  ? "border-[#0066FF]/35 bg-[#0066FF]/10 text-[#004fcc] dark:text-[#9cc4ff]"
-                                  : "border-slate-300/40 bg-slate-100/50 hover:border-[#0066FF]/25 hover:bg-slate-100/70 dark:border-white/10 dark:bg-white/[0.03]",
-                          )}
-                        >
-                          {correct ? (
-                            <CheckCircle2 className="h-4 w-4 shrink-0" />
-                          ) : wrong ? (
-                            <XCircle className="h-4 w-4 shrink-0" />
-                          ) : (
-                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-current text-[10px]">
-                              {String.fromCharCode(65 + optionIndex)}
-                            </span>
-                          )}
-                          <span>{option}</span>
-                        </button>
-                      );
-                    })}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_248px]">
+            <div className="space-y-3">
+              {active.questions.map((question, questionIndex) => {
+                const detail = result?.details[questionIndex];
+                return (
+                  <div
+                    key={questionIndex}
+                    id={`exam-q-${questionIndex}`}
+                    className={cn(
+                      "rounded-2xl border border-black/[0.07] bg-white/75 dark:border-white/[0.08] dark:bg-white/[0.04]",
+                      isDetailed ? "p-4" : "p-3.5",
+                    )}
+                  >
+                    <p className="text-[14px] font-semibold leading-snug text-slate-900 dark:text-white/95">
+                      {questionIndex + 1}. {question.question}
+                    </p>
+                    <div className="mt-3 grid gap-2 md:grid-cols-2">
+                      {question.options.map((option, optionIndex) => {
+                        const selected = answers[questionIndex] === optionIndex;
+                        const correct = result && question.answer === optionIndex;
+                        const wrong = result && selected && !correct;
+                        return (
+                          <button
+                            key={optionIndex}
+                            type="button"
+                            disabled={Boolean(result)}
+                            onClick={() => {
+                              const next = [...answers];
+                              next[questionIndex] = optionIndex;
+                              setAnswers(next);
+                            }}
+                            className={cn(
+                              "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
+                              correct
+                                ? "border-[#34C759]/40 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
+                                : wrong
+                                  ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                                  : selected
+                                    ? "border-[#0066FF]/45 bg-[#0066FF]/10 text-[#004fcc] dark:text-[#9cc4ff]"
+                                    : "border-black/[0.08] bg-white/80 text-slate-800 hover:border-[#0066FF]/35 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/85 dark:hover:bg-white/[0.08]",
+                            )}
+                          >
+                            {correct ? (
+                              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                            ) : wrong ? (
+                              <XCircle className="h-4 w-4 shrink-0" aria-hidden />
+                            ) : (
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-semibold">
+                                {String.fromCharCode(65 + optionIndex)}
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">{option}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {result && question.explanation && (
+                      <p className="mt-2.5 rounded-xl bg-black/[0.03] px-3 py-2 text-[12px] leading-5 text-slate-600 dark:bg-white/[0.05] dark:text-white/65">
+                        {question.explanation}
+                      </p>
+                    )}
+                    {result && detail === false && (
+                      <p className="mt-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-300">
+                        Respuesta correcta: {question.options[question.answer]}
+                      </p>
+                    )}
                   </div>
-                  {result && question.explanation && (
-                    <p className="mt-2 rounded-lg bg-slate-900/[0.04] px-3 py-2 text-[10.5px] text-slate-600 dark:bg-white/[0.05] dark:text-white/45">
-                      {question.explanation}
-                    </p>
-                  )}
-                  {result && detail === false && (
-                    <p className="mt-1 text-[10.5px] font-medium text-rose-600 dark:text-rose-300">
-                      Respuesta correcta: {question.options[question.answer]}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
 
-          {!result ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[10.5px] text-slate-500 dark:text-white/35">
-                {answered} de {active.questions.length} respondidas
-              </p>
-              <Button onClick={() => void submit()} disabled={busy || answered < active.questions.length}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                Corregir examen
-              </Button>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-[#0066FF]/20 bg-[#0066FF]/[0.06] p-4 text-center">
-              <p className="text-[10.5px] text-slate-500 dark:text-white/35">Resultado</p>
-              <p className="text-[28px] font-semibold tracking-[-0.05em] text-[#0066FF] dark:text-[#8ab9ff]">
-                {result.score} / {result.total}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-white/35">
-                {Math.round((result.score / Math.max(result.total, 1)) * 100)}% de aciertos
-              </p>
-            </div>
-          )}
+            <aside
+              aria-label="Navegación del examen"
+              className="space-y-3 rounded-2xl border border-black/[0.07] bg-white/75 p-4 lg:sticky lg:top-4 dark:border-white/[0.08] dark:bg-white/[0.04]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white/90">
+                  Navegación
+                </h3>
+                <span className="text-[11.5px] font-medium tabular-nums text-slate-500 dark:text-white/50">
+                  {answered}/{active.questions.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {active.questions.map((_, qIndex) => {
+                  const isAnswered = typeof answers[qIndex] === "number" && answers[qIndex] >= 0;
+                  const detail = result?.details[qIndex];
+                  return (
+                    <button
+                      key={qIndex}
+                      type="button"
+                      onClick={() => {
+                        document
+                          .getElementById(`exam-q-${qIndex}`)
+                          ?.scrollIntoView({ block: "nearest" });
+                      }}
+                      aria-label={`Ir a pregunta ${qIndex + 1}`}
+                      className={cn(
+                        "flex h-8 w-full items-center justify-center rounded-lg border text-[12px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
+                        result && detail === true
+                          ? "border-[#34C759]/40 bg-[#34C759]/12 text-[#1a7f3a] dark:text-[#7ee69a]"
+                          : result && detail === false
+                            ? "border-rose-400/40 bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                            : isAnswered
+                              ? "border-[#0066FF]/40 bg-[#0066FF]/12 text-[#0055d4] dark:text-[#8ab9ff]"
+                              : "border-black/[0.08] bg-white/80 text-slate-600 hover:border-[#0066FF]/30 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/60",
+                      )}
+                    >
+                      {qIndex + 1}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!result ? (
+                <div className="space-y-2 border-t border-black/[0.07] pt-3 dark:border-white/[0.08]">
+                  <p className="text-[11.5px] text-slate-500 dark:text-white/50">
+                    {answered} de {active.questions.length} respondidas
+                  </p>
+                  <Button
+                    className="w-full"
+                    onClick={() => void submit()}
+                    disabled={busy || answered < active.questions.length}
+                  >
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                    Corregir examen
+                  </Button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#0066FF]/20 bg-[#0066FF]/[0.06] p-3.5 text-center dark:border-[#6ea8ff]/25 dark:bg-[#0066FF]/12">
+                  <p className="text-[11.5px] font-medium text-slate-500 dark:text-white/55">
+                    Resultado
+                  </p>
+                  <p className="mt-0.5 text-[26px] font-semibold tabular-nums tracking-[-0.04em] text-[#0066FF] dark:text-[#8ab9ff]">
+                    {result.score} / {result.total}
+                  </p>
+                  <p className="text-[12px] text-slate-600 dark:text-white/60">
+                    {Math.round((result.score / Math.max(result.total, 1)) * 100)}% de aciertos
+                  </p>
+                </div>
+              )}
+            </aside>
+          </div>
         </section>
       )}
 
-      <section className="app-glass rounded-3xl p-4 sm:p-5">
-        <h2 className="text-[13px] font-semibold text-slate-800 dark:text-white/85">
+      <section
+        className={cn(
+          "app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+          isDetailed ? "p-5" : "p-4",
+        )}
+      >
+        <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white/95">
           Historial de exámenes
         </h2>
         <div className="mt-3 space-y-2">
           {quizzes.length === 0 && (
-            <p className="py-6 text-center text-[12px] text-slate-500 dark:text-white/35">
+            <p className="py-6 text-center text-[13px] text-slate-500 dark:text-white/50">
               Todavía no has creado ningún examen.
             </p>
           )}
           {quizzes.map((quiz) => (
             <div
               key={quiz.id}
-              className="flex items-center gap-3 rounded-2xl border border-slate-300/40 bg-slate-100/55 p-3 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04]"
+              className="flex items-center gap-3 rounded-xl border border-black/[0.07] bg-white/75 p-3 dark:border-white/[0.08] dark:bg-white/[0.04]"
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/15 dark:text-[#8ab9ff]">
-                <GraduationCap className="h-4 w-4" />
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/18 dark:text-[#8ab9ff]">
+                <GraduationCap className="h-4 w-4" aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-semibold text-slate-800 dark:text-white/80">
+                <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white/90">
                   {quiz.title}
                 </p>
-                <p className="text-[10px] text-slate-500 dark:text-white/35">
+                <p className="text-[11.5px] text-slate-500 dark:text-white/50">
                   {quiz.completed_at
                     ? `Nota: ${quiz.score}/${quiz.total} · ${new Date(
                         quiz.completed_at,
@@ -1221,9 +1587,9 @@ function ExamsTab({
                 </p>
               </div>
               {quiz.completed_at && (
-                <span className="hidden items-center gap-1 text-[10.5px] font-semibold text-[#0066FF] dark:text-[#8ab9ff] sm:flex">
+                <span className="hidden items-center gap-1 text-[12px] font-semibold tabular-nums text-[#0066FF] sm:flex dark:text-[#8ab9ff]">
                   {Math.round(((quiz.score ?? 0) / Math.max(quiz.total, 1)) * 100)}%
-                  <ChevronRight className="h-3 w-3" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden />
                 </span>
               )}
               <button
@@ -1234,14 +1600,14 @@ function ExamsTab({
                   setResult(null);
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="rounded-lg px-2 py-1 text-[10.5px] font-medium text-[#0066FF] hover:bg-[#0066FF]/10 dark:text-[#8ab9ff]"
+                className="rounded-lg px-2.5 py-1 text-[12px] font-semibold text-[#0066FF] transition-colors hover:bg-[#0066FF]/10 dark:text-[#8ab9ff]"
               >
                 Abrir
               </button>
               <button
                 type="button"
                 onClick={() => void removeQuiz(quiz.id)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 dark:text-white/30"
+                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:text-white/40 dark:hover:text-rose-300"
                 aria-label="Eliminar examen"
               >
                 <Trash2 className="h-4 w-4" />

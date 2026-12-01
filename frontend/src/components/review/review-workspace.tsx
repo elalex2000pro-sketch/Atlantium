@@ -1,8 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import { PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import Link from "next/link";
+import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { api } from "@/lib/api";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type {
   Flashcard,
   Notebook,
@@ -12,6 +15,7 @@ import type {
   NotebookToolAction,
   Quiz,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { ReviewChat } from "./review-chat";
 import { ReviewSources } from "./review-sources";
 import { ReviewStudio, type StudyTarget } from "./review-studio";
@@ -24,6 +28,11 @@ const stages: Record<string, string> = {
   create_quiz: "Creando cuestionario…",
   create_summary: "Guardando resumen…",
 };
+
+function isCardDue(card: Flashcard, now = Date.now()): boolean {
+  const due = new Date(card.due_at).getTime();
+  return !Number.isFinite(due) || due <= now;
+}
 
 export function ReviewWorkspace({
   notebook,
@@ -38,7 +47,34 @@ export function ReviewWorkspace({
   onMaterialChanged: () => Promise<void>;
   onStudy: (target: StudyTarget) => void;
 }) {
+  const {
+    density,
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    panelMotion,
+    navigationMotion,
+  } = usePreferences();
+  const isDetailed = density === "detailed";
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const allowNavMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+  );
+  const panelDuration = allowPanelMotion ? animationDuration(0.22, animationSpeed) : 0;
+  const navDuration = allowNavMotion ? animationDuration(0.2, animationSpeed) : 0;
+
   const [panel, setPanel] = useState<(typeof panels)[number]>("Chat");
+  const [sourcesOpen, setSourcesOpen] = useState(true);
+  const [studioOpen, setStudioOpen] = useState(true);
   const [wide, setWide] = useState(false);
   const [sources, setSources] = useState<NotebookSource[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -51,11 +87,24 @@ export function ReviewWorkspace({
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const turnId = useRef<string | null>(null);
-  const notesRequested = useRef(false);
-  const reduced = useReducedMotion();
   const indicatorId = useId();
   const hasNotes = Boolean(notebook.content?.trim());
   const hasMaterial = hasNotes || selected.length > 0;
+
+  const notebookCards = useMemo(
+    () => cards.filter((card) => card.notebook_id === notebook.id),
+    [cards, notebook.id],
+  );
+  const sourceSummary = useMemo(() => {
+    const dueCards = notebookCards.filter((card) => isCardDue(card)).length;
+    const learnedCards = Math.max(0, notebookCards.length - dueCards);
+    return {
+      totalCards: notebookCards.length,
+      learnedCards,
+      dueCards,
+      quizCount: quizzes.length,
+    };
+  }, [notebookCards, quizzes.length]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -183,70 +232,64 @@ export function ReviewWorkspace({
     } else if (action.tool === "create_quiz" && action.ids?.[0]) {
       onStudy({ tab: "exams", id: action.ids[0] });
     } else {
-      notesRequested.current = true;
+      setStudioOpen(true);
       setPanel("Studio");
-      document
-        .getElementById("review-notes")
-        ?.scrollIntoView({ block: "nearest" });
+      requestAnimationFrame(() => {
+        document
+          .getElementById("review-notes")
+          ?.scrollIntoView({ block: "nearest" });
+      });
     }
   }
 
   const disabled = loading || Boolean(stage) || saving !== null || !hasMaterial;
-  const content = {
-    Fuentes: hasNotes && sources.length === 0 ? (
-      <section aria-label="Fuentes" className="space-y-4">
-        <h2 className="font-semibold">Fuentes</h2>
-        <p className="text-sm">Apuntes guardados de este cuaderno.</p>
-        <Link href={`/notebooks?addSource=${notebook.id}`} className="text-sm underline">Añadir una fuente</Link>
-        {citation && <blockquote className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-sm">{citation.fragment}</blockquote>}
-      </section>
-    ) : (
-      <ReviewSources
-        notebookId={notebook.id}
-        sources={sources}
-        selected={selected}
-        citation={citation}
-        onSelect={setSelected}
-      />
-    ),
-    Chat: (
-      <ReviewChat
-        messages={messages}
-        disabled={disabled}
-        stage={stage}
-        onSend={(question) => void send(question)}
-        onCitation={(value) => {
-          setCitation(value);
-          setPanel("Fuentes");
-        }}
-        onAction={viewAction}
-        onSave={(id) => void save(id)}
-        saving={saving}
-        saved={saved}
-      />
-    ),
-    Studio: (
-      <ReviewStudio
-        notebook={notebook}
-        cardCount={
-          cards.filter((card) => card.notebook_id === notebook.id).length
-        }
-        quizzes={quizzes}
-        disabled={disabled}
-        onGenerate={(question) => void send(question)}
-        onStudy={onStudy}
-      />
-    ),
-  };
+  const desktopColumns =
+    sourcesOpen && studioOpen
+      ? "lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_minmax(240px,280px)] 2xl:grid-cols-[310px_minmax(0,1fr)_310px]"
+      : sourcesOpen
+        ? "lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_auto] 2xl:grid-cols-[310px_minmax(0,1fr)_auto]"
+        : studioOpen
+          ? "lg:grid-cols-[auto_minmax(0,1fr)_minmax(240px,280px)] 2xl:grid-cols-[auto_minmax(0,1fr)_310px]"
+          : "lg:grid-cols-[auto_minmax(0,1fr)_auto]";
 
   return (
-    <div className="space-y-3">
-      {!loading && <p role="status" className="text-sm text-muted-foreground">
-        {!hasMaterial ? "Escribe apuntes en el cuaderno o añade una fuente para empezar." : hasNotes && selected.length === 0 ? "El chat y Studio usarán los apuntes guardados del cuaderno." : "El chat y Studio usarán los adjuntos seleccionados."}
-      </p>}
-      <p className="text-sm text-muted-foreground">Chat y Studio necesitan un modelo de IA configurado en <Link href="/settings" className="underline">Ajustes</Link>.</p>
+    <div className="space-y-3" data-review-workspace data-review-density={density}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[12.5px] text-slate-500 dark:text-white/55">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {!loading && (
+            <p role="status">
+              {!hasMaterial
+                ? "Escribe apuntes en el cuaderno o añade una fuente para empezar."
+                : hasNotes && selected.length === 0
+                  ? "El chat y Studio usarán los apuntes guardados del cuaderno."
+                  : "El chat y Studio usarán los adjuntos seleccionados."}
+            </p>
+          )}
+          {isDetailed && (
+            <p className="text-slate-400 dark:text-white/40">
+              Chat y Studio necesitan un modelo de IA configurado en{" "}
+              <Link
+                href="/settings"
+                className="font-medium text-slate-600 underline hover:text-slate-900 dark:text-white/65 dark:hover:text-white"
+              >
+                Ajustes
+              </Link>
+              .
+            </p>
+          )}
+        </div>
+        {!isDetailed && (
+          <Link
+            href="/settings"
+            className="text-[12px] text-slate-500 underline hover:text-slate-900 dark:text-white/50 dark:hover:text-white"
+          >
+            Ajustes de IA
+          </Link>
+        )}
+      </div>
+
       <div
-        className="app-glass grid grid-cols-3 gap-1 rounded-xl p-1 lg:hidden"
+        className="app-glass grid grid-cols-3 gap-1 rounded-xl border border-black/[0.07] p-1 lg:hidden dark:border-white/[0.09]"
         aria-label="Paneles de repaso"
       >
         {panels.map((name) => (
@@ -255,51 +298,166 @@ export function ReviewWorkspace({
             type="button"
             aria-pressed={panel === name}
             onClick={() => setPanel(name)}
-            className="relative isolate rounded-lg px-2 py-2 text-sm font-medium"
+            className={cn(
+              "relative isolate rounded-lg px-2 py-2 text-[13px] font-medium transition-colors",
+              panel === name
+                ? "text-slate-900 dark:text-white"
+                : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white/85",
+            )}
           >
             {panel === name && (
               <motion.span
                 layoutId={indicatorId}
                 initial={false}
-                className="absolute inset-0 -z-10 rounded-lg bg-primary/15"
+                transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute inset-0 -z-10 rounded-lg bg-[#0066FF]/12 dark:bg-[#0066FF]/20"
               />
             )}
             {name}
           </button>
         ))}
       </div>
+
       {notice && (
-        <p role="status" className="rounded-xl bg-muted p-3 text-sm">
+        <p
+          role="status"
+          className="rounded-xl border border-amber-300/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:border-amber-400/25 dark:text-amber-200"
+        >
           {notice}
         </p>
       )}
+
       {loading ? (
-        <p role="status" className="p-4 text-sm text-muted-foreground">
+        <p role="status" className="p-4 text-sm text-slate-500 dark:text-white/55">
           Cargando cuaderno…
         </p>
       ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,2.25fr)_minmax(10rem,1fr)]">
-          <AnimatePresence initial={false} mode={wide ? "sync" : "wait"}>
-            {(wide ? panels : [panel]).map((name) => (
+        <div className={cn("grid items-stretch gap-3", desktopColumns)}>
+          {/* Panel Fuentes (siempre montado en el árbol para preservar estado) */}
+          <div
+            data-review-panel="sources"
+            data-collapsed={wide && !sourcesOpen ? "true" : "false"}
+            className={cn(!wide && panel !== "Fuentes" && "hidden")}
+          >
+            {wide && !sourcesOpen ? (
+              <div className="app-glass flex h-full flex-col items-center rounded-2xl border border-black/[0.07] p-2 dark:border-white/[0.09]">
+                <button
+                  type="button"
+                  onClick={() => setSourcesOpen(true)}
+                  aria-label="Mostrar panel de Fuentes"
+                  aria-expanded={false}
+                  title="Mostrar Fuentes"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  <PanelLeftOpen className="h-4 w-4" aria-hidden />
+                </button>
+                <span className="mt-3 text-[11px] font-medium text-slate-500 [writing-mode:vertical-rl] dark:text-white/50">
+                  Fuentes ({selected.length})
+                </span>
+              </div>
+            ) : (
               <motion.div
-                key={name}
-                initial={{ opacity: 0, x: reduced ? 0 : 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: reduced ? 0 : -8 }}
-                onAnimationComplete={() => {
-                  if (name === "Studio" && notesRequested.current) {
-                    notesRequested.current = false;
-                    document
-                      .getElementById("review-notes")
-                      ?.scrollIntoView({ block: "nearest" });
-                  }
-                }}
-                className="app-glass min-w-0 rounded-2xl p-4"
+                initial={allowPanelMotion ? { opacity: 0.92 } : false}
+                animate={{ opacity: 1 }}
+                transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
+                className={cn(
+                  "app-glass h-full min-w-0 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+                  isDetailed ? "p-4" : "p-3",
+                )}
               >
-                {content[name]}
+                <ReviewSources
+                  notebookId={notebook.id}
+                  sources={sources}
+                  selected={selected}
+                  citation={citation}
+                  onSelect={setSelected}
+                  onCollapse={() => setSourcesOpen(false)}
+                  density={density}
+                  summary={sourceSummary}
+                  hasNotes={hasNotes}
+                />
               </motion.div>
-            ))}
-          </AnimatePresence>
+            )}
+          </div>
+
+          {/* Panel Chat (siempre montado en la columna central para nunca perder borrador ni sesión) */}
+          <div
+            data-review-panel="chat"
+            className={cn("min-w-0", !wide && panel !== "Chat" && "hidden")}
+          >
+            <motion.div
+              initial={allowPanelMotion ? { opacity: 0.95 } : false}
+              animate={{ opacity: 1 }}
+              transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
+              className={cn(
+                "app-glass h-full min-w-0 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+                isDetailed ? "p-4 sm:p-5" : "p-3.5",
+              )}
+            >
+              <ReviewChat
+                messages={messages}
+                disabled={disabled}
+                stage={stage}
+                onSend={(question) => void send(question)}
+                onCitation={(value) => {
+                  setCitation(value);
+                  setSourcesOpen(true);
+                  setPanel("Fuentes");
+                }}
+                onAction={viewAction}
+                onSave={(id) => void save(id)}
+                saving={saving}
+                saved={saved}
+                density={density}
+              />
+            </motion.div>
+          </div>
+
+          {/* Panel Studio (plegable en escritorio sin perder estado del workspace) */}
+          <div
+            data-review-panel="studio"
+            data-collapsed={wide && !studioOpen ? "true" : "false"}
+            className={cn(!wide && panel !== "Studio" && "hidden")}
+          >
+            {wide && !studioOpen ? (
+              <div className="app-glass flex h-full flex-col items-center rounded-2xl border border-black/[0.07] p-2 dark:border-white/[0.09]">
+                <button
+                  type="button"
+                  onClick={() => setStudioOpen(true)}
+                  aria-label="Mostrar panel de Studio"
+                  aria-expanded={false}
+                  title="Mostrar Studio"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  <PanelRightOpen className="h-4 w-4" aria-hidden />
+                </button>
+                <span className="mt-3 text-[11px] font-medium text-slate-500 [writing-mode:vertical-rl] dark:text-white/50">
+                  Studio
+                </span>
+              </div>
+            ) : (
+              <motion.div
+                initial={allowPanelMotion ? { opacity: 0.92 } : false}
+                animate={{ opacity: 1 }}
+                transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
+                className={cn(
+                  "app-glass h-full min-w-0 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
+                  isDetailed ? "p-4" : "p-3",
+                )}
+              >
+                <ReviewStudio
+                  notebook={notebook}
+                  cardCount={notebookCards.length}
+                  quizzes={quizzes}
+                  disabled={disabled}
+                  onGenerate={(question) => void send(question)}
+                  onStudy={onStudy}
+                  onCollapse={() => setStudioOpen(false)}
+                  density={density}
+                />
+              </motion.div>
+            )}
+          </div>
         </div>
       )}
     </div>
