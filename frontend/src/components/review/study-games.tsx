@@ -16,8 +16,10 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
+import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { awardXp } from "@/lib/gamification";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Flashcard } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -47,28 +49,28 @@ const GAME_MODES: Array<{
   title: string;
   description: string;
   icon: typeof Zap;
-  accent: string;
+  badgeClass: string;
 }> = [
   {
     id: "quiz",
     title: "Quiz relámpago",
     description: "Una pregunta, cuatro opciones y tu memoria a prueba.",
     icon: Zap,
-    accent: "#0066FF",
+    badgeClass: "bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300",
   },
   {
     id: "match",
     title: "Unir conceptos",
     description: "Empareja cada concepto con su definición antes de fallar.",
     icon: Layers,
-    accent: "#AF52DE",
+    badgeClass: "bg-[#0066FF]/12 text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]",
   },
   {
     id: "cloze",
     title: "Rellenar huecos",
     description: "Completa la palabra que falta en la respuesta.",
     icon: PenLine,
-    accent: "#34C759",
+    badgeClass: "bg-purple-500/12 text-purple-600 dark:bg-purple-400/15 dark:text-purple-300",
   },
 ];
 
@@ -158,6 +160,24 @@ function buildCloze(cards: Flashcard[]): ClozeRound[] {
 
 export function StudyGames({ cards }: { cards: Flashcard[] }) {
   const { user } = useAuth();
+  const {
+    density,
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    systemReducedMotion,
+    panelMotion,
+  } = usePreferences();
+  const isDetailed = density === "detailed";
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const progressMs = allowPanelMotion
+    ? Math.round(animationDuration(300, animationSpeed))
+    : 0;
   const playableCards = useMemo(
     () => cards.filter((card) => card.front.trim() && card.back.trim()),
     [cards],
@@ -320,14 +340,14 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
 
   if (playableCards.length < 2) {
     return (
-      <section className="app-glass rounded-3xl p-6 text-center">
-        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF]">
-          <Gamepad2 className="h-7 w-7" />
+      <section className="app-glass rounded-2xl border border-black/[0.07] p-6 text-center dark:border-white/[0.09]">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/18 dark:text-[#8ab9ff]">
+          <Gamepad2 className="h-6 w-6" aria-hidden />
         </span>
-        <h2 className="mt-3 text-[20px] font-semibold text-slate-800 dark:text-white/90">
+        <h2 className="mt-3 text-[18px] font-semibold text-slate-900 dark:text-white/95">
           Necesitas al menos 2 tarjetas
         </h2>
-        <p className="mx-auto mt-1 max-w-md text-[12px] leading-5 text-slate-500 dark:text-white/40">
+        <p className="mx-auto mt-1 max-w-md text-[13px] leading-5 text-slate-500 dark:text-white/55">
           Crea o genera tarjetas en un mazo y vuelve para jugar.
         </p>
       </section>
@@ -336,31 +356,31 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
 
   if (finished) {
     return (
-      <section className="app-glass rounded-3xl p-6 text-center sm:p-8">
-        <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#34C759]/12 text-[#34C759]">
-          <Trophy className="h-8 w-8" />
+      <section className="app-glass mx-auto max-w-2xl rounded-2xl border border-black/[0.07] p-6 text-center sm:p-8 dark:border-white/[0.09]">
+        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#34C759]/12 text-[#1a9e3a] dark:bg-[#34C759]/18 dark:text-[#7ee69a]">
+          <Trophy className="h-7 w-7" aria-hidden />
         </span>
-        <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
+        <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/40">
           Ronda completada
         </p>
-        <h2 className="mt-1 text-[24px] font-semibold tracking-[-0.04em] text-slate-800 dark:text-white/90">
+        <h2 className="mt-1 text-[24px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
           {score} de {total} aciertos
         </h2>
         {earnedXp > 0 ? (
-          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-200">
-            <Sparkles className="h-3.5 w-3.5" /> +{earnedXp} EXP
+          <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-500/10 px-3 py-1 text-[12px] font-semibold text-amber-700 dark:text-amber-200">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden /> +{earnedXp} EXP
           </p>
         ) : (
-          <p className="mt-2 text-[11px] text-slate-500 dark:text-white/35">
+          <p className="mt-2 text-[12px] text-slate-500 dark:text-white/50">
             Sigue practicando para sumar EXP.
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button onClick={() => startGame(mode ?? "quiz")}>
-            <RefreshCw className="h-4 w-4" /> Jugar otra ronda
+            <RefreshCw className="h-4 w-4" aria-hidden /> Jugar otra ronda
           </Button>
           <Button variant="secondary" onClick={resetToMenu}>
-            <ArrowLeft className="h-4 w-4" /> Elegir otro juego
+            <ArrowLeft className="h-4 w-4" aria-hidden /> Elegir otro juego
           </Button>
         </div>
       </section>
@@ -368,35 +388,45 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   }
 
   if (mode === "match") {
+    const matchProgress = matchPairs.length > 0 ? Math.round((matched.length / matchPairs.length) * 100) : 0;
     return (
       <div className="space-y-4">
-        <div className="app-glass flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-            <div>
-              <p className="text-[9.5px] font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-white/30">
-                Minijuego
-              </p>
-              <h2 className="text-[18px] font-semibold text-slate-800 dark:text-white/90">
-                Unir conceptos
-              </h2>
+        <div className="app-glass rounded-2xl border border-black/[0.07] p-4 dark:border-white/[0.09]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
+                  Minijuego
+                </p>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
+                  Unir conceptos
+                </h2>
+              </div>
             </div>
+            <span className="text-[12px] font-semibold tabular-nums text-slate-600 dark:text-white/60">
+              {matched.length} / {matchPairs.length} parejas
+            </span>
           </div>
-          <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-white/40">
-            {matched.length} / {matchPairs.length} parejas
-          </span>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.1]">
+            <div
+              className="h-full rounded-full bg-[#0066FF]"
+              style={{ width: `${matchProgress}%`, transition: `width ${progressMs}ms cubic-bezier(0.22,1,0.36,1)` }}
+            />
+          </div>
         </div>
 
-        <section className="app-glass rounded-3xl p-4 sm:p-5">
-          <p className="text-[11px] text-slate-500 dark:text-white/40">
-            Toca un concepto y después su definición. Las parejas correctas se
-            quedan en verde.
-          </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <section className={cn("app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]", isDetailed ? "p-5" : "p-4")}>
+          {isDetailed && (
+            <p className="text-[12.5px] text-slate-500 dark:text-white/55">
+              Toca un concepto y después su definición. Las parejas correctas se quedan en verde.
+            </p>
+          )}
+          <div className={cn("grid gap-3 sm:grid-cols-2", isDetailed ? "mt-4" : "mt-1")}>
             <div className="space-y-2">
-              <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-white/30">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
                 Conceptos
               </p>
               {matchPairs.map((pair) => {
@@ -410,22 +440,22 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     disabled={isMatched}
                     onClick={() => chooseMatch(pair.id, "front")}
                     className={cn(
-                      "w-full rounded-xl border px-3 py-2.5 text-left text-[12px] font-medium leading-4 transition-colors",
+                      "w-full rounded-xl border px-3.5 py-2.5 text-left text-[13px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
                       isMatched
                         ? "border-[#34C759]/35 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
                         : isSelected
                           ? "border-[#0066FF]/45 bg-[#0066FF]/10 text-[#0055d4] dark:text-[#a9ccff]"
-                          : "border-slate-300/40 bg-slate-100/55 hover:border-[#0066FF]/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/80",
+                          : "border-black/[0.08] bg-white/75 text-slate-800 hover:border-[#0066FF]/35 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/85 dark:hover:bg-white/[0.08]",
                     )}
                   >
-                    {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" /> : null}
+                    {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
                     {truncate(pair.front)}
                   </button>
                 );
               })}
             </div>
             <div className="space-y-2">
-              <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-white/30">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
                 Definiciones
               </p>
               {matchAnswers.map((pair) => {
@@ -439,15 +469,15 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     disabled={isMatched}
                     onClick={() => chooseMatch(pair.id, "back")}
                     className={cn(
-                      "w-full rounded-xl border px-3 py-2.5 text-left text-[12px] leading-4 transition-colors",
+                      "w-full rounded-xl border px-3.5 py-2.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
                       isMatched
                         ? "border-[#34C759]/35 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
                         : isSelected
                           ? "border-[#0066FF]/45 bg-[#0066FF]/10 text-[#0055d4] dark:text-[#a9ccff]"
-                          : "border-slate-300/40 bg-slate-100/55 hover:border-[#0066FF]/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/80",
+                          : "border-black/[0.08] bg-white/75 text-slate-700 hover:border-[#0066FF]/35 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/80 dark:hover:bg-white/[0.08]",
                     )}
                   >
-                    {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" /> : null}
+                    {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
                     {truncate(pair.back, 96)}
                   </button>
                 );
@@ -455,13 +485,13 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
             </div>
           </div>
           {feedback === "wrong" ? (
-            <p className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-300">
-              <XCircle className="h-3.5 w-3.5" /> Esa definición no corresponde. Prueba otra.
+            <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-300">
+              <XCircle className="h-4 w-4" aria-hidden /> Esa definición no corresponde. Prueba otra.
             </p>
           ) : null}
           {feedback === "correct" ? (
-            <p className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-[#1a7f3a] dark:text-[#7ee69a]">
-              <CheckCircle2 className="h-3.5 w-3.5" /> ¡Pareja encontrada!
+            <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-[#1a7f3a] dark:text-[#7ee69a]">
+              <CheckCircle2 className="h-4 w-4" aria-hidden /> ¡Pareja encontrada!
             </p>
           ) : null}
         </section>
@@ -470,35 +500,44 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   }
 
   if (mode === "cloze" && currentCloze) {
+    const clozeProgress = cloze.length > 0 ? Math.round(((round + (feedback ? 1 : 0)) / cloze.length) * 100) : 0;
     return (
       <div className="space-y-4">
-        <div className="app-glass flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-            <div>
-              <p className="text-[9.5px] font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-white/30">
-                Minijuego
-              </p>
-              <h2 className="text-[18px] font-semibold text-slate-800 dark:text-white/90">
-                Rellenar huecos
-              </h2>
+        <div className="app-glass rounded-2xl border border-black/[0.07] p-4 dark:border-white/[0.09]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
+                  Minijuego
+                </p>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
+                  Rellenar huecos
+                </h2>
+              </div>
             </div>
+            <span className="text-[12px] font-semibold tabular-nums text-slate-600 dark:text-white/60">
+              {round + 1} / {cloze.length} · {score} aciertos
+            </span>
           </div>
-          <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-white/40">
-            {round + 1} / {cloze.length} · {score} aciertos
-          </span>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.1]">
+            <div
+              className="h-full rounded-full bg-[#0066FF]"
+              style={{ width: `${clozeProgress}%`, transition: `width ${progressMs}ms cubic-bezier(0.22,1,0.36,1)` }}
+            />
+          </div>
         </div>
 
-        <section className="app-glass rounded-3xl p-5 sm:p-6">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#0066FF] dark:text-[#8ab9ff]">
+        <section className={cn("app-glass mx-auto max-w-3xl rounded-2xl border border-black/[0.07] dark:border-white/[0.09]", isDetailed ? "p-6" : "p-4 sm:p-5")}>
+          <span className="inline-flex rounded-full bg-[#0066FF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]">
             Concepto
-          </p>
-          <h3 className="mt-2 text-[19px] font-semibold leading-relaxed tracking-[-0.02em] text-slate-800 dark:text-white/90">
+          </span>
+          <h3 className="mt-3 text-[20px] font-semibold leading-snug tracking-[-0.02em] text-slate-900 dark:text-white/95">
             {currentCloze.card.front}
           </h3>
-          <p className="mt-4 text-[13px] leading-6 text-slate-600 dark:text-white/60">
+          <p className="mt-3 rounded-xl border border-black/[0.06] bg-black/[0.02] p-3.5 text-[14px] leading-6 text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/80">
             {currentCloze.prompt}
           </p>
           <form
@@ -515,7 +554,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               disabled={Boolean(feedback)}
               placeholder="Escribe la palabra que falta"
               aria-label="Palabra que falta"
-              className="h-10 min-w-[200px] flex-1 rounded-xl border border-slate-300/40 bg-slate-100/65 px-3 text-[13px] text-slate-800 shadow-inner backdrop-blur-xl outline-none focus:border-[#0066FF] disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90"
+              className="h-10 min-w-[200px] flex-1 rounded-xl border border-black/[0.1] bg-white/80 px-3.5 text-[13.5px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 disabled:opacity-60 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-white/90"
             />
             <Button type="submit" disabled={!feedback && !input.trim()}>
               {feedback ? "Siguiente" : "Comprobar"}
@@ -524,10 +563,10 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
           {feedback ? (
             <div
               className={cn(
-                "mt-3 rounded-xl border px-3 py-2 text-[11.5px]",
+                "mt-3 rounded-xl border px-3.5 py-2.5 text-[12.5px] font-medium",
                 feedback === "correct"
                   ? "border-[#34C759]/30 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
-                  : "border-amber-300/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+                  : "border-amber-400/35 bg-amber-500/10 text-amber-800 dark:text-amber-200",
               )}
             >
               {feedback === "correct"
@@ -541,35 +580,44 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   }
 
   if (mode === "quiz" && currentQuiz) {
+    const quizProgress = quiz.length > 0 ? Math.round(((round + (feedback ? 1 : 0)) / quiz.length) * 100) : 0;
     return (
       <div className="space-y-4">
-        <div className="app-glass flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-            <div>
-              <p className="text-[9.5px] font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-white/30">
-                Minijuego
-              </p>
-              <h2 className="text-[18px] font-semibold text-slate-800 dark:text-white/90">
-                Quiz relámpago
-              </h2>
+        <div className="app-glass rounded-2xl border border-black/[0.07] p-4 dark:border-white/[0.09]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" onClick={resetToMenu} aria-label="Cambiar juego">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
+                  Minijuego
+                </p>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
+                  Quiz relámpago
+                </h2>
+              </div>
             </div>
+            <span className="text-[12px] font-semibold tabular-nums text-slate-600 dark:text-white/60">
+              {round + 1} / {quiz.length} · {score} aciertos
+            </span>
           </div>
-          <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-white/40">
-            {round + 1} / {quiz.length} · {score} aciertos
-          </span>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.1]">
+            <div
+              className="h-full rounded-full bg-[#0066FF]"
+              style={{ width: `${quizProgress}%`, transition: `width ${progressMs}ms cubic-bezier(0.22,1,0.36,1)` }}
+            />
+          </div>
         </div>
 
-        <section className="app-glass rounded-3xl p-5 sm:p-6">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#0066FF] dark:text-[#8ab9ff]">
+        <section className={cn("app-glass mx-auto max-w-3xl rounded-2xl border border-black/[0.07] dark:border-white/[0.09]", isDetailed ? "p-6" : "p-4 sm:p-5")}>
+          <span className="inline-flex rounded-full bg-[#0066FF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]">
             Pregunta
-          </p>
-          <h3 className="mt-2 text-[20px] font-semibold leading-relaxed tracking-[-0.02em] text-slate-800 dark:text-white/90">
+          </span>
+          <h3 className="mt-3 text-[20px] font-semibold leading-snug tracking-[-0.02em] text-slate-900 dark:text-white/95">
             {currentQuiz.card.front}
           </h3>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
             {currentQuiz.options.map((option, index) => {
               const isCorrect = index === currentQuiz.answer;
               const isPicked = picked === index;
@@ -580,36 +628,36 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                   disabled={Boolean(feedback)}
                   onClick={() => answerQuiz(index)}
                   className={cn(
-                    "rounded-xl border px-3 py-3 text-left text-[12.5px] leading-5 transition-colors",
+                    "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
                     feedback && isCorrect
                       ? "border-[#34C759]/40 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
                       : feedback && isPicked
-                        ? "border-rose-300/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                        : "border-slate-300/40 bg-slate-100/55 text-slate-700 hover:border-[#0066FF]/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/75",
+                        ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                        : "border-black/[0.08] bg-white/75 text-slate-800 hover:border-[#0066FF]/35 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/85 dark:hover:bg-white/[0.08]",
                   )}
                 >
-                  <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full border border-current text-[9px]">
+                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-semibold">
                     {String.fromCharCode(65 + index)}
                   </span>
-                  {option}
+                  <span className="min-w-0 flex-1">{option}</span>
                 </button>
               );
             })}
           </div>
           {feedback ? (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/[0.04] px-3 py-2 dark:bg-white/[0.05]">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-black/[0.025] px-3.5 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
               <span
                 className={cn(
-                  "flex items-center gap-1.5 text-[11.5px] font-medium",
+                  "flex items-center gap-1.5 text-[12.5px] font-medium",
                   feedback === "correct"
                     ? "text-[#1a7f3a] dark:text-[#7ee69a]"
                     : "text-rose-600 dark:text-rose-300",
                 )}
               >
                 {feedback === "correct" ? (
-                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
                 ) : (
-                  <XCircle className="h-3.5 w-3.5" />
+                  <XCircle className="h-4 w-4 shrink-0" aria-hidden />
                 )}
                 {feedback === "correct"
                   ? "¡Correcto!"
@@ -627,16 +675,16 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
 
   return (
     <div className="space-y-4">
-      <section className="app-glass rounded-3xl p-5 sm:p-6">
+      <section className={cn("app-glass rounded-2xl border border-black/[0.07] dark:border-white/[0.09]", isDetailed ? "p-5" : "p-4")}>
         <div className="flex items-start gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#8ab9ff]/10 dark:text-[#8ab9ff]">
-            <Gamepad2 className="h-5 w-5" />
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/18 dark:text-[#8ab9ff]">
+            <Gamepad2 className="h-5 w-5" aria-hidden />
           </span>
           <div>
-            <h2 className="mt-0.5 text-[22px] font-semibold tracking-[-0.035em] text-slate-800 dark:text-white/90">
+            <h2 className="text-[19px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95">
               Minijuegos de estudio
             </h2>
-            <p className="mt-1 max-w-xl text-[12px] leading-5 text-slate-500 dark:text-white/40">
+            <p className="mt-0.5 max-w-xl text-[13px] leading-5 text-slate-500 dark:text-white/55">
               Juega con tus {playableCards.length} tarjetas y gana EXP en cada ronda completada.
             </p>
           </div>
@@ -651,32 +699,41 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               key={game.id}
               type="button"
               onClick={() => startGame(game.id)}
-              className="group app-glass rounded-3xl p-5 text-left transition-transform hover:-translate-y-0.5"
+              className={cn(
+                "app-glass group flex h-full flex-col justify-between rounded-2xl border border-black/[0.07] text-left transition-colors hover:border-[#0066FF]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:border-white/[0.09] dark:hover:border-[#6ea8ff]/35",
+                isDetailed ? "min-h-[180px] p-5" : "min-h-[146px] p-4",
+              )}
             >
-              <span
-                className="flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-lg"
-                style={{ backgroundColor: game.accent }}
-              >
-                <Icon className="h-4 w-4" />
-              </span>
-              <h3 className="mt-3 text-[15px] font-semibold text-slate-800 dark:text-white/90">
-                {game.title}
-              </h3>
-              <p className="mt-1 text-[11px] leading-5 text-slate-500 dark:text-white/40">
-                {game.description}
-              </p>
-              <span className="mt-3 inline-flex items-center gap-1 text-[10px] font-semibold text-[#0066FF] dark:text-[#8ab9ff]">
-                Jugar ahora <ArrowLeft className="h-3 w-3 rotate-180 transition-transform group-hover:translate-x-0.5" />
+              <div>
+                <span
+                  className={cn(
+                    "flex h-11 w-11 items-center justify-center rounded-xl",
+                    game.badgeClass,
+                  )}
+                >
+                  <Icon className="h-5 w-5" aria-hidden />
+                </span>
+                <h3 className="mt-3.5 text-[15.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white/95">
+                  {game.title}
+                </h3>
+                <p className="mt-1 text-[12.5px] leading-5 text-slate-500 dark:text-white/55">
+                  {game.description}
+                </p>
+              </div>
+              <span className="mt-4 inline-flex items-center gap-1 text-[12px] font-semibold text-[#0066FF] dark:text-[#8ab9ff]">
+                Jugar ahora <ArrowLeft className="h-3.5 w-3.5 rotate-180" aria-hidden />
               </span>
             </button>
           );
         })}
       </div>
 
-      <div className="flex items-center gap-2 rounded-2xl border border-[#0066FF]/15 bg-[#0066FF]/[0.04] px-3 py-2 text-[10.5px] text-slate-500 dark:border-[#8ab9ff]/15 dark:bg-[#8ab9ff]/[0.05] dark:text-white/40">
-        <Brain className="h-3.5 w-3.5 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" />
-        Las preguntas se generan al momento desde tus tarjetas; no se envían a ningún servicio externo.
-      </div>
+      {isDetailed && (
+        <div className="flex items-center gap-2 rounded-xl border border-black/[0.06] bg-black/[0.02] px-3.5 py-2.5 text-[12px] text-slate-500 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/50">
+          <Brain className="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
+          Las preguntas se generan al momento desde tus tarjetas; no se envían a ningún servicio externo.
+        </div>
+      )}
     </div>
   );
 }
