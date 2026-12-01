@@ -68,6 +68,7 @@ html[data-performance="efficiency"] .chat-workspace,
 html[data-performance="efficiency"] .chat-bubble,
 html[data-performance="efficiency"] .chat-day-label,
 html[data-performance="efficiency"] .chat-history-button,
+html[data-performance="efficiency"] .chat-info-panel,
 html[data-performance="efficiency"] .chat-modal-overlay,
 html[data-performance="efficiency"] .chat-dialog {
   backdrop-filter: none !important;
@@ -691,7 +692,13 @@ html[data-density="essential"] .chat-composer-hint {
     inset: 0 0 0 auto;
     z-index: 30;
     width: min(320px, 100%);
+    background: rgb(250 251 253 / 0.96);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     box-shadow: -12px 0 32px -20px rgb(15 23 42 / 0.35);
+  }
+  .dark .chat-info-panel {
+    background: rgb(20 24 32 / 0.96);
   }
 }
 

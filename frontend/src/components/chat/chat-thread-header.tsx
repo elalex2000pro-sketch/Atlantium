@@ -123,6 +123,7 @@ export function ChatThreadHeader({
         ) : null}
         <button
           type="button"
+          data-chat-info-toggle
           onClick={() => setInfoPanelOpen((value) => !value)}
           className={cn(
             "chat-icon-button",

@@ -1,16 +1,18 @@
 /* Two-account Chat redesign E2E regression test (Fase 2.10).
  * Verifies real-time messaging, attachments, forwarding, conversation switch,
- * pagination, auto-expanding composer, collapsible info panel, and state
- * preservation across panel toggle and density changes.
+ * pagination, auto-expanding composer, collapsible info panel, density/panel
+ * state preservation, mobile 390px layout (Cookie clearance + hidden header
+ * actions via info panel), and keyboard navigation / Escape closing.
  */
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 
-const API = process.env.CHAT_TEST_API || 'http://127.0.0.1:8000';
-const WEB = process.env.CHAT_TEST_WEB || 'http://localhost:3000';
+const DEFAULT_API = process.env.CHAT_TEST_API || 'http://127.0.0.1:8000';
+const DEFAULT_WEB = process.env.CHAT_TEST_WEB || 'http://localhost:3000';
 
-async function request(route, token, method = 'GET', body) {
-  const response = await fetch(API + '/api/v1' + route, {
+async function defaultRequest(apiBase, route, token, method = 'GET', body) {
+  const response = await fetch(apiBase + '/api/v1' + route, {
     method,
     headers: {
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -31,28 +33,43 @@ async function until(check, label, timeout = 15000) {
   throw new Error('Timed out: ' + label);
 }
 
-async function main() {
+function boxesOverlap(a, b) {
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
+}
+
+async function verifyChatRedesign(browser, options = {}) {
+  const API = options.API || DEFAULT_API;
+  const WEB = options.WEB || DEFAULT_WEB;
+  const output = options.output;
+  const req = (route, token, method = 'GET', body) =>
+    defaultRequest(API, route, token, method, body);
+
   assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test');
   const suffix = Date.now().toString(36);
   async function account(name, handle) {
-    const { access_token: token } = await request('/auth/register', null, 'POST', {
+    const { access_token: token } = await req('/auth/register', null, 'POST', {
       email: `${handle}${suffix}@example.com`,
       password: 'ChatRedesignTest123',
       full_name: name,
     });
-    const user = await request('/auth/username', token, 'PUT', { username: `${handle}${suffix}` });
+    const user = await req('/auth/username', token, 'PUT', { username: `${handle}${suffix}` });
     return { token, user };
   }
 
   const alice = await account('Elena Prueba', 'elena_r_');
   const bob = await account('Marcos Prueba', 'marcos_r_');
 
-  const group = await request('/chat/conversations', alice.token, 'POST', {
+  const group = await req('/chat/conversations', alice.token, 'POST', {
     kind: 'group',
     title: 'Grupo Historia',
     usernames: [bob.user.username],
   });
-  const direct = await request('/chat/conversations', alice.token, 'POST', {
+  await req('/chat/conversations', alice.token, 'POST', {
     kind: 'direct',
     usernames: [bob.user.username],
   });
@@ -61,14 +78,13 @@ async function main() {
   for (let i = 1; i <= 55; i++) {
     const form = new FormData();
     form.set('content', `Historial ${i}`);
-    await request(`/chat/conversations/${group.id}/messages`, bob.token, 'POST', form);
+    await req(`/chat/conversations/${group.id}/messages`, bob.token, 'POST', form);
   }
 
-  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome', headless: true });
   const errors = [];
-  async function session(acc) {
+  async function session(acc, viewport = { width: 1440, height: 960 }) {
     const context = await browser.newContext({
-      viewport: { width: 1440, height: 960 },
+      viewport,
       serviceWorkers: 'block',
     });
     await context.addInitScript(({ token, user }) => {
@@ -76,6 +92,7 @@ async function main() {
       localStorage.setItem('autopilot_user', JSON.stringify(user));
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       localStorage.setItem('academic-autopilot-theme-v18', 'light');
+      sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
     }, acc);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -83,10 +100,11 @@ async function main() {
     return { context, page };
   }
 
-  try {
-    const a = await session(alice);
-    const b = await session(bob);
+  const a = await session(alice);
+  const b = await session(bob);
+  let mobileCtx;
 
+  try {
     // 1. Open group on both accounts; info panel must be hidden by default
     await a.page.locator('.chat-conversation').filter({ hasText: 'Grupo Historia' }).click();
     await a.page.locator('.chat-messages[aria-busy="false"]').waitFor();
@@ -111,7 +129,7 @@ async function main() {
     await a.page.locator('.chat-bubble').filter({ hasText: 'Resumen_Historia.pdf' }).waitFor();
     await b.page.locator('.chat-bubble').filter({ hasText: 'Resumen_Historia.pdf' }).waitFor();
 
-    // 4. Collapsible info panel shows members, mute, personalization, shared files
+    // 4. Collapsible info panel shows members, mute, personalization, shared files + Escape closes
     await a.page.getByRole('button', { name: 'Información de la conversación', exact: true }).click();
     const infoPanel = a.page.locator('.chat-info-panel');
     await infoPanel.waitFor();
@@ -129,7 +147,7 @@ async function main() {
     assert.ok(hMulti > hSingle, `Composer should grow (${hSingle} -> ${hMulti})`);
     assert.ok(hMulti <= 164, `Composer should respect max height cap (got ${hMulti})`);
 
-    // 6. Toggling info panel & changing density must preserve draft, pending attachment, and messages
+    // 6. Toggling info panel (via Escape) & changing density must preserve draft, pending attachment, and messages
     const draftText = 'Borrador persistente al plegar y cambiar densidad';
     await composer.fill(draftText);
     await a.page.locator('input[type=file]').setInputFiles({
@@ -140,14 +158,17 @@ async function main() {
     await a.page.locator('.chat-file-preview').getByText('nota-borrador.txt').waitFor();
     const msgCountBefore = await a.page.locator('.chat-bubble').count();
 
-    // Collapse panel
-    await a.page.getByRole('button', { name: 'Cerrar información', exact: true }).click();
-    assert.equal(await a.page.locator('.chat-info-panel').count(), 0);
+    await a.page.keyboard.press('Escape');
+    assert.equal(await a.page.locator('.chat-info-panel').count(), 0, 'Escape should close info panel');
+    assert.equal(
+      await a.page.evaluate(() => document.activeElement?.hasAttribute('data-chat-info-toggle')),
+      true,
+      'Closing panel via Escape should return focus to toggle button',
+    );
     assert.equal(await composer.inputValue(), draftText);
     assert.ok(await a.page.locator('.chat-file-preview').getByText('nota-borrador.txt').isVisible());
     assert.equal(await a.page.locator('.chat-bubble').count(), msgCountBefore);
 
-    // Switch density to essential and back to detailed
     await a.page.evaluate(() => { document.documentElement.dataset.density = 'essential'; });
     await a.page.waitForTimeout(80);
     assert.equal(await composer.inputValue(), draftText);
@@ -155,7 +176,6 @@ async function main() {
     assert.equal(await a.page.locator('.chat-bubble').count(), msgCountBefore);
     await a.page.evaluate(() => { document.documentElement.dataset.density = 'detailed'; });
 
-    // Clean up pending attachment/draft before forwarding
     await a.page.getByRole('button', { name: 'Quitar adjunto', exact: true }).click();
     await composer.fill('');
 
@@ -175,13 +195,90 @@ async function main() {
     await forwardDialog.getByRole('button').filter({ hasText: bob.user.full_name }).click();
     await a.page.getByRole('status').filter({ hasText: bob.user.full_name }).waitFor();
 
-    // Switch to direct conversation and verify forwarded message is present
     await a.page.locator('.chat-conversation').filter({ hasText: bob.user.full_name }).click();
     await a.page.locator('.chat-messages[aria-busy="false"]').waitFor();
     await a.page.locator('.chat-messages').getByText('Hola en tiempo real', { exact: true }).waitFor();
 
+    // 9. Mobile 390x844: Cookie clearance, hidden secondary header actions, info panel access & keyboard trap
+    const mobileSession = await session(alice, { width: 390, height: 844 });
+    mobileCtx = mobileSession.context;
+    const mp = mobileSession.page;
+
+    await mp.locator('.chat-conversation').filter({ hasText: 'Grupo Historia' }).click();
+    await mp.locator('.chat-messages[aria-busy="false"]').waitFor();
+    await mp.waitForTimeout(200);
+
+    const overflow = await mp.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    assert.ok(overflow <= 1, `Mobile 390px horizontal overflow: ${overflow}px`);
+
+    // Secondary header actions must be hidden on mobile
+    assert.equal(await mp.locator('.chat-thread-header .chat-header-secondary').first().isVisible(), false);
+
+    // Cookie launcher must not overlap Send button or textarea
+    const cookieBtn = mp.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
+    await cookieBtn.waitFor();
+    const cookieBox = await cookieBtn.boundingBox();
+    const sendBox = await mp.locator('.chat-send').boundingBox();
+    const textareaBox = await mp.locator('.chat-textarea').boundingBox();
+    assert.ok(cookieBox && sendBox && textareaBox);
+    assert.equal(boxesOverlap(cookieBox, sendBox), false, 'Cookie must not overlap Send button on 390px');
+    assert.equal(boxesOverlap(cookieBox, textareaBox), false, 'Cookie must not overlap textarea on 390px');
+
+    if (output) {
+      await mp.screenshot({ path: path.join(output, 'chat-mobile-390-thread.png') });
+    }
+
+    // Open info panel on mobile via keyboard/click and verify hidden actions are accessible
+    const infoToggle = mp.locator('[data-chat-info-toggle]');
+    await infoToggle.click();
+    const mInfo = mp.locator('.chat-info-panel');
+    await mInfo.waitFor();
+
+    // Keyboard Tab trap: tabbing through the overlay info panel must never focus controls behind it
+    for (let step = 0; step < 12; step++) {
+      await mp.keyboard.press('Tab');
+      const insidePanel = await mp.evaluate(() =>
+        Boolean(document.activeElement?.closest('.chat-info-panel')),
+      );
+      assert.equal(insidePanel, true, `Tab step ${step} escaped mobile info panel overlay`);
+    }
+
+    // Toggle Notifications (mute) inside info panel
+    const muteRow = mInfo.getByRole('button', { name: /Notificaciones/i });
+    assert.equal(await muteRow.getAttribute('aria-pressed'), 'false');
+    await muteRow.click();
+    assert.equal(await muteRow.getAttribute('aria-pressed'), 'true');
+    await muteRow.click();
+    assert.equal(await muteRow.getAttribute('aria-pressed'), 'false');
+
+    // Open Invite popover inside info panel (owner)
+    await mInfo.getByRole('button', { name: 'Invitar al grupo', exact: true }).click();
+    await mInfo.locator('#invite-username').waitFor();
+
+    // Open Personalization modal from info panel and close it
+    await mInfo.getByRole('button', { name: /Personalización/i }).click();
+    const bgDialog = mp.getByRole('dialog', { name: 'Cambiar fondo del chat' });
+    await bgDialog.waitFor();
+    await bgDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await bgDialog.waitFor({ state: 'hidden' });
+
+    if (output) {
+      await mp.screenshot({ path: path.join(output, 'chat-mobile-390-info.png') });
+    }
+
+    // Escape closes mobile info panel and returns focus to toggle button
+    await mp.keyboard.press('Escape');
+    assert.equal(await mInfo.count(), 0, 'Escape should close mobile info panel');
+    assert.equal(
+      await mp.evaluate(() => document.activeElement?.hasAttribute('data-chat-info-toggle')),
+      true,
+      'Mobile Escape should return focus to toggle button',
+    );
+
     assert.equal(errors.length, 0, errors.join('\n'));
-    console.log(JSON.stringify({
+    return {
       result: 'passed',
       checks: [
         'info panel hidden by default',
@@ -191,14 +288,37 @@ async function main() {
         'panel toggle & density switch preserve draft/attachment/messages',
         'pagination loads older messages',
         'forward message & conversation switch',
+        'mobile 390px Cookie clearance + info panel actions',
+        'keyboard Tab trap on overlay + Escape focus return',
       ],
-    }, null, 2));
+    };
   } finally {
-    await browser.close();
+    await a.context.close().catch(() => {});
+    await b.context.close().catch(() => {});
+    if (mobileCtx) await mobileCtx.close().catch(() => {});
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+module.exports = { verifyChatRedesign };
+
+if (require.main === module) {
+  (async () => {
+    const browser = await chromium.launch({
+      channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome',
+      headless: true,
+    });
+    try {
+      const report = await verifyChatRedesign(browser, {
+        API: DEFAULT_API,
+        WEB: DEFAULT_WEB,
+        output: process.env.CHAT_TEST_OUTPUT,
+      });
+      console.log(JSON.stringify(report, null, 2));
+    } finally {
+      await browser.close();
+    }
+  })().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

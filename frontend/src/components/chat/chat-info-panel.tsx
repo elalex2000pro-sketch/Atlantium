@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bell,
   BellOff,
@@ -56,6 +56,46 @@ export function ChatInfoPanel({
 }: ChatInfoPanelProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector(".chat-modal-overlay")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        const toggle = document.querySelector<HTMLButtonElement>(
+          "[data-chat-info-toggle]",
+        );
+        toggle?.focus({ preventScroll: true });
+        return;
+      }
+      if (
+        event.key === "Tab" &&
+        window.matchMedia("(max-width: 1023px)").matches
+      ) {
+        const focusable = panelRef.current?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), [href], [tabindex="0"]',
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, []);
   const title = conversationTitle(active, meId);
   const subtitle = conversationSubtitle(active, meId);
   const sharedFiles = messages.filter(
@@ -90,14 +130,22 @@ export function ChatInfoPanel({
 
   return (
     <aside
+      ref={panelRef}
       className="chat-info-panel"
       aria-label="Información de la conversación"
     >
       <div className="chat-info-header">
         <h2 className="text-sm font-medium text-foreground">Información</h2>
         <button
+          ref={closeRef}
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            onClose();
+            const toggle = document.querySelector<HTMLButtonElement>(
+              "[data-chat-info-toggle]",
+            );
+            requestAnimationFrame(() => toggle?.focus({ preventScroll: true }));
+          }}
           className="chat-icon-button"
           aria-label="Cerrar información"
           title="Cerrar información"
