@@ -5,6 +5,7 @@ import { ChatThreadHeader } from "@/components/chat/chat-thread-header";
 import { ChatConversationList } from "@/components/chat/chat-conversation-list";
 import { ChatProfilePanel } from "@/components/chat/chat-profile-panel";
 import { ChatMessageBubble } from "@/components/chat/chat-message-bubble";
+import { ChatInfoPanel } from "@/components/chat/chat-info-panel";
 import { readError, nameOf, conversationTitle, conversationSubtitle, initials, messagePreview, isImage, formatSize } from "@/lib/chat-format";
 import { createPortal } from "react-dom";
 import "./chat-workspace.css";
@@ -21,7 +22,7 @@ import { setActiveChatConversation } from "@/lib/chat-active";
 import { Button } from "@/components/ui/button";
 import { VerifiedTick } from "@/components/verified-tick";
 import { chatApi } from "@/lib/api";
-import { subscribeChatMutes } from "@/lib/chat-mutes";
+import { setChatMuted, subscribeChatMutes } from "@/lib/chat-mutes";
 import {
   DEFAULT_CHAT_BACKGROUND,
   backgroundStyle,
@@ -162,12 +163,12 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
         type="button"
         onClick={() => void handleFileAction("open")}
         disabled={opening || saving}
-        className="inline-flex h-7 items-center gap-1 rounded-full border border-white/60 bg-white/85 px-2.5 text-[10px] font-semibold text-slate-700 shadow-sm transition hover:bg-white disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-white/80 dark:hover:bg-white/20"
+        className="chat-attachment-btn"
       >
         {opening ? (
           <Loader2 className="h-3 w-3 animate-spin" />
         ) : (
-          <FolderOpen className="h-3 w-3" />
+          <FolderOpen className="h-3 w-3" strokeWidth={1.6} />
         )}
         Abrir
       </button>
@@ -175,12 +176,12 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
         type="button"
         onClick={() => void handleFileAction("save")}
         disabled={opening || saving}
-        className="inline-flex h-7 items-center gap-1 rounded-full border border-white/60 bg-white/85 px-2.5 text-[10px] font-semibold text-slate-700 shadow-sm transition hover:bg-white disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-white/80 dark:hover:bg-white/20"
+        className="chat-attachment-btn"
       >
         {saving ? (
           <Loader2 className="h-3 w-3 animate-spin" />
         ) : (
-          <Save className="h-3 w-3" />
+          <Save className="h-3 w-3" strokeWidth={1.6} />
         )}
         Guardar
       </button>
@@ -188,14 +189,14 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
   );
 
   const actionErrorText = actionError ? (
-    <p className="bg-destructive/10 px-2 py-1 text-[10px] font-medium text-destructive">
+    <p className="bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive">
       {actionError}
     </p>
   ) : null;
 
   if (image) {
     return (
-      <div className="mt-2 overflow-hidden rounded-xl border border-white/45 bg-white/55 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-slate-950/30">
+      <div className="chat-attachment">
         {preview ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -205,11 +206,11 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
           />
         ) : (
           <div className="flex h-32 w-48 items-center justify-center text-xs text-muted-foreground">
-            {failed ? "No se pudo cargar la imagen" : "Cargando imagen..."}
+            {failed ? "No se pudo cargar la imagen" : "Cargando imagen…"}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2 border-t border-white/45 px-2 py-1.5 dark:border-white/10">
-          <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-slate-700 dark:text-white/75">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--chat-edge)] px-2.5 py-2">
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">
             {attachment.name}
           </span>
           {actionButtons}
@@ -220,21 +221,21 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
   }
 
   return (
-    <div className="mt-2 w-full max-w-xs overflow-hidden rounded-xl border border-white/45 bg-white/60 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-slate-950/30">
-      <div className="flex items-center gap-3 px-3 py-2">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-          <FileText className="h-4 w-4" />
+    <div className="chat-attachment">
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+          <FileText className="h-4 w-4" strokeWidth={1.6} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-slate-900 dark:text-white/90">
+          <span className="block truncate text-xs font-medium text-foreground">
             {attachment.name}
           </span>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[11px] tabular-nums text-muted-foreground">
             {formatSize(attachment.size_bytes)}
           </span>
         </span>
       </div>
-      <div className="flex items-center justify-end border-t border-white/45 px-2 py-1.5 dark:border-white/10">
+      <div className="flex items-center justify-end border-t border-[var(--chat-edge)] px-2.5 py-1.5">
         {actionButtons}
       </div>
       {actionErrorText}
@@ -300,6 +301,7 @@ export function ChatView() {
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mobileThread, setMobileThread] = useState(false);
+  const [infoPanelOpen, setInfoPanelOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState("");
   const [editingUsername, setEditingUsername] = useState(false);
@@ -576,7 +578,7 @@ export function ChatView() {
   useEffect(() => {
     if (!composerRef.current) return;
     composerRef.current.style.height = "auto";
-    composerRef.current.style.height = `${Math.min(144, composerRef.current.scrollHeight)}px`;
+    composerRef.current.style.height = `${Math.min(160, composerRef.current.scrollHeight)}px`;
   }, [draft, activeId]);
   useEffect(() => {
     if (!shouldScroll.current || loadingThread) return;
@@ -955,6 +957,8 @@ export function ChatView() {
           setBackgroundOpen={setBackgroundOpen}
           InviteButton={InviteButton}
           refreshList={refreshList}
+          infoPanelOpen={infoPanelOpen}
+          setInfoPanelOpen={setInfoPanelOpen}
         />
             <div
               ref={threadRef}
@@ -1028,7 +1032,7 @@ export function ChatView() {
             {forwardNotice ? (
               <p
                 role="status"
-                className="px-4 py-2 text-xs text-emerald-700 dark:text-emerald-300"
+                className="border-t border-[var(--chat-edge)] bg-primary/5 px-4 py-2 text-xs text-primary"
               >
                 Reenviado a {forwardNotice}
               </p>
@@ -1063,13 +1067,38 @@ export function ChatView() {
             </p>
             <Button
               onClick={() => setDialogOpen(true)}
-              className="mt-2 rounded-full"
+              className="mt-2 rounded-lg"
             >
               <Plus className="h-4 w-4" /> Nuevo chat
             </Button>
           </div>
         )}
       </section>
+      {infoPanelOpen && active ? (
+        <ChatInfoPanel
+          active={active}
+          meId={meId}
+          peer={peer}
+          activeMuted={activeMuted}
+          onToggleMute={() =>
+            setMutedChats(setChatMuted(active.id, !activeMuted))
+          }
+          background={background}
+          onOpenBackground={() => setBackgroundOpen(true)}
+          messages={messages}
+          onClose={() => setInfoPanelOpen(false)}
+          inviteControl={
+            active.kind === "group" &&
+            active.members.find((member) => member.user.id === meId)?.role ===
+              "owner" ? (
+              <InviteButton
+                conversation={active}
+                onInvited={() => void refreshList()}
+              />
+            ) : undefined
+          }
+        />
+      ) : null}
       {dialogOpen ? (
         <NewConversationDialog
           onClose={() => setDialogOpen(false)}
@@ -1157,9 +1186,12 @@ function InviteButton({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted"
+        aria-label="Invitar al grupo"
+        title="Invitar"
+        className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-[var(--chat-surface-hover)] hover:text-foreground"
       >
-        <UserPlus className="h-4 w-4" /> Invitar
+        <UserPlus className="h-4 w-4" strokeWidth={1.6} />
+        <span className="hidden sm:inline">Invitar</span>
       </button>
       {open ? (
         <div className="absolute right-0 top-full z-20 mt-1 w-64 rounded-lg border border-border bg-card p-3 shadow-lg">

@@ -28,7 +28,7 @@ export function ChatMessageBubble({
   return (
     <div>
       {newDay ? (
-        <p className="my-5 text-center">
+        <p className="my-4 text-center">
           <span className="chat-day-label">
             {formatDay(message.created_at)}
           </span>
@@ -47,7 +47,7 @@ export function ChatMessageBubble({
           )}
         >
           {!mine && kind === "group" ? (
-            <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            <p className="mb-1 flex items-center gap-1 text-xs font-medium text-primary">
               {message.sender_username
                 ? `@${message.sender_username}`
                 : message.sender_name}
@@ -73,12 +73,13 @@ export function ChatMessageBubble({
         </div>
         {!message.pending ? (
           <button
+            type="button"
             onClick={() => onForward(message)}
             aria-label="Reenviar mensaje"
             title="Reenviar"
             className="chat-forward"
           >
-            <Forward className="h-3.5 w-3.5" />
+            <Forward className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         ) : null}
       </div>
