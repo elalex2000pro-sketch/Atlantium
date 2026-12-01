@@ -2,33 +2,32 @@
 import { GradeGroups } from "@/components/grade-groups";
 import { GradeClassificationFields, type GradeClassification } from "@/components/grade-classification-fields";
 
-import { motion } from "framer-motion";
-import { EditablePanels } from "@/components/layout/editable-panels";
-import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
+import { AnimatePresence, motion, type Variants } from "framer-motion";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Award,
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   GraduationCap,
   GripVertical,
   Loader2,
-  Pencil,
-  Percent,
   Plus,
   Search,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   UserRound,
   X,
 } from "lucide-react";
 
 import { ExamDialog, type ExamDialogMode } from "@/components/exam-dialog";
+import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
@@ -45,6 +44,7 @@ import {
   GRADE_CHANGE_STORAGE_KEY,
   notifyGradeChange,
 } from "@/lib/grade-events";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Course, Grade, GradeSummary, TimetableEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -94,11 +94,11 @@ function gradeOverTen(percent: number | null): string {
 }
 
 function toneForAverage(percent: number | null): string {
-  if (percent === null) return "text-slate-300 dark:text-white/15";
-  if (percent >= 90) return "text-[#34C759]";
-  if (percent >= 70) return "text-[#0066FF]";
-  if (percent >= 50) return "text-[#FF9500]";
-  return "text-[#FF3B30]";
+  if (percent === null) return "text-slate-400 dark:text-white/35";
+  if (percent >= 90) return "text-[#28A745] dark:text-[#34C759]";
+  if (percent >= 70) return "text-[#0066FF] dark:text-[#5B9BFF]";
+  if (percent >= 50) return "text-[#D97706] dark:text-[#FF9F0A]";
+  return "text-[#DC2626] dark:text-[#FF453A]";
 }
 
 function formatDate(value: string | null): string {
@@ -108,52 +108,114 @@ function formatDate(value: string | null): string {
   return date.toLocaleDateString("es-ES", { day: "2-digit", month: "short" });
 }
 
+function createSectionStagger(enabled: boolean, speed: number): Variants {
+  if (!enabled) {
+    return {
+      hidden: {},
+      visible: { transition: { staggerChildren: 0, delayChildren: 0 } },
+    };
+  }
+  return {
+    hidden: {},
+    visible: {
+      transition: {
+        staggerChildren: animationDuration(0.04, speed),
+        delayChildren: animationDuration(0.02, speed),
+      },
+    },
+  };
+}
+
+function createSectionItem(enabled: boolean, speed: number): Variants {
+  if (!enabled) {
+    return {
+      hidden: { opacity: 1, y: 0 },
+      visible: { opacity: 1, y: 0, transition: { duration: 0 } },
+    };
+  }
+  return {
+    hidden: { opacity: 0, y: 8 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: {
+        duration: animationDuration(0.24, speed),
+        ease: [0.22, 1, 0.36, 1],
+      },
+    },
+  };
+}
+
 function ProgressRing({
   value,
-  size = 70,
-  stroke = 7,
+  size = 64,
+  stroke = 5.5,
   label,
+  allowMotion = true,
+  duration = 0.4,
 }: {
   value: number | null;
   size?: number;
   stroke?: number;
   label?: string;
+  allowMotion?: boolean;
+  duration?: number;
 }) {
+  const hasValue = value !== null && Number.isFinite(value);
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const percent = Math.max(0, Math.min(100, value ?? 0));
+  const percent = hasValue ? Math.max(0, Math.min(100, value)) : 0;
+  const targetOffset = circumference - (percent / 100) * circumference;
+
   return (
-    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+    <div
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+      aria-label={hasValue ? `Media ${gradeOverTen(value)} sobre 10` : "Sin calificaciones"}
+    >
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           fill="none"
           strokeWidth={stroke}
-          className="text-slate-900/[0.08] dark:text-white/10"
+          className="text-slate-900/[0.08] dark:text-white/[0.11]"
           stroke="currentColor"
         />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          stroke="currentColor"
-          className={toneForAverage(value)}
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference - (percent / 100) * circumference}
-          style={{ transition: "stroke-dashoffset 500ms cubic-bezier(0.22,1,0.36,1)" }}
-        />
+        {hasValue && (
+          <motion.circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            stroke="currentColor"
+            className={toneForAverage(value)}
+            strokeDasharray={circumference}
+            initial={allowMotion ? { strokeDashoffset: circumference } : false}
+            animate={{ strokeDashoffset: targetOffset }}
+            transition={
+              allowMotion
+                ? { duration, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
+          />
+        )}
       </svg>
-      <span className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={cn("text-[15px] font-semibold tabular-nums tracking-[-0.03em]", toneForAverage(value))}>
-          {value === null ? "—" : gradeOverTen(value)}
+      <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+        <span
+          className={cn(
+            "font-semibold tabular-nums tracking-[-0.03em]",
+            size >= 72 ? "text-[17px]" : "text-[14px]",
+            hasValue ? "text-slate-900 dark:text-white/95" : "text-slate-400 dark:text-white/35",
+          )}
+        >
+          {hasValue ? gradeOverTen(value) : "—"}
         </span>
-        {label && (
-          <span className="text-[8px] font-medium uppercase tracking-[0.08em] text-slate-400 dark:text-white/30">
+        {label && hasValue && (
+          <span className="mt-0.5 text-[7.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
             {label}
           </span>
         )}
@@ -162,32 +224,204 @@ function ProgressRing({
   );
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
-  hint,
+interface EvolutionPoint {
+  id: string;
+  title: string;
+  scoreTen: number;
+  dateLabel: string;
+}
+
+function buildEvolutionPoints(courseGrades: Grade[]): EvolutionPoint[] {
+  return courseGrades
+    .filter((grade) => grade.percentage !== null && Number.isFinite(grade.percentage))
+    .sort((a, b) => {
+      const aTime = a.graded_at
+        ? new Date(`${a.graded_at.slice(0, 10)}T00:00:00`).getTime()
+        : new Date(a.created_at).getTime();
+      const bTime = b.graded_at
+        ? new Date(`${b.graded_at.slice(0, 10)}T00:00:00`).getTime()
+        : new Date(b.created_at).getTime();
+      return aTime - bTime || a.created_at.localeCompare(b.created_at);
+    })
+    .map((grade) => ({
+      id: grade.id,
+      title: grade.title,
+      scoreTen: Math.max(0, Math.min(10, (grade.percentage ?? 0) / 10)),
+      dateLabel: formatDate(grade.graded_at),
+    }));
+}
+
+function EvolutionChart({
+  points,
+  color,
+  variant = "compact",
+  allowMotion = true,
+  duration = 0.42,
 }: {
-  icon: React.ReactNode;
-  label: string;
-  value: React.ReactNode;
-  hint: string;
+  points: EvolutionPoint[];
+  color: string;
+  variant?: "compact" | "full";
+  allowMotion?: boolean;
+  duration?: number;
 }) {
+  if (points.length < 2) return null;
+
+  const isFull = variant === "full";
+  const width = isFull ? 420 : 240;
+  const height = isFull ? 148 : 48;
+  const padLeft = isFull ? 32 : 6;
+  const padRight = isFull ? 14 : 6;
+  const padTop = isFull ? 12 : 6;
+  const padBottom = isFull ? 24 : 6;
+
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const minScore = Math.min(...points.map((p) => p.scoreTen));
+  const minVal = isFull
+    ? Math.max(0, Math.floor(minScore - 1))
+    : Math.max(0, Math.floor(minScore - 1.5));
+  const maxVal = 10;
+  const span = Math.max(1, maxVal - minVal);
+
+  const coords = points.map((point, index) => {
+    const x = padLeft + (points.length === 1 ? plotW / 2 : (index / (points.length - 1)) * plotW);
+    const y = padTop + plotH - ((point.scoreTen - minVal) / span) * plotH;
+    return { ...point, x, y };
+  });
+
+  const linePath = coords
+    .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(" ");
+
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+
+  const yTicks = isFull
+    ? [maxVal, Number(((maxVal + minVal) / 2).toFixed(1)), minVal]
+    : [];
+
   return (
-    <div className="rounded-2xl border border-white/55 bg-white/30 p-3 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04]">
-      <div className="flex items-center gap-2 text-slate-400 dark:text-white/35">
-        {icon}
-        <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em]">{label}</span>
-      </div>
-      <p className="mt-2 text-[22px] font-semibold tracking-[-0.04em] text-slate-800 dark:text-white/90">
-        {value}
-      </p>
-      <p className="mt-0.5 text-[10px] text-slate-500 dark:text-white/35">{hint}</p>
-    </div>
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className={cn("w-full overflow-visible", isFull ? "h-[148px]" : "h-12")}
+      role="img"
+      aria-label={`Evolución de calificaciones (${points.length} evaluaciones)`}
+    >
+      {isFull &&
+        yTicks.map((tick) => {
+          const y = padTop + plotH - ((tick - minVal) / span) * plotH;
+          return (
+            <g key={tick}>
+              <line
+                x1={padLeft}
+                x2={width - padRight}
+                y1={y}
+                y2={y}
+                className="stroke-slate-900/[0.07] dark:stroke-white/[0.08]"
+                strokeWidth="1"
+              />
+              <text
+                x={padLeft - 6}
+                y={y + 3}
+                textAnchor="end"
+                className="fill-slate-400 text-[9.5px] tabular-nums dark:fill-white/40"
+              >
+                {tick.toFixed(1)}
+              </text>
+            </g>
+          );
+        })}
+
+      <path d={areaPath} fill={color} fillOpacity={0.09} />
+
+      <motion.path
+        d={linePath}
+        fill="none"
+        stroke={color}
+        strokeWidth={isFull ? 2 : 1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={allowMotion ? { pathLength: 0, opacity: 0.4 } : false}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={
+          allowMotion
+            ? { duration, ease: [0.22, 1, 0.36, 1] }
+            : { duration: 0 }
+        }
+      />
+
+      {coords.map((pt, index) => (
+        <g key={pt.id}>
+          <circle
+            cx={pt.x}
+            cy={pt.y}
+            r={isFull ? 3.5 : 2.5}
+            fill={color}
+            className="stroke-white dark:stroke-[#111520]"
+            strokeWidth={isFull ? 1.5 : 1}
+          >
+            <title>{`${pt.title}: ${pt.scoreTen.toFixed(1)}/10 (${pt.dateLabel})`}</title>
+          </circle>
+          {isFull && (coords.length <= 8 || index === 0 || index === coords.length - 1 || index % Math.ceil(coords.length / 6) === 0) && (
+            <text
+              x={pt.x}
+              y={height - 6}
+              textAnchor="middle"
+              className="fill-slate-400 text-[9px] tabular-nums dark:fill-white/40"
+            >
+              {`E${index + 1}`}
+            </text>
+          )}
+        </g>
+      ))}
+    </svg>
   );
 }
 
 export function AcademicsView() {
+  const {
+    density,
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+    panelMotion,
+    animationSpeed,
+  } = usePreferences();
+
+  const isDetailed = density === "detailed";
+  const allowEntryMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+  );
+  const allowPanelMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    panelMotion,
+  );
+  const staggerVariants = useMemo(
+    () => createSectionStagger(allowEntryMotion, animationSpeed),
+    [allowEntryMotion, animationSpeed],
+  );
+  const itemVariants = useMemo(
+    () => createSectionItem(allowEntryMotion, animationSpeed),
+    [allowEntryMotion, animationSpeed],
+  );
+  const ringDuration = allowPanelMotion ? animationDuration(0.4, animationSpeed) : 0;
+  const chartDuration = allowPanelMotion ? animationDuration(0.42, animationSpeed) : 0;
+  const modalDuration = allowPanelMotion ? animationDuration(0.24, animationSpeed) : 0;
+  const modalExitDuration = allowPanelMotion ? animationDuration(0.18, animationSpeed) : 0;
+
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const newCourseTriggerRef = useRef<HTMLElement | null>(null);
+  const newCourseDialogRef = useRef<HTMLFormElement | null>(null);
+  const courseDialogRef = useRef<HTMLDivElement | null>(null);
+  const modalCloseRef = useRef<HTMLButtonElement | null>(null);
+  const wasExamDialogOpenRef = useRef(false);
+
   const [courses, setCourses] = useState<Course[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [summary, setSummary] = useState<GradeSummary | null>(null);
@@ -362,16 +596,34 @@ export function AcademicsView() {
     return map;
   }, [summary]);
 
+  const gradesByCourse = useMemo(() => {
+    const map = new Map<string, Grade[]>();
+    for (const grade of grades) {
+      if (!grade.course_id) continue;
+      const list = map.get(grade.course_id);
+      if (list) list.push(grade);
+      else map.set(grade.course_id, [grade]);
+    }
+    return map;
+  }, [grades]);
+
   const stats = useMemo(() => {
-    const graded = grades.filter((grade) => grade.percentage !== null);
-    const approved = graded.filter((grade) => (grade.percentage ?? 0) >= 50).length;
+    const gradedCoursesList = courses.filter(
+      (course) => summaryByCourse.get(course.id)?.average_percent != null,
+    );
+    const approvedCourses = gradedCoursesList.filter(
+      (course) => (summaryByCourse.get(course.id)?.average_percent ?? 0) >= 50,
+    ).length;
+    const pendingExams = grades.filter((grade) => grade.is_exam && grade.score === null).length;
     return {
       average: summary?.overall_average_percent ?? null,
       courses: courses.length,
+      gradedCourses: gradedCoursesList.length,
+      approvedCourses,
       evaluations: grades.length,
-      approved,
+      pendingExams,
     };
-  }, [courses.length, grades, summary]);
+  }, [courses, grades, summary, summaryByCourse]);
 
   const filteredCourses = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -523,7 +775,155 @@ export function AcademicsView() {
   }, [grades, selectedCourse]);
 
   const selectedSummary = selectedCourse ? summaryByCourse.get(selectedCourse.id) : undefined;
+  const selectedEvolution = useMemo(
+    () => buildEvolutionPoints(selectedGrades),
+    [selectedGrades],
+  );
+  const selectedProgressDelta = useMemo(() => {
+    if (selectedEvolution.length < 2) return null;
+    const delta =
+      selectedEvolution[selectedEvolution.length - 1].scoreTen -
+      selectedEvolution[0].scoreTen;
+    return Math.round(delta * 10) / 10;
+  }, [selectedEvolution]);
+  const selectedCourseIndex = useMemo(
+    () => (selectedCourse ? visibleCourses.findIndex((c) => c.id === selectedCourse.id) : -1),
+    [selectedCourse, visibleCourses],
+  );
   const showGradeForm = gradeFormOpen ?? selectedGrades.length === 0;
+
+  const closeCourseModal = useCallback(() => {
+    setSelectedCourseId(null);
+    window.requestAnimationFrame(() => {
+      lastTriggerRef.current?.focus();
+    });
+  }, []);
+
+  const openCourseModal = useCallback((courseId: string, trigger?: HTMLElement | null) => {
+    lastTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
+    setSelectedCourseId(courseId);
+  }, []);
+
+  const openNewCourseModal = useCallback((trigger?: HTMLElement | null) => {
+    newCourseTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
+    setShowCourseForm(true);
+  }, []);
+
+  const closeNewCourseModal = useCallback(() => {
+    setShowCourseForm(false);
+    window.requestAnimationFrame(() => {
+      newCourseTriggerRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCourseId && !showCourseForm) return;
+
+    const trapFocus = (event: KeyboardEvent, dialog: HTMLElement | null) => {
+      if (!dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null);
+
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (!dialog.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+
+      if (event.shiftKey && (active === first || active === dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (examDialog) return;
+
+      if (event.key === "Escape") {
+        if (showCourseForm && !savingCourse) {
+          event.preventDefault();
+          closeNewCourseModal();
+        } else if (selectedCourseId) {
+          event.preventDefault();
+          closeCourseModal();
+        }
+        return;
+      }
+
+      if (event.key === "Tab") {
+        if (showCourseForm) {
+          trapFocus(event, newCourseDialogRef.current);
+        } else if (selectedCourseId) {
+          trapFocus(event, courseDialogRef.current);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedCourseId, showCourseForm, examDialog, savingCourse, closeCourseModal, closeNewCourseModal]);
+
+  useEffect(() => {
+    if (!showCourseForm) return;
+    const frame = window.requestAnimationFrame(() => {
+      const dialog = newCourseDialogRef.current;
+      if (!dialog || dialog.contains(document.activeElement)) return;
+      const firstFocusable = dialog.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      (firstFocusable ?? dialog).focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showCourseForm]);
+
+  useEffect(() => {
+    if (!selectedCourseId || examDialog) return;
+    const timer = window.setTimeout(() => {
+      const dialog = courseDialogRef.current;
+      if (!dialog) return;
+      if (dialog.contains(document.activeElement)) return;
+      if (showGradeForm) {
+        const gradeInput = dialog.querySelector<HTMLElement>(
+          '#academic-add-grade input:not([disabled]):not([type="hidden"])',
+        );
+        (gradeInput ?? modalCloseRef.current ?? dialog).focus();
+      } else {
+        (modalCloseRef.current ?? dialog).focus();
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selectedCourseId, showGradeForm, examDialog]);
+
+  useEffect(() => {
+    const isOpen = Boolean(examDialog);
+    if (wasExamDialogOpenRef.current && !isOpen && selectedCourseId) {
+      const frame = window.requestAnimationFrame(() => {
+        const dialog = courseDialogRef.current;
+        if (dialog && !dialog.contains(document.activeElement)) {
+          (modalCloseRef.current ?? dialog).focus();
+        }
+      });
+      wasExamDialogOpenRef.current = isOpen;
+      return () => window.cancelAnimationFrame(frame);
+    }
+    wasExamDialogOpenRef.current = isOpen;
+  }, [examDialog, selectedCourseId]);
 
   const resetGradeDraft = useCallback(() => {
     setGradeTitle("");
@@ -559,7 +959,7 @@ export function AcademicsView() {
       setCourseTeacher("");
       setCourseCode("");
       setCourseColor("#0066FF");
-      setShowCourseForm(false);
+      closeNewCourseModal();
       setNotice({ tone: "success", text: "Asignatura creada." });
       await load(true);
     } catch (error) {
@@ -693,102 +1093,161 @@ export function AcademicsView() {
   }
 
   // El inset superior lo aporta el <main> del AppShell; aquí solo van los
-  // márgenes laterales e inferiores para no duplicar la separación.
+  // márgenes laterales e inferiores para aprovechar el ancho completo en 2K.
   return (
-    <motion.div variants={pageStagger} className="space-y-4 px-4 pb-12 md:px-6">
-      <EditablePanels
-        section="academics"
-        label="Paneles de Académico"
-        panels={[
-          {
-            id: "content",
-            label: "Asignaturas y notas",
-            minW: 6,
-            minH: 4,
-            node: (
-              <>
-      <motion.section variants={pageItem} className="app-glass rounded-3xl p-4 md:p-6 lg:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <motion.div
+      variants={staggerVariants}
+      initial="hidden"
+      animate="visible"
+      data-academics-density={density}
+      className="mx-auto w-full space-y-5 px-4 pb-12 pt-2 sm:px-6 lg:px-8"
+    >
+      {/* Cabecera compacta */}
+      <motion.header
+        variants={itemVariants}
+        className="flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#0066FF]/20 bg-[#0066FF]/10 text-[#0066FF] dark:border-[#5B9BFF]/25 dark:bg-[#5B9BFF]/15 dark:text-[#7BB1FF]">
+            <GraduationCap className="h-[18px] w-[18px]" />
+          </span>
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#0066FF] dark:text-[#8ab9ff]">
+            <h1 className="truncate text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[30px]">
               Académico
-            </p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.04em] text-slate-900 dark:text-white/95 sm:text-[30px]">
-              Asignaturas y notas
             </h1>
+            {isDetailed && (
+              <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
+                {stats.evaluations}{" "}
+                {stats.evaluations === 1 ? "evaluación registrada" : "evaluaciones registradas"}
+                {stats.pendingExams > 0
+                  ? ` · ${stats.pendingExams} ${stats.pendingExams === 1 ? "examen pendiente" : "exámenes pendientes"}`
+                  : ""}
+              </p>
+            )}
           </div>
-          <Button onClick={() => setShowCourseForm(true)} className="h-9 rounded-full px-4">
-            <Plus className="h-4 w-4" /> Nueva asignatura
-          </Button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-2 md:grid-cols-4">
-          <StatCard
-            icon={<Award className="h-3.5 w-3.5" />}
-            label="Media global"
-            value={
-              stats.average === null ? (
+        <Button
+          onClick={(event) => openNewCourseModal(event.currentTarget)}
+          className="h-9 rounded-lg px-3.5 text-[13px]"
+        >
+          <Plus className="h-4 w-4" /> Nueva asignatura
+        </Button>
+      </motion.header>
+
+      {/* Indicadores académicos reales en franja compacta */}
+      <motion.section
+        variants={itemVariants}
+        aria-label="Resumen académico"
+        className="app-glass overflow-hidden rounded-2xl border border-black/[0.07] dark:border-white/[0.09]"
+      >
+        <div className="grid grid-cols-1 divide-y divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]">
+          <div className="px-4 py-3.5 sm:px-5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+              Media global
+            </p>
+            <p
+              className={cn(
+                "mt-1 text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
+                stats.average === null
+                  ? "text-slate-400 dark:text-white/35"
+                  : "text-slate-900 dark:text-white",
+              )}
+            >
+              {stats.average === null ? (
                 "—"
-              ) : (
+              ) : allowEntryMotion ? (
                 <AnimatedCounter value={stats.average / 10} decimals={1} />
-              )
-            }
-            hint="sobre 10"
-          />
-          <StatCard
-            icon={<BookOpen className="h-3.5 w-3.5" />}
-            label="Asignaturas"
-            value={<AnimatedCounter value={stats.courses} />}
-            hint="activas"
-          />
-          <StatCard
-            icon={<Percent className="h-3.5 w-3.5" />}
-            label="Evaluaciones"
-            value={<AnimatedCounter value={stats.evaluations} />}
-            hint="registradas"
-          />
-          <StatCard
-            icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-            label="Aprobadas"
-            value={<AnimatedCounter value={stats.approved} />}
-            hint="notas ≥ 5"
-          />
+              ) : (
+                gradeOverTen(stats.average)
+              )}
+            </p>
+          </div>
+
+          <div className="px-4 py-3.5 sm:px-5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+              Asignaturas
+            </p>
+            <p className="mt-1 text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-slate-900 dark:text-white">
+              {allowEntryMotion ? (
+                <AnimatedCounter value={stats.courses} />
+              ) : (
+                stats.courses
+              )}
+            </p>
+          </div>
+
+          <div className="px-4 py-3.5 sm:px-5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+              Aprobadas
+            </p>
+            <div className="mt-1 flex items-center gap-2">
+              <p
+                className={cn(
+                  "text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
+                  stats.gradedCourses === 0
+                    ? "text-slate-400 dark:text-white/35"
+                    : "text-slate-900 dark:text-white",
+                )}
+              >
+                {stats.gradedCourses === 0
+                  ? "—"
+                  : `${stats.approvedCourses} de ${stats.gradedCourses}`}
+              </p>
+              {stats.gradedCourses > 0 && stats.approvedCourses === stats.gradedCourses && (
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-[#28A745] dark:text-[#34C759]"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+          </div>
         </div>
       </motion.section>
 
       {notice && (
-        <motion.div variants={pageItem}
+        <motion.div
+          variants={itemVariants}
           className={cn(
-            "flex items-start gap-2 rounded-2xl border px-4 py-3 text-[12px] backdrop-blur-2xl",
+            "flex items-start gap-2 rounded-xl border px-4 py-2.5 text-[12.5px] backdrop-blur-xl",
             notice.tone === "success"
-              ? "border-[#34C759]/25 bg-[#34C759]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
-              : "border-rose-300/40 bg-rose-500/10 text-rose-700 dark:text-rose-200",
+              ? "border-[#28A745]/25 bg-[#28A745]/10 text-[#1a7f3a] dark:border-[#34C759]/25 dark:text-[#7ee69a]"
+              : "border-rose-400/35 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:text-rose-200",
           )}
         >
           <span className="min-w-0 flex-1">{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso">
-            <X className="h-3.5 w-3.5 opacity-60" />
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Cerrar aviso"
+            className="rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </motion.div>
       )}
 
-      <motion.section variants={pageItem} className="app-glass rounded-3xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
-              Tus asignaturas
-            </p>
-            <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/90">
-              {visibleCourses.length} asignatura{visibleCourses.length === 1 ? "" : "s"}
-            </h2>
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <label className="relative w-full sm:w-[280px]">
-              <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/30" />
+      {/* Barra de búsqueda y ordenación */}
+      <motion.section variants={itemVariants} className="space-y-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <label className="relative flex-1 sm:max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/35" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar asignatura o profesor"
+              className="h-9 rounded-lg pl-9 text-[13px]"
+              aria-label="Buscar asignatura o profesor"
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative min-w-0 flex-1 sm:w-[250px] sm:flex-initial">
+              <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/35" />
               <select
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as CourseSortMode)}
-                className="h-9 w-full rounded-full border border-slate-300/40 bg-slate-100/70 pl-9 pr-3 text-[11.5px] font-medium text-slate-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-3xl transition-[border-color,box-shadow,background-color] duration-150 focus-visible:border-[#0066FF] focus-visible:bg-slate-100/85 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/20 dark:border-white/10 dark:bg-white/[0.055] dark:text-white/70 dark:focus-visible:bg-white/[0.08]"
+                className="h-9 w-full rounded-lg border border-black/[0.08] bg-white/75 pl-8 pr-3 text-[12.5px] font-medium text-slate-700 backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-150 focus-visible:border-[#0066FF] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/20 dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:focus-visible:bg-white/[0.09]"
                 aria-label="Ordenar asignaturas"
               >
                 {COURSE_SORT_OPTIONS.map((option) => (
@@ -798,55 +1257,83 @@ export function AcademicsView() {
                 ))}
               </select>
             </label>
-            <label className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/30" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Buscar asignatura o profesor"
-                className="h-9 rounded-full pl-9"
-                aria-label="Buscar asignatura o profesor"
-              />
-            </label>
+
+            <Button
+              type="button"
+              variant={sortMode === "manual" ? "default" : "outline"}
+              size="sm"
+              aria-pressed={sortMode === "manual"}
+              onClick={() => setSortMode((current) => (current === "manual" ? "name" : "manual"))}
+              className="h-9 rounded-lg px-3 text-[12.5px]"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+              Orden manual
+            </Button>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300/40 bg-slate-100/50 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-          <p className="flex min-w-0 items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-white/35">
-            <GripVertical className="h-3.5 w-3.5 shrink-0" />
-            Arrastra las tarjetas o usa las flechas del orden manual.
-          </p>
-          <span className="rounded-full bg-slate-900/[0.05] px-2 py-0.5 text-[9.5px] font-medium text-slate-500 dark:bg-white/[0.07] dark:text-white/40">
-            {sortMode === "manual" ? "Orden manual activo" : "Se guarda en este dispositivo"}
-          </span>
-        </div>
+        {sortMode === "manual" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/55 px-3 py-2 text-[11.5px] text-slate-600 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white/55">
+            <span className="flex items-center gap-1.5">
+              <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              Arrastra las tarjetas o usa las flechas para cambiar el orden.
+            </span>
+            <span className="text-[11px] text-slate-400 dark:text-white/40">
+              Guardado en este dispositivo
+            </span>
+          </div>
+        )}
 
+        {/* Cuadrícula de asignaturas */}
         {loading ? (
-          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
+          <div
+            className={cn(
+              "grid gap-3.5",
+              isDetailed
+                ? "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+                : "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5",
+            )}
+          >
             {[0, 1, 2, 3, 4, 5].map((item) => (
               <div
                 key={item}
-                className="h-48 animate-pulse rounded-3xl border border-slate-300/40 bg-slate-200/45 dark:border-white/5 dark:bg-white/[0.03]"
+                className={cn(
+                  "animate-pulse rounded-2xl border border-black/[0.06] bg-white/50 dark:border-white/[0.07] dark:bg-white/[0.03]",
+                  isDetailed ? "h-40" : "h-28",
+                )}
               />
             ))}
           </div>
         ) : visibleCourses.length === 0 ? (
-          <div className="mt-5 flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/70 px-6 py-12 text-center dark:border-white/10">
+          <div className="app-glass flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/[0.12] px-6 py-12 text-center dark:border-white/[0.12]">
             <GraduationCap className="h-8 w-8 text-slate-300 dark:text-white/25" />
-            <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-white/80">
+            <p className="mt-3 text-[14px] font-semibold text-slate-800 dark:text-white/85">
               No hay asignaturas que mostrar
             </p>
-            <p className="mt-1 max-w-sm text-[11.5px] text-slate-500 dark:text-white/35">
-              Crea una asignatura o limpia la búsqueda. También aparecerán las que sincronices desde Moodle.
+            <p className="mt-1 max-w-sm text-[12px] text-slate-500 dark:text-white/45">
+              Crea una asignatura o limpia la búsqueda para ver tus materias activas.
             </p>
           </div>
         ) : (
-          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
+          <div
+            className={cn(
+              "grid gap-3.5",
+              isDetailed
+                ? "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+                : "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5",
+            )}
+          >
             {visibleCourses.map((course, index) => {
               const courseSummary = summaryByCourse.get(course.id);
               const average = courseSummary?.average_percent ?? null;
-              const count = courseSummary?.graded_count ?? 0;
+              const courseGrades = gradesByCourse.get(course.id) ?? [];
+              const totalCount = courseGrades.length;
+              const pendingExamsCount = courseGrades.filter(
+                (grade) => grade.is_exam && grade.score === null,
+              ).length;
+              const evolutionPoints = isDetailed ? buildEvolutionPoints(courseGrades) : [];
               const color = course.color?.trim() || "#0066FF";
+
               return (
                 <div
                   key={course.id}
@@ -859,14 +1346,14 @@ export function AcademicsView() {
                   onDrop={(event) => handleDrop(event, course.id)}
                   onDragEnd={handleDragEnd}
                   className={cn(
-                    "relative rounded-3xl transition-[opacity,transform] duration-150",
-                    draggingCourseId === course.id && "opacity-40",
+                    "relative rounded-2xl transition-[opacity,transform] duration-150",
+                    draggingCourseId === course.id && "opacity-45",
                     dragOverCourseId === course.id && "scale-[0.985]",
                   )}
                 >
                   {sortMode === "manual" && (
-                    <div className="mb-1 flex items-center justify-between gap-2 px-1">
-                      <span className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-white/30">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-[10.5px] font-medium text-slate-400 dark:text-white/40">
                         Posición {index + 1}
                       </span>
                       <div className="flex items-center gap-1">
@@ -877,7 +1364,7 @@ export function AcademicsView() {
                           disabled={index === 0}
                           aria-label={`Mover ${course.name} hacia arriba`}
                           title="Mover hacia arriba"
-                          className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-300/40 bg-slate-100/60 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/40 dark:hover:bg-white/[0.09] dark:hover:text-white/70"
+                          className="flex h-6 w-6 items-center justify-center rounded-md border border-black/[0.08] bg-white/75 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/60 dark:hover:bg-white/[0.12] dark:hover:text-white"
                         >
                           <ArrowUp className="h-3 w-3" />
                         </button>
@@ -888,69 +1375,103 @@ export function AcademicsView() {
                           disabled={index === visibleCourses.length - 1}
                           aria-label={`Mover ${course.name} hacia abajo`}
                           title="Mover hacia abajo"
-                          className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-300/40 bg-slate-100/60 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/40 dark:hover:bg-white/[0.09] dark:hover:text-white/70"
+                          className="flex h-6 w-6 items-center justify-center rounded-md border border-black/[0.08] bg-white/75 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/60 dark:hover:bg-white/[0.12] dark:hover:text-white"
                         >
                           <ArrowDown className="h-3 w-3" />
                         </button>
                       </div>
                     </div>
                   )}
+
                   <button
                     type="button"
-                    onClick={() => setSelectedCourseId(course.id)}
-                    className="group relative w-full overflow-hidden rounded-3xl border border-slate-300/40 bg-slate-100/60 p-4 text-left shadow-[0_18px_45px_-32px_rgba(15,23,42,0.7)] backdrop-blur-3xl transition-all duration-200 ease-mac hover:-translate-y-0.5 hover:border-slate-400/45 hover:bg-slate-100/75 dark:border-white/10 dark:bg-black/25 dark:hover:border-white/20 dark:hover:bg-white/[0.06]"
+                    onClick={(event) => openCourseModal(course.id, event.currentTarget)}
+                    className={cn(
+                      "app-glass group relative flex w-full flex-col justify-between rounded-2xl border border-black/[0.07] p-4 text-left transition-[transform,border-color,box-shadow,background-color] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:border-white/[0.09]",
+                      allowPanelMotion && "hover:-translate-y-0.5",
+                      "hover:border-black/[0.14] hover:shadow-[0_10px_28px_-18px_rgba(15,23,42,0.28)] dark:hover:border-white/[0.18]",
+                    )}
                   >
-                  <span
-                    className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full opacity-20 blur-2xl"
-                    style={{ backgroundColor: color }}
-                  />
-                  <div className="relative flex items-start justify-between gap-3">
-                    <span
-                      className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-lg"
-                      style={{ background: `linear-gradient(145deg, ${color}, ${color}aa)` }}
-                    >
-                      <BookOpen className="h-5 w-5" />
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="flex h-7 w-7 cursor-grab items-center justify-center rounded-lg text-slate-400/70 transition-colors hover:bg-slate-900/[0.05] hover:text-slate-600 active:cursor-grabbing dark:text-white/25 dark:hover:bg-white/[0.07] dark:hover:text-white/60"
-                        title="Arrastra para reordenar"
-                        aria-hidden
-                      >
-                        <GripVertical className="h-4 w-4" />
-                      </span>
-                      <ProgressRing value={average} size={66} label="media" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+                          style={{
+                            backgroundColor: `${color}18`,
+                            borderColor: `${color}30`,
+                            color,
+                          }}
+                        >
+                          <BookOpen className="h-[18px] w-[18px]" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-semibold leading-snug tracking-[-0.015em] text-slate-900 dark:text-white/95">
+                            {course.name}
+                          </p>
+                          <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
+                            {totalCount === 0
+                              ? "Sin evaluaciones"
+                              : `${totalCount} ${totalCount === 1 ? "evaluación" : "evaluaciones"}`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <ProgressRing
+                          value={average}
+                          size={60}
+                          stroke={5}
+                          label="media"
+                          allowMotion={allowPanelMotion}
+                          duration={ringDuration}
+                        />
+                        <ChevronRight className="h-4 w-4 text-slate-300 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-slate-500 dark:text-white/25 dark:group-hover:text-white/55" />
+                      </div>
                     </div>
-                  </div>
-                  <div className="relative mt-4">
-                    <p className="line-clamp-2 text-[16px] font-semibold leading-tight tracking-[-0.02em] text-slate-900 dark:text-white/90">
-                      {course.name}
-                    </p>
-                    <p className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-slate-500 dark:text-white/40">
-                      <UserRound className="h-3 w-3 shrink-0" />
-                      {course.teacher?.trim() || "Profesor sin asignar"}
-                    </p>
-                  </div>
-                  <div className="relative mt-4 flex items-end justify-between gap-3">
-                    <div>
-                      <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/30">
-                        Media
-                      </p>
-                      <p className="mt-0.5 text-[24px] font-semibold tracking-[-0.05em] text-slate-900 dark:text-white/90">
-                        {gradeOverTen(average)}
-                        <span className="ml-1 text-[11px] font-medium text-slate-400 dark:text-white/30">/10</span>
-                      </p>
-                    </div>
-                    <span className="flex items-center gap-1 rounded-full border border-white/50 bg-white/45 px-2 py-1 text-[9.5px] font-medium text-slate-500 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.06] dark:text-white/45">
-                      {count} {count === 1 ? "evaluación" : "evaluaciones"}
-                      <ChevronRight className="h-3 w-3 opacity-50 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
+
+                    {isDetailed && (
+                      <div className="mt-3 border-t border-black/[0.05] pt-3 dark:border-white/[0.07]">
+                        {evolutionPoints.length >= 2 ? (
+                          <div className="mb-2">
+                            <EvolutionChart
+                              points={evolutionPoints}
+                              color={color}
+                              variant="compact"
+                              allowMotion={allowPanelMotion}
+                              duration={chartDuration}
+                            />
+                          </div>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-white/45">
+                          <span className="flex min-w-0 items-center gap-1.5 truncate">
+                            <UserRound className="h-3 w-3 shrink-0 opacity-70" />
+                            <span className="truncate">
+                              {course.teacher?.trim() || "Sin profesor asignado"}
+                            </span>
+                            {course.code ? (
+                              <span className="text-slate-400 dark:text-white/30">
+                                · {course.code}
+                              </span>
+                            ) : null}
+                          </span>
+
+                          {pendingExamsCount > 0 ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#FF3B30]/20 bg-[#FF3B30]/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[#DC2626] dark:text-[#FF6961]">
+                              <CalendarClock className="h-3 w-3" />
+                              {pendingExamsCount}{" "}
+                              {pendingExamsCount === 1 ? "examen" : "exámenes"}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    )}
                   </button>
+
                   {dragOverCourseId === course.id && (
                     <span
-                      className="pointer-events-none absolute inset-0 rounded-3xl ring-2 ring-[#0066FF]/70 dark:ring-[#8ab9ff]/70"
-                      aria-hidden
+                      className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[#0066FF]/70 dark:ring-[#5B9BFF]/70"
+                      aria-hidden="true"
                     />
                   )}
                 </div>
@@ -960,352 +1481,571 @@ export function AcademicsView() {
         )}
       </motion.section>
 
-      {showCourseForm && (
-        <motion.div variants={pageItem}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
-          onClick={() => !savingCourse && setShowCourseForm(false)}
-        >
-          <form
-            onSubmit={createCourse}
-            onClick={(event) => event.stopPropagation()}
-            className="animate-pop w-full max-w-lg rounded-3xl border border-slate-300/45 bg-slate-100/85 p-5 shadow-2xl backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/85"
+      {/* Modal: Nueva asignatura */}
+      <AnimatePresence>
+        {showCourseForm && (
+          <motion.div
+            key="new-course-backdrop"
+            initial={allowPanelMotion ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={allowPanelMotion ? { opacity: 0 } : undefined}
+            transition={{ duration: allowPanelMotion ? modalDuration : 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+            onClick={() => !savingCourse && closeNewCourseModal()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#0066FF] dark:text-[#8ab9ff]">
-                  Académico
-                </p>
-                <h2 className="mt-1 text-xl font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
-                  Nueva asignatura
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCourseForm(false)}
-                disabled={savingCourse}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-                aria-label="Cerrar"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              <label className="block">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-white/55">Nombre</span>
-                <Input
-                  value={courseName}
-                  onChange={(event) => setCourseName(event.target.value)}
-                  placeholder="Aplicaciones Ofimáticas"
-                  required
-                  maxLength={500}
-                  className="mt-1"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-white/55">Profesor/a</span>
-                <Input
-                  value={courseTeacher}
-                  onChange={(event) => setCourseTeacher(event.target.value)}
-                  placeholder="Nombre del profesor"
-                  maxLength={200}
-                  className="mt-1"
-                />
-              </label>
-              <div className="grid gap-3 md:grid-cols-[1fr_90px]">
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-white/55">Código (opcional)</span>
-                  <Input
-                    value={courseCode}
-                    onChange={(event) => setCourseCode(event.target.value)}
-                    placeholder="SMR-01"
-                    maxLength={120}
-                    className="mt-1"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-white/55">Color</span>
-                  <input
-                    type="color"
-                    value={courseColor}
-                    onChange={(event) => setCourseColor(event.target.value)}
-                    className="mt-1 h-9 w-full cursor-pointer rounded-xl border border-slate-300/45 bg-slate-100/55 p-1 dark:border-white/10 dark:bg-white/[0.06]"
-                    aria-label="Color de la asignatura"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={() => setShowCourseForm(false)} disabled={savingCourse}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={!courseName.trim() || savingCourse}>
-                {savingCourse ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                Crear asignatura
-              </Button>
-            </div>
-          </form>
-        </motion.div>
-      )}
-
-      {selectedCourse && (
-        <motion.div variants={pageItem}
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
-          onClick={() => setSelectedCourseId(null)}
-        >
-          <div
-            className="animate-pop my-4 w-full max-w-5xl rounded-3xl border border-slate-300/45 bg-slate-100/85 shadow-2xl backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/90"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300/40 p-5 dark:border-white/10">
-              <div className="flex min-w-0 items-start gap-3">
-                <span
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg"
-                  style={{
-                    background: `linear-gradient(145deg, ${selectedCourse.color || "#0066FF"}, ${selectedCourse.color || "#0066FF"}aa)`,
-                  }}
-                >
-                  <BookOpen className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="truncate text-xl font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
-                    {selectedCourse.name}
+            <motion.form
+              ref={newCourseDialogRef}
+              key="new-course-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="new-course-title"
+              tabIndex={-1}
+              initial={allowPanelMotion ? { opacity: 0, y: 12, scale: 0.98 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={
+                allowPanelMotion
+                  ? { opacity: 0, y: 8, scale: 0.98, transition: { duration: modalExitDuration } }
+                  : undefined
+              }
+              transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
+              onSubmit={createCourse}
+              onClick={(event) => event.stopPropagation()}
+              className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/[0.12] dark:bg-[#0e131e]/95"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                    Académico
+                  </p>
+                  <h2
+                    id="new-course-title"
+                    className="mt-0.5 text-[19px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95"
+                  >
+                    Nueva asignatura
                   </h2>
-                  <p className="mt-1 flex items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-white/40">
-                    <UserRound className="h-3.5 w-3.5" />
-                    {selectedCourse.teacher?.trim() || "Profesor sin asignar"}
-                    {selectedCourse.code ? ` · ${selectedCourse.code}` : ""}
-                  </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCourseId(null)}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-                aria-label="Cerrar asignatura"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid gap-5 p-5 lg:grid-cols-[270px_minmax(0,1fr)]">
-              <aside className="space-y-3">
-                <div className="flex items-center gap-4 rounded-3xl border border-slate-300/40 bg-slate-100/60 p-4 dark:border-white/10 dark:bg-white/[0.04]">
-                  <ProgressRing value={selectedSummary?.average_percent ?? null} size={88} stroke={8} label="media" />
-                  <div>
-                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/30">
-                      Nota media
-                    </p>
-                    <p className="mt-1 text-[26px] font-semibold tracking-[-0.05em] text-slate-900 dark:text-white/90">
-                      {gradeOverTen(selectedSummary?.average_percent ?? null)}
-                      <span className="ml-1 text-[11px] font-medium text-slate-400 dark:text-white/30">/10</span>
-                    </p>
-                    <p className="mt-1 text-[10px] text-slate-500 dark:text-white/35">
-                      {selectedSummary?.graded_count ?? 0}{" "}
-                      {(selectedSummary?.graded_count ?? 0) === 1 ? "evaluación" : "evaluaciones"}
-                      {selectedSummary?.total_weight
-                        ? ` · peso ${selectedSummary.total_weight}`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="rounded-3xl border border-slate-300/40 bg-slate-100/60 p-4 dark:border-white/10 dark:bg-white/[0.04]">
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/30">
-                    Profesor/a
-                  </p>
-                  <div className="mt-2 flex gap-2">
-                    <Input
-                      value={teacherDraft}
-                      onChange={(event) => setTeacherDraft(event.target.value)}
-                      placeholder="Nombre del profesor"
-                      maxLength={200}
-                      className="h-9"
-                      aria-label="Profesor de la asignatura"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void saveTeacher()}
-                      disabled={savingTeacher}
-                      className="shrink-0"
-                    >
-                      {savingTeacher ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Guardar"}
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="rounded-3xl border border-slate-300/40 bg-slate-100/60 p-4 dark:border-white/10 dark:bg-white/[0.04]">
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/30">
-                    Resumen
-                  </p>
-                  <div className="mt-3 space-y-2 text-[11px] text-slate-600 dark:text-white/55">
-                    <div className="flex items-center justify-between">
-                      <span>Evaluaciones</span>
-                      <span className="font-semibold text-slate-800 dark:text-white/80">{selectedGrades.length}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Calificadas</span>
-                      <span className="font-semibold text-slate-800 dark:text-white/80">
-                        {selectedGrades.filter((grade) => grade.percentage !== null).length}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Pendientes</span>
-                      <span className="font-semibold text-slate-800 dark:text-white/80">
-                        {selectedGrades.filter((grade) => grade.percentage === null).length}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
                 <button
                   type="button"
-                  onClick={() => void removeCourse()}
-                  disabled={deletingCourse}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-rose-300/40 bg-rose-500/[0.06] px-3 py-2.5 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-500/10 disabled:opacity-50 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
+                  onClick={closeNewCourseModal}
+                  disabled={savingCourse}
+                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-black/[0.05] hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                  aria-label="Cerrar"
                 >
-                  {deletingCourse ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                  Eliminar asignatura
+                  <X className="h-4 w-4" />
                 </button>
-              </aside>
+              </div>
 
-              <div className="min-w-0 space-y-4">
+              <div className="mt-4 space-y-3">
+                <label className="block">
+                  <span className="text-[11.5px] font-medium text-slate-600 dark:text-white/60">
+                    Nombre
+                  </span>
+                  <Input
+                    value={courseName}
+                    onChange={(event) => setCourseName(event.target.value)}
+                    placeholder="Matemáticas"
+                    required
+                    autoFocus
+                    maxLength={500}
+                    className="mt-1 rounded-lg"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11.5px] font-medium text-slate-600 dark:text-white/60">
+                    Profesor/a
+                  </span>
+                  <Input
+                    value={courseTeacher}
+                    onChange={(event) => setCourseTeacher(event.target.value)}
+                    placeholder="Nombre del profesor"
+                    maxLength={200}
+                    className="mt-1 rounded-lg"
+                  />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-[1fr_92px]">
+                  <label className="block">
+                    <span className="text-[11.5px] font-medium text-slate-600 dark:text-white/60">
+                      Código (opcional)
+                    </span>
+                    <Input
+                      value={courseCode}
+                      onChange={(event) => setCourseCode(event.target.value)}
+                      placeholder="MAT-101"
+                      maxLength={120}
+                      className="mt-1 rounded-lg"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11.5px] font-medium text-slate-600 dark:text-white/60">
+                      Color
+                    </span>
+                    <input
+                      type="color"
+                      value={courseColor}
+                      onChange={(event) => setCourseColor(event.target.value)}
+                      className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-black/[0.1] bg-white/75 p-1 dark:border-white/15 dark:bg-white/[0.06]"
+                      aria-label="Color de la asignatura"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="mt-5 flex justify-end gap-2">
                 <Button
                   type="button"
-                  variant="secondary"
-                  aria-expanded={showGradeForm}
-                  aria-controls="academic-add-grade"
-                  disabled={savingGrade}
-                  onClick={() => setGradeFormOpen(!showGradeForm)}
+                  variant="ghost"
+                  onClick={closeNewCourseModal}
+                  disabled={savingCourse}
+                  className="rounded-lg"
                 >
-                  {showGradeForm ? "Plegar formulario" : "Añadir nota"}
+                  Cancelar
                 </Button>
-                <div id="academic-add-grade" hidden={!showGradeForm}>
-                {showGradeForm && <form
-                  onSubmit={addGrade}
-                  className="rounded-3xl border border-slate-300/40 bg-slate-100/60 p-4 dark:border-white/10 dark:bg-white/[0.04]"
+                <Button
+                  type="submit"
+                  disabled={!courseName.trim() || savingCourse}
+                  className="rounded-lg"
                 >
-                      <h3 className="mt-0.5 text-[14px] font-semibold text-slate-800 dark:text-white/85">
-                        Añadir nota
-                      </h3>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    <label className="block sm:col-span-2">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">
-                        Examen, trabajo o práctica
+                  {savingCourse ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Crear asignatura
+                </Button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal central: Detalle de asignatura */}
+      <AnimatePresence>
+        {selectedCourse && (
+          <motion.div
+            key="course-detail-backdrop"
+            initial={allowPanelMotion ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={allowPanelMotion ? { opacity: 0 } : undefined}
+            transition={{ duration: allowPanelMotion ? modalDuration : 0 }}
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+            onClick={closeCourseModal}
+          >
+            <motion.div
+              ref={courseDialogRef}
+              key={selectedCourse.id}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="course-detail-title"
+              tabIndex={-1}
+              initial={allowPanelMotion ? { opacity: 0, y: 12, scale: 0.985 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={
+                allowPanelMotion
+                  ? { opacity: 0, y: 8, scale: 0.985, transition: { duration: modalExitDuration } }
+                  : undefined
+              }
+              transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
+              className="my-4 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white/95 shadow-2xl backdrop-blur-2xl dark:border-white/[0.12] dark:bg-[#0e131e]/95"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {/* Cabecera del modal */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.09]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
+                    style={{
+                      backgroundColor: `${selectedCourse.color || "#0066FF"}18`,
+                      borderColor: `${selectedCourse.color || "#0066FF"}30`,
+                      color: selectedCourse.color || "#0066FF",
+                    }}
+                  >
+                    <BookOpen className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2
+                      id="course-detail-title"
+                      className="truncate text-[19px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95"
+                    >
+                      {selectedCourse.name}
+                    </h2>
+                    <p className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] text-slate-500 dark:text-white/45">
+                      <UserRound className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {selectedCourse.teacher?.trim() || "Sin profesor asignado"}
                       </span>
-                      <Input
-                        value={gradeTitle}
-                        onChange={(event) => setGradeTitle(event.target.value)}
-                        placeholder="Parcial 1"
-                        autoFocus
-                        required
-                        maxLength={300}
-                        className="mt-1"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">Nota</span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={gradeScore}
-                        onChange={(event) => setGradeScore(event.target.value)}
-                        placeholder="8.5"
-                        className="mt-1"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">Sobre</span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min={0.01}
-                        value={gradeMax}
-                        onChange={(event) => setGradeMax(event.target.value)}
-                        className="mt-1"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">
-                        Peso / porcentaje
-                      </span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        value={gradeWeight}
-                        onChange={(event) => setGradeWeight(event.target.value)}
-                        placeholder="30"
-                        className="mt-1"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">
-                        Fecha {gradeIsExam && <span className="text-[#d92b22]">*</span>}
-                      </span>
-                      <Input
-                        type="date"
-                        value={gradeDate}
-                        onChange={(event) => setGradeDate(event.target.value)}
-                        className="mt-1"
-                      />
-                    </label>
-                    <div className="sm:col-span-2"><GradeClassificationFields value={gradeClassification} onChange={setGradeClassification} units={Array.from(new Set(selectedGrades.map((g) => g.unit).filter((v): v is string => !!v))).sort()} disabled={savingGrade} /></div>
-                    <label className="block sm:col-span-2">
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-white/40">
-                        Notas (opcional)
-                      </span>
-                      <Input
-                        value={gradeNotes}
-                        onChange={(event) => setGradeNotes(event.target.value)}
-                        placeholder="Comentarios para repasar"
-                        maxLength={500}
-                        className="mt-1"
-                      />
-                    </label>
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-300/40 bg-slate-100/60 px-3 py-2.5 sm:col-span-2 dark:border-white/10 dark:bg-white/[0.04]">
-                      <div className="flex min-w-0 items-start gap-2">
-                        <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[#FF3B30]" />
-                        <div>
-                          <p className="text-[11px] font-semibold text-slate-700 dark:text-white/70">
-                            Es un examen
-                          </p>
-                          <p className="mt-0.5 text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                            Aparecerá destacado en el calendario del planificador y podrás registrar
-                            la nota desde allí.
-                          </p>
-                        </div>
-                      </div>
-                      <Switch
-                        checked={gradeIsExam}
-                        onCheckedChange={setGradeIsExam}
-                        aria-label="Es un examen"
-                      />
-                    </div>
+                      {selectedCourse.code ? ` · ${selectedCourse.code}` : ""}
+                    </p>
                   </div>
-                  {gradeError && <p role="alert" className="mt-3 text-xs text-destructive">{gradeError}</p>}
-                  <div className="mt-3 flex justify-end">
-                    <Button type="submit" size="sm" disabled={!gradeTitle.trim() || savingGrade}>
-                      {savingGrade ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                      {gradeIsExam ? "Registrar examen" : "Registrar"}
-                    </Button>
-                  </div>
-                </form>}
                 </div>
 
-                <GradeGroups grades={selectedGrades} terms={selectedSummary?.terms} onSaved={() => { notifyGradeChange(); void load(true); }} onEditExam={(grade) => setExamDialog({ mode: "edit", exam: grade })} onDelete={removeGrade} />
+                <div className="flex items-center gap-2.5">
+                  <ProgressRing
+                    value={selectedSummary?.average_percent ?? null}
+                    size={58}
+                    stroke={5}
+                    label="media"
+                    allowMotion={allowPanelMotion}
+                    duration={ringDuration}
+                  />
+
+                  {visibleCourses.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedCourseIndex > 0) {
+                            setSelectedCourseId(visibleCourses[selectedCourseIndex - 1].id);
+                          }
+                        }}
+                        disabled={selectedCourseIndex <= 0}
+                        aria-label="Asignatura anterior"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-white/70 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/70 dark:hover:bg-white/[0.12]"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            selectedCourseIndex >= 0 &&
+                            selectedCourseIndex < visibleCourses.length - 1
+                          ) {
+                            setSelectedCourseId(visibleCourses[selectedCourseIndex + 1].id);
+                          }
+                        }}
+                        disabled={
+                          selectedCourseIndex < 0 ||
+                          selectedCourseIndex >= visibleCourses.length - 1
+                        }
+                        aria-label="Asignatura siguiente"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-white/70 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/70 dark:hover:bg-white/[0.12]"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    ref={modalCloseRef}
+                    type="button"
+                    onClick={closeCourseModal}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-black/[0.06] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+                    aria-label="Cerrar asignatura"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        </motion.div>
-      )}
+
+              {/* Cuerpo desplazable del modal */}
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+                {/* Resumen compacto + evolución real (en detallada) */}
+                <div
+                  className={cn(
+                    "grid gap-4",
+                    isDetailed && selectedEvolution.length >= 2
+                      ? "lg:grid-cols-[minmax(0,1fr)_280px]"
+                      : "grid-cols-1",
+                  )}
+                >
+                  {isDetailed && selectedEvolution.length >= 2 && (
+                    <section
+                      aria-label="Evolución de la nota"
+                      className="rounded-xl border border-black/[0.07] bg-white/60 p-4 dark:border-white/[0.08] dark:bg-white/[0.03]"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="text-[13px] font-semibold text-slate-800 dark:text-white/90">
+                          Evolución de la nota
+                        </h3>
+                        {selectedProgressDelta !== null && (
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums",
+                              selectedProgressDelta >= 0
+                                ? "bg-[#28A745]/10 text-[#1a7f3a] dark:text-[#7ee69a]"
+                                : "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+                            )}
+                          >
+                            {selectedProgressDelta >= 0 ? (
+                              <TrendingUp className="h-3 w-3" />
+                            ) : (
+                              <TrendingDown className="h-3 w-3" />
+                            )}
+                            {selectedProgressDelta > 0
+                              ? `+${selectedProgressDelta.toFixed(1)}`
+                              : selectedProgressDelta.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                      <EvolutionChart
+                        points={selectedEvolution}
+                        color={selectedCourse.color?.trim() || "#0066FF"}
+                        variant="full"
+                        allowMotion={allowPanelMotion}
+                        duration={chartDuration}
+                      />
+                    </section>
+                  )}
+
+                  <div className="flex flex-col justify-between gap-3 rounded-xl border border-black/[0.07] bg-white/60 p-4 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div>
+                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                          Evaluaciones
+                        </p>
+                        <p className="mt-0.5 text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {selectedGrades.length}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                          Calificadas
+                        </p>
+                        <p className="mt-0.5 text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {selectedGrades.filter((grade) => grade.percentage !== null).length}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                          Pendientes
+                        </p>
+                        <p className="mt-0.5 text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {selectedGrades.filter((grade) => grade.percentage === null).length}
+                        </p>
+                      </div>
+                    </div>
+
+                    {selectedSummary?.total_weight ? (
+                      <p className="text-center text-[11px] text-slate-500 dark:text-white/45">
+                        Peso acumulado: {selectedSummary.total_weight}%
+                      </p>
+                    ) : null}
+
+                    <div className="border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                        Profesor/a
+                      </p>
+                      <div className="mt-1.5 flex gap-2">
+                        <Input
+                          value={teacherDraft}
+                          onChange={(event) => setTeacherDraft(event.target.value)}
+                          placeholder="Nombre del profesor"
+                          maxLength={200}
+                          className="h-8 rounded-lg text-[12.5px]"
+                          aria-label="Profesor de la asignatura"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void saveTeacher()}
+                          disabled={savingTeacher}
+                          className="h-8 shrink-0 rounded-lg px-3"
+                        >
+                          {savingTeacher ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            "Guardar"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Acciones de evaluación + formulario */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-expanded={showGradeForm}
+                      aria-controls="academic-add-grade"
+                      disabled={savingGrade}
+                      onClick={() => setGradeFormOpen(!showGradeForm)}
+                      className="rounded-lg"
+                    >
+                      {showGradeForm ? "Plegar formulario" : "Añadir nota"}
+                    </Button>
+
+                    <button
+                      type="button"
+                      onClick={() => void removeCourse()}
+                      disabled={deletingCourse}
+                      className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-rose-600 transition-colors hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-500/15"
+                    >
+                      {deletingCourse ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Eliminar asignatura
+                    </button>
+                  </div>
+
+                  <div id="academic-add-grade" hidden={!showGradeForm}>
+                    {showGradeForm && (
+                      <form
+                        onSubmit={addGrade}
+                        className="rounded-xl border border-black/[0.07] bg-white/65 p-4 dark:border-white/[0.09] dark:bg-white/[0.03]"
+                      >
+                        <h3 className="text-[13.5px] font-semibold text-slate-800 dark:text-white/90">
+                          Añadir nota
+                        </h3>
+                        <div className="mt-3 grid gap-2.5 md:grid-cols-2">
+                          <label className="block sm:col-span-2">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Examen, trabajo o práctica
+                            </span>
+                            <Input
+                              value={gradeTitle}
+                              onChange={(event) => setGradeTitle(event.target.value)}
+                              placeholder="Parcial 1"
+                              autoFocus
+                              required
+                              maxLength={300}
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Nota
+                            </span>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              value={gradeScore}
+                              onChange={(event) => setGradeScore(event.target.value)}
+                              placeholder="8.5"
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Sobre
+                            </span>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min={0.01}
+                              value={gradeMax}
+                              onChange={(event) => setGradeMax(event.target.value)}
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Peso / porcentaje
+                            </span>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              value={gradeWeight}
+                              onChange={(event) => setGradeWeight(event.target.value)}
+                              placeholder="30"
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Fecha {gradeIsExam && <span className="text-[#d92b22]">*</span>}
+                            </span>
+                            <Input
+                              type="date"
+                              value={gradeDate}
+                              onChange={(event) => setGradeDate(event.target.value)}
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <div className="sm:col-span-2">
+                            <GradeClassificationFields
+                              value={gradeClassification}
+                              onChange={setGradeClassification}
+                              units={Array.from(
+                                new Set(
+                                  selectedGrades
+                                    .map((g) => g.unit)
+                                    .filter((v): v is string => !!v),
+                                ),
+                              ).sort()}
+                              disabled={savingGrade}
+                            />
+                          </div>
+                          <label className="block sm:col-span-2">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+                              Notas (opcional)
+                            </span>
+                            <Input
+                              value={gradeNotes}
+                              onChange={(event) => setGradeNotes(event.target.value)}
+                              placeholder="Comentarios para repasar"
+                              maxLength={500}
+                              className="mt-1 rounded-lg"
+                            />
+                          </label>
+                          <div className="flex items-center justify-between gap-3 rounded-xl border border-black/[0.07] bg-white/55 px-3 py-2.5 sm:col-span-2 dark:border-white/[0.08] dark:bg-white/[0.03]">
+                            <div className="flex min-w-0 items-start gap-2">
+                              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626] dark:text-[#FF453A]" />
+                              <div>
+                                <p className="text-[11.5px] font-semibold text-slate-700 dark:text-white/80">
+                                  Es un examen
+                                </p>
+                                <p className="mt-0.5 text-[10.5px] leading-4 text-slate-500 dark:text-white/45">
+                                  Aparecerá destacado en el calendario del planificador y podrás
+                                  registrar la nota desde allí.
+                                </p>
+                              </div>
+                            </div>
+                            <Switch
+                              checked={gradeIsExam}
+                              onCheckedChange={setGradeIsExam}
+                              aria-label="Es un examen"
+                            />
+                          </div>
+                        </div>
+                        {gradeError && (
+                          <p role="alert" className="mt-3 text-xs text-destructive">
+                            {gradeError}
+                          </p>
+                        )}
+                        <div className="mt-3 flex justify-end">
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={!gradeTitle.trim() || savingGrade}
+                            className="rounded-lg"
+                          >
+                            {savingGrade ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Plus className="h-3.5 w-3.5" />
+                            )}
+                            {gradeIsExam ? "Registrar examen" : "Registrar"}
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                </div>
+
+                {/* Notas agrupadas por trimestre y unidad */}
+                <GradeGroups
+                  grades={selectedGrades}
+                  terms={selectedSummary?.terms}
+                  onSaved={() => {
+                    notifyGradeChange();
+                    void load(true);
+                  }}
+                  onEditExam={(grade) => setExamDialog({ mode: "edit", exam: grade })}
+                  onDelete={removeGrade}
+                />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ExamDialog
         open={Boolean(examDialog)}
@@ -1316,11 +2056,6 @@ export function AcademicsView() {
         onClose={() => setExamDialog(null)}
         onSaved={handleExamSaved}
         onDeleted={handleExamDeleted}
-      />
-              </>
-            ),
-          },
-        ]}
       />
     </motion.div>
   );

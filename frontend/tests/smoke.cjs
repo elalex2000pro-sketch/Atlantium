@@ -126,6 +126,14 @@ async function main() {
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) await require('./grade-groups-e2e.cjs').verifyGradeGroups(browser, { API, WEB, output, viewport });
     return;
   }
+  if (process.argv.includes('--academics-only')) {
+    for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) await require('./grade-groups-e2e.cjs').verifyGradeGroups(browser, { API, WEB, output, viewport });
+    await require('./academics-redesign-e2e.cjs').verifyAcademicsRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Académico: modales con focus trap, densidades, estado neutro, ordenación y sincronización');
+    return;
+  }
+  await require('./academics-redesign-e2e.cjs').verifyAcademicsRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS Académico: modales con focus trap, densidades, estado neutro, ordenación y sincronización');
   await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
   console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
   await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
