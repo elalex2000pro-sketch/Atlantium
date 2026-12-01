@@ -1,19 +1,25 @@
 "use client";
 
+import "@/components/studio/studio-workspace.css";
 import { StudioDocumentPanel } from "@/components/studio/studio-document-panel";
 import { StudioAudioPanel } from "@/components/studio/studio-audio-panel";
 import { StudioChatPanel } from "@/components/studio/studio-chat-panel";
 import { StudioHeader } from "@/components/studio/studio-header";
+import { StudioHistoryPanel } from "@/components/studio/studio-history-panel";
+import { StudioSourcesPanel } from "@/components/studio/studio-sources-panel";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Sparkles, X } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { usePreferences } from "@/components/preferences-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
 import { getOpenBook, subscribeOpenBook, type OpenBookContext } from "@/lib/book-context";
+import { COOKIE_OUTFIT_EVENT, getEquippedCookieRewards, XP_EVENT } from "@/lib/gamification";
 import { MAX_ATTACHMENTS, MAX_PDF_PAGES, isSupportedAttachment, prepareAttachmentFile } from "@/lib/pdf-to-images";
 import type { AiOutput, AssistantMessage, AssistantStatus, ChatAttachment, DocumentFile, PendingAction } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { ModeTabs } from "@/components/studio/mode-tabs";
 import {
+  buildAcademicModeContext,
   clearPendingStudioOperation,
   currentStudioUserKey,
   DEMO_DURATION_SECONDS,
@@ -27,11 +33,18 @@ import {
   slugify,
   tempId,
   writePendingStudioOperation,
+  type AcademicModeId,
   type Kind,
   type PersistedStudioOperation,
   type SpeechRecognitionLike,
   type StudioMode,
 } from "@/lib/studio";
+
+function subscribeCookieOutfit(onChange: () => void) {
+  const events = [COOKIE_OUTFIT_EVENT, XP_EVENT, "storage"];
+  events.forEach((event) => window.addEventListener(event, onChange));
+  return () => events.forEach((event) => window.removeEventListener(event, onChange));
+}
 
 type AssistantSend = {
   args: Parameters<typeof api.chat>;
@@ -66,6 +79,17 @@ export function IAStudio({
   const activeUserKeyRef = useRef<string | null>(currentStudioUserKey(tokenStore.get()));
 
   const [mode, setMode] = useState<StudioMode>(initialMode);
+  const [academicMode, setAcademicMode] = useState<AcademicModeId>("general");
+  const [isWideDesktop, setIsWideDesktop] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const { user } = useAuth();
+  const { animationLevel, systemReducedMotion } = usePreferences();
+  const reduceMotion = animationLevel === "reduced" || Boolean(systemReducedMotion);
+  const studioUserId = user?.id ?? "";
+  const readOutfit = useCallback(() => getEquippedCookieRewards(studioUserId).join(","), [studioUserId]);
+  const outfitKey = useSyncExternalStore(subscribeCookieOutfit, readOutfit, () => "");
+  const cookieOutfit = useMemo(() => (outfitKey ? outfitKey.split(",") : []), [outfitKey]);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [docMessages, setDocMessages] = useState<AssistantMessage[]>([]);
   const [files, setFiles] = useState<DocumentFile[]>([]);
@@ -84,8 +108,13 @@ export function IAStudio({
   const [attachingMode, setAttachingMode] = useState<"chat" | "document" | null>(null);
   const [sendingMode, setSendingMode] = useState<"chat" | "document" | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [pendingContext, setPendingContext] = useState<{
+    mode: "chat" | "document";
+    documentId: string | null;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [listening, setListening] = useState(false);
@@ -126,12 +155,14 @@ export function IAStudio({
       if (userKey !== currentStudioUserKey(tokenStore.get())) return;
       setPending(response.pending_action);
       if (response.pending_action) {
+        const resolvedDocId = response.document_id ?? documentId ?? null;
+        setPendingContext({ mode: targetMode, documentId: resolvedDocId });
         writePendingStudioOperation(userKey, {
           kind: "confirm",
           proposalId: response.pending_action.proposal_id,
           approve: null,
           mode: targetMode,
-          documentId: response.document_id ?? documentId ?? null,
+          documentId: resolvedDocId,
           tool: response.pending_action.tool,
           elementLabel:
             typeof response.pending_action.args?.elemento === "string"
@@ -140,6 +171,7 @@ export function IAStudio({
           startedAt: Date.now(),
         });
       } else {
+        setPendingContext(null);
         clearPendingStudioOperation(userKey);
       }
       if (targetMode === "chat") {
@@ -215,6 +247,7 @@ export function IAStudio({
             setDocId(operation.documentId);
           }
           setPending(proposal.pending_action);
+          setPendingContext({ mode: operation.mode, documentId: operation.documentId });
           setRecoverableOp(null);
           if (operation.approve !== null) {
             setNotice("La confirmación anterior no se completó. Pulsa de nuevo para confirmar o cancelar.");
@@ -225,6 +258,7 @@ export function IAStudio({
           clearPendingStudioOperation(userKey);
           setRecoverableOp(null);
           setPending(null);
+          setPendingContext(null);
           if (operation.mode === "document" && operation.documentId) {
             setMode("document");
             setDocId(operation.documentId);
@@ -246,7 +280,10 @@ export function IAStudio({
             if (error.message === "Not Found") return;
             clearPendingStudioOperation(userKey);
             setRecoverableOp(null);
-            if (operation.kind === "confirm") setPending(null);
+            if (operation.kind === "confirm") {
+              setPending(null);
+              setPendingContext(null);
+            }
             if (operation.kind === "chat") {
               setNotice("El último envío no llegó al servidor. Escríbelo de nuevo si quieres enviarlo.");
             }
@@ -255,7 +292,10 @@ export function IAStudio({
           if (error.status === 410) {
             clearPendingStudioOperation(userKey);
             setRecoverableOp(null);
-            if (operation.kind === "confirm") setPending(null);
+            if (operation.kind === "confirm") {
+              setPending(null);
+              setPendingContext(null);
+            }
             setNotice(error.message);
             return;
           }
@@ -277,6 +317,8 @@ export function IAStudio({
       setRetrySend(null);
       setRecoverableOp(null);
       setPending(null);
+      setPendingContext(null);
+      setClearDialogOpen(false);
       setDocMessages([]);
       setNotice(null);
     }
@@ -313,12 +355,39 @@ export function IAStudio({
   }, []);
 
   useEffect(() => {
+    if (embedded) {
+      setIsWideDesktop(false);
+      setHistoryOpen(false);
+      setSourcesOpen(false);
+      return;
+    }
+    const media = window.matchMedia("(min-width: 1280px)");
+    const sync = (matches: boolean) => {
+      setIsWideDesktop(matches);
+      setHistoryOpen(matches);
+      setSourcesOpen(matches);
+    };
+    sync(media.matches);
+    const onChange = (event: MediaQueryListEvent) => sync(event.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [embedded]);
+
+  useEffect(() => {
     return () => bookAbortRef.current?.abort();
   }, []);
 
   useEffect(() => {
     const element = mode === "document" ? docScrollRef.current : chatScrollRef.current;
     if (!element) return;
+    const hasContent =
+      mode === "document"
+        ? docMessages.length > 0 || pending !== null
+        : messages.length > 0 || pending !== null;
+    if (!hasContent) {
+      element.scrollTop = 0;
+      return;
+    }
     element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   }, [messages, docMessages, sendingMode, pending, mode]);
 
@@ -387,7 +456,6 @@ export function IAStudio({
     if (next === mode) return;
     if (mode === "audio") stopRecording();
     setMode(next);
-    setPending(null);
     setNotice(null);
   }
 
@@ -530,6 +598,11 @@ export function IAStudio({
   }
 
   async function sendChat(override?: string) {
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (clearing) return;
     const content = (override ?? chatInput).trim();
     const attachments = chatAttachments;
     if ((!content && attachments.length === 0) || sendLock.current) return;
@@ -553,7 +626,6 @@ export function IAStudio({
     setChatInput("");
     setChatAttachments([]);
     setSendingMode("chat");
-    setPending(null);
     setNotice(null);
 
     // Contexto invisible: el texto se extrae en el navegador y viaja al modelo
@@ -597,9 +669,17 @@ export function IAStudio({
       }
 
       if (token !== tokenStore.get()) return;
+      const modeContext = buildAcademicModeContext(academicMode, pageContext, pageContextLabel);
       const requestId = crypto.randomUUID();
       request = {
-        args: [requestId, content, chatDocumentId || null, attachments, pageContext, pageContextLabel],
+        args: [
+          requestId,
+          content,
+          chatDocumentId || null,
+          attachments,
+          modeContext.pageContext,
+          modeContext.pageContextLabel,
+        ],
         mode: "chat",
         token,
       };
@@ -626,11 +706,20 @@ export function IAStudio({
   }
 
   function askAboutBook(prompt: string) {
-    if (sendingMode !== null) return;
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (sendingMode !== null || clearing) return;
     void sendChat(prompt);
   }
 
   async function sendDocument() {
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (clearing) return;
     const content = docInput.trim();
     const attachments = docAttachments;
     if ((!content && attachments.length === 0) || !docId || sendLock.current) return;
@@ -665,7 +754,6 @@ export function IAStudio({
     setDocInput("");
     setDocAttachments([]);
     setSendingMode("document");
-    setPending(null);
     setNotice(null);
     try {
       await deliver(request);
@@ -713,7 +801,7 @@ export function IAStudio({
   }
 
   async function retryLastSend() {
-    if (!retrySend || sendLock.current || retrySend.token !== tokenStore.get()) return;
+    if (!retrySend || sendLock.current || clearing || pending !== null || confirming || retrySend.token !== tokenStore.get()) return;
     sendLock.current = true;
     setSendingMode(retrySend.mode);
     setRetrySend(null);
@@ -733,8 +821,13 @@ export function IAStudio({
     confirmLock.current = true;
     const token = tokenStore.get();
     const userKey = currentStudioUserKey(token);
-    const activeDocumentId = mode === "document" ? docId || null : chatDocumentId || null;
-    const targetMode: "chat" | "document" = mode === "document" ? "document" : "chat";
+    const targetMode: "chat" | "document" =
+      pendingContext?.mode ?? (mode === "document" ? "document" : "chat");
+    const activeDocumentId = pendingContext
+      ? pendingContext.documentId
+      : targetMode === "document"
+        ? docId || null
+        : chatDocumentId || null;
     writePendingStudioOperation(userKey, {
       kind: "confirm",
       proposalId: pending.proposal_id,
@@ -756,6 +849,7 @@ export function IAStudio({
       clearPendingStudioOperation(userKey);
       setRecoverableOp(null);
       setPending(null);
+      setPendingContext(null);
       if (targetMode === "document") {
         setDocMessages((current) => [
           ...current,
@@ -780,6 +874,7 @@ export function IAStudio({
           clearPendingStudioOperation(userKey);
           setRecoverableOp(null);
           setPending(null);
+          setPendingContext(null);
         }
         setNotice(errorMessage(error));
       }
@@ -789,8 +884,50 @@ export function IAStudio({
     }
   }
 
+  const hasPendingOperation =
+    sendingMode !== null ||
+    confirming ||
+    pending !== null ||
+    retrySend !== null ||
+    recoverableOp !== null ||
+    checkingRecovery ||
+    summarizing ||
+    busyKind !== null ||
+    audioLoading;
+
+  useEffect(() => {
+    if (hasPendingOperation) setClearDialogOpen(false);
+  }, [hasPendingOperation]);
+
+  useEffect(() => {
+    if (!clearDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setClearDialogOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [clearDialogOpen]);
+
+  function requestClearChat() {
+    if (clearing || !hasConversation || hasPendingOperation) return;
+    if (readPendingStudioOperation(currentStudioUserKey(tokenStore.get()))) {
+      setNotice("No se puede limpiar el historial mientras hay una operación de IA pendiente.");
+      return;
+    }
+    setClearDialogOpen(true);
+  }
+
   async function clearChat() {
-    if (clearing) return;
+    if (clearing || hasPendingOperation) return;
+    if (readPendingStudioOperation(currentStudioUserKey(tokenStore.get()))) {
+      setClearDialogOpen(false);
+      setNotice("No se puede limpiar el historial mientras hay una operación de IA pendiente.");
+      return;
+    }
+    setClearDialogOpen(false);
     setClearing(true);
     try {
       await api.clearAssistant();
@@ -802,6 +939,7 @@ export function IAStudio({
       setChatAttachments([]);
       setDocAttachments([]);
       setPending(null);
+      setPendingContext(null);
       setNotice(null);
     } catch (error) {
       setNotice(errorMessage(error));
@@ -896,7 +1034,6 @@ export function IAStudio({
   function selectDocument(id: string) {
     setDocId(id);
     setDocMessages([]);
-    setPending(null);
     setNotice(null);
   }
 
@@ -908,10 +1045,16 @@ export function IAStudio({
       const uploaded = await api.uploadFile(file);
       const fileList = await api.files();
       setFiles(fileList);
-      setDocId(uploaded.id);
-      setDocMessages([]);
-      setPending(null);
-      setNotice(`«${uploaded.filename}» listo. Pregúntame lo que quieras sobre él.`);
+      const preserveContext =
+        pending !== null || confirming || sendingMode !== null || recoverableOp !== null;
+      if (preserveContext) {
+        setNotice(`«${uploaded.filename}» añadido a Fuentes sin alterar la operación pendiente.`);
+      } else {
+        setDocId(uploaded.id);
+        if (mode === "chat") setChatDocumentId(uploaded.id);
+        setDocMessages([]);
+        setNotice(`«${uploaded.filename}» listo. Pregúntame lo que quieras sobre él.`);
+      }
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
@@ -919,12 +1062,13 @@ export function IAStudio({
     }
   }
 
-  async function generate(kind: Kind) {
-    if (!docId || busyKind !== null) return;
-    setBusyKind(`${docId}:${kind}`);
+  async function generate(kind: Kind, targetDocId?: string) {
+    const activeDocId = targetDocId ?? docId;
+    if (!activeDocId || busyKind !== null) return;
+    setBusyKind(`${activeDocId}:${kind}`);
     setNotice(null);
     try {
-      const output = await api.generateStudio(docId, kind);
+      const output = await api.generateStudio(activeDocId, kind);
       setNotice(`Generado: ${output.title}`);
       const [fileList, outputList] = await Promise.all([api.files(), api.studioOutputs()]);
       setFiles(fileList);
@@ -1166,182 +1310,355 @@ export function IAStudio({
       : responsePulse
         ? "responding"
         : "idle";
+  const isOverlayPanels = embedded || !isWideDesktop;
+  const sourcesCount = sourceFiles.length + (openBook ? 1 : 0);
+
+  function scrollToMessage(id: string) {
+    if (typeof document === "undefined") return;
+    const target = document.getElementById(`studio-msg-${id}`);
+    target?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+  }
+
+  function toggleHistoryPanel() {
+    setHistoryOpen((open) => {
+      const next = !open;
+      if (next && isOverlayPanels) setSourcesOpen(false);
+      return next;
+    });
+  }
+
+  function toggleSourcesPanel() {
+    setSourcesOpen((open) => {
+      const next = !open;
+      if (next && isOverlayPanels) setHistoryOpen(false);
+      return next;
+    });
+  }
+
+  const pendingTargetMode = pendingContext?.mode ?? "chat";
+  const chatPending = pending && pendingTargetMode === "chat" ? pending : null;
+  const documentPending = pending && pendingTargetMode === "document" ? pending : null;
+  const pendingInOtherMode = Boolean(pending && mode !== pendingTargetMode);
+  const sendBlocked = Boolean(pending) || confirming || clearing;
+  const sendBlockedMessage =
+    pending || confirming
+      ? "Confirma o cancela la acción pendiente antes de enviar otro mensaje."
+      : clearing
+        ? "Limpiando el historial…"
+        : null;
 
   return (
     <div
       className={cn(
-        "relative flex min-w-0 flex-col overflow-hidden",
-        embedded
-          ? "h-full min-h-0"
-          : "h-[calc(100dvh-var(--mobile-header-height))] min-h-[620px] lg:h-dvh",
+        "studio-shell min-w-0",
+        embedded && "studio-shell-embedded",
       )}
     >
-      <div className="studio-canvas" data-ai-state={aiState} aria-hidden="true">
-        <div className="studio-base" />
-        <div className="studio-aurora" />
-        <div className="studio-aurora studio-aurora-alt" />
-        {responsePulse && <div className="studio-response-flash" />}
-        <div className="studio-vignette" />
+      <div className="studio-workspace" data-ai-state={aiState}>
+        {historyOpen && (
+          <StudioHistoryPanel
+            messages={messages}
+            mode={mode}
+            onChangeMode={changeMode}
+            onSelectMessage={scrollToMessage}
+            onRequestClearChat={requestClearChat}
+            clearing={clearing}
+            clearDisabled={hasPendingOperation}
+            hasConversation={hasConversation}
+            importInputRef={importInputRef}
+            importing={importing}
+            onExportChat={exportChat}
+            exporting={exporting}
+            onClose={() => setHistoryOpen(false)}
+            isOverlay={isOverlayPanels}
+          />
+        )}
+
+        <div className="studio-main">
+          <StudioHeader
+            status={status}
+            changingModel={changingModel}
+            changeModel={changeModel}
+            embedded={embedded}
+            aiState={aiState}
+            mode={mode}
+            onChangeMode={changeMode}
+            historyOpen={historyOpen}
+            onToggleHistory={toggleHistoryPanel}
+            sourcesOpen={sourcesOpen}
+            onToggleSources={toggleSourcesPanel}
+            sourcesCount={sourcesCount}
+            importInputRef={importInputRef}
+            importChat={importChat}
+            importing={importing}
+            exportChat={exportChat}
+            messages={messages}
+            exporting={exporting}
+            onRequestClearChat={requestClearChat}
+            clearing={clearing}
+            clearDisabled={hasPendingOperation}
+            hasConversation={hasConversation}
+            onClose={onClose}
+          />
+
+          {pendingInOtherMode && (
+            <div className="studio-banner studio-banner-warn" role="status">
+              <span className="min-w-0 flex-1">
+                Tienes una confirmación de acción pendiente en{" "}
+                {pendingTargetMode === "document" ? "Documentos" : "el chat tutor"}.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingTargetMode === "document" && pendingContext?.documentId) {
+                    setDocId(pendingContext.documentId);
+                  }
+                  setMode(pendingTargetMode);
+                }}
+                className="studio-btn h-7 shrink-0 px-2.5 text-[11.5px]"
+              >
+                Ver confirmación pendiente
+              </button>
+            </div>
+          )}
+
+          {status && !status.configured && (
+            <div className="studio-banner studio-banner-warn" role="status">
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.6} />
+              <span>
+                La IA no está configurada.{" "}
+                <Link href="/settings" className="font-semibold underline underline-offset-2">
+                  Elige un motor en Ajustes
+                </Link>{" "}
+                para respuestas reales; mientras tanto uso el motor local de reglas.
+              </span>
+            </div>
+          )}
+
+          {notice && (
+            <div className="studio-banner" role="status">
+              <span className="min-w-0 flex-1">{notice}</span>
+              {retrySend && (
+                <button
+                  type="button"
+                  onClick={() => void retryLastSend()}
+                  disabled={sendingMode !== null}
+                  className="studio-btn h-7 shrink-0 px-2.5 text-[11.5px]"
+                >
+                  Reintentar el mismo envío
+                </button>
+              )}
+              {!retrySend && recoverableOp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const userKey = currentStudioUserKey(tokenStore.get());
+                    if (userKey) void recoverOperation(recoverableOp, userKey);
+                  }}
+                  disabled={checkingRecovery || sendingMode !== null}
+                  className="studio-btn h-7 shrink-0 px-2.5 text-[11.5px]"
+                >
+                  {checkingRecovery ? "Comprobando…" : "Comprobar estado"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Cerrar aviso"
+                className="studio-icon-btn h-6 w-6"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {mode === "chat" && (
+            <StudioChatPanel
+              chatScrollRef={chatScrollRef}
+              embedded={embedded}
+              loading={loading}
+              messages={messages}
+              pending={chatPending}
+              setChatInput={setChatInput}
+              status={status}
+              sendingChat={sendingChat}
+              confirming={confirming}
+              confirmPending={confirmPending}
+              openBook={openBook}
+              useBookContext={useBookContext}
+              setUseBookContext={setUseBookContext}
+              askAboutBook={askAboutBook}
+              sourceFiles={sourceFiles}
+              chatDocumentId={chatDocumentId}
+              setChatDocumentId={setChatDocumentId}
+              chatInput={chatInput}
+              sendChat={sendChat}
+              listening={listening}
+              toggleMicrophone={toggleMicrophone}
+              chatAttachments={chatAttachments}
+              attachFiles={attachFiles}
+              removeAttachment={removeAttachment}
+              attachingMode={attachingMode}
+              academicMode={academicMode}
+              onSelectAcademicMode={setAcademicMode}
+              onOpenTool={changeMode}
+              reduceMotion={reduceMotion}
+              cookieOutfit={cookieOutfit}
+              aiState={aiState}
+              sendBlocked={sendBlocked}
+              sendBlockedMessage={sendBlockedMessage}
+            />
+          )}
+
+          {mode === "audio" && (
+            <StudioAudioPanel
+              audioInputRef={audioInputRef}
+              setAudioDragging={setAudioDragging}
+              chooseAudio={chooseAudio}
+              audioDragging={audioDragging}
+              audioLoading={audioLoading}
+              audioFile={audioFile}
+              transcribeAudio={transcribeAudio}
+              recording={recording}
+              seconds={seconds}
+              stopRecording={stopRecording}
+              startRecording={startRecording}
+              loadDemoTranscript={loadDemoTranscript}
+              audioText={audioText}
+              audioTitle={audioTitle}
+              setAudioTitle={setAudioTitle}
+              audioDuration={audioDuration}
+              audioSegments={audioSegments}
+              copyText={copyText}
+              copied={copied}
+              saveNotebook={saveNotebook}
+              savingNotebook={savingNotebook}
+              notebookSaved={notebookSaved}
+              summarizeTranscript={summarizeTranscript}
+              summarizing={summarizing}
+              summaryOutput={summaryOutput}
+              downloadPdf={downloadPdf}
+              downloadWord={downloadWord}
+            />
+          )}
+
+          {mode === "document" && (
+            <StudioDocumentPanel
+              docInputRef={docInputRef}
+              uploadingDoc={uploadingDoc}
+              setDocDragging={setDocDragging}
+              uploadDocument={uploadDocument}
+              docDragging={docDragging}
+              sourceFiles={sourceFiles}
+              docId={docId}
+              selectDocument={selectDocument}
+              loading={loading}
+              selectedDocument={selectedDocument}
+              busyKind={busyKind}
+              generate={generate}
+              outputs={outputs}
+              removeOutput={removeOutput}
+              downloadPdf={downloadPdf}
+              downloadWord={downloadWord}
+              setDocMessages={setDocMessages}
+              setPending={setPending}
+              docMessages={docMessages}
+              docScrollRef={docScrollRef}
+              pending={documentPending}
+              setDocInput={setDocInput}
+              sendingDocument={sendingDocument}
+              confirming={confirming}
+              confirmPending={confirmPending}
+              docInput={docInput}
+              sendDocument={sendDocument}
+              listening={listening}
+              toggleMicrophone={toggleMicrophone}
+              docAttachments={docAttachments}
+              attachFiles={attachFiles}
+              removeAttachment={removeAttachment}
+              attachingMode={attachingMode}
+              embedded={embedded}
+              reduceMotion={reduceMotion}
+              cookieOutfit={cookieOutfit}
+              sendBlocked={sendBlocked}
+              sendBlockedMessage={sendBlockedMessage}
+            />
+          )}
+        </div>
+
+        {mode === "chat" && sourcesOpen && (
+          <StudioSourcesPanel
+            docInputRef={docInputRef}
+            uploadingDoc={uploadingDoc}
+            docDragging={docDragging}
+            setDocDragging={setDocDragging}
+            uploadDocument={uploadDocument}
+            sourceFiles={sourceFiles}
+            activeDocumentId={chatDocumentId}
+            onSelectSource={setChatDocumentId}
+            loading={loading}
+            openBook={openBook}
+            useBookContext={useBookContext}
+            setUseBookContext={setUseBookContext}
+            askAboutBook={askAboutBook}
+            sendingChat={sendingChat}
+            sendBlocked={sendBlocked}
+            busyKind={busyKind}
+            generate={generate}
+            outputs={outputs}
+            removeOutput={removeOutput}
+            downloadPdf={downloadPdf}
+            downloadWord={downloadWord}
+            onClose={() => setSourcesOpen(false)}
+            isOverlay={isOverlayPanels}
+          />
+        )}
       </div>
 
-      <StudioHeader
-        status={status}
-        changingModel={changingModel}
-        changeModel={changeModel}
-        embedded={embedded}
-        aiState={aiState}
-        mode={mode}
-        importInputRef={importInputRef}
-        importChat={importChat}
-        importing={importing}
-        exportChat={exportChat}
-        messages={messages}
-        exporting={exporting}
-        clearChat={clearChat}
-        clearing={clearing}
-        hasConversation={hasConversation}
-        onClose={onClose}
-      />
-
-      <ModeTabs mode={mode} onChange={changeMode} />
-
-      {status && !status.configured && (
-        <div className="relative z-10 mx-3 mt-1.5 flex items-start gap-2 rounded-2xl border border-amber-400/35 bg-amber-100/50 px-3 py-2 text-[11px] leading-5 text-slate-600 backdrop-blur-xl dark:border-amber-400/20 dark:bg-amber-500/[0.08] dark:text-white/55 sm:mx-5">
-          <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
-          <span>
-            La IA no está configurada.{" "}
-            <Link href="/settings" className="font-semibold underline underline-offset-2">
-              Elige un motor en Ajustes
-            </Link>{" "}
-            para respuestas reales; mientras tanto uso el motor local de reglas.
-          </span>
-        </div>
-      )}
-
-      {notice && (
-        <div className="relative z-10 mx-3 mb-1 mt-1.5 flex items-start gap-2 rounded-2xl border border-slate-300/40 bg-slate-100/65 px-3 py-2 text-[11px] text-slate-600 backdrop-blur-xl dark:border-white/10 dark:bg-black/35 dark:text-white/60 sm:mx-5">
-          <span className="min-w-0 flex-1">{notice}</span>
-          {retrySend && (
-            <button type="button" onClick={() => void retryLastSend()} disabled={sendingMode !== null}>
-              Reintentar el mismo envío
-            </button>
-          )}
-          {!retrySend && recoverableOp && (
-            <button
-              type="button"
-              onClick={() => {
-                const userKey = currentStudioUserKey(tokenStore.get());
-                if (userKey) void recoverOperation(recoverableOp, userKey);
-              }}
-              disabled={checkingRecovery || sendingMode !== null}
+      {clearDialogOpen && (
+        <div
+          className="studio-modal-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="studio-clear-dialog-title"
+          aria-describedby="studio-clear-dialog-desc"
+          onClick={() => setClearDialogOpen(false)}
+        >
+          <div
+            className="studio-dialog w-full max-w-[400px] p-5"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2
+              id="studio-clear-dialog-title"
+              className="text-[15px] font-semibold text-foreground"
             >
-              {checkingRecovery ? "Comprobando…" : "Comprobar estado"}
-            </button>
-          )}
-          <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso">
-            <X className="h-3.5 w-3.5 opacity-50" />
-          </button>
+              Limpiar conversación
+            </h2>
+            <p
+              id="studio-clear-dialog-desc"
+              className="mt-2 text-[13px] leading-5 text-muted-foreground"
+            >
+              Se eliminará todo el historial de mensajes de IA Studio. Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setClearDialogOpen(false)}
+                className="studio-btn h-8 px-3 text-[12.5px]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void clearChat()}
+                disabled={clearing || hasPendingOperation}
+                className="studio-btn h-8 border-red-500/30 bg-red-600 px-3 text-[12.5px] text-white hover:bg-red-700"
+              >
+                Sí, limpiar historial
+              </button>
+            </div>
+          </div>
         </div>
-      )}
-
-      {mode === "chat" && (
-        <StudioChatPanel
-          chatScrollRef={chatScrollRef}
-          embedded={embedded}
-          loading={loading}
-          messages={messages}
-          pending={pending}
-          setChatInput={setChatInput}
-          status={status}
-          sendingChat={sendingChat}
-          confirming={confirming}
-          confirmPending={confirmPending}
-          openBook={openBook}
-          useBookContext={useBookContext}
-          setUseBookContext={setUseBookContext}
-          askAboutBook={askAboutBook}
-          sourceFiles={sourceFiles}
-          chatDocumentId={chatDocumentId}
-          setChatDocumentId={setChatDocumentId}
-          chatInput={chatInput}
-          sendChat={sendChat}
-          listening={listening}
-          toggleMicrophone={toggleMicrophone}
-          chatAttachments={chatAttachments}
-          attachFiles={attachFiles}
-          removeAttachment={removeAttachment}
-          attachingMode={attachingMode}
-        />
-      )}
-
-      {mode === "audio" && (
-        <StudioAudioPanel
-          audioInputRef={audioInputRef}
-          setAudioDragging={setAudioDragging}
-          chooseAudio={chooseAudio}
-          audioDragging={audioDragging}
-          audioLoading={audioLoading}
-          audioFile={audioFile}
-          transcribeAudio={transcribeAudio}
-          recording={recording}
-          seconds={seconds}
-          stopRecording={stopRecording}
-          startRecording={startRecording}
-          loadDemoTranscript={loadDemoTranscript}
-          audioText={audioText}
-          audioTitle={audioTitle}
-          setAudioTitle={setAudioTitle}
-          audioDuration={audioDuration}
-          audioSegments={audioSegments}
-          copyText={copyText}
-          copied={copied}
-          saveNotebook={saveNotebook}
-          savingNotebook={savingNotebook}
-          notebookSaved={notebookSaved}
-          summarizeTranscript={summarizeTranscript}
-          summarizing={summarizing}
-          summaryOutput={summaryOutput}
-          downloadPdf={downloadPdf}
-          downloadWord={downloadWord}
-        />
-      )}
-
-      {mode === "document" && (
-        <StudioDocumentPanel
-          docInputRef={docInputRef}
-          uploadingDoc={uploadingDoc}
-          setDocDragging={setDocDragging}
-          uploadDocument={uploadDocument}
-          docDragging={docDragging}
-          sourceFiles={sourceFiles}
-          docId={docId}
-          selectDocument={selectDocument}
-          loading={loading}
-          selectedDocument={selectedDocument}
-          busyKind={busyKind}
-          generate={generate}
-          outputs={outputs}
-          removeOutput={removeOutput}
-          downloadPdf={downloadPdf}
-          downloadWord={downloadWord}
-          setDocMessages={setDocMessages}
-          setPending={setPending}
-          docMessages={docMessages}
-          docScrollRef={docScrollRef}
-          pending={pending}
-          setDocInput={setDocInput}
-          sendingDocument={sendingDocument}
-          confirming={confirming}
-          confirmPending={confirmPending}
-          docInput={docInput}
-          sendDocument={sendDocument}
-          listening={listening}
-          toggleMicrophone={toggleMicrophone}
-          docAttachments={docAttachments}
-          attachFiles={attachFiles}
-          removeAttachment={removeAttachment}
-          attachingMode={attachingMode}
-        />
       )}
     </div>
   );

@@ -2,14 +2,24 @@
 
 import type * as React from "react";
 import type { RefObject } from "react";
-import { Cpu, Download, Loader2, Trash2, Upload, Wand2, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Cpu,
+  Download,
+  Loader2,
+  PanelLeft,
+  PanelRight,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+
 import { NotificationBell } from "@/components/notification-center";
 import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
+import type { StudioMode } from "@/lib/studio";
 import type { AssistantMessage, AssistantStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { type StudioMode } from "@/lib/studio";
 
 type Props = {
   status: AssistantStatus | null;
@@ -18,167 +28,245 @@ type Props = {
   embedded: boolean;
   aiState: "idle" | "thinking" | "responding";
   mode: StudioMode;
+  onChangeMode: (mode: StudioMode) => void;
+  historyOpen: boolean;
+  onToggleHistory: () => void;
+  sourcesOpen: boolean;
+  onToggleSources: () => void;
+  sourcesCount: number;
   importInputRef: RefObject<HTMLInputElement>;
   importChat: (event: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   importing: boolean;
   exportChat: () => Promise<void>;
   messages: AssistantMessage[];
   exporting: boolean;
-  clearChat: () => Promise<void>;
+  onRequestClearChat: () => void;
   clearing: boolean;
+  clearDisabled: boolean;
   hasConversation: boolean;
   onClose: (() => void) | undefined;
 };
 
-export function StudioHeader({ status, changingModel, changeModel, embedded, aiState, mode, importInputRef, importChat, importing, exportChat, messages, exporting, clearChat, clearing, hasConversation, onClose }: Props) {
+export function StudioHeader({
+  status,
+  changingModel,
+  changeModel,
+  embedded,
+  aiState,
+  mode,
+  onChangeMode,
+  historyOpen,
+  onToggleHistory,
+  sourcesOpen,
+  onToggleSources,
+  sourcesCount,
+  importInputRef,
+  importChat,
+  importing,
+  exportChat,
+  messages,
+  exporting,
+  onRequestClearChat,
+  clearing,
+  clearDisabled,
+  hasConversation,
+  onClose,
+}: Props) {
+  const statusLabel =
+    aiState === "thinking"
+      ? "Pensando…"
+      : aiState === "responding"
+        ? "Respondiendo"
+        : status && !status.configured
+          ? "Modo local"
+          : "Conectado";
+
   return (
-<header className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-3 py-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-slate-100/60 text-[#0066FF] shadow-sm backdrop-blur-xl dark:bg-white/10 dark:text-[#8ab9ff]">
-            <Wand2 className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/90">
+    <header className="studio-header">
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={importChat}
+      />
+
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          data-studio-history-toggle
+          onClick={onToggleHistory}
+          aria-expanded={historyOpen}
+          aria-label={historyOpen ? "Ocultar historial" : "Mostrar historial"}
+          title={historyOpen ? "Ocultar historial" : "Mostrar historial"}
+          className={cn(
+            "studio-icon-btn",
+            historyOpen && "studio-icon-btn-active",
+          )}
+        >
+          <PanelLeft className="h-[18px] w-[18px]" strokeWidth={1.6} />
+        </button>
+
+        {mode !== "chat" && (
+          <button
+            type="button"
+            onClick={() => onChangeMode("chat")}
+            className="studio-btn h-8 px-2.5 text-[12px]"
+            aria-label="Volver al chat tutor"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span className="hidden sm:inline">Tutor</span>
+          </button>
+        )}
+
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.015em] text-[color:var(--studio-ink)]">
               IA Studio
             </h1>
-            <p className="truncate text-[10px] text-slate-500 dark:text-white/35">
-              Tu centro de IA: chat tutor, audio y documentos
-            </p>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 shrink-0 items-center gap-0.5">
-          {status?.provider === "gemini" && (
-            <label
-              title={GEMINI_RETIRED_NOTE}
-              className="mr-1 flex h-8 max-w-[128px] items-center gap-1 rounded-full border border-slate-300/45 bg-slate-100/65 pl-2 pr-1 text-slate-500 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.06] dark:text-white/50"
-            >
-              {changingModel ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#0066FF]" />
-              ) : (
-                <Cpu className="h-3 w-3 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" />
-              )}
-              <select
-                value={status.model}
-                onChange={(event) => void changeModel(event.target.value)}
-                disabled={changingModel}
-                aria-label="Modelo de Gemini"
-                className="min-w-0 flex-1 cursor-pointer appearance-none truncate border-0 bg-transparent p-0 text-[10px] font-semibold text-slate-600 outline-none disabled:opacity-50 dark:text-white/60"
-              >
-                {GEMINI_MODEL_OPTIONS.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    className="bg-white text-slate-800 dark:bg-[#10151f] dark:text-white"
-                  >
-                    {option.label.split(" · ")[0].replace(/^Gemini\s+/, "")}
-                  </option>
-                ))}
-                {!GEMINI_MODEL_OPTIONS.some((option) => option.value === status.model) && (
-                  <option
-                    value={status.model}
-                    className="bg-white text-slate-800 dark:bg-[#10151f] dark:text-white"
-                  >
-                    {status.model}
-                  </option>
-                )}
-              </select>
-              <span aria-hidden className="pr-0.5 text-[8px] opacity-60">
-                ▾
+            {mode !== "chat" && (
+              <span className="hidden text-[12px] text-[color:var(--studio-ink-muted)] sm:inline">
+                · {mode === "audio" ? "Audio" : "Documentos"}
               </span>
-            </label>
-          )}
-          {status?.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={changingModel}
-              onClick={() => void changeModel(DEFAULT_GEMINI_MODEL)}
-              className="h-8 rounded-full px-2 text-[10px]"
-            >
-              Modelo por defecto
-            </Button>
-          )}
-          <NotificationBell className={cn(embedded ? "hidden" : "hidden lg:inline-flex")} />
-          <Badge
-            variant="secondary"
-            className={cn(
-              "mr-1 hidden rounded-full border text-[9.5px] font-semibold backdrop-blur-xl transition-colors duration-500 sm:flex",
-              embedded && "sm:hidden",
-              aiState === "idle" &&
-                "border-slate-300/40 bg-slate-100/60 text-slate-500 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/45",
-              aiState === "thinking" &&
-                "border-violet-400/30 bg-violet-500/10 text-violet-600 dark:border-violet-300/20 dark:bg-violet-400/10 dark:text-violet-200",
-              aiState === "responding" &&
-                "border-cyan-400/35 bg-cyan-400/10 text-cyan-700 dark:border-cyan-300/20 dark:bg-cyan-400/10 dark:text-cyan-200",
             )}
-          >
+          </div>
+          <p className="flex items-center gap-1.5 text-[11px] leading-tight text-[color:var(--studio-ink-muted)]">
             <span
+              aria-hidden="true"
               className={cn(
-                "mr-1 h-1.5 w-1.5 rounded-full transition-colors duration-500",
-                aiState === "idle" && "bg-[#34C759]",
-                aiState === "thinking" && "animate-pulse bg-violet-500 dark:bg-violet-300",
-                aiState === "responding" && "bg-cyan-500 dark:bg-cyan-300",
+                "studio-status-dot",
+                aiState === "thinking" && "studio-status-dot-thinking",
+                status && !status.configured && aiState === "idle" && "studio-status-dot-local",
               )}
             />
-            {aiState === "idle" ? "En línea" : aiState === "thinking" ? "Pensando…" : "Respondiendo"}
-          </Badge>
-          {mode === "chat" && (
-            <>
-              <input
-                ref={importInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={importChat}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => importInputRef.current?.click()}
-                disabled={importing}
-                title="Importar una conversación exportada"
-                className="h-8 rounded-full px-2 text-[11px]"
-              >
-                {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                <span className={embedded ? "hidden" : "hidden sm:inline"}>Importar</span>
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void exportChat()}
-                disabled={messages.length === 0 || exporting}
-                title="Descargar la conversación"
-                className="h-8 rounded-full px-2 text-[11px]"
-              >
-                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                <span className={embedded ? "hidden" : "hidden sm:inline"}>Exportar</span>
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void clearChat()}
-                disabled={clearing || !hasConversation}
-                className="h-8 rounded-full px-2 text-[11px]"
-              >
-                {clearing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                <span className={embedded ? "hidden" : "hidden sm:inline"}>Limpiar</span>
-              </Button>
-            </>
-          )}
-          {onClose && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              aria-label="Cerrar IA Studio"
-              title="Cerrar"
-              className="h-8 w-8 rounded-full"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
+            <span className="truncate">{statusLabel}</span>
+          </p>
         </div>
-      </header>
+      </div>
+
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5">
+        {status?.provider === "gemini" && (
+          <label title={GEMINI_RETIRED_NOTE} className="studio-model-select">
+            {changingModel ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[color:var(--studio-accent)]" />
+            ) : (
+              <Cpu className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+            )}
+            <select
+              value={status.model}
+              onChange={(event) => void changeModel(event.target.value)}
+              disabled={changingModel}
+              aria-label="Modelo de Gemini"
+            >
+              {GEMINI_MODEL_OPTIONS.map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
+                >
+                  {option.label.split(" · ")[0].replace(/^Gemini\s+/, "")}
+                </option>
+              ))}
+              {!GEMINI_MODEL_OPTIONS.some((option) => option.value === status.model) && (
+                <option
+                  value={status.model}
+                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
+                >
+                  {status.model}
+                </option>
+              )}
+            </select>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.75} aria-hidden="true" />
+          </label>
+        )}
+
+        {status?.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
+          <button
+            type="button"
+            disabled={changingModel}
+            onClick={() => void changeModel(DEFAULT_GEMINI_MODEL)}
+            className="studio-btn h-8 px-2.5 text-[11.5px]"
+          >
+            Modelo por defecto
+          </button>
+        )}
+
+        {mode === "chat" && !historyOpen && !embedded && (
+          <div className="hidden items-center gap-0.5 md:flex">
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              disabled={importing}
+              title="Importar una conversación exportada"
+              aria-label="Importar conversación"
+              className="studio-icon-btn"
+            >
+              {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" strokeWidth={1.6} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportChat()}
+              disabled={messages.length === 0 || exporting}
+              title="Descargar la conversación"
+              aria-label="Exportar conversación"
+              className="studio-icon-btn"
+            >
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" strokeWidth={1.6} />}
+            </button>
+            <button
+              type="button"
+              onClick={onRequestClearChat}
+              disabled={clearing || !hasConversation || clearDisabled}
+              title={
+                clearDisabled
+                  ? "Hay una operación o confirmación de IA pendiente"
+                  : "Limpiar conversación"
+              }
+              aria-label="Limpiar conversación"
+              className="studio-icon-btn"
+            >
+              {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" strokeWidth={1.6} />}
+            </button>
+          </div>
+        )}
+
+        {mode === "chat" && (
+          <button
+            type="button"
+            data-studio-sources-toggle
+            onClick={onToggleSources}
+            aria-expanded={sourcesOpen}
+            aria-label={sourcesOpen ? "Ocultar fuentes" : "Mostrar fuentes"}
+            title={sourcesOpen ? "Ocultar fuentes" : "Mostrar fuentes"}
+            className={cn(
+              "studio-btn h-8 px-2 text-[12px]",
+              sourcesOpen && "studio-list-item-active text-[color:var(--studio-accent)]",
+            )}
+          >
+            <PanelRight className="h-4 w-4 shrink-0" strokeWidth={1.6} />
+            <span className="hidden sm:inline">Fuentes</span>
+            {sourcesCount > 0 && (
+              <span className="text-[11px] tabular-nums text-[color:var(--studio-ink-muted)]">
+                {sourcesCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        <NotificationBell className={cn(embedded ? "hidden" : "hidden lg:inline-flex")} />
+
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar IA Studio"
+            title="Cerrar"
+            className="studio-icon-btn"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        )}
+      </div>
+    </header>
   );
 }

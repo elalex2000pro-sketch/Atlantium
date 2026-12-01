@@ -1,9 +1,122 @@
-import { AudioLines, FileText, GraduationCap, type LucideIcon } from "lucide-react";
+import {
+  AudioLines,
+  CalendarDays,
+  FileCheck2,
+  FileText,
+  GraduationCap,
+  Image as ImageIcon,
+  Layers,
+  MessageSquare,
+  PenLine,
+  type LucideIcon,
+} from "lucide-react";
 
 import { ApiError } from "@/lib/api";
 import type { ChatAttachment } from "@/lib/types";
 
 export type StudioMode = "chat" | "audio" | "document";
+
+export type AcademicModeId =
+  | "general"
+  | "step-by-step"
+  | "exam"
+  | "plan"
+  | "writing"
+  | "visual";
+
+export interface AcademicModeOption {
+  id: AcademicModeId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  icon: LucideIcon;
+  instruction: string | null;
+}
+
+export const ACADEMIC_MODES: AcademicModeOption[] = [
+  {
+    id: "general",
+    label: "Chat general",
+    shortLabel: "Chat general",
+    description: "Consultas abiertas, dudas y herramientas de Atlantium",
+    icon: MessageSquare,
+    instruction: null,
+  },
+  {
+    id: "step-by-step",
+    label: "Aprender paso a paso",
+    shortLabel: "Paso a paso",
+    description: "Explicaciones guiadas por bloques y comprobación breve",
+    icon: Layers,
+    instruction:
+      "Modo de estudio activo: Aprender paso a paso. Divide la explicación en pasos claros y progresivos, verifica comprensión con una pregunta breve al final y evita saltar directamente a la solución completa salvo que el estudiante lo pida.",
+  },
+  {
+    id: "exam",
+    label: "Preparar un examen",
+    shortLabel: "Examen",
+    description: "Preguntas tipo examen, repaso activo y conceptos clave",
+    icon: FileCheck2,
+    instruction:
+      "Modo de estudio activo: Preparar un examen. Prioriza conceptos evaluables, errores frecuentes y preguntas de práctica concisas con corrección clara cuando el estudiante responda.",
+  },
+  {
+    id: "plan",
+    label: "Planificar estudios",
+    shortLabel: "Planificar",
+    description: "Bloques realistas de estudio y prioridades por fecha",
+    icon: CalendarDays,
+    instruction:
+      "Modo de estudio activo: Planificar estudios. Organiza la respuesta en bloques concretos con duración y orden de prioridad, respetando siempre confirmaciones antes de crear o modificar tareas o eventos.",
+  },
+  {
+    id: "writing",
+    label: "Redacción y revisión",
+    shortLabel: "Redacción",
+    description: "Estructura, claridad, estilo académico y correcciones",
+    icon: PenLine,
+    instruction:
+      "Modo de estudio activo: Redacción y revisión. Mejora claridad, cohesión, ortografía y estructura del texto del estudiante explicando los cambios relevantes de forma directa.",
+  },
+  {
+    id: "visual",
+    label: "Explicaciones visuales",
+    shortLabel: "Visual",
+    description: "Esquemas estructurados, tablas comparativas y diagramas en texto",
+    icon: ImageIcon,
+    instruction:
+      "Modo de estudio activo: Explicaciones visuales. Responde usando esquemas jerárquicos, tablas comparativas o diagramas claros en texto estructurado para facilitar la memoria visual.",
+  },
+];
+
+export function getAcademicMode(id: AcademicModeId): AcademicModeOption {
+  return ACADEMIC_MODES.find((item) => item.id === id) ?? ACADEMIC_MODES[0];
+}
+
+const MAX_PAGE_CONTEXT_CHARS = 59_500;
+const MAX_PAGE_LABEL_CHARS = 295;
+
+export function buildAcademicModeContext(
+  academicMode: AcademicModeId,
+  pageContext: string | null,
+  pageContextLabel: string | null,
+): { pageContext: string | null; pageContextLabel: string | null } {
+  const option = getAcademicMode(academicMode);
+  if (!option.instruction) {
+    return { pageContext, pageContextLabel };
+  }
+  const combinedContext = pageContext
+    ? `${option.instruction}\n\n${pageContext}`.slice(0, MAX_PAGE_CONTEXT_CHARS)
+    : option.instruction;
+  const modeTag = `Modo: ${option.label}`;
+  const combinedLabel = pageContextLabel
+    ? `${modeTag} · ${pageContextLabel}`.slice(0, MAX_PAGE_LABEL_CHARS)
+    : modeTag;
+  return {
+    pageContext: combinedContext,
+    pageContextLabel: combinedLabel,
+  };
+}
 
 export type Kind = "summary" | "infographic" | "mindmap";
 export type Segment = { at: string; text: string };
@@ -17,22 +130,22 @@ export const MODES: {
 }[] = [
   {
     id: "chat",
-    label: "Chat Tutor SMR",
-    shortLabel: "Chat",
+    label: "Chat Tutor",
+    shortLabel: "Tutor",
     icon: GraduationCap,
     hint: "Dudas de clase, problemas y comandos",
   },
   {
     id: "audio",
-    label: "Transcribir Audio",
+    label: "Audio",
     shortLabel: "Audio",
     icon: AudioLines,
     hint: "Grabaciones de clase a texto y resumen",
   },
   {
     id: "document",
-    label: "Analizar Documento",
-    shortLabel: "Documento",
+    label: "Documentos",
+    shortLabel: "Documentos",
     icon: FileText,
     hint: "Chatea con tus apuntes y exámenes",
   },

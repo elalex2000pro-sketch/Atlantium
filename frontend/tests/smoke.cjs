@@ -117,6 +117,11 @@ async function main() {
     console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
     return;
   }
+  if (process.argv.includes('--studio-redesign-only')) {
+    await require('./studio-redesign-e2e.cjs').verifyStudioRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS IA Studio: paneles plegables, 6 modos, compositor expandible, sin duplicados ni autoconfirmación, drawer embebido y móvil 390px');
+    return;
+  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -177,6 +182,8 @@ async function main() {
   console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
   await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
+  await require('./studio-redesign-e2e.cjs').verifyStudioRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+  console.log('PASS IA Studio: paneles plegables, 6 modos, compositor expandible, sin duplicados ni autoconfirmación, drawer embebido y móvil 390px');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }

@@ -1,12 +1,23 @@
 "use client";
 
-import type * as React from "react";
-import type { RefObject, Dispatch, SetStateAction } from "react";
-import { Check, Copy, Download, FileAudio, FileText, Loader2, Mic, NotebookPen, Sparkles, Square, UploadCloud } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import {
+  Check,
+  Copy,
+  Download,
+  FileAudio,
+  FileText,
+  Loader2,
+  Mic,
+  NotebookPen,
+  Sparkles,
+  Square,
+  UploadCloud,
+} from "lucide-react";
+
+import { clock, fileSize, type Segment } from "@/lib/studio";
 import type { AiOutput } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { clock, fileSize, type Segment } from "@/lib/studio";
 
 type Props = {
   audioInputRef: RefObject<HTMLInputElement>;
@@ -68,284 +79,294 @@ export function StudioAudioPanel({
   downloadWord,
 }: Props) {
   return (
-<div className="relative z-10 min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(var(--mobile-nav-offset)+1.5rem)] pt-2 sm:px-5 lg:pb-8">
-          <div className="mx-auto max-w-5xl space-y-3 2xl:max-w-content">
-            <section className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-              <div className="app-glass rounded-3xl p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
-                      Audio a apuntes
-                    </p>
-                    <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/90">
-                      Sube una grabación
-                    </h2>
-                  </div>
-                  <FileAudio className="h-5 w-5 text-slate-300 dark:text-white/20" />
-                </div>
+    <div className="studio-scroll">
+      <div className="mx-auto max-w-4xl space-y-4 pb-8">
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="studio-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[color:var(--studio-ink)]">
+                  Subir una grabación
+                </h2>
+                <p className="studio-detail-only mt-0.5 text-[12px] text-[color:var(--studio-ink-muted)]">
+                  Convierte audio de clase en texto editable y apuntes
+                </p>
+              </div>
+              <FileAudio className="h-5 w-5 text-[color:var(--studio-ink-muted)]" strokeWidth={1.6} />
+            </div>
 
+            <button
+              type="button"
+              onClick={() => audioInputRef.current?.click()}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setAudioDragging(true);
+              }}
+              onDragLeave={() => setAudioDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setAudioDragging(false);
+                chooseAudio(event.dataTransfer.files?.[0] ?? null);
+              }}
+              className={cn(
+                "mt-4 flex w-full flex-col items-center justify-center rounded-xl border border-dashed px-5 py-8 text-center transition-colors",
+                audioDragging
+                  ? "border-[color:var(--studio-accent)] bg-[color:var(--studio-surface-selected)]"
+                  : "border-[color:var(--studio-edge-strong)] bg-[color:var(--studio-canvas)] hover:bg-[color:var(--studio-surface-hover)]",
+              )}
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-[color:var(--studio-edge)] bg-[color:var(--studio-control)] text-[color:var(--studio-ink-muted)]">
+                {audioLoading ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-[color:var(--studio-accent)]" />
+                ) : (
+                  <UploadCloud className="h-5 w-5" strokeWidth={1.6} />
+                )}
+              </span>
+              <span className="mt-3 text-[13px] font-medium text-[color:var(--studio-ink)]">
+                {audioFile ? audioFile.name : "Arrastra un MP3, M4A, WAV, OGG o WEBM"}
+              </span>
+              <span className="mt-1 text-[11.5px] text-[color:var(--studio-ink-muted)]">
+                Máximo 24 MB · el audio no se guarda en la biblioteca
+              </span>
+            </button>
+
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept=".mp3,.m4a,.wav,.ogg,.webm,.mp4,.mpeg,.mpga,.flac,audio/*"
+              className="hidden"
+              onChange={(event) => chooseAudio(event.target.files?.[0] ?? null)}
+            />
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11.5px] tabular-nums text-[color:var(--studio-ink-muted)]">
+                {audioFile ? `${fileSize(audioFile.size)} listos` : "Ningún archivo seleccionado"}
+              </p>
+              <button
+                type="button"
+                onClick={() => void transcribeAudio()}
+                disabled={audioLoading || !audioFile}
+                className="studio-btn studio-btn-primary h-9 px-3.5"
+              >
+                {audioLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileAudio className="h-4 w-4" strokeWidth={1.6} />
+                )}
+                {audioLoading ? "Transcribiendo…" : "Transcribir audio"}
+              </button>
+            </div>
+          </div>
+
+          <div className="studio-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[color:var(--studio-ink)]">
+                  Grabar una clase
+                </h2>
+                <p className="studio-detail-only mt-0.5 text-[12px] text-[color:var(--studio-ink-muted)]">
+                  Usa el micrófono del navegador y transcribe al detener
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium",
+                  recording
+                    ? "border-red-500/30 bg-[color:var(--studio-danger-bg)] text-[color:var(--studio-danger)]"
+                    : "border-[color:var(--studio-edge)] bg-[color:var(--studio-canvas)] text-[color:var(--studio-ink-muted)]",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    recording ? "bg-[color:var(--studio-danger)]" : "bg-[color:var(--studio-ink-muted)]",
+                  )}
+                />
+                {recording ? "Grabando" : "Listo"}
+              </span>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-[color:var(--studio-edge)] bg-[color:var(--studio-canvas)] p-4">
+              <div className="flex h-14 items-center justify-center gap-[3px]" aria-hidden="true">
+                {Array.from({ length: 32 }, (_, index) => (
+                  <span
+                    key={index}
+                    className={cn(
+                      "w-[3px] rounded-full transition-colors",
+                      recording
+                        ? "bg-[color:var(--studio-accent)]"
+                        : "bg-slate-300 dark:bg-white/20",
+                    )}
+                    style={{
+                      height: recording
+                        ? `${14 + ((index * 13) % 34)}px`
+                        : `${8 + ((index * 7) % 16)}px`,
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[12px] text-[color:var(--studio-ink-muted)]">
+                <span className="font-medium tabular-nums text-[color:var(--studio-ink)]">
+                  {clock(seconds)}
+                </span>
+                <span>{recording ? "Escuchando…" : "Micrófono del navegador"}</span>
+              </div>
+            </div>
+
+            <div className="mt-3 flex gap-2">
+              {recording ? (
                 <button
                   type="button"
-                  onClick={() => audioInputRef.current?.click()}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setAudioDragging(true);
-                  }}
-                  onDragLeave={() => setAudioDragging(false)}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setAudioDragging(false);
-                    chooseAudio(event.dataTransfer.files?.[0] ?? null);
-                  }}
-                  className={cn(
-                    "mt-4 flex w-full flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-9 text-center transition-all duration-200",
-                    audioDragging
-                      ? "border-[#0066FF]/60 bg-[#0066FF]/10"
-                      : "border-slate-300/35 bg-slate-100/30 hover:border-slate-400/45 hover:bg-slate-100/50 dark:border-white/15 dark:bg-white/[0.025] dark:hover:border-white/30 dark:hover:bg-white/[0.05]",
-                  )}
+                  onClick={stopRecording}
+                  className="studio-btn h-9 flex-1 border-red-500/30 bg-red-600 text-white hover:bg-red-700"
                 >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100/60 text-[#0066FF] shadow-sm backdrop-blur-xl dark:bg-white/10 dark:text-[#8ab9ff]">
-                    {audioLoading ? (
-                      <Loader2 className="h-6 w-6 animate-spin" />
-                    ) : (
-                      <UploadCloud className="h-6 w-6" />
-                    )}
-                  </span>
-                  <span className="mt-3 text-[13px] font-semibold text-slate-700 dark:text-white/80">
-                    {audioFile ? audioFile.name : "Arrastra un MP3, M4A, WAV, OGG o WEBM"}
-                  </span>
-                  <span className="mt-1 text-[10.5px] text-slate-500 dark:text-white/35">
-                    Máximo 24 MB · el audio no se guarda en la biblioteca
-                  </span>
+                  <Square className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Detener y transcribir
                 </button>
-                <input
-                  ref={audioInputRef}
-                  type="file"
-                  accept=".mp3,.m4a,.wav,.ogg,.webm,.mp4,.mpeg,.mpga,.flac,audio/*"
-                  className="hidden"
-                  onChange={(event) => chooseAudio(event.target.files?.[0] ?? null)}
-                />
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[10px] text-slate-400 dark:text-white/30">
-                    {audioFile ? `${fileSize(audioFile.size)} listos` : "Ningún archivo seleccionado"}
-                  </p>
-                  <Button
-                    onClick={() => void transcribeAudio()}
-                    disabled={audioLoading || !audioFile}
-                    className="h-9 rounded-full px-4"
-                  >
-                    {audioLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <FileAudio className="h-4 w-4" />
-                    )}
-                    {audioLoading ? "Transcribiendo…" : "Transcribir audio"}
-                  </Button>
-                </div>
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void startRecording()}
+                  className="studio-btn studio-btn-primary h-9 flex-1"
+                >
+                  <Mic className="h-4 w-4" strokeWidth={1.75} />
+                  Grabar clase
+                </button>
+              )}
+            </div>
 
-              <div className="app-glass rounded-3xl p-4 sm:p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
-                      Grabadora
-                    </p>
-                    <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/90">
-                      Graba una clase
-                    </h2>
-                  </div>
-                  <span
-                    className={cn(
-                      "flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-semibold",
-                      recording
-                        ? "bg-[#FF3B30]/12 text-[#d92b22] dark:bg-[#FF3B30]/15 dark:text-[#ff8a80]"
-                        : "bg-slate-100/60 text-slate-500 dark:bg-white/[0.06] dark:text-white/45",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "h-1.5 w-1.5 rounded-full",
-                        recording ? "animate-pulse bg-[#FF3B30]" : "bg-slate-400 dark:bg-white/30",
-                      )}
-                    />
-                    {recording ? "Grabando" : "Listo"}
-                  </span>
-                </div>
-
-                <div className="mt-4 rounded-3xl border border-slate-300/40 bg-slate-900/[0.03] p-4 dark:border-white/10 dark:bg-black/20">
-                  <div className="flex h-16 items-center justify-center gap-[3px]">
-                    {Array.from({ length: 36 }, (_, index) => (
-                      <span
-                        key={index}
-                        className={cn(
-                          "w-[3px] rounded-full transition-all duration-300",
-                          recording
-                            ? "animate-waveform bg-[#0066FF]"
-                            : "bg-slate-300/80 dark:bg-white/20",
-                        )}
-                        style={{
-                          height: recording
-                            ? `${16 + ((index * 13) % 42)}px`
-                            : `${8 + ((index * 7) % 18)}px`,
-                          animationDelay: `${(index % 9) * 0.08}s`,
-                          animationDuration: `${0.65 + (index % 5) * 0.12}s`,
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-[10.5px] text-slate-500 dark:text-white/35">
-                    <span className="font-medium tabular-nums text-slate-700 dark:text-white/70">
-                      {clock(seconds)}
-                    </span>
-                    <span>{recording ? "Escuchando…" : "Micrófono del navegador"}</span>
-                  </div>
-                </div>
-
-                <div className="mt-3 flex gap-2">
-                  {recording ? (
-                    <Button
-                      variant="destructive"
-                      className="h-9 flex-1 rounded-full"
-                      onClick={stopRecording}
-                    >
-                      <Square className="h-3.5 w-3.5" /> Detener y transcribir
-                    </Button>
-                  ) : (
-                    <Button className="h-9 flex-1 rounded-full" onClick={() => void startRecording()}>
-                      <Mic className="h-4 w-4" /> Grabar clase
-                    </Button>
-                  )}
-                </div>
-                <div className="mt-2 flex items-start justify-between gap-2">
-                  <p className="text-[10px] leading-4 text-slate-400 dark:text-white/30">
-                    La grabación se envía a Whisper al detenerla. Necesita micrófono y un motor de
-                    IA configurado.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={loadDemoTranscript}
-                    className="shrink-0 text-[10px] font-medium text-[#0066FF] underline underline-offset-2 dark:text-[#8ab9ff]"
-                  >
-                    Usar ejemplo
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {audioText && (
-              <section className="app-glass overflow-hidden rounded-3xl">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/40 px-4 py-3 dark:border-white/10 sm:px-5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#0066FF] dark:text-[#8ab9ff]">
-                      Modo lectura
-                    </p>
-                    <input
-                      value={audioTitle}
-                      onChange={(event) => setAudioTitle(event.target.value)}
-                      className="mt-0.5 w-full min-w-0 border-0 bg-transparent p-0 text-[17px] font-semibold tracking-[-0.02em] text-slate-800 outline-none dark:text-white/90"
-                      aria-label="Título de la transcripción"
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-full border border-slate-300/40 bg-slate-100/60 px-2.5 py-1 text-[9.5px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/45">
-                      {clock(audioDuration)} · {audioSegments.length} fragmentos
-                    </span>
-                    <Button variant="secondary" size="sm" onClick={() => void copyText()} className="h-8">
-                      {copied ? (
-                        <Check className="h-3.5 w-3.5 text-[#34C759]" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      {copied ? "Copiado" : "Copiar"}
-                    </Button>
-                  </div>
-                </div>
-
-                <article className="max-h-[420px] overflow-y-auto px-4 py-5 sm:px-6">
-                  <div className="mx-auto max-w-3xl space-y-5">
-                    {audioSegments.map((segment, index) => (
-                      <div
-                        key={`${segment.at}-${index}`}
-                        className="grid grid-cols-[52px_minmax(0,1fr)] gap-3"
-                      >
-                        <span className="pt-0.5 text-right text-[10.5px] font-semibold tabular-nums text-[#0066FF] dark:text-[#8ab9ff]">
-                          {segment.at}
-                        </span>
-                        <p className="text-[14px] leading-7 text-slate-700 dark:text-white/70">
-                          {segment.text}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-
-                <div className="border-t border-slate-300/40 px-4 py-4 dark:border-white/10 sm:px-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      onClick={() => void saveNotebook()}
-                      disabled={savingNotebook || notebookSaved}
-                      className="h-9 rounded-full"
-                    >
-                      {savingNotebook ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <NotebookPen className="h-4 w-4" />
-                      )}
-                      {notebookSaved ? "Guardado en Cuadernos" : "Guardar como cuaderno"}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => void summarizeTranscript()}
-                      disabled={summarizing}
-                      className="h-9 rounded-full"
-                    >
-                      {summarizing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-4 w-4" />
-                      )}
-                      {summarizing ? "Resumiendo…" : "Resumir con IA"}
-                    </Button>
-                  </div>
-
-                  {notebookSaved && (
-                    <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#1a9e3a] dark:text-[#7ee69a]">
-                      <Check className="h-3.5 w-3.5" /> Guardado en Cuadernos. Ya puedes generar
-                      flashcards o un resumen.
-                    </p>
-                  )}
-
-                  {summaryOutput && (
-                    <div className="mt-3 rounded-2xl border border-slate-300/40 bg-slate-100/55 p-3 dark:border-white/10 dark:bg-white/[0.04]">
-                      <p className="text-[11px] font-medium text-slate-800 dark:text-white/80">
-                        {summaryOutput.title}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {summaryOutput.output_document_id && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-[9.5px]"
-                            onClick={() => downloadPdf(summaryOutput)}
-                          >
-                            <Download className="h-3 w-3" /> PDF
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 px-2 text-[9.5px]"
-                          onClick={() => downloadWord(summaryOutput)}
-                        >
-                          <FileText className="h-3 w-3" /> Word
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
+            <div className="mt-2.5 flex items-start justify-between gap-2">
+              <p className="studio-detail-only text-[11px] leading-4 text-[color:var(--studio-ink-muted)]">
+                La grabación se envía al servicio de transcripción al detenerla.
+              </p>
+              <button
+                type="button"
+                onClick={loadDemoTranscript}
+                className="shrink-0 text-[11.5px] font-medium text-[color:var(--studio-accent)] underline underline-offset-2"
+              >
+                Usar ejemplo
+              </button>
+            </div>
           </div>
-        </div>
+        </section>
+
+        {audioText && (
+          <section className="studio-surface overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--studio-edge)] px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-[color:var(--studio-ink-muted)]">
+                  Transcripción
+                </p>
+                <input
+                  value={audioTitle}
+                  onChange={(event) => setAudioTitle(event.target.value)}
+                  className="mt-0.5 w-full min-w-0 border-0 bg-transparent p-0 text-[16px] font-semibold text-[color:var(--studio-ink)] outline-none"
+                  aria-label="Título de la transcripción"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11.5px] tabular-nums text-[color:var(--studio-ink-muted)]">
+                  {clock(audioDuration)} · {audioSegments.length} fragmentos
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText()}
+                  className="studio-btn h-8 px-2.5 text-[12px]"
+                >
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  )}
+                  {copied ? "Copiado" : "Copiar"}
+                </button>
+              </div>
+            </div>
+
+            <article className="max-h-[420px] overflow-y-auto px-4 py-5 sm:px-6">
+              <div className="mx-auto max-w-3xl space-y-4">
+                {audioSegments.map((segment, index) => (
+                  <div
+                    key={`${segment.at}-${index}`}
+                    className="grid grid-cols-[48px_minmax(0,1fr)] gap-3"
+                  >
+                    <span className="pt-0.5 text-right text-[11.5px] font-medium tabular-nums text-[color:var(--studio-ink-muted)]">
+                      {segment.at}
+                    </span>
+                    <p className="text-[14px] leading-6 text-[color:var(--studio-ink-secondary)]">
+                      {segment.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            <div className="border-t border-[color:var(--studio-edge)] px-4 py-3.5 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void saveNotebook()}
+                  disabled={savingNotebook || notebookSaved}
+                  className="studio-btn studio-btn-primary h-9 px-3.5"
+                >
+                  {savingNotebook ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <NotebookPen className="h-4 w-4" strokeWidth={1.6} />
+                  )}
+                  {notebookSaved ? "Guardado en Cuadernos" : "Guardar como cuaderno"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void summarizeTranscript()}
+                  disabled={summarizing}
+                  className="studio-btn h-9 px-3.5"
+                >
+                  {summarizing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" strokeWidth={1.6} />
+                  )}
+                  {summarizing ? "Resumiendo…" : "Resumir con IA"}
+                </button>
+              </div>
+
+              {notebookSaved && (
+                <p className="mt-2 flex items-center gap-1.5 text-[12px] text-emerald-700 dark:text-emerald-400">
+                  <Check className="h-3.5 w-3.5" /> Guardado en Cuadernos. Ya puedes generar tarjetas o un resumen.
+                </p>
+              )}
+
+              {summaryOutput && (
+                <div className="mt-3 rounded-lg border border-[color:var(--studio-edge)] bg-[color:var(--studio-canvas)] p-3">
+                  <p className="text-[12.5px] font-medium text-[color:var(--studio-ink)]">
+                    {summaryOutput.title}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {summaryOutput.output_document_id && (
+                      <button
+                        type="button"
+                        onClick={() => downloadPdf(summaryOutput)}
+                        className="studio-btn h-7 px-2.5 text-[11.5px]"
+                      >
+                        <Download className="h-3 w-3" strokeWidth={1.6} /> PDF
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => downloadWord(summaryOutput)}
+                      className="studio-btn h-7 px-2.5 text-[11.5px]"
+                    >
+                      <FileText className="h-3 w-3" strokeWidth={1.6} /> Word
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
   );
 }

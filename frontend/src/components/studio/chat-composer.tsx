@@ -1,10 +1,25 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { FileText, Loader2, Mic, Paperclip, Send, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AudioLines,
+  Check,
+  ChevronDown,
+  FileText,
+  Loader2,
+  Mic,
+  Paperclip,
+  Send,
+  X,
+} from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { attachmentCaption } from "@/lib/studio";
+import {
+  ACADEMIC_MODES,
+  attachmentCaption,
+  getAcademicMode,
+  type AcademicModeId,
+  type StudioMode,
+} from "@/lib/studio";
 import type { ChatAttachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +38,13 @@ export function ChatComposer({
   onAttachFiles,
   onRemoveAttachment,
   attaching = false,
+  sendBlocked = false,
+  sendBlockedMessage = null,
   hint = "La IA puede cometer errores. Comprueba la información importante.",
+  academicMode,
+  onSelectAcademicMode,
+  onOpenTool,
+  textareaRef: externalTextareaRef,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -39,19 +60,66 @@ export function ChatComposer({
   onAttachFiles: (files: FileList | File[] | null | undefined) => void;
   onRemoveAttachment: (index: number) => void;
   attaching?: boolean;
+  sendBlocked?: boolean;
+  sendBlockedMessage?: string | null;
   hint?: string;
+  academicMode?: AcademicModeId;
+  onSelectAcademicMode?: (mode: AcademicModeId) => void;
+  onOpenTool?: (mode: StudioMode) => void;
+  textareaRef?: React.RefObject<HTMLTextAreaElement>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = externalTextareaRef ?? internalTextareaRef;
+  const modeMenuRef = useRef<HTMLDivElement>(null);
+  const modeButtonRef = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+
   const blocked = disabled || sending || attaching;
-  const canSend = !blocked && (value.trim().length > 0 || attachments.length > 0);
+  const canSend = !blocked && !sendBlocked && (value.trim().length > 0 || attachments.length > 0);
+  const activeMode = academicMode ? getAcademicMode(academicMode) : null;
+  const ActiveModeIcon = activeMode?.icon ?? null;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [value, textareaRef]);
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        modeMenuRef.current &&
+        event.target instanceof Node &&
+        !modeMenuRef.current.contains(event.target)
+      ) {
+        setModeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setModeMenuOpen(false);
+        modeButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [modeMenuOpen]);
 
   return (
     <form
       className="min-w-0"
       onSubmit={(event) => {
         event.preventDefault();
-        onSend();
+        if (canSend) onSend();
       }}
       onDragEnter={(event) => {
         event.preventDefault();
@@ -62,8 +130,6 @@ export function ChatComposer({
         if (!blocked) setDragging(true);
       }}
       onDragLeave={(event) => {
-        // Al pasar sobre un hijo (texto, botones) el navegador emite
-        // dragleave en el formulario; solo se oculta si se sale de verdad.
         const related = event.relatedTarget;
         if (related instanceof Node && event.currentTarget.contains(related)) return;
         setDragging(false);
@@ -75,17 +141,15 @@ export function ChatComposer({
       }}
     >
       {contextLabel && (
-        <div className="mb-1.5 flex justify-center px-3">
-          <div className="flex max-w-full items-center gap-1.5 rounded-full border border-slate-300/45 bg-slate-100/75 px-3 py-1 shadow-[0_10px_30px_-20px_rgba(32,39,48,0.35)] backdrop-blur-3xl dark:border-white/10 dark:bg-black/45">
-            <FileText className="h-3 w-3 shrink-0 text-slate-400 dark:text-white/30" />
-            <span className="max-w-[230px] truncate text-[10px] font-medium text-slate-500 dark:text-white/40">
-              {contextLabel}
-            </span>
+        <div className="mb-2 flex items-center">
+          <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[color:var(--studio-edge-strong)] bg-[color:var(--studio-control)] px-2.5 py-1 text-[11.5px] text-[color:var(--studio-ink-secondary)]">
+            <FileText className="h-3.5 w-3.5 shrink-0 text-[color:var(--studio-accent)]" strokeWidth={1.6} />
+            <span className="max-w-[260px] truncate font-medium">{contextLabel}</span>
             {onClearContext && (
               <button
                 type="button"
                 onClick={onClearContext}
-                className="rounded-full p-0.5 text-slate-400 hover:text-slate-700 dark:text-white/30 dark:hover:text-white/70"
+                className="studio-icon-btn h-5 w-5"
                 aria-label="Quitar documento"
               >
                 <X className="h-3 w-3" />
@@ -94,12 +158,8 @@ export function ChatComposer({
           </div>
         </div>
       )}
-      <div
-        className={cn(
-          "rounded-[26px] border border-slate-300/45 bg-slate-100/70 p-2 shadow-[0_24px_70px_-28px_rgba(32,39,48,0.35)] backdrop-blur-3xl transition-colors dark:border-white/10 dark:bg-black/45",
-          dragging && "border-[#0066FF]/60 bg-[#0066FF]/[0.07]",
-        )}
-      >
+
+      <div className={cn("studio-composer-box", dragging && "studio-composer-box-drag")}>
         <input
           ref={fileInputRef}
           type="file"
@@ -114,28 +174,29 @@ export function ChatComposer({
         />
 
         {attachments.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-1.5 px-1">
+          <div className="mb-2 flex flex-wrap gap-2" data-studio-attachments>
             {attachments.map((attachment, index) => (
               <div
                 key={`${attachment.name}-${attachment.page ?? "img"}-${index}`}
-                className="flex items-center gap-2 rounded-2xl border border-slate-300/40 bg-slate-100/70 p-1.5 pr-2 dark:border-white/10 dark:bg-white/[0.06]"
+                className="flex items-center gap-2 rounded-lg border border-[color:var(--studio-edge)] bg-[color:var(--studio-canvas)] p-1.5 pr-2"
               >
                 {attachment.preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={attachment.preview}
                     alt=""
-                    className="h-10 w-10 rounded-xl object-cover"
+                    className="h-9 w-9 rounded-md object-cover"
                   />
                 ) : (
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-200/60 dark:bg-white/10">
-                    <FileText className="h-4 w-4 text-slate-400 dark:text-white/35" />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[color:var(--studio-surface-hover)]">
+                    <FileText className="h-4 w-4 text-[color:var(--studio-ink-muted)]" strokeWidth={1.6} />
                   </span>
                 )}
                 <div className="min-w-0">
-                  <p className="max-w-[130px] truncate text-[10px] font-medium text-slate-700 dark:text-white/75">
+                  <p className="max-w-[140px] truncate text-[11.5px] font-medium text-[color:var(--studio-ink)]">
                     {attachment.name}
                   </p>
-                  <p className="text-[9px] text-slate-400 dark:text-white/35">
+                  <p className="text-[10.5px] text-[color:var(--studio-ink-muted)]">
                     {attachment.page ? attachmentCaption(attachment) : "Imagen"}
                   </p>
                 </div>
@@ -143,10 +204,10 @@ export function ChatComposer({
                   type="button"
                   onClick={() => onRemoveAttachment(index)}
                   disabled={sending}
-                  className="ml-0.5 rounded-full p-0.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40 dark:text-white/30 dark:hover:text-rose-300"
+                  className="studio-icon-btn h-6 w-6"
                   aria-label={`Quitar ${attachmentCaption(attachment)}`}
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ))}
@@ -154,71 +215,178 @@ export function ChatComposer({
         )}
 
         {dragging && (
-          <p className="px-2 pb-1 text-[10px] font-medium text-[#0066FF] dark:text-[#8ab9ff]">
+          <p className="pb-1.5 text-[11.5px] font-medium text-[color:var(--studio-accent)]">
             Suelta las imágenes o el PDF aquí
           </p>
         )}
 
-        <div className="flex items-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={disabled || attaching || sending}
-            className={cn(
-              "mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40",
-              attaching
-                ? "bg-[#0066FF]/12 text-[#0066FF] dark:bg-[#0066FF]/15 dark:text-[#8ab9ff]"
-                : "text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-white/40 dark:hover:bg-white/10 dark:hover:text-white/80",
+        <textarea
+          ref={textareaRef}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onPaste={(event) => {
+            const pasted = Array.from(event.clipboardData.files ?? []);
+            if (pasted.length > 0 && !blocked) {
+              event.preventDefault();
+              onAttachFiles(pasted);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              if (canSend) onSend();
+              else if (sendBlocked) onSend();
+            }
+          }}
+          rows={1}
+          placeholder={placeholder}
+          disabled={disabled}
+          className="studio-textarea"
+          aria-label="Mensaje para la IA"
+        />
+
+        <div className="mt-1 flex items-center justify-between gap-1.5 border-t border-[color:var(--studio-edge)] pt-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={disabled || attaching || sending}
+              className={cn(
+                "studio-icon-btn",
+                attaching && "studio-icon-btn-active",
+              )}
+              aria-label="Adjuntar imágenes o PDF"
+              title="Adjuntar imágenes o PDF"
+            >
+              {attaching ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Paperclip className="h-4 w-4" strokeWidth={1.6} />
+              )}
+            </button>
+
+            {activeMode && onSelectAcademicMode && (
+              <div ref={modeMenuRef} className="relative min-w-0 flex-1 sm:flex-initial">
+                <button
+                  ref={modeButtonRef}
+                  type="button"
+                  data-studio-mode-trigger
+                  onClick={() => setModeMenuOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={modeMenuOpen}
+                  aria-label={`Modo académico: ${activeMode.label}`}
+                  className={cn(
+                    "studio-btn studio-mode-trigger h-8 text-[11.5px] sm:max-w-[184px] sm:text-[12px]",
+                    activeMode.id !== "general" && "studio-list-item-active text-[color:var(--studio-accent)]",
+                  )}
+                >
+                  {ActiveModeIcon && <ActiveModeIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />}
+                  <span className="min-w-0 truncate">{activeMode.shortLabel}</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-65" strokeWidth={1.6} />
+                </button>
+
+                {modeMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Seleccionar modo académico"
+                    className="studio-popover"
+                  >
+                    {ACADEMIC_MODES.map((option) => {
+                      const OptionIcon = option.icon;
+                      const selected = option.id === activeMode.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            onSelectAcademicMode(option.id);
+                            setModeMenuOpen(false);
+                            textareaRef.current?.focus({ preventScroll: true });
+                          }}
+                          className={cn(
+                            "studio-list-item text-[12.5px]",
+                            selected && "studio-list-item-active font-medium",
+                          )}
+                        >
+                          <OptionIcon className="h-4 w-4 shrink-0 text-[color:var(--studio-ink-muted)]" strokeWidth={1.6} />
+                          <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[color:var(--studio-accent)]" strokeWidth={2} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
-            aria-label="Adjuntar imágenes o PDF"
-            title="Adjuntar imágenes o PDF"
-          >
-            {attaching ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Paperclip className="h-4 w-4" />
+
+            {onOpenTool && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenTool("audio")}
+                  className="studio-icon-btn studio-tool-shortcut"
+                  aria-label="Transcribir audio"
+                  title="Transcribir audio"
+                >
+                  <AudioLines className="h-4 w-4" strokeWidth={1.6} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenTool("document")}
+                  className="studio-icon-btn studio-tool-shortcut"
+                  aria-label="Analizar documento"
+                  title="Analizar documento"
+                >
+                  <FileText className="h-4 w-4" strokeWidth={1.6} />
+                </button>
+              </>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={onToggleMic}
-            disabled={disabled}
-            className={cn(
-              "mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40",
-              listening
-                ? "bg-[#FF3B30]/12 text-[#d92b22] dark:bg-[#FF3B30]/15 dark:text-[#ff8a80]"
-                : "text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-white/40 dark:hover:bg-white/10 dark:hover:text-white/80",
-            )}
-            aria-label={listening ? "Detener dictado" : "Dictar mensaje"}
-          >
-            <Mic className={cn("h-4 w-4", listening && "animate-pulse")} />
-          </button>
-          <textarea
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                if (canSend) onSend();
-              }
-            }}
-            rows={1}
-            placeholder={placeholder}
-            className="max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-[13px] leading-5 text-slate-800 outline-none placeholder:text-slate-400 dark:text-white/90 dark:placeholder:text-white/25"
-            aria-label="Mensaje para la IA"
-          />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!canSend}
-            className="mb-0.5 h-9 w-9 shrink-0 rounded-full"
-            aria-label="Enviar mensaje"
-          >
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          </Button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleMic}
+              disabled={disabled}
+              className={cn(
+                "studio-icon-btn",
+                listening && "bg-[color:var(--studio-danger-bg)] text-[color:var(--studio-danger)]",
+              )}
+              aria-label={listening ? "Detener dictado" : "Dictar mensaje"}
+              title={listening ? "Detener dictado" : "Dictar mensaje"}
+            >
+              <Mic className="h-4 w-4" strokeWidth={1.6} />
+            </button>
+            <button
+              type="submit"
+              disabled={!canSend}
+              className="studio-send-btn"
+              aria-label="Enviar mensaje"
+            >
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" strokeWidth={1.75} />
+              )}
+            </button>
+          </div>
         </div>
       </div>
-      <p className="mt-1.5 text-center text-[9px] text-slate-500/70 dark:text-white/25">{hint}</p>
+
+      {sendBlocked && sendBlockedMessage ? (
+        <p
+          role="status"
+          className="mt-1.5 text-center text-[11.5px] font-medium text-[color:var(--studio-warn-ink,#92400e)]"
+        >
+          {sendBlockedMessage}
+        </p>
+      ) : hint ? (
+        <p className="studio-detail-only studio-composer-hint mt-1.5 text-center text-[11px] text-[color:var(--studio-ink-muted)]">
+          {hint}
+        </p>
+      ) : null}
     </form>
   );
 }
