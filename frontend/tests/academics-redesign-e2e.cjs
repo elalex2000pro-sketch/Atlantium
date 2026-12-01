@@ -119,9 +119,22 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
       assert.ok(filoText.includes('—'), 'Ungraded course must show neutral —');
       assert.ok(!filoText.includes('0.0') && !filoText.includes('0,0'), 'Ungraded course must not show fake 0');
 
-      // Detailed density shows SVG evolution chart on Matemáticas
+      // Detailed density shows SVG evolution chart on Matemáticas and discrete neutral state on Filosofía,
+      // and all subject cards share identical dimensions.
       const mathCard = page.getByRole('button').filter({ hasText: 'Matemáticas' }).first();
       assert.equal(await mathCard.locator('svg[role="img"]').count(), 1, 'Detailed mode must show real evolution chart');
+      assert.equal(await filoCard.locator('[data-evolution-empty]').count(), 1, 'Course with <2 grades must show discrete neutral evolution placeholder');
+
+      const detailedBoxes = await Promise.all(
+        ['Matemáticas', 'Biología', 'Filosofía'].map((name) =>
+          page.getByRole('button').filter({ hasText: name }).first().boundingBox(),
+        ),
+      );
+      for (const box of detailedBoxes) {
+        assert.ok(box, 'Course card boundingBox must exist');
+        assert.ok(Math.abs(box.height - detailedBoxes[0].height) <= 1, `Detailed cards must have equal height (${box.height} vs ${detailedBoxes[0].height})`);
+        assert.ok(Math.abs(box.width - detailedBoxes[0].width) <= 1, `Detailed cards must have equal width (${box.width} vs ${detailedBoxes[0].width})`);
+      }
 
       // "Nueva asignatura" modal: initial focus, Tab/Shift+Tab trap, Escape & focus restore
       const newCourseBtn = page.getByRole('button', { name: 'Nueva asignatura' });
@@ -242,6 +255,15 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
       await page.getByRole('heading', { name: 'Académico', exact: true }).waitFor();
       const mathCard = page.getByRole('button').filter({ hasText: 'Matemáticas' }).first();
       assert.equal(await mathCard.locator('svg[role="img"]').count(), 0, 'Essential mode must NOT show evolution chart on cards');
+      const essentialBoxes = await Promise.all(
+        ['Matemáticas', 'Biología', 'Filosofía'].map((name) =>
+          page.getByRole('button').filter({ hasText: name }).first().boundingBox(),
+        ),
+      );
+      for (const box of essentialBoxes) {
+        assert.ok(box, 'Essential course card boundingBox must exist');
+        assert.ok(Math.abs(box.height - essentialBoxes[0].height) <= 1, `Essential cards must have equal height (${box.height} vs ${essentialBoxes[0].height})`);
+      }
     } finally {
       await ctx.close();
     }

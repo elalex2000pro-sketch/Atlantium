@@ -1346,7 +1346,7 @@ export function AcademicsView() {
                   onDrop={(event) => handleDrop(event, course.id)}
                   onDragEnd={handleDragEnd}
                   className={cn(
-                    "relative rounded-2xl transition-[opacity,transform] duration-150",
+                    "relative flex h-full flex-col rounded-2xl transition-[opacity,transform] duration-150",
                     draggingCourseId === course.id && "opacity-45",
                     dragOverCourseId === course.id && "scale-[0.985]",
                   )}
@@ -1387,13 +1387,13 @@ export function AcademicsView() {
                     type="button"
                     onClick={(event) => openCourseModal(course.id, event.currentTarget)}
                     className={cn(
-                      "app-glass group relative flex w-full flex-col justify-between rounded-2xl border border-black/[0.07] p-4 text-left transition-[transform,border-color,box-shadow,background-color] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:border-white/[0.09]",
+                      "app-glass group relative flex w-full flex-1 flex-col justify-between rounded-2xl border border-black/[0.07] p-4 text-left transition-[transform,border-color,box-shadow,background-color] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:border-white/[0.09]",
                       allowPanelMotion && "hover:-translate-y-0.5",
                       "hover:border-black/[0.14] hover:shadow-[0_10px_28px_-18px_rgba(15,23,42,0.28)] dark:hover:border-white/[0.18]",
                     )}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex w-full items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         <span
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
                           style={{
@@ -1404,11 +1404,11 @@ export function AcademicsView() {
                         >
                           <BookOpen className="h-[18px] w-[18px]" />
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-[15px] font-semibold leading-snug tracking-[-0.015em] text-slate-900 dark:text-white/95">
                             {course.name}
                           </p>
-                          <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
+                          <p className="mt-0.5 truncate text-[12px] text-slate-500 dark:text-white/50">
                             {totalCount === 0
                               ? "Sin evaluaciones"
                               : `${totalCount} ${totalCount === 1 ? "evaluación" : "evaluaciones"}`}
@@ -1430,9 +1430,9 @@ export function AcademicsView() {
                     </div>
 
                     {isDetailed && (
-                      <div className="mt-3 border-t border-black/[0.05] pt-3 dark:border-white/[0.07]">
-                        {evolutionPoints.length >= 2 ? (
-                          <div className="mb-2">
+                      <div className="mt-3 flex w-full flex-col gap-2 border-t border-black/[0.05] pt-3 dark:border-white/[0.07]">
+                        <div className="h-12 w-full">
+                          {evolutionPoints.length >= 2 ? (
                             <EvolutionChart
                               points={evolutionPoints}
                               color={color}
@@ -1440,17 +1440,25 @@ export function AcademicsView() {
                               allowMotion={allowPanelMotion}
                               duration={chartDuration}
                             />
-                          </div>
-                        ) : null}
+                          ) : (
+                            <div
+                              data-evolution-empty
+                              className="flex h-full w-full items-center justify-between rounded-lg border border-dashed border-black/[0.07] px-2.5 text-[11px] text-slate-400 dark:border-white/[0.08] dark:text-white/35"
+                            >
+                              <span className="truncate">Sin evolución aún</span>
+                              <span className="shrink-0 tabular-nums">—</span>
+                            </div>
+                          )}
+                        </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-white/45">
-                          <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        <div className="flex h-5 w-full items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-white/45">
+                          <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                             <UserRound className="h-3 w-3 shrink-0 opacity-70" />
                             <span className="truncate">
                               {course.teacher?.trim() || "Sin profesor asignado"}
                             </span>
                             {course.code ? (
-                              <span className="text-slate-400 dark:text-white/30">
+                              <span className="shrink-0 text-slate-400 dark:text-white/30">
                                 · {course.code}
                               </span>
                             ) : null}
