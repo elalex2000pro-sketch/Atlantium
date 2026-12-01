@@ -36,7 +36,7 @@ export function ChatBackgroundPicker({
       setError(
         caught instanceof Error
           ? caught.message
-          : "No se pudo guardar el fondo.",
+          : "No se pudo guardar el fondo",
       );
     } finally {
       setBusy(null);
@@ -54,7 +54,7 @@ export function ChatBackgroundPicker({
       setError(
         caught instanceof Error
           ? caught.message
-          : "No se pudo preparar la imagen.",
+          : "No se pudo preparar la imagen",
       );
     } finally {
       setBusy(null);
@@ -64,26 +64,26 @@ export function ChatBackgroundPicker({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-md"
+      className="chat-modal-overlay"
       role="dialog"
       aria-modal="true"
       aria-label="Cambiar fondo del chat"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-[30px] border border-white/40 bg-white/80 shadow-[0_32px_90px_-32px_rgba(15,23,42,0.55)] backdrop-blur-3xl dark:border-white/10 dark:bg-slate-950/80"
+        className="chat-dialog max-w-lg overflow-hidden p-0"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-white/45 px-5 py-4 dark:border-white/10">
+        <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-              <Palette className="h-4 w-4" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Palette className="h-4 w-4" strokeWidth={1.6} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              <h2 className="text-sm font-medium text-foreground">
                 Fondo del chat
               </h2>
-              <p className="truncate text-[11px] text-slate-500 dark:text-white/45">
+              <p className="truncate text-xs text-muted-foreground">
                 {conversationTitle}
               </p>
             </div>
@@ -92,14 +92,14 @@ export function ChatBackgroundPicker({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="rounded-full p-1.5 text-slate-500 transition hover:bg-black/5 dark:text-white/50 dark:hover:bg-white/10"
+            className="chat-icon-button"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         <div className="max-h-[70vh] overflow-y-auto px-5 py-4">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
+          <p className="text-xs font-medium text-muted-foreground">
             Colores y patrones
           </p>
           <div className="mt-2 grid grid-cols-3 gap-2">
@@ -113,14 +113,14 @@ export function ChatBackgroundPicker({
                   disabled={Boolean(busy)}
                   aria-pressed={selected}
                   className={cn(
-                    "group relative overflow-hidden rounded-2xl border p-1.5 text-left transition",
+                    "group relative overflow-hidden rounded-lg border p-1.5 text-left transition-colors",
                     selected
-                      ? "border-primary/60 ring-2 ring-primary/25"
-                      : "border-slate-300/50 hover:border-slate-400/70 dark:border-white/10 dark:hover:border-white/25",
+                      ? "border-primary bg-primary/5"
+                      : "border-border/80 hover:border-foreground/25",
                   )}
                 >
                   <span
-                    className="block h-14 w-full rounded-xl border border-black/5 bg-muted dark:border-white/10"
+                    className="block h-12 w-full rounded-md border border-black/5 bg-muted dark:border-white/10"
                     style={{
                       backgroundImage: preset.image ?? undefined,
                       backgroundSize: preset.size,
@@ -129,13 +129,13 @@ export function ChatBackgroundPicker({
                     }}
                   />
                   <span className="mt-1.5 flex items-center justify-between gap-1 px-0.5">
-                    <span className="truncate text-[9.5px] font-medium text-slate-600 dark:text-white/60">
+                    <span className="truncate text-[11px] font-medium text-foreground">
                       {preset.label}
                     </span>
                     {busy === preset.id ? (
                       <Loader2 className="h-3 w-3 animate-spin text-primary" />
                     ) : selected ? (
-                      <Check className="h-3 w-3 text-primary" />
+                      <Check className="h-3 w-3 text-primary" strokeWidth={2} />
                     ) : null}
                   </span>
                 </button>
@@ -143,27 +143,27 @@ export function ChatBackgroundPicker({
             })}
           </div>
 
-          <p className="mt-5 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
+          <p className="mt-5 text-xs font-medium text-muted-foreground">
             Tu imagen
           </p>
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={Boolean(busy)}
-            className="mt-2 flex w-full items-center gap-3 rounded-2xl border border-dashed border-slate-300/70 bg-white/45 px-3.5 py-3 text-left transition hover:border-primary/45 hover:bg-primary/[0.04] disabled:opacity-50 dark:border-white/15 dark:bg-white/[0.04]"
+            className="mt-2 flex w-full items-center gap-3 rounded-lg border border-dashed border-border px-3.5 py-3 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.04] disabled:opacity-50"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
               {busy === "upload" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <ImagePlus className="h-4 w-4" />
+                <ImagePlus className="h-4 w-4" strokeWidth={1.6} />
               )}
             </span>
             <span className="min-w-0">
-              <span className="block text-[12px] font-semibold text-slate-700 dark:text-white/75">
+              <span className="block text-xs font-medium text-foreground">
                 Subir una foto desde el PC
               </span>
-              <span className="block text-[10px] text-slate-500 dark:text-white/35">
+              <span className="block text-[11px] text-muted-foreground">
                 JPG, PNG o WebP · se optimiza y se guarda en este dispositivo
               </span>
             </span>
@@ -176,39 +176,30 @@ export function ChatBackgroundPicker({
             onChange={(event) => void chooseImage(event.target.files?.[0])}
           />
 
-          <div className="mt-4 flex items-start gap-2 rounded-2xl border border-white/50 bg-white/45 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.04]">
-            <span
-              className="mt-0.5 flex h-7 w-14 shrink-0 items-center justify-center rounded-full border border-white/50 bg-primary/90 px-1 text-[8px] font-semibold text-primary-foreground shadow-sm backdrop-blur-md"
-              aria-hidden
-            >
-              Así se verá
-            </span>
-            <p className="text-[10px] leading-4 text-slate-500 dark:text-white/40">
-              Las burbujas usan cristal para que el texto siga siendo legible sobre
-              cualquier fondo.
-            </p>
-          </div>
+          <p className="mt-4 text-[11px] leading-4 text-muted-foreground">
+            Las burbujas mantienen contraste y legibilidad sobre cualquier fondo elegido.
+          </p>
 
           {error ? (
-            <p className="mt-3 rounded-xl bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+            <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
             </p>
           ) : null}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-white/45 px-5 py-3 dark:border-white/10">
+        <div className="flex items-center justify-between gap-2 border-t border-border/70 px-5 py-3">
           <button
             type="button"
             onClick={() => void choose(DEFAULT_CHAT_BACKGROUND)}
             disabled={Boolean(busy)}
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:bg-black/5 disabled:opacity-50 dark:text-white/45 dark:hover:bg-white/10"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Quitar fondo
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} /> Quitar fondo
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-primary px-4 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:opacity-90"
+            className="inline-flex h-8 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >
             Listo
           </button>

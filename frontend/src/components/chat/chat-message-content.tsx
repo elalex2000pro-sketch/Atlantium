@@ -14,10 +14,8 @@ export function MessageText({ text }: { text: string }) {
   if (sticker) {
     return (
       <span className="flex min-w-[88px] flex-col items-center gap-1 py-1">
-        <span className="text-[42px] leading-none drop-shadow-sm">
-          {sticker.emoji}
-        </span>
-        <span className="text-[9px] font-semibold uppercase tracking-[0.1em] opacity-65">
+        <span className="text-[40px] leading-none">{sticker.emoji}</span>
+        <span className="text-[11px] font-medium text-muted-foreground">
           {sticker.name}
         </span>
       </span>
@@ -58,9 +56,8 @@ export function MessageText({ text }: { text: string }) {
 }
 
 /**
- * Ticks de WhatsApp en la esquina de la burbuja: un tick gris al enviar, dos
- * grises al entregar y dos azules al leer. El azul es claro para que se vea
- * sobre la burbuja azul del emisor.
+ * Indicadores de estado en la esquina de la burbuja: un tick neutro al enviar,
+ * dos neutros al entregar y dos en acento primario al leer.
  */
 export function MessageTicks({
   mine,
@@ -84,7 +81,8 @@ export function MessageTicks({
   if (value === "sent") {
     return (
       <Check
-        className="h-3.5 w-3.5 text-[#75877d] dark:text-[#adbbb2]"
+        className="h-3.5 w-3.5 text-muted-foreground"
+        strokeWidth={1.75}
         aria-label="Enviado"
       />
     );
@@ -94,10 +92,9 @@ export function MessageTicks({
     <CheckCheck
       className={cn(
         "h-3.5 w-3.5",
-        read
-          ? "text-[#168ac2] dark:text-[#6bcfee]"
-          : "text-[#75877d] dark:text-[#adbbb2]",
+        read ? "text-primary" : "text-muted-foreground",
       )}
+      strokeWidth={1.75}
       aria-label={read ? "Leído" : "Entregado"}
     />
   );
@@ -107,14 +104,32 @@ export function Avatar({
   name,
   group = false,
   online = false,
+  size = "md",
 }: {
   name: string;
   group?: boolean;
   online?: boolean;
+  size?: "sm" | "md" | "lg";
 }) {
   return (
-    <span className="chat-avatar" aria-hidden="true">
-      {group ? <Users className="h-5 w-5" /> : initials(name)}
+    <span
+      className={cn(
+        "chat-avatar",
+        size === "sm" && "chat-avatar-sm",
+        size === "lg" && "chat-avatar-lg",
+      )}
+      aria-hidden="true"
+    >
+      {group ? (
+        <Users
+          className={cn(
+            size === "lg" ? "h-6 w-6" : size === "sm" ? "h-4 w-4" : "h-[18px] w-[18px]",
+          )}
+          strokeWidth={1.6}
+        />
+      ) : (
+        initials(name)
+      )}
       {online ? <span className="chat-online-dot" /> : null}
     </span>
   );
