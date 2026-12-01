@@ -26,7 +26,10 @@ type HistoryGroup = {
 function groupHistoryMessages(messages: AssistantMessage[], query: string): HistoryGroup[] {
   const normalized = query.trim().toLowerCase();
   const userPrompts = messages.filter((item) => item.role === "user" && item.content.trim());
-  const source = userPrompts.length > 0 ? userPrompts : messages.filter((item) => item.content.trim());
+  const source =
+    userPrompts.length > 0
+      ? userPrompts
+      : messages.filter((item) => item.source !== "error" && item.content.trim());
   const filtered = normalized
     ? source.filter((item) => item.content.toLowerCase().includes(normalized))
     : source;
