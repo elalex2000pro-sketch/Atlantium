@@ -9,8 +9,8 @@ import {
   FileText,
   Loader2,
   MessageSquare,
-  Plus,
   Search,
+  Trash2,
   Upload,
 } from "lucide-react";
 
@@ -63,8 +63,9 @@ interface StudioHistoryPanelProps {
   mode: StudioMode;
   onChangeMode: (mode: StudioMode) => void;
   onSelectMessage: (id: string) => void;
-  onNewChat: () => Promise<void>;
+  onRequestClearChat: () => void;
   clearing: boolean;
+  clearDisabled: boolean;
   hasConversation: boolean;
   importInputRef: RefObject<HTMLInputElement>;
   importing: boolean;
@@ -79,8 +80,9 @@ export function StudioHistoryPanel({
   mode,
   onChangeMode,
   onSelectMessage,
-  onNewChat,
+  onRequestClearChat,
   clearing,
+  clearDisabled,
   hasConversation,
   importInputRef,
   importing,
@@ -155,19 +157,23 @@ export function StudioHistoryPanel({
         <button
           type="button"
           onClick={() => {
-            if (mode !== "chat") onChangeMode("chat");
-            if (hasConversation) void onNewChat();
+            onRequestClearChat();
             if (isOverlay) onClose();
           }}
-          disabled={clearing}
-          className="studio-btn studio-btn-primary h-9 w-full"
+          disabled={clearing || !hasConversation || clearDisabled}
+          title={
+            clearDisabled
+              ? "Hay una operación o confirmación de IA pendiente"
+              : "Eliminar el historial de esta conversación"
+          }
+          className="studio-btn h-9 w-full"
         >
           {clearing ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <Plus className="h-4 w-4" strokeWidth={1.75} />
+            <Trash2 className="h-4 w-4" strokeWidth={1.6} />
           )}
-          Nuevo chat
+          Limpiar conversación
         </button>
 
         <div className="studio-search">

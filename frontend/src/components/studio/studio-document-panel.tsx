@@ -87,7 +87,6 @@ export function StudioDocumentPanel({
   downloadPdf,
   downloadWord,
   setDocMessages,
-  setPending,
   docMessages,
   docScrollRef,
   pending,
@@ -312,10 +311,10 @@ export function StudioDocumentPanel({
           <button
             type="button"
             onClick={() => {
+              if (pending || confirming || sendingDocument) return;
               setDocMessages([]);
-              setPending(null);
             }}
-            disabled={docMessages.length === 0}
+            disabled={docMessages.length === 0 || pending !== null || confirming || sendingDocument}
             className="studio-btn h-8 px-2.5 text-[12px]"
           >
             Nueva

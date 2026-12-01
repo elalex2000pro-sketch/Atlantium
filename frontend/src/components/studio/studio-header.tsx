@@ -40,8 +40,9 @@ type Props = {
   exportChat: () => Promise<void>;
   messages: AssistantMessage[];
   exporting: boolean;
-  clearChat: () => Promise<void>;
+  onRequestClearChat: () => void;
   clearing: boolean;
+  clearDisabled: boolean;
   hasConversation: boolean;
   onClose: (() => void) | undefined;
 };
@@ -65,8 +66,9 @@ export function StudioHeader({
   exportChat,
   messages,
   exporting,
-  clearChat,
+  onRequestClearChat,
   clearing,
+  clearDisabled,
   hasConversation,
   onClose,
 }: Props) {
@@ -213,9 +215,13 @@ export function StudioHeader({
             </button>
             <button
               type="button"
-              onClick={() => void clearChat()}
-              disabled={clearing || !hasConversation}
-              title="Limpiar conversación"
+              onClick={onRequestClearChat}
+              disabled={clearing || !hasConversation || clearDisabled}
+              title={
+                clearDisabled
+                  ? "Hay una operación o confirmación de IA pendiente"
+                  : "Limpiar conversación"
+              }
               aria-label="Limpiar conversación"
               className="studio-icon-btn"
             >

@@ -102,11 +102,21 @@ async function verifyStudioRedesign(browser, options = {}) {
     const simulatedHistory = [];
     const chatRequests = [];
     const confirmRequests = [];
+    let clearDeleteCount = 0;
     const proposalId = '33333333-3333-4333-8333-333333333333';
 
     await page.route('**/api/v1/assistant/messages?*', (route) =>
       route.fulfill({ json: simulatedHistory }),
     );
+    await page.route('**/api/v1/assistant/messages', async (route) => {
+      if (route.request().method() === 'DELETE') {
+        clearDeleteCount += 1;
+        simulatedHistory.length = 0;
+        await route.fulfill({ status: 204, body: '' });
+        return;
+      }
+      await route.continue();
+    });
     await page.route('**/api/v1/assistant/chat', async (route) => {
       const payload = route.request().postDataJSON();
       chatRequests.push(payload);
@@ -168,6 +178,7 @@ async function verifyStudioRedesign(browser, options = {}) {
     assert.equal(await page.locator('.studio-canvas, .studio-aurora').count(), 0, 'Aurora canvas must be removed');
     assert.equal(await page.getByText('¿Qué tareas tengo esta semana?').count(), 0, 'Legacy suggestions must be removed');
     assert.equal(await page.getByText('Chat Tutor SMR').count(), 0, 'Hardcoded SMR label must be removed');
+    assert.equal(await page.getByRole('button', { name: 'Nuevo chat', exact: true }).count(), 0, 'Misleading Nuevo chat button must be replaced');
     await page.locator('[data-studio-welcome] [data-cookie-orb]').waitFor();
 
     const modesGroup = page.locator('[data-studio-academic-modes]');
@@ -206,13 +217,33 @@ async function verifyStudioRedesign(browser, options = {}) {
     });
     await page.locator('[data-studio-attachments]').getByText('esquema.png').waitFor();
 
-    // Collapse & restore History and Sources panels
+    // Collapse & restore History and Sources panels; clear must stay disabled while pending action is active
+    const historyClearBtn = page.locator('[data-studio-history-panel]').getByRole('button', { name: 'Limpiar conversación', exact: true });
+    assert.equal(await historyClearBtn.isDisabled(), true, 'History clear button must be disabled while pending confirmation is active');
+
     await page.locator('[data-studio-history-toggle]').click();
     assert.equal(await page.locator('[data-studio-history-panel]').count(), 0);
+    const headerClearBtn = page.locator('header.studio-header').getByRole('button', { name: 'Limpiar conversación', exact: true });
+    assert.equal(await headerClearBtn.isDisabled(), true, 'Header clear button must be disabled while pending confirmation is active');
     await page.locator('[data-studio-sources-toggle]').click();
     assert.equal(await page.locator('[data-studio-sources-panel]').count(), 0);
     await page.locator('[data-studio-history-toggle]').click();
     await page.locator('[data-studio-sources-toggle]').click();
+
+    // Switching tool (Audio) and uploading a new source must NOT discard pending confirmation or alter active context
+    await page.locator('[data-studio-history-panel]').getByRole('button', { name: 'Audio', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver confirmación pendiente', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Ver confirmación pendiente', exact: true }).click();
+    await page.getByText('Confirmar acción').waitFor();
+
+    await page.locator('[data-studio-sources-panel] input[type="file"]').setInputFiles({
+      name: 'fuente-extra.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Contenido adicional mientras hay confirmación pendiente.'),
+    });
+    await page.locator('[data-studio-sources-panel]').getByText('fuente-extra.txt').waitFor();
+    await page.getByText('Confirmar acción').waitFor();
+    assert.equal(await page.getByText('Fuente activa: fuente-extra.txt').count(), 0, 'Uploading source during pending confirmation must not alter operation context');
 
     // Switch academic mode via composer dropdown
     await page.locator('[data-studio-mode-trigger]').click();
@@ -253,6 +284,33 @@ async function verifyStudioRedesign(browser, options = {}) {
     assert.equal(chatRequests.length, 2);
     assert.match(chatRequests[1].page_context_label || '', /Modo: Aprender paso a paso/);
     assert.match(chatRequests[1].page_context || '', /paso a paso/i);
+
+    // 6b. Explicit clear confirmation: cancel preserves history (both History panel and Header), confirm clears once
+    assert.equal(await historyClearBtn.isDisabled(), false, 'Clear button must re-enable after pending action resolves');
+    await historyClearBtn.click();
+    const clearDialog = page.getByRole('alertdialog', { name: 'Limpiar conversación' });
+    await clearDialog.waitFor();
+    await clearDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await clearDialog.waitFor({ state: 'hidden' });
+    assert.equal(clearDeleteCount, 0, 'Canceling clear must not call DELETE /assistant/messages');
+    await page.getByText('Explicación paso a paso simulada correctamente.').waitFor();
+
+    // Header clear button must also require explicit confirmation; Escape cancels safely
+    await page.locator('[data-studio-history-toggle]').click();
+    await headerClearBtn.click();
+    await clearDialog.waitFor();
+    await page.keyboard.press('Escape');
+    await clearDialog.waitFor({ state: 'hidden' });
+    assert.equal(clearDeleteCount, 0, 'Escape on header clear dialog must preserve history');
+    await page.getByText('Explicación paso a paso simulada correctamente.').waitFor();
+
+    // Confirming clear deletes history once and returns to welcome screen
+    await headerClearBtn.click();
+    await clearDialog.waitFor();
+    await clearDialog.getByRole('button', { name: 'Sí, limpiar historial', exact: true }).click();
+    await clearDialog.waitFor({ state: 'hidden' });
+    assert.equal(clearDeleteCount, 1, 'Confirming clear must call DELETE /assistant/messages once');
+    await page.locator('[data-studio-welcome]').waitFor();
 
     // 7. Legacy routes ?mode=audio and ?mode=document open cleanly
     await page.goto(WEB + '/studio?mode=audio');

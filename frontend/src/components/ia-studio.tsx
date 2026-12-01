@@ -108,8 +108,13 @@ export function IAStudio({
   const [attachingMode, setAttachingMode] = useState<"chat" | "document" | null>(null);
   const [sendingMode, setSendingMode] = useState<"chat" | "document" | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [pendingContext, setPendingContext] = useState<{
+    mode: "chat" | "document";
+    documentId: string | null;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [listening, setListening] = useState(false);
@@ -150,12 +155,14 @@ export function IAStudio({
       if (userKey !== currentStudioUserKey(tokenStore.get())) return;
       setPending(response.pending_action);
       if (response.pending_action) {
+        const resolvedDocId = response.document_id ?? documentId ?? null;
+        setPendingContext({ mode: targetMode, documentId: resolvedDocId });
         writePendingStudioOperation(userKey, {
           kind: "confirm",
           proposalId: response.pending_action.proposal_id,
           approve: null,
           mode: targetMode,
-          documentId: response.document_id ?? documentId ?? null,
+          documentId: resolvedDocId,
           tool: response.pending_action.tool,
           elementLabel:
             typeof response.pending_action.args?.elemento === "string"
@@ -164,6 +171,7 @@ export function IAStudio({
           startedAt: Date.now(),
         });
       } else {
+        setPendingContext(null);
         clearPendingStudioOperation(userKey);
       }
       if (targetMode === "chat") {
@@ -239,6 +247,7 @@ export function IAStudio({
             setDocId(operation.documentId);
           }
           setPending(proposal.pending_action);
+          setPendingContext({ mode: operation.mode, documentId: operation.documentId });
           setRecoverableOp(null);
           if (operation.approve !== null) {
             setNotice("La confirmación anterior no se completó. Pulsa de nuevo para confirmar o cancelar.");
@@ -249,6 +258,7 @@ export function IAStudio({
           clearPendingStudioOperation(userKey);
           setRecoverableOp(null);
           setPending(null);
+          setPendingContext(null);
           if (operation.mode === "document" && operation.documentId) {
             setMode("document");
             setDocId(operation.documentId);
@@ -270,7 +280,10 @@ export function IAStudio({
             if (error.message === "Not Found") return;
             clearPendingStudioOperation(userKey);
             setRecoverableOp(null);
-            if (operation.kind === "confirm") setPending(null);
+            if (operation.kind === "confirm") {
+              setPending(null);
+              setPendingContext(null);
+            }
             if (operation.kind === "chat") {
               setNotice("El último envío no llegó al servidor. Escríbelo de nuevo si quieres enviarlo.");
             }
@@ -279,7 +292,10 @@ export function IAStudio({
           if (error.status === 410) {
             clearPendingStudioOperation(userKey);
             setRecoverableOp(null);
-            if (operation.kind === "confirm") setPending(null);
+            if (operation.kind === "confirm") {
+              setPending(null);
+              setPendingContext(null);
+            }
             setNotice(error.message);
             return;
           }
@@ -301,6 +317,8 @@ export function IAStudio({
       setRetrySend(null);
       setRecoverableOp(null);
       setPending(null);
+      setPendingContext(null);
+      setClearDialogOpen(false);
       setDocMessages([]);
       setNotice(null);
     }
@@ -438,7 +456,6 @@ export function IAStudio({
     if (next === mode) return;
     if (mode === "audio") stopRecording();
     setMode(next);
-    setPending(null);
     setNotice(null);
   }
 
@@ -792,8 +809,13 @@ export function IAStudio({
     confirmLock.current = true;
     const token = tokenStore.get();
     const userKey = currentStudioUserKey(token);
-    const activeDocumentId = mode === "document" ? docId || null : chatDocumentId || null;
-    const targetMode: "chat" | "document" = mode === "document" ? "document" : "chat";
+    const targetMode: "chat" | "document" =
+      pendingContext?.mode ?? (mode === "document" ? "document" : "chat");
+    const activeDocumentId = pendingContext
+      ? pendingContext.documentId
+      : targetMode === "document"
+        ? docId || null
+        : chatDocumentId || null;
     writePendingStudioOperation(userKey, {
       kind: "confirm",
       proposalId: pending.proposal_id,
@@ -815,6 +837,7 @@ export function IAStudio({
       clearPendingStudioOperation(userKey);
       setRecoverableOp(null);
       setPending(null);
+      setPendingContext(null);
       if (targetMode === "document") {
         setDocMessages((current) => [
           ...current,
@@ -839,6 +862,7 @@ export function IAStudio({
           clearPendingStudioOperation(userKey);
           setRecoverableOp(null);
           setPending(null);
+          setPendingContext(null);
         }
         setNotice(errorMessage(error));
       }
@@ -848,8 +872,50 @@ export function IAStudio({
     }
   }
 
+  const hasPendingOperation =
+    sendingMode !== null ||
+    confirming ||
+    pending !== null ||
+    retrySend !== null ||
+    recoverableOp !== null ||
+    checkingRecovery ||
+    summarizing ||
+    busyKind !== null ||
+    audioLoading;
+
+  useEffect(() => {
+    if (hasPendingOperation) setClearDialogOpen(false);
+  }, [hasPendingOperation]);
+
+  useEffect(() => {
+    if (!clearDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setClearDialogOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [clearDialogOpen]);
+
+  function requestClearChat() {
+    if (clearing || !hasConversation || hasPendingOperation) return;
+    if (readPendingStudioOperation(currentStudioUserKey(tokenStore.get()))) {
+      setNotice("No se puede limpiar el historial mientras hay una operación de IA pendiente.");
+      return;
+    }
+    setClearDialogOpen(true);
+  }
+
   async function clearChat() {
-    if (clearing) return;
+    if (clearing || hasPendingOperation) return;
+    if (readPendingStudioOperation(currentStudioUserKey(tokenStore.get()))) {
+      setClearDialogOpen(false);
+      setNotice("No se puede limpiar el historial mientras hay una operación de IA pendiente.");
+      return;
+    }
+    setClearDialogOpen(false);
     setClearing(true);
     try {
       await api.clearAssistant();
@@ -861,6 +927,7 @@ export function IAStudio({
       setChatAttachments([]);
       setDocAttachments([]);
       setPending(null);
+      setPendingContext(null);
       setNotice(null);
     } catch (error) {
       setNotice(errorMessage(error));
@@ -955,7 +1022,6 @@ export function IAStudio({
   function selectDocument(id: string) {
     setDocId(id);
     setDocMessages([]);
-    setPending(null);
     setNotice(null);
   }
 
@@ -967,11 +1033,16 @@ export function IAStudio({
       const uploaded = await api.uploadFile(file);
       const fileList = await api.files();
       setFiles(fileList);
-      setDocId(uploaded.id);
-      if (mode === "chat") setChatDocumentId(uploaded.id);
-      setDocMessages([]);
-      setPending(null);
-      setNotice(`«${uploaded.filename}» listo. Pregúntame lo que quieras sobre él.`);
+      const preserveContext =
+        pending !== null || confirming || sendingMode !== null || recoverableOp !== null;
+      if (preserveContext) {
+        setNotice(`«${uploaded.filename}» añadido a Fuentes sin alterar la operación pendiente.`);
+      } else {
+        setDocId(uploaded.id);
+        if (mode === "chat") setChatDocumentId(uploaded.id);
+        setDocMessages([]);
+        setNotice(`«${uploaded.filename}» listo. Pregúntame lo que quieras sobre él.`);
+      }
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
@@ -1252,6 +1323,11 @@ export function IAStudio({
     });
   }
 
+  const pendingTargetMode = pendingContext?.mode ?? "chat";
+  const chatPending = pending && pendingTargetMode === "chat" ? pending : null;
+  const documentPending = pending && pendingTargetMode === "document" ? pending : null;
+  const pendingInOtherMode = Boolean(pending && mode !== pendingTargetMode);
+
   return (
     <div
       className={cn(
@@ -1266,8 +1342,9 @@ export function IAStudio({
             mode={mode}
             onChangeMode={changeMode}
             onSelectMessage={scrollToMessage}
-            onNewChat={clearChat}
+            onRequestClearChat={requestClearChat}
             clearing={clearing}
+            clearDisabled={hasPendingOperation}
             hasConversation={hasConversation}
             importInputRef={importInputRef}
             importing={importing}
@@ -1298,11 +1375,33 @@ export function IAStudio({
             exportChat={exportChat}
             messages={messages}
             exporting={exporting}
-            clearChat={clearChat}
+            onRequestClearChat={requestClearChat}
             clearing={clearing}
+            clearDisabled={hasPendingOperation}
             hasConversation={hasConversation}
             onClose={onClose}
           />
+
+          {pendingInOtherMode && (
+            <div className="studio-banner studio-banner-warn" role="status">
+              <span className="min-w-0 flex-1">
+                Tienes una confirmación de acción pendiente en{" "}
+                {pendingTargetMode === "document" ? "Documentos" : "el chat tutor"}.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingTargetMode === "document" && pendingContext?.documentId) {
+                    setDocId(pendingContext.documentId);
+                  }
+                  setMode(pendingTargetMode);
+                }}
+                className="studio-btn h-7 shrink-0 px-2.5 text-[11.5px]"
+              >
+                Ver confirmación pendiente
+              </button>
+            </div>
+          )}
 
           {status && !status.configured && (
             <div className="studio-banner studio-banner-warn" role="status">
@@ -1360,7 +1459,7 @@ export function IAStudio({
               embedded={embedded}
               loading={loading}
               messages={messages}
-              pending={pending}
+              pending={chatPending}
               setChatInput={setChatInput}
               status={status}
               sendingChat={sendingChat}
@@ -1444,7 +1543,7 @@ export function IAStudio({
               setPending={setPending}
               docMessages={docMessages}
               docScrollRef={docScrollRef}
-              pending={pending}
+              pending={documentPending}
               setDocInput={setDocInput}
               sendingDocument={sendingDocument}
               confirming={confirming}
@@ -1491,6 +1590,52 @@ export function IAStudio({
           />
         )}
       </div>
+
+      {clearDialogOpen && (
+        <div
+          className="studio-modal-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="studio-clear-dialog-title"
+          aria-describedby="studio-clear-dialog-desc"
+          onClick={() => setClearDialogOpen(false)}
+        >
+          <div
+            className="studio-dialog w-full max-w-[400px] p-5"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2
+              id="studio-clear-dialog-title"
+              className="text-[15px] font-semibold text-foreground"
+            >
+              Limpiar conversación
+            </h2>
+            <p
+              id="studio-clear-dialog-desc"
+              className="mt-2 text-[13px] leading-5 text-muted-foreground"
+            >
+              Se eliminará todo el historial de mensajes de IA Studio. Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setClearDialogOpen(false)}
+                className="studio-btn h-8 px-3 text-[12.5px]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void clearChat()}
+                disabled={clearing || hasPendingOperation}
+                className="studio-btn h-8 border-red-500/30 bg-red-600 px-3 text-[12.5px] text-white hover:bg-red-700"
+              >
+                Sí, limpiar historial
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
