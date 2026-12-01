@@ -67,6 +67,8 @@ type Props = {
   embedded?: boolean;
   reduceMotion?: boolean;
   cookieOutfit?: readonly string[];
+  sendBlocked?: boolean;
+  sendBlockedMessage?: string | null;
 };
 
 export function StudioDocumentPanel({
@@ -105,6 +107,8 @@ export function StudioDocumentPanel({
   embedded = false,
   reduceMotion = false,
   cookieOutfit,
+  sendBlocked = false,
+  sendBlockedMessage = null,
 }: Props) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -390,6 +394,8 @@ export function StudioDocumentPanel({
               onAttachFiles={(files) => void attachFiles(files, "document")}
               onRemoveAttachment={(index) => removeAttachment("document", index)}
               attaching={attachingMode === "document"}
+              sendBlocked={sendBlocked}
+              sendBlockedMessage={sendBlockedMessage}
               hint="El documento se usa como contexto. Comprueba los datos importantes."
             />
           </div>

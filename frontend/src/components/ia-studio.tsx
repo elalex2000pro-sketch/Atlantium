@@ -598,6 +598,11 @@ export function IAStudio({
   }
 
   async function sendChat(override?: string) {
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (clearing) return;
     const content = (override ?? chatInput).trim();
     const attachments = chatAttachments;
     if ((!content && attachments.length === 0) || sendLock.current) return;
@@ -621,7 +626,6 @@ export function IAStudio({
     setChatInput("");
     setChatAttachments([]);
     setSendingMode("chat");
-    setPending(null);
     setNotice(null);
 
     // Contexto invisible: el texto se extrae en el navegador y viaja al modelo
@@ -702,11 +706,20 @@ export function IAStudio({
   }
 
   function askAboutBook(prompt: string) {
-    if (sendingMode !== null) return;
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (sendingMode !== null || clearing) return;
     void sendChat(prompt);
   }
 
   async function sendDocument() {
+    if (pending !== null || confirming) {
+      setNotice("Confirma o cancela la acción pendiente antes de enviar otro mensaje.");
+      return;
+    }
+    if (clearing) return;
     const content = docInput.trim();
     const attachments = docAttachments;
     if ((!content && attachments.length === 0) || !docId || sendLock.current) return;
@@ -741,7 +754,6 @@ export function IAStudio({
     setDocInput("");
     setDocAttachments([]);
     setSendingMode("document");
-    setPending(null);
     setNotice(null);
     try {
       await deliver(request);
@@ -789,7 +801,7 @@ export function IAStudio({
   }
 
   async function retryLastSend() {
-    if (!retrySend || sendLock.current || retrySend.token !== tokenStore.get()) return;
+    if (!retrySend || sendLock.current || clearing || pending !== null || confirming || retrySend.token !== tokenStore.get()) return;
     sendLock.current = true;
     setSendingMode(retrySend.mode);
     setRetrySend(null);
@@ -1327,6 +1339,13 @@ export function IAStudio({
   const chatPending = pending && pendingTargetMode === "chat" ? pending : null;
   const documentPending = pending && pendingTargetMode === "document" ? pending : null;
   const pendingInOtherMode = Boolean(pending && mode !== pendingTargetMode);
+  const sendBlocked = Boolean(pending) || confirming || clearing;
+  const sendBlockedMessage =
+    pending || confirming
+      ? "Confirma o cancela la acción pendiente antes de enviar otro mensaje."
+      : clearing
+        ? "Limpiando el historial…"
+        : null;
 
   return (
     <div
@@ -1486,6 +1505,8 @@ export function IAStudio({
               reduceMotion={reduceMotion}
               cookieOutfit={cookieOutfit}
               aiState={aiState}
+              sendBlocked={sendBlocked}
+              sendBlockedMessage={sendBlockedMessage}
             />
           )}
 
@@ -1559,6 +1580,8 @@ export function IAStudio({
               embedded={embedded}
               reduceMotion={reduceMotion}
               cookieOutfit={cookieOutfit}
+              sendBlocked={sendBlocked}
+              sendBlockedMessage={sendBlockedMessage}
             />
           )}
         </div>
@@ -1579,6 +1602,7 @@ export function IAStudio({
             setUseBookContext={setUseBookContext}
             askAboutBook={askAboutBook}
             sendingChat={sendingChat}
+            sendBlocked={sendBlocked}
             busyKind={busyKind}
             generate={generate}
             outputs={outputs}

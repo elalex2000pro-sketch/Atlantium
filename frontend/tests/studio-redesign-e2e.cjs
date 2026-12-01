@@ -208,8 +208,18 @@ async function verifyStudioRedesign(browser, options = {}) {
     assert.ok(hMulti <= 164, `Composer height should cap <= 164px (got ${hMulti})`);
 
     // 5. Preserve draft, attachment, reply, pending action without duplicate requests or auto-confirm
+    // While pending confirmation is active, new sends are blocked in both modes while draft remains editable
     const draftText = 'Borrador persistente sin duplicados';
+    assert.equal(await composer.isDisabled(), false, 'Draft textarea must stay editable while confirmation is pending');
     await composer.fill(draftText);
+    const sendBtn = page.getByRole('button', { name: 'Enviar mensaje', exact: true });
+    assert.equal(await sendBtn.isDisabled(), true, 'Send button must be disabled while confirmation is pending');
+    await page.getByText('Confirma o cancela la acción pendiente antes de enviar otro mensaje.').first().waitFor();
+    await composer.press('Enter');
+    await page.waitForTimeout(80);
+    assert.equal(chatRequests.length, 1, 'Pressing Enter during pending confirmation must not send');
+    assert.equal(await composer.inputValue(), draftText, 'Draft must be preserved after blocked Enter');
+
     await page.locator('form input[type="file"]').setInputFiles({
       name: 'esquema.png',
       mimeType: 'image/png',
@@ -230,9 +240,14 @@ async function verifyStudioRedesign(browser, options = {}) {
     await page.locator('[data-studio-history-toggle]').click();
     await page.locator('[data-studio-sources-toggle]').click();
 
-    // Switching tool (Audio) and uploading a new source must NOT discard pending confirmation or alter active context
-    await page.locator('[data-studio-history-panel]').getByRole('button', { name: 'Audio', exact: true }).click();
-    await page.getByRole('button', { name: 'Ver confirmación pendiente', exact: true }).waitFor();
+    // Switching tool (Document / Audio) and uploading a new source must NOT discard pending confirmation or alter active context
+    await page.locator('[data-studio-history-panel]').getByRole('button', { name: 'Documentos', exact: true }).click();
+    const docComposer = page.getByLabel('Mensaje para la IA');
+    await docComposer.fill('Consulta bloqueada en documentos');
+    assert.equal(await sendBtn.isDisabled(), true, 'Send button must stay disabled in document mode while confirmation is pending');
+    await docComposer.press('Enter');
+    await page.waitForTimeout(60);
+    assert.equal(chatRequests.length, 1, 'Document mode must not send while confirmation is pending');
     await page.getByRole('button', { name: 'Ver confirmación pendiente', exact: true }).click();
     await page.getByText('Confirmar acción').waitFor();
 
@@ -270,11 +285,12 @@ async function verifyStudioRedesign(browser, options = {}) {
       document.documentElement.dataset.animations = 'standard';
     });
 
-    // Explicit cancel of pending action
+    // Explicit cancel of pending action re-enables sending with preserved draft
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByText('Acción cancelada por el usuario.').waitFor();
     assert.equal(confirmRequests.length, 1);
     assert.equal(confirmRequests[0].approve, false);
+    assert.equal(await sendBtn.isDisabled(), false, 'Send button must re-enable after resolving confirmation');
 
     // 6. Send second message under "Aprender paso a paso" and verify academic mode context is sent
     await page.getByRole('button', { name: 'Quitar esquema.png' }).click();

@@ -36,6 +36,7 @@ interface StudioSourcesPanelProps {
   setUseBookContext: Dispatch<SetStateAction<boolean>>;
   askAboutBook: (prompt: string) => void;
   sendingChat: boolean;
+  sendBlocked: boolean;
   busyKind: string | null;
   generate: (kind: Kind, targetDocId?: string) => Promise<void>;
   outputs: AiOutput[];
@@ -61,6 +62,7 @@ export function StudioSourcesPanel({
   setUseBookContext,
   askAboutBook,
   sendingChat,
+  sendBlocked,
   busyKind,
   generate,
   outputs,
@@ -220,7 +222,7 @@ export function StudioSourcesPanel({
                 <>
                   <button
                     type="button"
-                    disabled={sendingChat}
+                    disabled={sendingChat || sendBlocked}
                     onClick={() =>
                       askAboutBook("Hazme un resumen claro de esta página o capítulo del PDF.")
                     }
@@ -230,7 +232,7 @@ export function StudioSourcesPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={sendingChat}
+                    disabled={sendingChat || sendBlocked}
                     onClick={() =>
                       askAboutBook(
                         "Crea un mapa mental de este texto del PDF, con la idea central y las ramas de ideas principales.",

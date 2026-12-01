@@ -38,6 +38,8 @@ export function ChatComposer({
   onAttachFiles,
   onRemoveAttachment,
   attaching = false,
+  sendBlocked = false,
+  sendBlockedMessage = null,
   hint = "La IA puede cometer errores. Comprueba la información importante.",
   academicMode,
   onSelectAcademicMode,
@@ -58,6 +60,8 @@ export function ChatComposer({
   onAttachFiles: (files: FileList | File[] | null | undefined) => void;
   onRemoveAttachment: (index: number) => void;
   attaching?: boolean;
+  sendBlocked?: boolean;
+  sendBlockedMessage?: string | null;
   hint?: string;
   academicMode?: AcademicModeId;
   onSelectAcademicMode?: (mode: AcademicModeId) => void;
@@ -73,7 +77,7 @@ export function ChatComposer({
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
 
   const blocked = disabled || sending || attaching;
-  const canSend = !blocked && (value.trim().length > 0 || attachments.length > 0);
+  const canSend = !blocked && !sendBlocked && (value.trim().length > 0 || attachments.length > 0);
   const activeMode = academicMode ? getAcademicMode(academicMode) : null;
   const ActiveModeIcon = activeMode?.icon ?? null;
 
@@ -231,6 +235,7 @@ export function ChatComposer({
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               if (canSend) onSend();
+              else if (sendBlocked) onSend();
             }
           }}
           rows={1}
@@ -370,11 +375,18 @@ export function ChatComposer({
         </div>
       </div>
 
-      {hint && (
+      {sendBlocked && sendBlockedMessage ? (
+        <p
+          role="status"
+          className="mt-1.5 text-center text-[11.5px] font-medium text-[color:var(--studio-warn-ink,#92400e)]"
+        >
+          {sendBlockedMessage}
+        </p>
+      ) : hint ? (
         <p className="studio-detail-only studio-composer-hint mt-1.5 text-center text-[11px] text-[color:var(--studio-ink-muted)]">
           {hint}
         </p>
-      )}
+      ) : null}
     </form>
   );
 }

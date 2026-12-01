@@ -58,6 +58,8 @@ type Props = {
   reduceMotion: boolean;
   cookieOutfit: readonly string[];
   aiState: "idle" | "thinking" | "responding";
+  sendBlocked: boolean;
+  sendBlockedMessage: string | null;
 };
 
 export function StudioChatPanel({
@@ -92,6 +94,8 @@ export function StudioChatPanel({
   reduceMotion,
   cookieOutfit,
   aiState,
+  sendBlocked,
+  sendBlockedMessage,
 }: Props) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const selectedSource = sourceFiles.find((file) => file.id === chatDocumentId) ?? null;
@@ -124,7 +128,7 @@ export function StudioChatPanel({
             <>
               <button
                 type="button"
-                disabled={sendingChat}
+                disabled={sendingChat || sendBlocked}
                 onClick={() =>
                   askAboutBook("Hazme un resumen claro de esta página o capítulo del PDF.")
                 }
@@ -134,7 +138,7 @@ export function StudioChatPanel({
               </button>
               <button
                 type="button"
-                disabled={sendingChat}
+                disabled={sendingChat || sendBlocked}
                 onClick={() =>
                   askAboutBook(
                     "Crea un mapa mental de este texto del PDF, con la idea central y las ramas de ideas principales.",
@@ -187,6 +191,8 @@ export function StudioChatPanel({
       onAttachFiles={(files) => void attachFiles(files, "chat")}
       onRemoveAttachment={(index) => removeAttachment("chat", index)}
       attaching={attachingMode === "chat"}
+      sendBlocked={sendBlocked}
+      sendBlockedMessage={sendBlockedMessage}
       academicMode={academicMode}
       onSelectAcademicMode={onSelectAcademicMode}
       onOpenTool={embedded ? undefined : onOpenTool}
