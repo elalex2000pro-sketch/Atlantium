@@ -83,3 +83,19 @@ Si existe `.codegraph/` en la raíz del repositorio, usar `codegraph_explore` o 
 - Ejecuta `npm run typecheck` y `npm run lint` en `frontend/`; informa de cualquier fallo o comprobación que no pueda ejecutarse. Ejecuta también las pruebas pertinentes al cambio.
 - Resume los archivos tocados y el resultado de las verificaciones.
 - Para desplegar cambios funcionales, actualiza la versión y las notas, crea el commit y el tag y haz push. Sincroniza `frontend/package.json`, `frontend/package-lock.json`, `desktop/package.json`, `desktop/package-lock.json` y `frontend/public/version.json`. Comprueba el resultado del workflow de release. Respeta cualquier instrucción explícita del usuario sobre el despliegue y el alcance de la tarea.
+
+## Skills compartidas (`.agents/skills/`)
+
+El repositorio incluye skills compartidas para Codex y Antigravity (origen y commits fijados en `.agents/skills/UPSTREAM.md`). Úsalas de forma selectiva según la tarea, sin cargar todas en cada turno:
+
+- `unslop`: tareas de interfaz, jerarquía visual, espaciado y diseño (sin romper la identidad visual de Atlantium).
+- `verification-loop`: verificación integral de cambios relevantes antes de cerrar.
+- `code-review`: revisión de calidad y riesgos sobre el diff antes de entregar modificaciones.
+- `security-review`: cambios en autenticación, permisos, archivos, subidas y datos sensibles.
+- `tdd-workflow` y `e2e-testing`: cuando correspondan pruebas unitarias/TDD o flujos Playwright E2E.
+
+**Jerarquía normativa:** `AGENTS.md`, las decisiones aprobadas de Atlantium, las optimizaciones protegidas (`15-CODIGO-PROTEGIDO.md`) y las instrucciones del usuario prevalecen siempre sobre cualquier recomendación de terceros.
+
+**Invocación compatible:**
+- **Codex:** `$unslop`, `$verification-loop`, `$code-review`, `$security-review`, `$tdd-workflow`, `$e2e-testing` (o lectura directa de `.agents/skills/<nombre>/SKILL.md`).
+- **Antigravity:** `/unslop` (cuando el cliente exponga el comando de barra) o invocación/lectura directa de `.agents/skills/<nombre>/SKILL.md` mediante `read_file` según el descubrimiento automático de `.agents/skills/`.
