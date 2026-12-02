@@ -88,7 +88,9 @@ export function StudioHeader({
   const catalog = useModelCatalog(provider, userId, canListModels);
   const modelSelection = catalogSelection(catalog.catalog, provider, status?.model ?? "");
   const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
-  const visibleNotice = modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
+  const visibleNotice = status && provider !== "local" && !canListModels
+    ? "Guarda la clave y la configuración del proveedor en Ajustes para consultar el catálogo."
+    : modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
   const statusLabel =
     aiState === "thinking"
       ? "Pensando…"
@@ -182,15 +184,12 @@ export function StudioHeader({
                   {status.model || "Elegir modelo"}
                 </option>
               )}
-              {modelSelection.options.map((option) => (
-                <option
-                  key={option.id}
-                  value={option.id}
-                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
-                >
-                  {option.name}
-                </option>
-              ))}
+              {modelSelection.groups.map(({ label, options }) => {
+                const entries = options.map((option) => (
+                  <option key={option.id} value={option.id} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">{option.name}</option>
+                ));
+                return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
+              })}
             </select>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.75} aria-hidden="true" />
           </label>

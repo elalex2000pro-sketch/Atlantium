@@ -335,3 +335,41 @@ def test_custom_configuration_invalidates_previous_catalog_even_when_endpoint_re
         assert listed.json()["models"][0]["id"] == f"model-{index}"
 
     assert calls == ["first.invalid", "second.invalid", "first.invalid"]
+
+
+@pytest.mark.asyncio
+async def test_gemini_catalog_keeps_text_families_and_omits_non_text_models(monkeypatch):
+    advertised = {
+        "gemini-1.5-pro": ["generateContent"],
+        "gemini-2.0-flash": ["generateContent", "countTokens"],
+        "gemini-2.0-flash-lite-preview": ["generateContent"],
+        "third-party-instruct": ["generateContent"],
+        "legacy-model-with-no-metadata": None,
+        "gemini-embedding-001": ["embedContent"],
+        "gemini-flash-preview-tts": ["generateContent"],
+        "gemini-flash-native-audio": ["bidiGenerateContent"],
+        "imagen-preview": ["predict"],
+        "veo-preview": ["generateContent"],
+        "unknown-embedder": ["embedContent"],
+    }
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(200, json={"models": [
+            {"name": f"models/{model}", **(
+                {"supportedGenerationMethods": methods} if methods is not None else {}
+            )}
+            for model, methods in advertised.items()
+        ]})
+
+    use_transport(monkeypatch, respond)
+    cache = ai_catalog.CatalogCache()
+    user_id = uuid.uuid4()
+    catalog = await cache.get(user_id, "gemini", KEY)
+    assert {model.id for model in catalog.models} == {
+        "gemini-1.5-pro", "gemini-2.0-flash", "gemini-2.0-flash-lite-preview",
+        "third-party-instruct", "legacy-model-with-no-metadata",
+    }
+    assert catalog == await cache.get(user_id, "gemini", KEY)
+    assert len(calls) == 1

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { CatalogCapability, CatalogModel, ModelCatalog } from "@/lib/types";
 
 export const GEMINI_MODEL_UNAVAILABLE = "Este modelo ya no está disponible. Elige otro en Ajustes";
@@ -13,6 +13,37 @@ const CAPABILITY_LABEL: Record<CatalogCapability, string> = {
 };
 
 const MODEL_NOT_LISTED = "El modelo seleccionado no figura en el catálogo del proveedor.";
+const CATALOG_UNDEPLOYED = "El servidor todavía no ofrece el catálogo de modelos.";
+
+const GEMINI_GROUPS = [
+  { label: "Rápidos y económicos", family: /(?:^|[-_])(?:flashlite|lite)(?:$|[-_])/i },
+  { label: "Equilibrados", family: /(?:^|[-_])flash(?:$|[-_])/i },
+  { label: "Avanzados", family: /(?:^|[-_])pro(?:$|[-_])/i },
+  { label: "Otros modelos compatibles", family: null },
+];
+const EXPERIMENTAL_ID = /(?:^|[-_])(?:preview|experimental|exp|alpha|beta|rc)(?:$|[-_])/i;
+const EXPERIMENTAL_NAME = /\b(?:preview|experimental|alpha|beta)\b/i;
+
+function catalogGroups(provider: string, models: CatalogModel[]) {
+  if (provider !== "gemini") return [{ label: null, options: models }];
+  const groups = GEMINI_GROUPS.map(({ label, family }) => ({
+    label, family, options: [] as (CatalogModel & { experimental: boolean })[],
+  }));
+  for (const model of models) {
+    const experimental = EXPERIMENTAL_ID.test(model.id.replace(/^models\//, "")) || EXPERIMENTAL_NAME.test(model.name);
+    const group = groups.find(({ family }) => family?.test(model.id)) ?? groups[groups.length - 1];
+    group.options.push({
+      ...model,
+      experimental,
+      name: experimental ? `${model.name} (experimental)` : model.name,
+    });
+  }
+  return groups
+    .filter(({ options }) => options.length)
+    .map(({ label, options }) => ({
+      label, options: options.sort((a, b) => Number(a.experimental) - Number(b.experimental)),
+    }));
+}
 
 export function catalogSelection(
   catalog: ModelCatalog | null, provider: string, model: string,
@@ -24,7 +55,7 @@ export function catalogSelection(
     ? models.map((option) => option === selected ? { ...option, id: model } : option)
     : models;
   return {
-    options,
+    groups: catalogGroups(provider, options),
     selected,
     missing: Boolean(model && catalog && !catalog.stale && !selected),
   };
@@ -65,13 +96,18 @@ export function useModelCatalog(provider: string, userId: string | undefined, en
     }));
     try {
       const catalog = await api.listAiModels(provider, refresh, controller.signal);
+      if (!Array.isArray(catalog?.models)) {
+        throw new Error("El servidor devolvió un catálogo de modelos inválido.");
+      }
       if (!controller.signal.aborted) setSnapshot({ scope, catalog, error: null, loading: false });
     } catch (error) {
       if (!controller.signal.aborted) {
         setSnapshot({
           scope,
           catalog: null,
-          error: error instanceof Error ? error.message : "No se pudo consultar el catálogo.",
+          error: error instanceof ApiError && error.status === 404 && error.message === "Not Found"
+            ? CATALOG_UNDEPLOYED
+            : error instanceof Error ? error.message : "No se pudo consultar el catálogo.",
           loading: false,
         });
       }

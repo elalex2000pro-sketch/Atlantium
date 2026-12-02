@@ -1182,11 +1182,12 @@ export function SettingsView() {
                         {aiModel && !modelSelection.selected && (
                           <option value={`model:${aiModel}`} className="bg-background">{aiModel}</option>
                         )}
-                        {modelSelection.options.map((option) => (
-                          <option key={option.id} value={`model:${option.id}`} className="bg-background">
-                            {option.name}
-                          </option>
-                        ))}
+                        {modelSelection.groups.map(({ label, options }) => {
+                          const entries = options.map((option) => (
+                            <option key={option.id} value={`model:${option.id}`} className="bg-background">{option.name}</option>
+                          ));
+                          return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
+                        })}
                         <option value="manual" className="bg-background">Escribir ID del modelo…</option>
                       </select>
                       {canListModels && (

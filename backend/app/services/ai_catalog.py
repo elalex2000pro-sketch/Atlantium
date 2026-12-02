@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import uuid
 from collections import OrderedDict
@@ -25,6 +26,10 @@ _MAX_PAGES = 16
 _MAX_MODELS = 4096
 _MAX_PAGE_BYTES = 4 * 1024 * 1024
 _DEADLINE = 15
+_GEMINI_NON_TEXT_FAMILY = re.compile(
+    r"(?:^|[-_])(?:embeddings?|tts|native[-_]audio|imagen|veo|lyria|image[-_]generation)(?:$|[-_])",
+    re.IGNORECASE,
+)
 _FINGERPRINT_SECRET = secrets.token_bytes(32)
 _ENDPOINTS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta/models",
@@ -123,7 +128,14 @@ def _read_model(provider: str, item: object, key: str) -> CatalogModel | None:
     model = CatalogModel(id=model_id, name=name[:200])
     if provider == "gemini":
         methods = item.get("supportedGenerationMethods")
-        if isinstance(methods, list) and "generateContent" in methods:
+        if methods is not None and (
+            not isinstance(methods, list) or not all(isinstance(method, str) for method in methods)
+        ):
+            raise _invalid_response()
+        # Some non-text families also expose generateContent (for example TTS).
+        if _GEMINI_NON_TEXT_FAMILY.search(model_id) or (methods is not None and "generateContent" not in methods):
+            return None
+        if methods is not None:
             model.capabilities.append("generate_content")
     if provider == "openrouter":
         architecture = item.get("architecture")
