@@ -395,8 +395,16 @@ async function main() {
       await reviewCookie.click();
       await quickPanel.locator('pre').filter({ hasText: 'Respuesta del panel simulado' }).waitFor();
       await cookieConsent.check();
+      const beforeConflict = errors.length;
+      const conflict = page.waitForResponse(response =>
+        response.url().endsWith('/api/v1/assistant/panel/chat') && response.status() === 409);
       await sendCookie.click();
+      await conflict;
       await quickPanel.getByRole('alert').getByText('La revisión ha caducado.').waitFor();
+      // El 409 simulado genera un diagnóstico de red esperado en Chromium.
+      const conflictLog = errors.findIndex((entry, index) => index >= beforeConflict &&
+        entry === '/planner: console Failed to load resource: the server responded with a status of 409 (Conflict)');
+      if (conflictLog !== -1) errors.splice(conflictLog, 1);
       assert.ok(await sendCookie.isDisabled());
       assert.equal(quickSends, 2);
       await quickPanel.getByRole('button', { name: 'Cerrar panel de IA' }).click();
@@ -451,8 +459,10 @@ async function main() {
       await page.waitForFunction(() => document.documentElement.dataset.animations === 'reduced');
       await assertCookieStill();
       await quickTrigger.click();
-      await quickPanel.getByText('Proveedor: Gemini', { exact: true }).waitFor();
+      await quickMessage.waitFor();
       assert.equal(await quickMessage.evaluate(element => document.activeElement === element), true);
+      await cookieOptions.click();
+      await quickPanel.getByText('Proveedor: Gemini', { exact: true }).waitFor();
       await quickPanel.getByRole('button', { name: 'Cerrar panel de IA' }).click();
       await quickPanel.waitFor({ state: 'hidden' });
       await page.evaluate(() => {
