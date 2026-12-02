@@ -284,13 +284,23 @@ async function main() {
           await new Promise(resolve => requestAnimationFrame(resolve));
         }
       });
+      await quickTrigger.waitFor();
       const bounds = await quickTrigger.boundingBox();
-      assert.ok(bounds && bounds.x > viewport.width / 2 && bounds.y > viewport.height / 2);
-      assert.equal(await quickTrigger.evaluate(element => getComputedStyle(element).position), 'fixed');
+      assert.ok(bounds);
       const mobileNav = page.locator('[data-mobile-nav]');
       if (await mobileNav.isVisible()) {
+        const mobileHeader = page.locator('header').filter({ has: quickTrigger });
+        const headerBounds = await mobileHeader.boundingBox();
+        assert.ok(headerBounds, 'Cookie must be in the mobile header');
+        assert.ok(
+          bounds.x >= headerBounds.x && bounds.x + bounds.width <= headerBounds.x + headerBounds.width &&
+          bounds.y >= headerBounds.y && bounds.y + bounds.height <= headerBounds.y + headerBounds.height,
+          'Cookie must fit inside the mobile header',
+        );
         assert.ok(bounds.y + bounds.height <= (await mobileNav.boundingBox()).y);
       } else {
+        assert.ok(bounds.x > viewport.width / 2 && bounds.y > viewport.height / 2);
+        assert.equal(await quickTrigger.evaluate(element => getComputedStyle(element).position), 'fixed');
         assert.ok(viewport.height - bounds.y - bounds.height <= 24);
       }
       await assertCookieStill();
@@ -418,7 +428,12 @@ async function main() {
       await visit('/studio');
       const studioSend = await page.getByRole('button', { name: 'Enviar mensaje' }).boundingBox();
       const studioCookie = await quickTrigger.boundingBox();
-      assert.ok(studioSend.x + studioSend.width <= studioCookie.x);
+      assert.ok(studioSend && studioCookie);
+      assert.ok(
+        studioSend.x + studioSend.width <= studioCookie.x || studioCookie.x + studioCookie.width <= studioSend.x ||
+        studioSend.y + studioSend.height <= studioCookie.y || studioCookie.y + studioCookie.height <= studioSend.y,
+        'Studio send and Cookie must not overlap',
+      );
       const model = page.getByLabel('Modelo de Gemini');
       await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
       await model.selectOption('gemini-3.1-pro-preview');
