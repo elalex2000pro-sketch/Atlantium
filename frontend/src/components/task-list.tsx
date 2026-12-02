@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarDays,
@@ -84,6 +84,8 @@ interface TaskListProps extends TaskDeliveryActions {
   onTaskUpdated?: (task: Task) => Promise<void> | void;
   density?: "essential" | "detailed";
   animate?: boolean;
+  variant?: "card" | "workspace";
+  headerExtra?: ReactNode;
   className?: string;
 }
 
@@ -102,9 +104,12 @@ function TaskListComponent({
   onUndoDelivery,
   density = "detailed",
   animate = true,
+  variant = "card",
+  headerExtra,
   className,
 }: TaskListProps) {
   const isDetailed = density === "detailed";
+  const isWorkspace = variant === "workspace";
   const [showHistory, setShowHistory] = useState(false);
   const [view, setView] = useState<"pending" | "deliveries">("pending");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -148,11 +153,11 @@ function TaskListComponent({
     }
   }
 
-  function renderTask(task: Task, variant: "active" | "history") {
+  function renderTask(task: Task, rowVariant: "active" | "history") {
     const busyHere = busy?.id === task.id;
     const confirming = confirmDeleteId === task.id;
     const expanded = expandedId === task.id;
-    const isHistory = variant === "history";
+    const isHistory = rowVariant === "history";
     const color = PRIORITY_COLOR[task.priority] ?? "#8e8e93";
     const course = task.course_id ? courseById.get(task.course_id) : undefined;
 
@@ -164,11 +169,11 @@ function TaskListComponent({
         className={cn(
           "group/row transition-colors",
           expanded
-            ? "rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]"
-            : "rounded-xl hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]",
+            ? "rounded-[8px] bg-black/[0.03] dark:bg-white/[0.04]"
+            : "rounded-[8px] hover:bg-black/[0.025] dark:hover:bg-white/[0.03]",
         )}
       >
-        <div className="flex items-center gap-2.5 px-2 py-2.5 sm:px-2.5">
+        <div className="flex items-center gap-2.5 px-2 py-2.5">
           <button
             type="button"
             aria-label={
@@ -177,11 +182,11 @@ function TaskListComponent({
             title="Marcar como completada"
             onClick={() => void runAction("complete", task.id)}
             disabled={busyHere}
-            className="group/check flex h-8 w-8 -ml-1.5 shrink-0 touch-manipulation items-center justify-center rounded-lg transition-transform active:scale-95 disabled:opacity-40"
+            className="group/check -ml-1.5 flex h-8 w-8 shrink-0 touch-manipulation items-center justify-center rounded-[7px] transition-transform active:scale-95 disabled:opacity-40"
           >
-            <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border border-slate-300/90 bg-white/70 text-transparent transition-colors group-hover/check:border-emerald-500/75 group-hover/check:bg-emerald-500/12 group-hover/check:text-emerald-600 dark:border-white/20 dark:bg-white/[0.04] dark:group-hover/check:border-emerald-400/70 dark:group-hover/check:text-emerald-300">
+            <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border border-black/20 bg-white/75 text-transparent transition-colors group-hover/check:border-emerald-500/75 group-hover/check:bg-emerald-500/12 group-hover/check:text-emerald-600 dark:border-white/25 dark:bg-white/[0.03] dark:group-hover/check:border-emerald-400/70 dark:group-hover/check:text-emerald-300">
               {busyHere && busy?.action === "complete" ? (
-                <Loader2 className="h-2.5 w-2.5 animate-spin text-slate-500 dark:text-white/60" />
+                <Loader2 className="h-2.5 w-2.5 animate-spin text-muted-foreground" />
               ) : (
                 <Check className="h-3 w-3" strokeWidth={2.75} />
               )}
@@ -195,31 +200,31 @@ function TaskListComponent({
               if (expanded) setConfirmDeleteId(null);
             }}
             aria-expanded={expanded}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <span
                   className={cn(
-                    "min-w-0 text-[13.5px] font-medium leading-[1.35] [overflow-wrap:anywhere]",
+                    "min-w-0 text-[14px] font-medium leading-[1.35] [overflow-wrap:anywhere]",
                     isHistory
                       ? cn(
-                          "text-slate-500 dark:text-slate-400",
+                          "text-muted-foreground",
                           strikeHistory && "line-through opacity-60",
                         )
-                      : "text-slate-900 dark:text-slate-100",
+                      : "text-foreground",
                   )}
                 >
                   {task.title}
-                  {snoozeLabel(task) && <span className="block text-[11px] font-normal text-primary">{snoozeLabel(task)}</span>}
+                  {snoozeLabel(task) && <span className="block text-[11.5px] font-normal text-primary">{snoozeLabel(task)}</span>}
                 </span>
                 {isHistory && (
-                  <span className="shrink-0 rounded-md bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-300">
+                  <span className="shrink-0 rounded-[5px] bg-rose-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-rose-600 dark:text-rose-300">
                     Vencida
                   </span>
                 )}
               </span>
-              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-muted-foreground">
                 {course ? (
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span
@@ -239,17 +244,17 @@ function TaskListComponent({
                 )}
                 {isDetailed ? (
                   <>
-                    <span aria-hidden="true" className="opacity-50">·</span>
+                    <span aria-hidden="true" className="opacity-45">·</span>
                     <span className="shrink-0 tabular-nums">{formatMinutes(task.estimated_minutes)}</span>
                   </>
                 ) : null}
-                <span aria-hidden="true" className="opacity-50 xl:hidden">·</span>
+                <span aria-hidden="true" className="opacity-45 xl:hidden">·</span>
                 <span
                   className={cn(
-                    "shrink-0 font-mono text-[11px] tabular-nums xl:hidden",
+                    "shrink-0 font-mono text-[11.5px] tabular-nums xl:hidden",
                     task.priority === "urgent" && !isHistory
                       ? "font-medium text-rose-600 dark:text-rose-300"
-                      : "text-slate-500 dark:text-slate-400",
+                      : "text-muted-foreground",
                   )}
                 >
                   {formatDueLabel(task.due_at)}
@@ -259,10 +264,10 @@ function TaskListComponent({
 
             <span
               className={cn(
-                "hidden shrink-0 rounded-md px-2 py-0.5 font-mono text-[11.5px] font-medium tabular-nums xl:inline-flex",
+                "hidden shrink-0 font-mono text-[11.5px] tabular-nums xl:inline-flex",
                 task.priority === "urgent" && !isHistory
-                  ? "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
-                  : "bg-black/[0.04] text-slate-600 dark:bg-white/[0.06] dark:text-slate-300",
+                  ? "rounded-[5px] bg-rose-500/10 px-1.5 py-0.5 font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                  : "text-muted-foreground",
               )}
             >
               {formatDueLabel(task.due_at)}
@@ -270,7 +275,7 @@ function TaskListComponent({
 
             <ChevronDown
               className={cn(
-                "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 dark:text-slate-500",
+                "h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
                 expanded && "rotate-180",
               )}
             />
@@ -282,9 +287,9 @@ function TaskListComponent({
             title="Editar tarea"
             onClick={() => setEditingTask(task)}
             disabled={busyHere}
-            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 opacity-0 transition-all hover:bg-primary/10 hover:text-primary hover:opacity-100 focus-visible:opacity-100 disabled:opacity-40 xl:flex xl:group-hover/row:opacity-100 dark:text-slate-400 dark:hover:text-blue-400"
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 transition-[opacity,background-color,color] hover:bg-black/[0.05] hover:text-foreground hover:opacity-100 focus-visible:opacity-100 disabled:opacity-40 xl:flex xl:group-hover/row:opacity-100 dark:hover:bg-white/[0.07]"
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="h-3.5 w-3.5" strokeWidth={1.7} />
           </button>
 
           <button
@@ -296,12 +301,12 @@ function TaskListComponent({
               setConfirmDeleteId(confirming ? null : task.id);
             }}
             disabled={busyHere}
-            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 opacity-0 transition-all hover:bg-rose-500/10 hover:text-rose-600 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-40 xl:flex xl:group-hover/row:opacity-100 dark:text-slate-400 dark:hover:text-rose-300"
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 transition-[opacity,background-color,color] hover:bg-rose-500/10 hover:text-rose-600 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-40 xl:flex xl:group-hover/row:opacity-100 dark:hover:text-rose-300"
           >
             {busyHere && busy?.action === "delete" ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : (
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
             )}
           </button>
         </div>
@@ -442,22 +447,27 @@ function TaskListComponent({
   const visibleError = actionError ?? error;
 
   return (
-    <section className={cn("app-glass rounded-[14px] p-4 sm:p-5", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-black/[0.06] pb-3 dark:border-white/[0.07]">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-100">
+    <section
+      className={cn(
+        isWorkspace ? "flex flex-col" : "ws-surface p-4 sm:p-5",
+        className,
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-[16px] font-semibold tracking-[-0.018em] text-foreground">
             Tareas pendientes
           </h2>
-          <span className="font-mono text-[12px] tabular-nums text-slate-500 dark:text-slate-400">
-            {tasks.length} activa{tasks.length === 1 ? "" : "s"}
+          <span className="rounded-[5px] bg-black/[0.045] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-muted-foreground dark:bg-white/[0.07]">
+            {tasks.length}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <div
             role="tablist"
             aria-label="Vista de tareas"
-            className="inline-flex items-center rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+            className="inline-flex items-center rounded-[7px] bg-black/[0.04] p-0.5 dark:bg-white/[0.06]"
             onKeyDown={(event) => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
@@ -491,24 +501,24 @@ function TaskListComponent({
                   aria-controls="tasks-panel"
                   onClick={() => setView(tab.key)}
                   className={cn(
-                    "relative rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors",
+                    "relative rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors",
                     selected
-                      ? "text-slate-900 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {selected ? (
                     animate ? (
                       <motion.span
                         layoutId="dashboard-tasks-tab-indicator"
-                        transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                         aria-hidden="true"
-                        className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.1] dark:ring-white/[0.08]"
+                        className="absolute inset-0 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
                       />
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.1] dark:ring-white/[0.08]"
+                        className="absolute inset-0 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
                       />
                     )
                   ) : null}
@@ -524,21 +534,23 @@ function TaskListComponent({
             aria-label="Descargar todas las tareas en Excel"
             onClick={() => void exportExcel()}
             disabled={exporting}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-500 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground disabled:opacity-50 dark:hover:bg-white/[0.06]"
           >
             {exporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.7} />
             )}
           </button>
         </div>
       </div>
 
+      {headerExtra && view === "pending" ? <div className="mb-2">{headerExtra}</div> : null}
+
       {visibleError && (
         <p
           role="alert"
-          className="mt-3 rounded-xl border border-rose-200/70 bg-rose-50/70 px-3 py-2 text-[12px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
+          className="mt-2 rounded-[8px] border border-rose-200/70 bg-rose-50/70 px-3 py-2 text-[12px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
         >
           {visibleError}
         </p>
@@ -546,32 +558,33 @@ function TaskListComponent({
 
       <div id="tasks-panel" role="tabpanel" aria-labelledby={view === "pending" ? "tasks-pending-tab" : "tasks-deliveries-tab"}>
       {view === "deliveries" ? <TaskDeliveries tasks={deliveryTasks} courses={courses} onDeclareDelivery={onDeclareDelivery} onUndoDelivery={onUndoDelivery} /> : <>
-      <div className="mt-1.5 divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+      <div className="divide-y divide-black/[0.055] border-t border-black/[0.06] dark:divide-white/[0.06] dark:border-white/[0.07]">
         {loading && !hasTasks && !hasHistory && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 py-2">
             {[0, 1, 2, 3].map((item) => (
               <div key={item} className="flex animate-pulse items-center gap-2.5 py-2">
-                <span className="h-3 w-[2px] rounded-full bg-slate-900/[0.07] dark:bg-white/[0.08]" />
-                <span className="h-4 w-4 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.07]" />
-                <span className="h-3 flex-1 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06]" />
+                <span className="h-4 w-4 rounded-[4px] bg-black/[0.06] dark:bg-white/[0.07]" />
+                <span className="h-3 flex-1 rounded-full bg-black/[0.05] dark:bg-white/[0.06]" />
               </div>
             ))}
           </div>
         )}
 
         {!loading && !hasTasks && (
-          <div className="flex flex-col items-center py-8 text-center">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#30d158]/10 text-[#1a9e3a] ring-1 ring-[#30d158]/15 dark:text-[#30d158]/80">
-              <CheckCircle2 className="h-4 w-4" strokeWidth={1.9} />
+          <div className="flex items-center gap-3 py-6">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} />
             </span>
-            <p className="mt-2 text-[12px] font-medium text-slate-600 dark:text-white/65">
-              Todo al día
-            </p>
-            <p className="mt-0.5 text-[10.5px] text-slate-400 dark:text-white/30">
-              {hasHistory
-                ? "No hay pendientes activos. Las vencidas quedan en el historial."
-                : "No hay tareas pendientes."}
-            </p>
+            <div>
+              <p className="text-[13.5px] font-medium text-foreground">
+                Todo al día
+              </p>
+              <p className="text-[12px] text-muted-foreground">
+                {hasHistory
+                  ? "No hay pendientes activos; las tareas vencidas siguen en el historial"
+                  : "No tienes tareas pendientes ahora mismo"}
+              </p>
+            </div>
           </div>
         )}
 
@@ -579,23 +592,23 @@ function TaskListComponent({
       </div>
 
       {hasHistory && (
-        <div className="mt-3 border-t border-slate-900/[0.06] pt-2 dark:border-white/[0.07]">
+        <div className="mt-2 border-t border-black/[0.06] pt-2 dark:border-white/[0.07]">
           <button
             type="button"
             onClick={() => setShowHistory((value) => !value)}
             aria-expanded={showHistory}
-            className="flex w-full items-center justify-between gap-2 rounded-xl px-1.5 py-2 text-left transition-colors hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]"
+            className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.035]"
           >
-            <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-white/40">
-              <History className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+            <span className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-muted-foreground">
+              <History className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
               Historial / Vencidas
-              <span className="rounded-full bg-slate-900/[0.05] px-1.5 py-0.5 text-[9.5px] tabular-nums text-slate-500 dark:bg-white/[0.07] dark:text-white/45">
+              <span className="rounded-[5px] bg-black/[0.045] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground dark:bg-white/[0.07]">
                 {historyTasks.length}
               </span>
             </span>
             <ChevronDown
               className={cn(
-                "h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 dark:text-white/25",
+                "h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200",
                 showHistory && "rotate-180",
               )}
             />
@@ -603,7 +616,7 @@ function TaskListComponent({
 
           {showHistory && (
             <div className="mt-1 space-y-0.5 opacity-95">
-              <p className="px-1.5 pb-1 text-[9.5px] text-slate-400 dark:text-white/25">
+              <p className="px-2 pb-1 text-[11.5px] text-muted-foreground">
                 No cuentan como pendientes. Puedes editarlas, completarlas o eliminarlas.
               </p>
               {historyTasks.map((task) => renderTask(task, "history"))}

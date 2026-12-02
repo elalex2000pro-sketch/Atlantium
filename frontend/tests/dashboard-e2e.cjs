@@ -114,7 +114,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-ratio'), '60/40');
       assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-max-width'), 'full');
 
-      // Verify 60/40 2-column layout without 3rd column and fluid width at 1920px.
+      // Verify 60/40 2-column layout without 3rd column, unified Calendar+Agenda, Timer below, and ContextPanel integrated in Tasks.
       const columnsBox = await page.locator('[data-dashboard-columns]').boundingBox();
       const tasksBox = await page.locator('[data-panel-id="tasks"]').boundingBox();
       const calendarBox = await page.locator('[data-panel-id="calendar"]').boundingBox();
@@ -124,10 +124,13 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       assert.ok(columnsBox && tasksBox && calendarBox && timerBox && agendaBox && contextBox);
       assert.ok(columnsBox.width > 1350, `Expected fluid width at 1920px, got ${columnsBox.width}`);
       assert.ok(tasksBox.x < calendarBox.x, 'Tasks column must be left of right column');
-      assert.ok(timerBox.y >= calendarBox.y + calendarBox.height - 4, 'Timer must be below Calendar');
-      assert.ok(agendaBox.y >= timerBox.y + timerBox.height - 4, 'Agenda must be below Timer');
-      assert.ok(Math.abs(contextBox.x - agendaBox.x) <= 4, 'ContextPanel must be integrated in right column (no 3rd column)');
-      assert.ok(contextBox.y >= agendaBox.y + agendaBox.height - 4, 'ContextPanel must sit below Agenda');
+      assert.ok(Math.abs(agendaBox.x - calendarBox.x) <= 4, 'Calendar and Agenda must be unified in the right column');
+      assert.ok(agendaBox.y >= calendarBox.y + calendarBox.height - 4, 'Agenda must sit directly below Calendar');
+      assert.ok(timerBox.y >= agendaBox.y + agendaBox.height - 4, 'Focus Timer must sit below unified Calendar + Agenda');
+      assert.ok(
+        contextBox.x >= tasksBox.x - 4 && contextBox.x + contextBox.width <= tasksBox.x + tasksBox.width + 4,
+        'ContextPanel (Próxima tarea) must be integrated inside Tasks column (no 3rd column)',
+      );
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         'No horizontal scroll at 1920px',

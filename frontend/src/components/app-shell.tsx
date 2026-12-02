@@ -59,16 +59,16 @@ const QuickAiPanel = lazy(() =>
 );
 
 const HEADER_CONTROL =
-  "flex items-center justify-center rounded-full border border-white/20 bg-white/50 p-2 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-white/[0.07]";
+  "flex items-center justify-center rounded-[8px] transition-colors";
 
 // En Academic-Office los controles flotan sobre el lienzo, sin la píldora
 // blanca que rompía la continuidad del fondo.
-const HEADER_CONTROL_FLAT = "flex items-center justify-center p-2";
+const HEADER_CONTROL_FLAT = "flex items-center justify-center";
 
 const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review"]);
 
 const HEADER_BUTTON =
-  "h-9 w-9 rounded-full text-literal-3f3852 hover:bg-white/60 hover:text-text-on-selection dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white";
+  "h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.045] hover:text-foreground dark:text-white/60 dark:hover:bg-white/[0.06] dark:hover:text-white";
 
 const READER_COOKIE_DOCK = "(min-width: 1280px)";
 const DESKTOP_COOKIE_MEDIA = "(min-width: 768px)";
@@ -268,36 +268,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className={cn(
           "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
           !isBookReader && (sidebarLayout.side === "right"
-            ? cn("md:flex-row-reverse", sidebarLayout.collapsed ? "md:[--shell-right-rail:5.25rem]" : "md:[--shell-right-rail:14.75rem]")
-            : sidebarLayout.collapsed ? "md:[--shell-left-rail:5.25rem]" : "md:[--shell-left-rail:14.75rem]"),
+            ? cn("md:flex-row-reverse", sidebarLayout.collapsed ? "md:[--shell-right-rail:4rem]" : "md:[--shell-right-rail:14.5rem]")
+            : sidebarLayout.collapsed ? "md:[--shell-left-rail:4rem]" : "md:[--shell-left-rail:14.5rem]"),
         )}
       >
         {!isBookReader && <Sidebar reduceMotion={reduceMotion} logout={logout} name={name} email={user.email} />}
 
         <div className="flex min-w-0 flex-1 flex-col bg-transparent">
-          {/* Cabecera móvil: el rail de escritorio empieza en `md`. */}
+          {/* Cabecera móvil estilo iOS: limpia, sin truncar marca y con Cookie integrada. */}
           {!isBookReader ? (
             <header
               className={cn(
                 "sticky top-0 z-40 border-b pt-[env(safe-area-inset-top,0px)] md:hidden",
                 isOffice
                   ? "border-transparent bg-transparent"
-                  : "border-black/[0.04] bg-literal-f4f4f7/82 backdrop-blur-2xl dark:border-white/[0.06] dark:bg-literal-0c0c0f/82",
+                  : "border-black/[0.06] bg-[#fbfbfa]/88 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#191919]/88",
               )}
             >
-              <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-2 px-4 py-2">
                 <Link
                   href="/"
-                  className="flex min-w-0 items-center gap-1.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-text-on-selection/25 dark:focus-visible:ring-white/35"
+                  className="flex min-w-0 items-center gap-2 rounded-[8px] py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Atlantium · Inicio"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-inverse text-white">
-                    <Logo className="h-5 w-5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-[12.5px] font-semibold leading-tight tracking-[-0.02em] text-text-on-selection dark:text-white/90">
-                      Atlantium
-                    </span>
+                  <Logo className="h-[22px] w-[22px] shrink-0" />
+                  <span className="text-[15px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+                    Atlantium
                   </span>
                 </Link>
                 <div className="flex shrink-0 items-center gap-0.5">
@@ -310,26 +306,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       outfit={cookieOutfit}
                       active={!aiMode}
                       onClick={handleCookieClick}
-                      className={cn("cookie-launcher mr-0.5", aiMode && "invisible")}
+                      className={cn("cookie-launcher mr-1", aiMode && "invisible")}
                     />
                   ) : null}
                   <Suspense fallback={<span className="block h-8 w-8" />}>
                     <InstallAppButton compact />
                   </Suspense>
-                  <NotificationBell className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
-                  <ThemeCycleButton className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
+                  <NotificationBell className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
+                  <ThemeCycleButton className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
                   <Button
                     variant="ghost"
                     size="icon"
                     onClick={logout}
                     aria-label="Cerrar sesión"
-                    className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white"
+                    className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]"
                   >
-                    <LogOut className="h-4 w-4" />
+                    <LogOut className="h-4 w-4" strokeWidth={1.7} />
                   </Button>
                 </div>
               </div>
-              <nav className="hide-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-2">
+              <nav className="hide-scrollbar flex gap-1 overflow-x-auto px-4 pb-2">
                 {SECONDARY_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
                   const active = isActive(pathname, href);
                   return (
@@ -338,13 +334,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       href={href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex h-11 shrink-0 touch-manipulation items-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-colors",
+                        "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] transition-colors",
                         active
-                          ? "bg-surface-inverse text-white shadow-[shadow:var(--elevation-app-shell-2)]"
-                          : "bg-white/55 text-black/55 hover:bg-white/80 hover:text-black/80 dark:bg-white/[0.06] dark:text-white/55 dark:hover:bg-white/10 dark:hover:text-white/85",
+                          ? "bg-black/[0.07] font-medium text-foreground dark:bg-white/[0.11] dark:text-white"
+                          : "font-normal text-muted-foreground hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.05]",
                       )}
                     >
-                      <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
+                      <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
                       {label}
                     </Link>
                   );
@@ -353,7 +349,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </header>
           ) : null}
 
-          {/* Barra superior de escritorio: controles globales fuera del rail. */}
+          {/* Barra superior de escritorio: controles discretos alineados con el margen del espacio. */}
           {!isImmersive ? (
             <header
               style={
@@ -371,50 +367,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : undefined
               }
               className={cn(
-                "mx-auto hidden w-full shrink-0 items-center justify-end gap-4 px-6 pb-2 pt-8 md:flex",
+                "mx-auto hidden w-full shrink-0 items-center justify-end gap-1.5 px-6 md:flex",
                 isDashboard
                   ? cn(
+                      "pb-0 pt-3.5",
                       dashboardMaxWidth === "full" && "max-w-none",
                       dashboardMargin === APPEARANCE_DEFAULTS.dashboardMargin
-                        ? "lg:px-8"
+                        ? "lg:px-10 xl:px-12"
                         : "lg:px-[var(--dashboard-margin)]",
                     )
                   : isPlanner || isFocus
-                    ? "max-w-none lg:px-8"
-                    : "max-w-7xl",
+                    ? "max-w-none pb-2 pt-5 lg:px-8"
+                    : "max-w-7xl pb-2 pt-5",
                 hasWideContent && !isDashboard && !isPlanner && !isFocus && "2xl:max-w-content",
               )}
             >
-              <motion.div
-                whileHover={reduceMotion ? undefined : { scale: 1.05, y: -2 }}
-                transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}
-              >
+              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <NotificationBell className={HEADER_BUTTON} />
-              </motion.div>
+              </div>
               {!isDashboard && (
-                <motion.div
-                  whileHover={reduceMotion ? undefined : { scale: 1.05, y: -2 }}
-                  transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                  className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}
-                >
+                <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                   <ThemeCycleButton className={HEADER_BUTTON} />
-                </motion.div>
+                </div>
               )}
-              <motion.div
-                whileHover={reduceMotion ? undefined : { scale: 1.05, y: -2 }}
-                transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}
-              >
+              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <Link
                   href="/settings"
                   aria-label={`Perfil de ${name}`}
                   title={name}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-inverse text-[10.5px] font-semibold text-white shadow-[shadow:var(--elevation-app-shell-3)] outline-none transition-colors hover:bg-literal-2a2a31 focus-visible:ring-2 focus-visible:ring-text-on-selection/25 dark:bg-selection-soft dark:text-text-on-selection dark:hover:bg-white dark:focus-visible:ring-white/40"
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/[0.07] text-[10.5px] font-semibold text-foreground outline-none transition-colors hover:bg-black/[0.12] focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.11] dark:hover:bg-white/[0.17]"
                 >
                   {initials}
                 </Link>
-              </motion.div>
+              </div>
             </header>
           ) : null}
 
@@ -428,7 +413,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               // dentro de `main` en vez de mover la página.
               "overflow-x-clip",
               !isImmersive &&
-                "pb-[calc(var(--mobile-nav-offset)+4.5rem)] pt-4 md:pb-20 md:pt-5",
+                (isDashboard
+                  ? "pb-[calc(var(--mobile-nav-offset)+3.5rem)] pt-3 md:pb-24 md:pt-1"
+                  : "pb-[calc(var(--mobile-nav-offset)+4.5rem)] pt-4 md:pb-20 md:pt-5"),
             )}
           >
             <div
@@ -460,9 +447,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             active={!aiMode}
             onClick={handleCookieClick}
             className={cn(
-              "cookie-launcher fixed right-[calc(var(--shell-right-rail,0px)+1rem+env(safe-area-inset-right,0px))] z-[35] h-14 w-14",
+              "cookie-launcher fixed right-[calc(var(--shell-right-rail,0px)+1.25rem+env(safe-area-inset-right,0px))] z-[35] h-12 w-12",
               isBookReader ? "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(var(--mobile-nav-offset)+0.5rem)]",
-              "md:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]",
+              "md:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]",
               aiMode && "invisible",
             )}
           />

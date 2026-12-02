@@ -71,18 +71,17 @@ export function AgendaTimeline({
       data-panel-id="agenda"
       className={cn(
         "flex flex-col",
-        embedded ? "pt-4" : "app-glass rounded-[14px] p-4",
+        embedded ? "px-4 pb-4 pt-4 sm:px-5 sm:pb-5" : "ws-surface p-4",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-100">
+          <h3 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
             {resolvedHeading}
           </h3>
           {isDetailed ? (
-            <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-              {dateLabel} · {totalBlocks} bloque{totalBlocks === 1 ? "" : "s"} ·{" "}
-              {formatMinutes(totalMinutes)}
+            <p className="mt-0.5 text-[12px] text-muted-foreground">
+              {totalBlocks} bloque{totalBlocks === 1 ? "" : "s"} · {formatMinutes(totalMinutes)}
             </p>
           ) : null}
         </div>
@@ -90,15 +89,15 @@ export function AgendaTimeline({
           type="button"
           onClick={onReplan}
           disabled={loading}
-          className="flex h-7 items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white/60 px-2.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.98] disabled:opacity-50 dark:hover:bg-white/[0.06]"
         >
-          <RefreshCw className={loading ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
+          <RefreshCw className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} strokeWidth={1.7} />
           Replanificar
         </button>
       </div>
 
       {isDetailed && totalBlocks > 0 ? (
-        <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.09]">
+        <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
           <div
             className="h-full rounded-full bg-primary"
             style={{
@@ -116,13 +115,13 @@ export function AgendaTimeline({
               <div
                 key={item}
                 className={cn(
-                  "flex items-center gap-3 px-2 py-2.5",
+                  "flex items-center gap-3 px-2 py-2",
                   animate && "animate-pulse",
                 )}
               >
-                <span className="h-3 w-10 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.07]" />
-                <span className="h-2.5 w-2.5 rounded-full bg-slate-900/[0.08] dark:bg-white/[0.09]" />
-                <span className="h-3 flex-1 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.06]" />
+                <span className="h-3 w-10 rounded-full bg-black/[0.06] dark:bg-white/[0.07]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-black/[0.08] dark:bg-white/[0.09]" />
+                <span className="h-3 flex-1 rounded-full bg-black/[0.05] dark:bg-white/[0.06]" />
               </div>
             ))}
           </div>
@@ -130,22 +129,22 @@ export function AgendaTimeline({
 
         {!loading && !hasAnything && (
           <div className="flex flex-col items-start py-2">
-            <p className="text-[13px] font-medium text-slate-800 dark:text-slate-200">
+            <p className="text-[13px] font-medium text-foreground/90">
               {isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
             </p>
             {isDetailed ? (
-              <p className="mt-1 text-[12px] leading-5 text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">
                 {isSelectedToday
-                  ? "Añade una tarea o planifica tu estudio desde el planificador."
-                  : "No hay bloques programados en tu plan actual para este día."}
+                  ? "Añade una tarea o planifica tu estudio desde el planificador"
+                  : "No hay bloques programados en tu plan actual para este día"}
               </p>
             ) : null}
             <Link
               href="/planner"
-              className="mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/75 px-3 text-[12px] font-medium text-slate-800 transition-colors hover:bg-white hover:text-slate-950 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11] dark:hover:text-white"
+              className="mt-3 inline-flex h-8 items-center justify-center gap-1 rounded-[7px] border border-black/[0.08] bg-white/60 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground dark:border-white/[0.09] dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
             >
               Abrir planificador
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />
             </Link>
           </div>
         )}
@@ -153,7 +152,7 @@ export function AgendaTimeline({
         {!loading && hasAnything && (
           <div>
             {hasToday ? (
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {todayItems.map((item) => {
                   const current = isNow(item);
                   const color = PRIORITY_COLOR[item.priority] ?? "#8e8e93";
@@ -161,31 +160,29 @@ export function AgendaTimeline({
                     <div
                       key={`today-${item.task_id}`}
                       className={cn(
-                        "group relative flex items-start gap-2.5 rounded-xl px-2 py-2 transition-colors",
+                        "group relative flex items-start gap-2.5 rounded-[7px] px-2 py-2 transition-colors",
                         current
-                          ? "bg-slate-900/[0.045] dark:bg-white/[0.06]"
-                          : "hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.035]",
+                          ? "bg-black/[0.04] dark:bg-white/[0.06]"
+                          : "hover:bg-black/[0.025] dark:hover:bg-white/[0.035]",
                       )}
                     >
-                      <div className="w-[44px] shrink-0 pt-0.5 text-right">
+                      <div className="w-[44px] shrink-0 pt-0.5 text-right font-mono tabular-nums">
                         <p
                           className={cn(
-                            "text-[11px] font-medium tabular-nums",
-                            current
-                              ? "text-slate-900 dark:text-white"
-                              : "text-slate-500 dark:text-white/55",
+                            "text-[11.5px] font-medium",
+                            current ? "text-foreground" : "text-muted-foreground",
                           )}
                         >
                           {formatTime(item.start_at)}
                         </p>
                         {isDetailed ? (
-                          <p className="mt-0.5 text-[9.5px] tabular-nums text-slate-400 dark:text-white/30">
+                          <p className="mt-0.5 text-[10px] text-muted-foreground/70">
                             {formatTime(item.end_at)}
                           </p>
                         ) : null}
                       </div>
 
-                      <div className="relative flex w-2.5 shrink-0 justify-center self-stretch">
+                      <div className="relative flex w-2 shrink-0 justify-center self-stretch">
                         <span
                           className="my-0.5 w-[3px] rounded-full"
                           style={{ backgroundColor: color }}
@@ -196,24 +193,26 @@ export function AgendaTimeline({
                         <div className="flex min-w-0 items-center gap-2">
                           <p
                             className={cn(
-                              "truncate text-[13px] font-medium",
+                              "truncate text-[13.5px] font-medium leading-[1.35]",
                               item.completed
-                                ? "text-slate-400 line-through opacity-60 dark:text-white/35"
-                                : "text-slate-800 dark:text-white/90",
+                                ? "text-muted-foreground line-through opacity-60"
+                                : "text-foreground",
                             )}
                           >
                             {item.title}
                           </p>
                           {current ? (
-                            <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            <span className="shrink-0 rounded-[5px] bg-emerald-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
                               Ahora
                             </span>
                           ) : null}
                         </div>
                         {isDetailed ? (
-                          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-white/40">
+                          <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
                             {item.course_name || "Estudio"} ·{" "}
-                            {formatMinutes(minutesBetween(item.start_at, item.end_at))}
+                            <span className="tabular-nums">
+                              {formatMinutes(minutesBetween(item.start_at, item.end_at))}
+                            </span>
                           </p>
                         ) : null}
                       </div>
@@ -224,45 +223,45 @@ export function AgendaTimeline({
                         title="Completar bloque"
                         onClick={() => onComplete(item.task_id)}
                         className={cn(
-                          "mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors",
+                          "mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors active:scale-95",
                           item.completed
                             ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "border-slate-300 text-transparent hover:border-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-700 dark:border-white/20 dark:hover:text-emerald-300",
+                            : "border-black/20 text-transparent hover:border-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-700 dark:border-white/25 dark:hover:text-emerald-300",
                         )}
                       >
-                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                        <Check className="h-2.5 w-2.5" strokeWidth={2.8} />
                       </button>
                     </div>
                   );
                 })}
               </div>
             ) : (
-              <div className="flex items-center gap-2 px-2 py-4 text-[12px] text-slate-500 dark:text-white/45">
-                <CalendarClock className="h-4 w-4 shrink-0 text-slate-400 dark:text-white/30" strokeWidth={1.7} />
-                {isSelectedToday ? "Hoy está libre." : "Sin bloques programados para este día."}
+              <div className="flex items-center gap-2 px-1 py-3 text-[12.5px] text-muted-foreground">
+                <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground/70" strokeWidth={1.65} />
+                {isSelectedToday ? "Hoy está libre" : "Sin bloques programados para este día"}
               </div>
             )}
 
             {upcomingGroups.length > 0 && (
-              <div className="mt-4 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
-                <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 dark:text-white/40">
+              <div className="mt-3.5 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+                <p className="px-2 pb-1.5 text-[12px] font-medium text-muted-foreground">
                   Próximos bloques
                 </p>
 
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {(isDetailed ? upcomingGroups : upcomingGroups.slice(0, 2)).map(([dayKey, items]) => (
                     <div key={dayKey}>
-                      <p className="px-2 pb-1 text-[10.5px] font-medium text-slate-500 dark:text-white/45">
+                      <p className="px-2 pb-1 text-[11.5px] font-medium text-foreground/75">
                         {dayHeading(items[0].start_at)}
                       </p>
                       <div className="space-y-0.5">
                         {(isDetailed ? items : items.slice(0, 3)).map((item) => (
                           <div
                             key={`${item.task_id}-${item.start_at}`}
-                            className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.035]"
+                            className="flex items-start gap-2.5 rounded-[7px] px-2 py-1.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.035]"
                           >
                             <div className="w-[44px] shrink-0 pt-0.5 text-right">
-                              <p className="text-[11px] font-medium tabular-nums text-slate-500 dark:text-white/50">
+                              <p className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
                                 {formatTime(item.start_at)}
                               </p>
                             </div>
@@ -274,13 +273,13 @@ export function AgendaTimeline({
                               }}
                             />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-[12.5px] text-slate-700 dark:text-white/80">
+                              <p className="truncate text-[13px] text-foreground/90">
                                 {item.title}
                               </p>
                               {isDetailed ? (
-                                <p className="mt-0.5 truncate text-[10.5px] text-slate-500 dark:text-white/35">
+                                <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
                                   {item.course_name || "Estudio"} ·{" "}
-                                  {formatMinutes(item.estimated_minutes ?? 0)}
+                                  <span className="tabular-nums">{formatMinutes(item.estimated_minutes ?? 0)}</span>
                                 </p>
                               ) : null}
                             </div>
@@ -294,10 +293,10 @@ export function AgendaTimeline({
                 {(hasMoreUpcoming || !isDetailed) && (
                   <Link
                     href="/planner"
-                    className="mt-3 inline-flex items-center gap-1 px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-white/55 dark:hover:text-white"
+                    className="mt-2.5 inline-flex items-center gap-1 px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                   >
                     Ver horario completo
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.7} />
                   </Link>
                 )}
               </div>

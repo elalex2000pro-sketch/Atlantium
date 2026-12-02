@@ -136,8 +136,8 @@ export function CookieOrb({
       initial={restingPosition}
       animate={controls}
       className={cn(
-        "pointer-events-none relative block shrink-0 rounded-full border border-sky-200/65 shadow-[inset_0_-3px_6px_#92e6ff70,0_3px_12px_#2478ed70]",
-        size === "floating" ? "h-[52px] w-[52px]" : size === "compact" ? "h-6 w-6" : "h-11 w-11",
+        "pointer-events-none relative block shrink-0 rounded-full border border-sky-200/55 shadow-[inset_0_-3px_6px_rgba(146,230,255,0.4),0_6px_16px_-4px_rgba(36,120,237,0.42)]",
+        size === "floating" ? "h-[48px] w-[48px]" : size === "compact" ? "h-[22px] w-[22px]" : "h-11 w-11",
       )}
       style={{ background: "radial-gradient(ellipse at 29% 21%, #d7f0ff 0%, #91b4ff80 11%, transparent 32%), radial-gradient(ellipse at 51% 5%, #243ba5 8%, #3d52e5 49%, #3280ef 71%, #72daff 100%)" }}
     >
@@ -181,8 +181,8 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
       onFocus={react}
       className={cn(
         isHeaderPill
-          ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/80 pl-1 pr-2 text-[11.5px] font-medium text-slate-800 shadow-sm transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.12] dark:bg-white/[0.08] dark:text-slate-100 dark:hover:bg-white/[0.14]"
-          : "flex shrink-0 items-center justify-center rounded-full text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+          ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-black/[0.03] pl-1 pr-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-black/[0.06] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
+          : "flex shrink-0 items-center justify-center rounded-full text-sm text-muted-foreground transition-transform active:scale-[0.97] hover:bg-black/[0.03] hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:hover:bg-white/[0.05]",
         className,
       )}
     >

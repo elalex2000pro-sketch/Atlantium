@@ -37,18 +37,68 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
   const visible = collapsed && hovered && tooltip && !dismissed;
   return (
     <>
-      <Link ref={link} href={href} aria-label={label} aria-current={active ? "page" : undefined} aria-describedby={visible ? tooltipId : undefined}
-        onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
-        onKeyDown={event => { if (event.key === "Escape") setDismissed(true); }}
-        className={cn("relative flex h-11 w-full shrink-0 items-center gap-3 rounded-2xl px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring", collapsed && "justify-center px-0", active ? "font-semibold text-primary" : "text-foreground")}>
-        {active && <motion.span aria-hidden="true" layoutId="sidebar-active" className="absolute inset-0 rounded-2xl border border-primary/25 bg-primary/10" transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 36 }} />}
+      <Link
+        ref={link}
+        href={href}
+        aria-label={label}
+        aria-current={active ? "page" : undefined}
+        aria-describedby={visible ? tooltipId : undefined}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setDismissed(true);
+        }}
+        className={cn(
+          "relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-[7px] px-2.5 text-[13.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          collapsed && "justify-center px-0",
+          active ? "font-medium text-foreground" : "text-foreground/75 hover:text-foreground",
+        )}
+      >
+        {active && (
+          <motion.span
+            aria-hidden="true"
+            layoutId="sidebar-active"
+            className="absolute inset-0 rounded-[7px] bg-black/[0.06] dark:bg-white/[0.085]"
+            transition={reduced ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          />
+        )}
         <AnimatePresence>
-          {hovered && <motion.span aria-hidden="true" layoutId="sidebar-hover" className="absolute inset-0 rounded-2xl border border-border bg-accent/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : 0.16 }} />}
+          {hovered && !active && (
+            <motion.span
+              aria-hidden="true"
+              layoutId="sidebar-hover"
+              className="absolute inset-0 rounded-[7px] bg-black/[0.035] dark:bg-white/[0.045]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduced ? 0 : 0.14 }}
+            />
+          )}
         </AnimatePresence>
-        <Icon aria-hidden="true" className="relative z-10 h-[19px] w-[19px] shrink-0" strokeWidth={active ? 2.05 : 1.8} />
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            "relative z-10 h-[16.5px] w-[16.5px] shrink-0 transition-colors",
+            active ? "text-foreground" : "text-muted-foreground",
+          )}
+          strokeWidth={active ? 1.85 : 1.65}
+        />
         {!collapsed && <span className="relative z-10 truncate">{label}</span>}
       </Link>
-      {visible && createPortal(<span id={tooltipId} role="tooltip" className="pointer-events-none fixed z-[100] -translate-y-1/2 rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-glass" style={{ top: tooltip.top, [side === "left" ? "left" : "right"]: tooltip.edge }}>{label}</span>, document.body)}
+      {visible &&
+        createPortal(
+          <span
+            id={tooltipId}
+            role="tooltip"
+            className="pointer-events-none fixed z-[100] -translate-y-1/2 rounded-[7px] border border-border bg-popover px-2.5 py-1.5 text-[12px] font-medium text-popover-foreground shadow-sm"
+            style={{ top: tooltip.top, [side === "left" ? "left" : "right"]: tooltip.edge }}
+          >
+            {label}
+          </span>,
+          document.body,
+        )}
     </>
   );
 }

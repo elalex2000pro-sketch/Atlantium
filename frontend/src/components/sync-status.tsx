@@ -73,9 +73,10 @@ export function SyncStatus({ onSynced }: { onSynced?: () => void }) {
     (status ? `${STATUS_LABEL[status]} · ${relativeTime(lastSync)}` : "Sin historial");
 
   return (
-    <section className="flex items-center justify-between gap-2 px-1 text-muted-foreground" aria-label="Sincronización">
-      <p className="flex min-w-0 items-center gap-2 text-[11px]">
-        <span className="shrink-0 font-medium">Sincronización</span>
+    <section className="flex items-center justify-between gap-2 text-muted-foreground" aria-label="Sincronización">
+      <p className="flex min-w-0 items-center gap-1.5 text-[12px]">
+        <span className="shrink-0 font-medium text-muted-foreground">Sincronización</span>
+        <span aria-hidden="true" className="opacity-40">·</span>
         <span role="status" className="truncate" title={detail}>{detail}</span>
       </p>
       <button
@@ -84,12 +85,12 @@ export function SyncStatus({ onSynced }: { onSynced?: () => void }) {
         disabled={syncing}
         title="Sincronizar ahora"
         aria-label="Sincronizar ahora"
-        className="app-glass-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/[0.05] hover:text-slate-800 disabled:opacity-50 dark:text-white/35 dark:hover:bg-white/[0.08] dark:hover:text-white/75"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground disabled:opacity-50 dark:hover:bg-white/[0.06]"
       >
         {syncing ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
-          <RefreshCw className="h-3.5 w-3.5" />
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.7} />
         )}
       </button>
     </section>

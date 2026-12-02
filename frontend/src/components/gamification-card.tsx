@@ -62,9 +62,8 @@ export function GamificationCard({
         <motion.section
           variants={variants}
           aria-busy="true"
-          className="app-glass flex items-center gap-3 rounded-xl px-3.5 py-2.5"
+          className="flex items-center gap-3 py-1.5"
         >
-          <div className="h-7 w-7 shrink-0 rounded-lg bg-black/[0.06] dark:bg-white/[0.08]" />
           <div className="h-3 w-36 rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
         </motion.section>
       );
@@ -77,24 +76,40 @@ export function GamificationCard({
       <motion.section
         variants={variants}
         aria-label={`Nivel ${info.level}, ${info.title}, ${info.xp} EXP`}
-        className="app-glass flex flex-col justify-center rounded-[14px] px-4 py-3.5"
+        className="flex flex-col justify-center"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px]">
+            <span className="font-medium text-foreground">
               Nivel <AnimatedCounter value={info.level} /> · {info.title}
-            </p>
-            <p className="mt-0.5 font-mono text-[11.5px] font-medium tabular-nums text-primary dark:text-blue-400">
+            </span>
+            <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
               <AnimatedCounter value={info.xp} />
               {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} XP
-            </p>
+            </span>
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(info.progress * 100)}
+              aria-label={`Progreso al nivel ${info.level + 1}`}
+              className="h-1.5 w-20 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
+            >
+              <div
+                className="h-full rounded-full bg-primary"
+                style={{
+                  width: `${progressPct}%`,
+                  transition: animate ? `width ${motionDuration}s ease-out` : "none",
+                }}
+              />
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => setRewardsOpen((open) => !open)}
             aria-expanded={rewardsOpen}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-black/[0.07] bg-black/[0.025] px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
           >
             {isDetailed ? "Recompensas" : "Logros"}
             <ChevronDown
@@ -106,25 +121,8 @@ export function GamificationCard({
           </button>
         </div>
 
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(info.progress * 100)}
-          aria-label={`Progreso al nivel ${info.level + 1}`}
-          className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
-        >
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{
-              width: `${progressPct}%`,
-              transition: animate ? `width ${motionDuration}s ease-out` : "none",
-            }}
-          />
-        </div>
-
         {rewardsOpen ? (
-          <div className="mt-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
+          <div className="mt-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
             <RewardShelf level={info.level} />
           </div>
         ) : null}

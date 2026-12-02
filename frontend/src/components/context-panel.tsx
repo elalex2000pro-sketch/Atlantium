@@ -147,40 +147,31 @@ export function ContextPanel({
     return (
       <aside
         aria-label="Panel de contexto"
-        className="app-glass rounded-[14px] px-4 py-3.5"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[7px] bg-black/[0.025] px-3 py-2 text-[12.5px] dark:bg-white/[0.035]"
       >
         <Link
           href="/planner"
-          className="group block rounded-lg transition-colors"
+          className="group flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
+          <span className="shrink-0 text-[12px] font-medium text-muted-foreground">
             Próxima tarea
-          </p>
+          </span>
+          <span aria-hidden="true" className="text-muted-foreground/45">·</span>
           {nextTask ? (
-            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-              <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-slate-900 transition-colors group-hover:text-primary dark:text-slate-100">
+            <>
+              <span className="min-w-0 flex-1 truncate font-medium text-foreground transition-colors group-hover:text-primary">
                 {nextTask.title}
-              </p>
-              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
+              </span>
+              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted-foreground">
                 {formatDue(nextTask.due_at)}
               </span>
-            </div>
+            </>
           ) : (
-            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
-              Nada pendiente. Buen momento para repasar.
-            </p>
+            <span className="text-muted-foreground">
+              Nada pendiente por ahora
+            </span>
           )}
         </Link>
-        {isDetailed && tasks.length > 0 ? (
-          <div className="mt-2.5 flex items-center justify-between border-t border-black/[0.06] pt-2 text-[11.5px] text-slate-500 dark:border-white/[0.08] dark:text-slate-400">
-            <span className="tabular-nums">
-              {tasks.length} {tasks.length === 1 ? "tarea activa" : "tareas activas"}
-            </span>
-            <Link href="/planner" className="font-medium text-primary hover:underline">
-              Ver planificador
-            </Link>
-          </div>
-        ) : null}
       </aside>
     );
   }
