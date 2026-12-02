@@ -11,7 +11,7 @@ import uuid
 from datetime import timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import undefer
 from starlette.concurrency import run_in_threadpool
@@ -33,6 +33,7 @@ from app.schemas.assistant import (
     AssistantImportRequest,
     AssistantMessageRead,
     AssistantStatus,
+    CatalogProvider,
     ChatAttachment,
     ChatRequest,
     ChatResponse,
@@ -43,6 +44,7 @@ from app.schemas.assistant import (
     GeminiCredentialsRead,
     GeminiCredentialWrite,
     MessageAttachment,
+    ModelCatalog,
     PanelChatRequest,
     PanelPreview,
     PanelPreviewRequest,
@@ -50,6 +52,7 @@ from app.schemas.assistant import (
     ProposalStatus,
 )
 from app.services import ai_gateway, ai_panel_context, ai_service, ai_studio_service, ai_tools, assistant_operations
+from app.services.ai_catalog import catalog_cache
 from app.services.ai_errors import AiRequestRejected, gemini_error_code, log_provider_error, provider_error_message
 from app.services.realtime import notify
 
@@ -85,6 +88,10 @@ async def assistant_status(current_user: CurrentUser, db: DbSession) -> Assistan
         has_api_key=bool(profile.api_key),
         providers_with_key=sorted(providers),
         custom_base_url=ai_gateway.public_base_url(current_user.ai_base_url or ""),
+        default_model=(
+            settings.ai_model if profile.provider == "local"
+            else getattr(settings, f"ai_{profile.provider}_model", None)
+        ),
     )
 
 
@@ -92,6 +99,34 @@ async def assistant_status(current_user: CurrentUser, db: DbSession) -> Assistan
 async def get_profile(current_user: CurrentUser, db: DbSession) -> AssistantStatus:
     """Devuelve el proveedor de IA activo del usuario."""
     return await assistant_status(current_user, db)
+
+
+@router.get("/models/{provider}", response_model=ModelCatalog)
+@router.post("/models/{provider}", response_model=ModelCatalog)
+@limiter.limit("30/minute")
+async def list_ai_models(
+    request: Request, response: Response, provider: CatalogProvider, current_user: CurrentUser, db: DbSession,
+) -> ModelCatalog:
+    user_id = current_user.id
+    key_query = ai_gateway.encrypted_key_query(user_id, provider)
+    base_url = ""
+    if provider == "custom":
+        encrypted, base_url = (await db.execute(
+            select(key_query.scalar_subquery(), User.ai_base_url).where(User.id == user_id),
+        )).one_or_none() or (None, None)
+    else:
+        encrypted = await db.scalar(key_query)
+    # Release the database connection while waiting for the external provider.
+    await db.rollback()
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return await catalog_cache.get(
+            user_id, provider, crypto.decrypt(encrypted) or "", base_url or "",
+            credential_version=encrypted, refresh=request.method == "POST",
+        )
+    except AiRequestRejected as error:
+        error.headers = {**(error.headers or {}), "Cache-Control": "private, no-store"}
+        raise
 
 
 async def _lock_profile(current_user: User, db: DbSession) -> None:
@@ -140,6 +175,13 @@ async def update_profile(
             await ai_gateway.validate_custom_url(base_url)
     await _lock_profile(current_user, db)
     await db.refresh(current_user)
+    previous_provider = ai_gateway.active_provider(current_user)
+    if payload.expected_provider is not None and payload.expected_provider != previous_provider:
+        raise HTTPException(status_code=409, detail="El proveedor de IA cambió. Vuelve a abrir IA Studio.")
+    endpoint_changed = (
+        payload.provider == "custom" and payload.base_url is not None
+        and (current_user.ai_base_url or "") != base_url
+    )
     if payload.provider != current_user.ai_provider and payload.model is None:
         current_user.ai_model = None
     current_user.ai_provider = payload.provider
@@ -151,6 +193,10 @@ async def update_profile(
     if payload.provider == "custom" and payload.base_url is not None:
         current_user.ai_base_url = base_url or None
     await db.commit()
+    if key is not None or endpoint_changed or previous_provider != payload.provider:
+        catalog_cache.invalidate(current_user.id, payload.provider)
+    if previous_provider != payload.provider:
+        catalog_cache.invalidate(current_user.id, previous_provider)
     logger.info("Proveedor de IA cambiado a %s", payload.provider)
     return await assistant_status(current_user, db)
 
@@ -162,6 +208,7 @@ async def delete_profile_key(provider: AiProvider, current_user: CurrentUser, db
     await db.refresh(current_user)
     await _store_key(current_user, db, provider, "")
     await db.commit()
+    catalog_cache.invalidate(current_user.id, provider)
     return await assistant_status(current_user, db)
 
 
@@ -230,6 +277,7 @@ async def select_gemini_key(
     if credential is not None:
         credential.active = True
     await db.commit()
+    catalog_cache.invalidate(current_user.id, "gemini")
     return await list_gemini_keys(current_user, db)
 
 
@@ -244,6 +292,8 @@ async def edit_gemini_key(
     if key is not None:
         credential.encrypted_key = crypto.encrypt(key)
     await db.commit()
+    if key is not None and credential.active:
+        catalog_cache.invalidate(current_user.id, "gemini")
     return await list_gemini_keys(current_user, db)
 
 
@@ -252,8 +302,11 @@ async def delete_gemini_key(
     key_id: uuid.UUID, current_user: CurrentUser, db: DbSession,
 ) -> GeminiCredentialsRead:
     await _lock_profile(current_user, db)
-    await db.delete(await _owned_gemini_key(db, current_user.id, key_id))
+    credential = await _owned_gemini_key(db, current_user.id, key_id)
+    await db.delete(credential)
     await db.commit()
+    if credential.active:
+        catalog_cache.invalidate(current_user.id, "gemini")
     return await list_gemini_keys(current_user, db)
 
 
