@@ -6,6 +6,11 @@ export const DASHBOARD_APPEARANCE_DEFAULTS = {
   dashboardMaxWidth: "full" as DashboardMaxWidth,
 };
 
+export const SIDEBAR_APPEARANCE_DEFAULTS = {
+  sidebarScale: 100,
+  sidebarTextScale: 100,
+};
+
 export const APPEARANCE_DEFAULTS = {
   density: "detailed" as "essential" | "detailed",
   gradients: false,
@@ -13,6 +18,7 @@ export const APPEARANCE_DEFAULTS = {
   typography: "default" as "default" | "system" | "serif",
   textScale: 100,
   ...DASHBOARD_APPEARANCE_DEFAULTS,
+  ...SIDEBAR_APPEARANCE_DEFAULTS,
 };
 
 export const EFFECT_DEFAULTS = {
@@ -53,6 +59,8 @@ export function normalizeVisualPreferences(input: Partial<VisualPreferences>): V
       input.dashboardMaxWidth === "1800" || input.dashboardMaxWidth === "1400"
         ? input.dashboardMaxWidth
         : DASHBOARD_APPEARANCE_DEFAULTS.dashboardMaxWidth,
+    sidebarScale: bounded(input.sidebarScale, SIDEBAR_APPEARANCE_DEFAULTS.sidebarScale, 80, 140, 5),
+    sidebarTextScale: bounded(input.sidebarTextScale, SIDEBAR_APPEARANCE_DEFAULTS.sidebarTextScale, 80, 150, 5),
     animationSpeed: bounded(input.animationSpeed, 100, 50, 150, 25),
     crystalIntensity: bounded(input.crystalIntensity, 100, 0, 100, 5),
     navigationMotion: input.navigationMotion !== false,

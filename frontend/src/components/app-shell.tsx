@@ -312,8 +312,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className={cn(
           "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
           !isBookReader && (sidebarLayout.side === "right"
-            ? cn("md:flex-row-reverse", sidebarLayout.collapsed ? "md:[--shell-right-rail:4rem]" : "md:[--shell-right-rail:14.5rem]")
-            : sidebarLayout.collapsed ? "md:[--shell-left-rail:4rem]" : "md:[--shell-left-rail:14.5rem]"),
+            ? cn("md:flex-row-reverse", sidebarLayout.collapsed ? "md:[--shell-right-rail:var(--sidebar-collapsed-width)]" : "md:[--shell-right-rail:var(--sidebar-width)]")
+            : sidebarLayout.collapsed ? "md:[--shell-left-rail:var(--sidebar-collapsed-width)]" : "md:[--shell-left-rail:var(--sidebar-width)]"),
         )}
       >
         {!isBookReader && <Sidebar reduceMotion={reduceMotion} logout={logout} name={name} email={user.email} />}

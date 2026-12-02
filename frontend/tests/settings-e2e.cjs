@@ -160,17 +160,17 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await panel.locator("#setting-theme .settings-row-description").isVisible(), false);
       await panel.getByRole("switch", { name: "Degradados" }).check();
       await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("serif");
-      await panel.getByRole("slider", { name: "Tamaño del texto" }).press("ArrowRight");
+      await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).press("ArrowRight");
       await panel.getByLabel("Color de acento").fill("#c73a6b");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator('html[data-density="essential"][data-gradients="on"][data-typography="serif"]').waitFor();
-      assert.equal(await panel.getByRole("slider", { name: "Tamaño del texto" }).inputValue(), "105");
+      assert.equal(await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).inputValue(), "105");
       assert.equal(await panel.getByLabel("Color de acento").inputValue(), "#c73a6b");
       assert.match(await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/);
       await panel.getByRole("button", { name: "Detallada", exact: true }).click();
       await panel.getByRole("switch", { name: "Degradados" }).uncheck();
       await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("default");
-      await panel.getByRole("slider", { name: "Tamaño del texto" }).press("ArrowLeft");
+      await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).press("ArrowLeft");
       await panel.getByRole("button", { name: "Restablecer color" }).click();
 
       // Apartado Dashboard: búsqueda, controles, vista previa, persistencia y restablecimiento independiente.

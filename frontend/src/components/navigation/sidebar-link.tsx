@@ -51,7 +51,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
           if (event.key === "Escape") setDismissed(true);
         }}
         className={cn(
-          "relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-[7px] px-2.5 text-[13.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          "relative flex min-h-[var(--sidebar-item-min-height)] w-full shrink-0 items-center gap-[var(--sidebar-gap)] rounded-[7px] px-[var(--sidebar-item-px)] py-1 text-[length:var(--sidebar-font-size)] leading-snug outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           collapsed && "justify-center px-0",
           active ? "font-medium text-foreground" : "text-foreground/75 hover:text-foreground",
         )}
@@ -80,7 +80,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
         <Icon
           aria-hidden="true"
           className={cn(
-            "relative z-10 h-[16.5px] w-[16.5px] shrink-0 transition-colors",
+            "relative z-10 h-[var(--sidebar-icon-size)] w-[var(--sidebar-icon-size)] shrink-0 transition-colors",
             active ? "text-foreground" : "text-muted-foreground",
           )}
           strokeWidth={active ? 1.85 : 1.65}

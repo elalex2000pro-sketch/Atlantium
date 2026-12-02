@@ -173,6 +173,8 @@ function applyInterfacePreferences(preferences: Preferences, effectiveProfile: E
   root.dataset.typography = preferences.typography;
   root.dataset.backgroundEffects = preferences.backgroundEffectsReduced ? "reduced" : "full";
   root.style.setProperty("--user-text-scale", `${preferences.textScale}%`);
+  root.style.setProperty("--user-sidebar-scale", String(preferences.sidebarScale / 100));
+  root.style.setProperty("--user-sidebar-text-scale", String(preferences.sidebarTextScale / 100));
   root.style.setProperty("--user-motion-scale", String(animationDuration(1, preferences.animationSpeed)));
   root.style.setProperty("--user-crystal-scale", String(preferences.crystalIntensity / 100));
   const accent = preferences.accentColor ? getAccentTokens(preferences.accentColor) : null;
