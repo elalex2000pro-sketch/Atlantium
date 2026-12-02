@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Loader2, LogOut } from "lucide-react";
-import { COOKIE_FLOATING_ORB_SIZE, CookieButton, CookieOrb } from "@/components/cookie-button";
+import { CookieButton, CookieOrb } from "@/components/cookie-button";
 import { CookieWelcome } from "@/components/cookie-welcome";
 
 import { useAuth } from "@/components/auth-provider";
@@ -32,7 +32,7 @@ import {
   isActive,
 } from "@/lib/navigation";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
-import { animationDuration, APPEARANCE_DEFAULTS, motionAllowed } from "@/lib/interface-preferences";
+import { animationDuration, APPEARANCE_DEFAULTS } from "@/lib/interface-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -54,13 +54,9 @@ const OnboardingModal = lazy(() =>
 const IAStudio = lazy(() =>
   import("@/components/ia-studio").then((module) => ({ default: module.IAStudio })),
 );
-const loadQuickAiPanel = () =>
-  import("@/components/studio/quick-ai-panel").then((module) => ({ default: module.QuickAiPanel }));
-const QuickAiPanel = lazy(loadQuickAiPanel);
-
-function preloadQuickAiPanel() {
-  void loadQuickAiPanel().catch(() => { /* La apertura conserva su propia carga diferida. */ });
-}
+const QuickAiPanel = lazy(() =>
+  import("@/components/studio/quick-ai-panel").then((module) => ({ default: module.QuickAiPanel })),
+);
 
 const HEADER_CONTROL =
   "flex items-center justify-center rounded-[8px] transition-colors";
@@ -112,23 +108,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isBookReader = pathname.startsWith("/library/");
   const router = useRouter();
-  const {
-    animationLevel, animationSpeed, dashboardMargin, dashboardMaxWidth,
-    effectivePerformanceProfile, interfaceStyle, panelMotion, systemReducedMotion: preferredReducedMotion,
-  } = usePreferences();
+  const { animationLevel, animationSpeed, dashboardMargin, dashboardMaxWidth } = usePreferences();
   const { sidebar: sidebarLayout } = useSidebarPreferences();
   const systemReducedMotion = useReducedMotion();
-  const systemPrefersReducedMotion = preferredReducedMotion || Boolean(systemReducedMotion);
-  const reduceMotion = animationLevel === "reduced" || systemPrefersReducedMotion;
-  const cookieMotion = motionAllowed(animationLevel, systemPrefersReducedMotion, effectivePerformanceProfile, true);
-  const allowPanelMotion = cookieMotion && panelMotion;
+  const reduceMotion = animationLevel === "reduced" || Boolean(systemReducedMotion);
   const isPublic = pathname === "/login";
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [aiMode, setAiMode] = useState<"cookie" | "quick" | "studio" | null>(null);
   const [cookieCard, setCookieCard] = useState<CookieCard | null>(null);
   const [cookieCelebrating, setCookieCelebrating] = useState(false);
   const [toastSlot, setToastSlot] = useState<HTMLDivElement | null>(null);
-  const [cookieOrigin, setCookieOrigin] = useState<{ right: number; bottom: number; scale: number } | null>(null);
+  const [cookieOrigin, setCookieOrigin] = useState<{ right: number; bottom: number } | null>(null);
   const aiDialog = useRef<HTMLElement>(null);
   const cookieAnchor = useRef<HTMLButtonElement>(null);
   const cookieTrigger = useRef<HTMLButtonElement | null>(null);
@@ -140,23 +130,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const desktopCookie = useSyncExternalStore(subscribeDesktopCookie, isDesktopCookieViewport, () => true);
   const cookieInMobileHeader = !isBookReader && !desktopCookie;
   const dockedReaderAi = readerQuickPanel && wideReader;
-  const readerPanelDuration = allowPanelMotion ? animationDuration(0.16, animationSpeed) : 0;
-  const quickPanelDuration = animationDuration(allowPanelMotion ? 0.4 : 0.12, animationSpeed);
-  const blurQuickBackdrop = interfaceStyle === "glass" && effectivePerformanceProfile === "quality";
-  const cookieTravelY = cookieInMobileHeader ? 138 : -138;
-  const quickPanelOffset = {
-    x: readerQuickPanel && allowPanelMotion ? 16 : 0,
-    y: !readerQuickPanel && allowPanelMotion ? (cookieOrigin && cookieInMobileHeader ? -24 : 24) : 0,
-  };
+  const readerPanelDuration = reduceMotion ? 0 : animationDuration(0.16, animationSpeed);
   const closeAi = () => setAiMode(null);
   const handleCookieClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (aiMode) return;
-    const orb = event.currentTarget.querySelector<HTMLElement>("[data-cookie-orb]");
-    const rect = (orb ?? event.currentTarget).getBoundingClientRect();
+    const rect = event.currentTarget.getBoundingClientRect();
     setCookieOrigin({
       right: window.innerWidth - rect.right + rect.width / 2,
       bottom: window.innerHeight - rect.bottom + rect.height / 2,
-      scale: rect.width / COOKIE_FLOATING_ORB_SIZE,
     });
     cookieTrigger.current = event.currentTarget;
     setCookieCard(null);
@@ -328,9 +308,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       ref={cookieAnchor}
                       variant="header-pill"
                       reduceMotion={reduceMotion}
-                      animationSpeed={animationSpeed}
-                      ambientMotion={cookieMotion}
-                      onIntent={preloadQuickAiPanel}
                       celebrating={cookieCelebrating}
                       outfit={cookieOutfit}
                       active={!aiMode}
@@ -471,9 +448,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <CookieButton
             ref={cookieAnchor}
             reduceMotion={reduceMotion}
-            animationSpeed={animationSpeed}
-            ambientMotion={cookieMotion}
-            onIntent={preloadQuickAiPanel}
             celebrating={cookieCelebrating}
             outfit={cookieOutfit}
             active={!aiMode}
@@ -488,7 +462,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
         {!showOnboarding && (
           <CookieWelcome key={user.id} userId={user.id} name={firstName} anchor={cookieAnchor}
-            centered={cookieMotion} animationSpeed={animationSpeed} panelOpen={Boolean(aiMode)} outfit={cookieOutfit} />
+            reduced={reduceMotion} panelOpen={Boolean(aiMode)} outfit={cookieOutfit} />
         )}
       </div>
 
@@ -499,25 +473,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AnimatePresence onExitComplete={() => {
         const trigger = pendingCookieFocus.current;
         pendingCookieFocus.current = null;
-        if (!aiMode && trigger) {
-          const target = trigger.isConnected ? trigger : cookieAnchor.current;
-          target?.focus({ preventScroll: true });
-        }
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
       }}>
         {aiMode ? (
           <motion.div
             key="ai-drawer"
             className={cn(
               "fixed inset-0 z-[95] flex justify-end",
-              dockedReaderAi ? "pdf-reader-cookie-dock" : "bg-slate-950/35",
-              !dockedReaderAi && (!quickAiExpanded || blurQuickBackdrop) && "backdrop-blur-sm",
+              dockedReaderAi ? "pdf-reader-cookie-dock" : "bg-slate-950/35 backdrop-blur-sm",
               quickAiExpanded && !dockedReaderAi && "items-end pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={readerQuickPanel ? { duration: readerPanelDuration }
-              : quickAiExpanded ? { duration: quickPanelDuration } : undefined}
+            transition={readerQuickPanel ? { duration: readerPanelDuration } : undefined}
             onClick={dockedReaderAi ? undefined : closeAi}
           >
             <motion.aside
@@ -528,26 +497,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label={quickAiExpanded ? "Panel de IA" : "IA Studio"}
               tabIndex={-1}
               className={cn(
-                "flex w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-white/15 shadow-[shadow:var(--elevation-app-shell-4)] outline-none dark:border-white/10",
-                quickAiExpanded && "[&_.app-glass-strong]:!backdrop-filter-none",
+                "flex w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-white/15 shadow-[shadow:var(--elevation-app-shell-4)] outline-none backdrop-blur-3xl dark:border-white/10",
                 dockedReaderAi
                   ? "pdf-reader-cookie-panel"
                   : quickAiExpanded
-                  ? "h-full max-h-[48rem] rounded-[24px] border bg-background/95"
-                  : "h-dvh border-l bg-literal-f4f4f7/92 backdrop-blur-3xl dark:bg-literal-0b0f18/94",
+                  ? "h-full max-h-[48rem] origin-bottom-right rounded-[24px] border bg-background/95"
+                  : "h-dvh border-l bg-literal-f4f4f7/92 dark:bg-literal-0b0f18/94",
               )}
-              initial={quickAiExpanded
-                ? { ...quickPanelOffset, opacity: 0 }
-                : reduceMotion ? { opacity: 0 } : { x: 64, opacity: 0 }}
-              animate={quickAiExpanded ? { x: 0, y: 0, opacity: 1 }
-                : reduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 }}
-              exit={quickAiExpanded
-                ? { ...quickPanelOffset, opacity: 0 }
-                : reduceMotion ? { opacity: 0 } : { x: 64, opacity: 0 }}
-              transition={quickAiExpanded ? {
-                duration: readerQuickPanel ? readerPanelDuration : quickPanelDuration,
-                ease: [0.22, 1, 0.36, 1],
-              } : reduceMotion ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 34 }}
+              style={quickAiExpanded && !readerQuickPanel && cookieOrigin ? {
+                transformOrigin: `calc(100% + max(0.75rem, env(safe-area-inset-right)) - ${cookieOrigin.right}px) calc(100% + max(0.75rem, env(safe-area-inset-bottom)) - ${cookieOrigin.bottom}px)`,
+              } : undefined}
+              initial={reduceMotion ? { opacity: 0 } : readerQuickPanel ? { x: 16, opacity: 0 } : quickAiExpanded ? { scale: 0.18, opacity: 0 } : { x: 64, opacity: 0 }}
+              animate={reduceMotion ? { opacity: 1 } : quickAiExpanded && !readerQuickPanel ? { scale: [0.18, 1.025, 1], opacity: [0, 1, 1] } : { x: 0, opacity: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : quickAiExpanded && !readerQuickPanel
+                ? { scale: 0.18, opacity: 0, transition: { duration: 0.24, ease: "easeIn" } }
+                : { x: readerQuickPanel ? 16 : 64, opacity: 0 }}
+              transition={readerQuickPanel ? { duration: readerPanelDuration, ease: "easeOut" } : reduceMotion ? { duration: 0.12 } : quickAiExpanded
+                ? { duration: 0.5, delay: cookieOrigin ? 0.1 : 0, times: [0, 0.82, 1], ease: "easeOut" }
+                : { type: "spring", stiffness: 320, damping: 34 }}
               onClick={(event) => event.stopPropagation()}
             >
               <div ref={setToastSlot} className="shrink-0" />
@@ -560,27 +527,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {quickAiExpanded ? (
                   <QuickAiPanel onClose={closeAi} fromCookie={aiMode === "cookie"} card={aiMode === "cookie" ? cookieCard : null}
-                    userName={firstName} userId={user.id} reduceMotion={reduceMotion} ambientMotion={cookieMotion}
-                    animationSpeed={animationSpeed} celebrating={cookieCelebrating} outfit={cookieOutfit} />
+                    userName={firstName} userId={user.id} reduceMotion={reduceMotion} celebrating={cookieCelebrating} outfit={cookieOutfit} />
                 ) : <IAStudio embedded onClose={closeAi} />}
               </Suspense>
             </motion.aside>
           </motion.div>
         ) : null}
-        {aiMode === "cookie" && cookieOrigin && allowPanelMotion && !isBookReader && (
+      </AnimatePresence>
+      <AnimatePresence>
+        {aiMode === "cookie" && cookieOrigin && !reduceMotion && !isBookReader && (
           <motion.div key="cookie-panel-flight" data-cookie-panel-flight aria-hidden="true"
             className="pointer-events-none fixed z-[96] flex h-14 w-14 translate-x-1/2 translate-y-1/2 items-center justify-center"
             style={{ right: cookieOrigin.right, bottom: cookieOrigin.bottom }}>
             <motion.div
-              initial={{ x: 0, y: 0, scaleX: cookieOrigin.scale, scaleY: cookieOrigin.scale, opacity: 1 }}
-              animate={{ x: [null, 0, -26, -62], y: [null, 4, cookieTravelY * 0.75, cookieTravelY],
-                scaleX: [null, cookieOrigin.scale * 1.16, 0.96, 1],
-                scaleY: [null, cookieOrigin.scale * 0.82, 1.18, 1], opacity: [null, 1, 1, 0] }}
-              transition={{ duration: animationDuration(0.53, animationSpeed), times: [0, 0.16, 0.63, 1], ease: "easeOut" }}
-              exit={{ x: [null, 0, 0], y: [null, 0, 0], opacity: [null, 1, 1],
-                scaleX: [null, cookieOrigin.scale * 1.12, cookieOrigin.scale],
-                scaleY: [null, cookieOrigin.scale * 0.86, cookieOrigin.scale],
-                transition: { duration: animationDuration(0.31, animationSpeed), times: [0, 0.81, 1], ease: "easeInOut" } }}>
+              initial={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
+              animate={{ x: [0, 0, -26, -62], y: [0, 4, -104, -138],
+                scaleX: [1, 1.16, 0.96, 1], scaleY: [1, 0.82, 1.18, 1], opacity: [1, 1, 1, 0] }}
+              transition={{ duration: 0.53, times: [0, 0.16, 0.63, 1], ease: "easeOut" }}
+              exit={{ x: [-52, -22, 0, 0], y: [-105, -75, 0, 0], opacity: [0, 1, 1, 1],
+                scaleX: [1, 0.94, 1.12, 1], scaleY: [1, 1.13, 0.86, 1],
+                transition: { duration: 0.31, times: [0, 0.35, 0.81, 1], ease: "easeInOut" } }}>
               <CookieOrb expression="happy" reduceMotion={false} idle={false} size="floating" outfit={cookieOutfit} />
             </motion.div>
           </motion.div>
