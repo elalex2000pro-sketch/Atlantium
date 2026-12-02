@@ -268,6 +268,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await glasses.getByText('Desbloqueado', { exact: true }).waitFor();
       const notice = page.getByText('¡Subiste al nivel 2!', { exact: true });
       await notice.waitFor();
+      assert.equal(await notice.evaluate(el => getComputedStyle(el.closest('.app-glass-strong')).backdropFilter), 'none');
       await page.getByText('Cookie desbloqueó: Gafas', { exact: true }).waitFor();
       if (!reduced) await dialog.locator('[data-cookie-expression="happy"]').waitFor();
       else assert.equal(await dialog.locator('[data-cookie-orb]').getAttribute('data-cookie-expression'), 'neutral');

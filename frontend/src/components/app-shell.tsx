@@ -573,7 +573,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : reduceMotion ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 34 }}
               onClick={(event) => event.stopPropagation()}
             >
-              <div ref={setToastSlot} className="shrink-0" />
+              <div ref={setToastSlot} className={cn(
+                "shrink-0",
+                quickAiExpanded && "[&_.app-glass-strong]:!backdrop-blur-none [&_button]:!backdrop-blur-none",
+              )} />
               <Suspense
                 fallback={
                   <div className="flex h-full items-center justify-center gap-2 text-[12px] text-slate-500 dark:text-white/45">
