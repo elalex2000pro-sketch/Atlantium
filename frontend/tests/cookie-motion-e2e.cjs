@@ -1,19 +1,21 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-async function verifyCookiePreferences(browser, { WEB, token, user }) {
+async function verifyCookiePreferences(browser, { WEB, token, user, output }) {
   const cases = [
     { width: 1440, theme: 'light', style: 'glass', profile: 'quality', speed: 150 },
     { width: 390, theme: 'dark', style: 'glass', profile: 'balanced', speed: 100 },
+    { width: 2560, height: 1440, theme: 'dark', style: 'glass', profile: 'quality', speed: 100 },
+    { width: 720, height: 360, theme: 'light', style: 'solid', profile: 'efficiency', speed: 100 },
     { width: 1440, theme: 'dark', style: 'solid', profile: 'efficiency', speed: 100 },
     { width: 390, theme: 'light', style: 'solid', profile: 'quality', speed: 50, panelMotion: false },
     { width: 1440, theme: 'dark', style: 'wallpaper', profile: 'balanced', speed: 100 },
     { width: 390, theme: 'light', style: 'wallpaper', profile: 'auto', speed: 100, reduced: true },
   ];
-  for (const { width, theme, style, profile, speed, panelMotion = true, reduced = false } of cases) {
+  for (const { width, height = 800, theme, style, profile, speed, panelMotion = true, reduced = false } of cases) {
     const effective = profile === 'efficiency' || reduced ? 'efficiency' : 'quality';
     const page = await browser.newPage({
-      viewport: { width, height: 800 }, serviceWorkers: 'block',
+      viewport: { width, height }, serviceWorkers: 'block',
       reducedMotion: reduced ? 'reduce' : 'no-preference',
     });
     try {
@@ -78,9 +80,9 @@ async function verifyCookiePreferences(browser, { WEB, token, user }) {
       await page.keyboard.press('Enter');
       await dialog.waitFor({ state: 'attached' });
       assert.equal(await flight.count(), effective === 'quality' && panelMotion ? 1 : 0);
-      assert.equal(await dialog.evaluate(el => getComputedStyle(el.parentElement).backdropFilter !== 'none'),
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el.parentElement).backdropFilter), 'none');
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el).backdropFilter !== 'none'),
         style === 'glass' && effective === 'quality');
-      assert.equal(await dialog.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
 
       // Cerrar durante la apertura e intentar abrir otra vez antes de que termine la salida.
       await page.keyboard.press('Escape');
@@ -90,6 +92,28 @@ async function verifyCookiePreferences(browser, { WEB, token, user }) {
       await page.waitForFunction(() => document.activeElement?.matches('.cookie-launcher'));
       await page.keyboard.press('Enter');
       await dialog.getByRole('textbox', { name: 'Mensaje para la IA' }).waitFor();
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[data-cookie-ai-dialog]');
+        if (!panel) return false;
+        const { transform, opacity } = getComputedStyle(panel);
+        return opacity === '1' && (transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)');
+      });
+      const panel = await dialog.boundingBox();
+      assert.ok(panel.x >= 10 && panel.y >= 10 && width - panel.x - panel.width >= 10);
+      assert.ok(height - panel.y - panel.height >= 10);
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+      await dialog.getByText('¿En qué puedo ayudarte?', { exact: true }).waitFor();
+      if (output && (style === 'glass' || height === 360)) {
+        await page.screenshot({ path: path.join(output, `cookie-${theme}-${width}x${height}.png`) });
+      }
+      const contextToggle = dialog.locator('summary').filter({ hasText: /^Contexto$/ });
+      await contextToggle.focus();
+      await page.keyboard.press('Enter');
+      await dialog.getByRole('group', { name: 'Contexto del envío' }).waitFor();
+      const contextBounds = await dialog.getByRole('group', { name: 'Contexto del envío' }).evaluate(el => el.parentElement.getBoundingClientRect().toJSON());
+      assert.ok(contextBounds.top >= panel.y && contextBounds.bottom <= panel.y + panel.height);
+      await page.keyboard.press('Space');
+      await dialog.getByRole('group', { name: 'Contexto del envío' }).waitFor({ state: 'hidden' });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement?.matches('.cookie-launcher'));
@@ -221,6 +245,8 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       assert.equal(await dialog.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius)), 24);
       await page.screenshot({ path: path.join(output, `cookie-r5e-panel-${capture}.png`) });
 
+      const options = dialog.getByLabel('Opciones de Cookie', { exact: true });
+      await options.click();
       await dialog.getByText('Nivel 1 de Cookie', { exact: true }).waitFor();
       const progress = dialog.getByRole('progressbar', { name: 'Progreso de XP de Cookie' });
       assert.equal(await progress.getAttribute('value'), '90');
@@ -242,9 +268,10 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await glasses.getByText('Desbloqueado', { exact: true }).waitFor();
       const notice = page.getByText('¡Subiste al nivel 2!', { exact: true });
       await notice.waitFor();
+      assert.equal(await notice.evaluate(el => getComputedStyle(el.closest('.app-glass-strong')).backdropFilter), 'none');
       await page.getByText('Cookie desbloqueó: Gafas', { exact: true }).waitFor();
-      if (!reduced) await dialog.locator('header [data-cookie-expression="happy"]').waitFor();
-      else assert.equal(await dialog.locator('header [data-cookie-orb]').getAttribute('data-cookie-expression'), 'neutral');
+      if (!reduced) await dialog.locator('[data-cookie-expression="happy"]').waitFor();
+      else assert.equal(await dialog.locator('[data-cookie-orb]').getAttribute('data-cookie-expression'), 'neutral');
 
       const noticeNode = await notice.elementHandle();
       await levelUp();
@@ -256,7 +283,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       assert.equal(await dialog.evaluate(el => el.contains(document.activeElement)), true, 'El foco queda dentro del panel');
       await equipNotice.focus();
       await page.keyboard.press('Enter');
-      await dialog.locator('header [data-cookie-cosmetic="glasses"]').waitFor({ state: 'attached' });
+      await dialog.locator('[data-cookie-cosmetic="glasses"]').waitFor({ state: 'attached' });
       await glasses.getByRole('button', { name: 'Quitar gafas' }).waitFor();
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
@@ -267,6 +294,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
         await page.reload();
         await page.locator('html[data-cookie-startup-ready]').waitFor({ state: 'attached' });
         await launcher.click();
+        await options.click();
         await dialog.getByText('Nivel 2 de Cookie', { exact: true }).waitFor();
         await dialog.getByText('Recompensas', { exact: true }).click();
         await glasses.getByText('Equipado', { exact: true }).waitFor();
@@ -279,27 +307,27 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
         window.dispatchEvent(new Event('autopilot:xp'));
       }, user.id);
       await launcher.click();
+      await options.click();
       await dialog.getByText('Nivel 10 de Cookie', { exact: true }).waitFor();
       await dialog.getByText('Recompensas', { exact: true }).click();
       for (const name of ['auriculares', 'gorro de graduación', 'bufanda']) {
         await dialog.getByRole('button', { name: `Equipar ${name}`, exact: true }).click();
       }
-      const header = dialog.locator('header');
-      await header.locator('[data-cookie-cosmetic="graduation-cap"]').waitFor({ state: 'attached' });
+      const mascot = dialog.locator('[data-cookie-orb]');
+      await mascot.locator('[data-cookie-cosmetic="graduation-cap"]').waitFor({ state: 'attached' });
       await dialog.getByRole('button', { name: 'Equipar corona', exact: true }).click();
-      await header.locator('[data-cookie-cosmetic="crown"]').waitFor({ state: 'attached' });
-      assert.equal(await header.locator('[data-cookie-cosmetic="graduation-cap"]').count(), 0);
-      assert.equal(await header.locator('[data-cookie-cosmetic]').count(), 4);
-      assert.ok(await header.evaluate(el => [...el.querySelectorAll('[data-cookie-cosmetic]')].every(item => {
+      await mascot.locator('[data-cookie-cosmetic="crown"]').waitFor({ state: 'attached' });
+      assert.equal(await mascot.locator('[data-cookie-cosmetic="graduation-cap"]').count(), 0);
+      assert.equal(await mascot.locator('[data-cookie-cosmetic]').count(), 4);
+      assert.ok(await mascot.evaluate(el => [...el.querySelectorAll('[data-cookie-cosmetic]')].every(item => {
         const accessory = item.getBoundingClientRect();
-        const headerBounds = el.getBoundingClientRect();
-        const title = el.querySelector('h2').getBoundingClientRect();
-        return accessory.top >= headerBounds.top && accessory.bottom <= headerBounds.bottom && accessory.right < title.left;
-      })), 'Los accesorios quedan en la cabecera sin tapar el título');
+        const { top } = el.parentElement.querySelector('p').getBoundingClientRect();
+        return accessory.bottom < top;
+      })), 'Los accesorios quedan en la mascota sin tapar el texto de bienvenida');
       await dialog.getByRole('list', { name: 'Recompensas de Cookie' }).evaluate(el => { el.parentElement.scrollTop = 0; });
       await page.screenshot({ path: path.join(output, `cookie-r5c-panel-${capture}.png`) });
       await dialog.getByRole('button', { name: 'Quitar gafas', exact: true }).click();
-      await header.locator('[data-cookie-cosmetic="glasses"]').waitFor({ state: 'detached' });
+      await mascot.locator('[data-cookie-cosmetic="glasses"]').waitFor({ state: 'detached' });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
       await page.locator('[data-cookie-panel-flight]').waitFor({ state: 'detached' });
@@ -328,7 +356,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await context.close();
     }
   }
-  await verifyCookiePreferences(browser, { WEB, token, user });
+  await verifyCookiePreferences(browser, { WEB, token, user, output });
 }
 
 module.exports = { verifyCookieMotion };

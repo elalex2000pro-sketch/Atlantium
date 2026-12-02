@@ -139,6 +139,7 @@ async function verifyCookie(page, shotDir) {
   const panel = page.getByRole('dialog', { name: 'Panel de IA' });
   await panel.getByRole('heading', { name: 'Cookie' }).waitFor();
   assert.equal(await panel.getAttribute('aria-modal'), null, 'Cookie acoplada a la derecha');
+  await panel.locator('summary').filter({ hasText: /^Contexto$/ }).click();
   const usePdf = panel.getByRole('checkbox', { name: 'Documento o PDF abierto' });
   assert.equal(await usePdf.isChecked(), false, 'El PDF se autoriza explícitamente');
   await page.getByRole('button', { name: 'Página siguiente' }).click();
