@@ -63,7 +63,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
-import { GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
+import {
+  catalogNotice,
+  catalogSelection,
+  manualHydrogenOption,
+  modelCapabilityLabel,
+  useModelCatalog,
+} from "@/lib/ai-models";
 import {
   resetAllLayouts,
   setLayoutEditing,
@@ -165,33 +171,9 @@ const AI_PROVIDER_INFO: Record<string, { keyLabel: string; keyHelp: string }> = 
       "Una sola clave con acceso a casi todas las IAs (GPT, Claude, Gemini, Llama...): openrouter.ai/keys.",
   },
   custom: {
-    keyLabel: "Clave de API (si tu servicio la pide)",
+    keyLabel: "Clave de API del servicio",
     keyHelp: "Para cualquier API compatible con la de OpenAI (LM Studio, vLLM, tu servidor...).",
   },
-};
-
-// Modelos listos para elegir en Ajustes. El valor es el ID exacto que espera
-// cada API; «Otro modelo» permite escribir cualquiera más reciente.
-const AI_MODEL_PRESETS: Record<string, { value: string; label: string }[]> = {
-  gemini: GEMINI_MODEL_OPTIONS.map(({ value, label }) => ({ value, label })),
-  openai: [
-    { value: "gpt-4o-mini", label: "GPT-4o mini · rápido y económico" },
-    { value: "gpt-4o", label: "GPT-4o · el más capaz" },
-    { value: "gpt-4.1-mini", label: "GPT-4.1 mini" },
-    { value: "gpt-4.1", label: "GPT-4.1" },
-  ],
-  claude: [
-    { value: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku · rápido" },
-    { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5 · equilibrado" },
-    { value: "claude-3-7-sonnet-latest", label: "Claude 3.7 Sonnet" },
-  ],
-  openrouter: [
-    { value: "openai/gpt-4o-mini", label: "GPT-4o mini (OpenAI)" },
-    { value: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash (Google)" },
-    { value: "anthropic/claude-3.5-sonnet", label: "Claude 3.5 Sonnet (Anthropic)" },
-    { value: "meta-llama/llama-3.3-70b-instruct", label: "Llama 3.3 70B (Meta)" },
-  ],
-  custom: [],
 };
 
 export function SettingsView() {
@@ -248,6 +230,8 @@ export function SettingsView() {
   const [aiKey, setAiKey] = useState("");
   const [aiModel, setAiModel] = useState("");
   const [aiModelCustom, setAiModelCustom] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [aiBaseUrl, setAiBaseUrl] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
 
@@ -314,13 +298,23 @@ export function SettingsView() {
     aiProfile?.providers_with_key?.includes(aiProvider) ??
     (aiProfile?.provider === aiProvider && aiProfile.has_api_key);
 
+  const canListModels = Boolean(aiKeySaved && !aiKey.trim() &&
+    (aiProvider !== "custom" || (savedCustomUrl && aiBaseUrl.trim().replace(/\/+$/, "") === savedCustomUrl)));
+  const catalog = useModelCatalog(
+    aiProvider, user?.id, tab === "integrations" && aiSettingsOpen && aiProvider !== "local" && canListModels,
+    catalogRevision,
+  );
+  const modelSelection = catalogSelection(catalog.catalog, aiProvider, aiModel);
+  const manualHydrogen = manualHydrogenOption(aiProvider, aiModel, catalog.error);
+  const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
+  const modelCapabilities = modelCapabilityLabel(modelSelection.selected);
+
   // Borrar una clave no cambia el proveedor seleccionado en el formulario.
   useEffect(() => {
     if (!savedAiProvider) return;
-    const presets = AI_MODEL_PRESETS[savedAiProvider] ?? [];
     setAiProvider(savedAiProvider);
     setAiModel(savedAiModel);
-    setAiModelCustom(Boolean(savedAiModel) && !presets.some((option) => option.value === savedAiModel));
+    setAiModelCustom(false);
     setAiBaseUrl(savedCustomUrl);
   }, [savedAiProvider, savedAiModel, savedCustomUrl]);
 
@@ -499,6 +493,11 @@ export function SettingsView() {
         base_url: aiProvider === "custom" ? aiBaseUrl.trim() : undefined,
       });
       setAiProfile(updated);
+      if (aiKey.trim() || savedAiProvider !== updated.provider || savedCustomUrl !== updated.custom_base_url) {
+        setCatalogRevision((revision) => revision + 1);
+      }
+      if (updated.provider === "custom") setAiBaseUrl(updated.custom_base_url ?? "");
+      setAiModelCustom(false);
       setAiKey("");
       setNotice(
         `IA Studio configurado con ${AI_PROVIDER_LABEL[updated.provider] ?? updated.provider}`,
@@ -533,6 +532,7 @@ export function SettingsView() {
     setNotice(null);
     try {
       setAiProfile(await api.deleteAiKey(aiProvider));
+      setCatalogRevision((revision) => revision + 1);
       setAiKey("");
       setNotice(`Clave de ${label} borrada.`);
     } catch (error) {
@@ -1070,7 +1070,8 @@ export function SettingsView() {
               title="Motor de IA Studio"
               id="setting-ai"
               collapsible
-              description="Elige con qué IA responde el chat, la visión y las herramientas."
+              onToggle={setAiSettingsOpen}
+              description="Configura tu proveedor y modelo de IA."
               action={
                 <Badge variant={aiProfile?.configured ? "success" : "outline"}>
                   {aiProfile?.configured ? "Configurado" : "Sin configurar"}
@@ -1079,7 +1080,7 @@ export function SettingsView() {
             >
               <p className="text-[11.5px] leading-4 text-slate-500 dark:text-white/40">
                 Gemini, ChatGPT, Claude, OpenRouter o cualquier API compatible. Tu clave se guarda
-                cifrada y solo se usa para las peticiones de IA Studio.
+                cifrada y se usa para consultar el catálogo y enviar las solicitudes de IA.
               </p>
 
               <form onSubmit={saveAiProfile} className="mt-3 space-y-3">
@@ -1096,10 +1097,8 @@ export function SettingsView() {
                             if (value !== aiProvider) setAiKey("");
                             setAiProvider(value);
                             if (value === savedAiProvider) {
-                              const presets = AI_MODEL_PRESETS[value] ?? [];
                               setAiModel(savedAiModel);
-                              setAiModelCustom(Boolean(savedAiModel) &&
-                                !presets.some((option) => option.value === savedAiModel));
+                              setAiModelCustom(false);
                             } else if (value !== aiProvider) {
                               setAiModel("");
                               setAiModelCustom(false);
@@ -1167,50 +1166,62 @@ export function SettingsView() {
                     <Label htmlFor="aiModel" className="text-[10.5px]">
                       Modelo
                     </Label>
-                    <select
-                      id="aiModel"
-                      className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
-                      value={aiModelCustom ? "__custom__" : aiModel}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "__custom__") {
-                          setAiModelCustom(true);
-                          return;
-                        }
-                        setAiModelCustom(false);
-                        setAiModel(value);
-                      }}
-                    >
-                      <option value="" className="bg-background">
-                        Recomendado (el del proveedor)
-                      </option>
-                      {(AI_MODEL_PRESETS[aiProvider] ?? []).map((option) => (
-                        <option key={option.value} value={option.value} className="bg-background">
-                          {option.label}
+                    <div className="flex items-center gap-2">
+                      <select
+                        id="aiModel"
+                        className="flex h-8 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
+                        value={aiModelCustom ? "manual" : aiModel ? `model:${aiModel}` : ""}
+                        onFocus={() => void catalog.check()}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setAiModelCustom(value === "manual");
+                          if (value !== "manual") setAiModel(value.replace(/^model:/, ""));
+                        }}
+                      >
+                        <option value="" className="bg-background">
+                          {aiProvider === "custom" ? "Elegir modelo" : "Modelo predeterminado"}
                         </option>
-                      ))}
-                      <option value="__custom__" className="bg-background">
-                        Otro modelo (escribir el ID)…
-                      </option>
-                    </select>
+                        {aiModel && !modelSelection.selected && (
+                          <option value={`model:${aiModel}`} className="bg-background">{aiModel}</option>
+                        )}
+                        {modelSelection.groups.map(({ label, options }) => {
+                          const entries = options.map((option) => (
+                            <option key={option.id} value={`model:${option.id}`} className="bg-background">{option.name}</option>
+                          ));
+                          return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
+                        })}
+                        {manualHydrogen && (
+                          <option value={`model:${manualHydrogen.id}`} className="bg-background">
+                            {manualHydrogen.label}
+                          </option>
+                        )}
+                        <option value="manual" className="bg-background">Escribir ID del modelo…</option>
+                      </select>
+                      {canListModels && (
+                        <Button type="button" size="sm" variant="outline" disabled={aiBusy || catalog.loading}
+                          onClick={() => void catalog.refresh()}>
+                          Actualizar catálogo
+                        </Button>
+                      )}
+                    </div>
                     {aiModelCustom && (
                       <Input
                         aria-label="ID del modelo"
-                        placeholder="p. ej. gemini-3.8-flash"
                         value={aiModel}
                         onChange={(event) => setAiModel(event.target.value)}
+                        maxLength={120}
                         className="h-8 text-[12px]"
                       />
                     )}
-                    <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                      Se usa para el chat, la visión y las herramientas. Elige «Otro modelo» para
-                      escribir el ID exacto de uno más reciente. Para fotos y PDFs escaneados hace
-                      falta un modelo con visión.
-                    </p>
-                    {aiProvider === "gemini" && (
-                      <p className="text-[10px] leading-4 text-amber-600 dark:text-amber-300/80">
-                        {GEMINI_RETIRED_NOTE}
+                    {(!canListModels || catalog.loading || modelsNotice) && (
+                      <p role="status" className="text-[10px] leading-4 text-slate-500 dark:text-white/50">
+                        {!canListModels
+                          ? "Guarda la clave y la configuración del proveedor para consultar el catálogo."
+                          : catalog.loading ? "Consultando catálogo…" : modelsNotice}
                       </p>
+                    )}
+                    {modelCapabilities && (
+                      <p className="text-[10px] leading-4 text-slate-500 dark:text-white/50">{modelCapabilities}</p>
                     )}
                   </div>
                 )}
@@ -1227,14 +1238,12 @@ export function SettingsView() {
                     <span>
                       Modelo: <strong className="text-slate-700 dark:text-white/70">{aiProfile.model}</strong>
                     </span>
-                    <span aria-hidden>·</span>
-                    <span>
-                      Visión:{" "}
-                      <strong className="text-slate-700 dark:text-white/70">{aiProfile.vision_model}</strong>
-                    </span>
-                    <Badge variant={aiProfile.configured ? "success" : "warning"}>
-                      {aiProfile.configured ? "Listo" : "Sin configurar"}
-                    </Badge>
+                    {aiProfile.provider === "local" && (
+                      <span>
+                        Visión:{" "}
+                        <strong className="text-slate-700 dark:text-white/70">{aiProfile.vision_model}</strong>
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -1256,7 +1265,10 @@ export function SettingsView() {
               </form>
             </SettingsCard>
 
-            <GeminiCredentials onChange={() => void api.getAiProfile().then(setAiProfile).catch(() => {
+            <GeminiCredentials onChange={() => void api.getAiProfile().then((profile) => {
+              setAiProfile(profile);
+              setCatalogRevision((revision) => revision + 1);
+            }).catch(() => {
               setNotice("No se pudo actualizar el estado del proveedor de IA.");
             })} />
 

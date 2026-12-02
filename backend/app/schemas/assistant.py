@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 AiProvider = Literal["local", "gemini", "openai", "claude", "openrouter", "custom"]
+CatalogProvider = Literal["gemini", "openai", "claude", "openrouter", "custom"]
 
 
 class MessageAttachment(BaseModel):
@@ -139,6 +140,7 @@ class AssistantStatus(BaseModel):
     has_api_key: bool = False
     providers_with_key: list[str] = Field(default_factory=list)
     custom_base_url: str = ""
+    default_model: str | None = None
 
 
 class AiProfileUpdate(BaseModel):
@@ -151,6 +153,21 @@ class AiProfileUpdate(BaseModel):
     model: str | None = Field(default=None, max_length=120)
     # Endpoint personalizado (solo para "custom"; los presets ya lo definen).
     base_url: str | None = Field(default=None, max_length=300)
+    expected_provider: AiProvider | None = None
+
+
+class CatalogModel(BaseModel):
+    id: str
+    name: str
+    capabilities: list[Literal["generate_content", "image_input", "tools", "structured_outputs"]] = Field(
+        default_factory=list,
+    )
+
+
+class ModelCatalog(BaseModel):
+    models: list[CatalogModel]
+    stale: bool = False
+    warning: str | None = None
 
 
 class AssistantImportMessage(BaseModel):

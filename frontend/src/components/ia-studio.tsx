@@ -460,11 +460,13 @@ export function IAStudio({
   }
 
   async function changeModel(model: string) {
-    if (!status || changingModel || model === status.model) return;
+    if (!status || status.provider === "local" || changingModel || model === status.model) return;
     setChangingModel(true);
     setNotice(null);
     try {
-      const updated = await api.updateAiProfile({ provider: "gemini", model });
+      const updated = await api.updateAiProfile({
+        provider: status.provider, model, expected_provider: status.provider,
+      });
       setStatus(updated);
       setNotice(`Modelo de IA actualizado: ${updated.model}`);
     } catch (error) {
@@ -1377,6 +1379,7 @@ export function IAStudio({
         <div className="studio-main">
           <StudioHeader
             status={status}
+            userId={user?.id}
             changingModel={changingModel}
             changeModel={changeModel}
             embedded={embedded}

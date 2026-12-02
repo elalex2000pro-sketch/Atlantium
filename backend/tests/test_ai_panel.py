@@ -68,22 +68,22 @@ def test_panel_sends_only_the_current_message(client, monkeypatch):
 
 @pytest.mark.parametrize(("status", "message", "expected"), [
     (404, "Not found", "Este modelo ya no está disponible. Elige otro en Ajustes"),
-    (400, "Model gemini-3.8-flash is no longer available", "Este modelo ya no está disponible. Elige otro en Ajustes"),
+    (400, "Model gemini-2.5-pro is no longer available", "Este modelo ya no está disponible. Elige otro en Ajustes"),
     (400, "Invalid request", "Gemini no admite esta solicitud"),
 ])
-def test_panel_replaces_legacy_gemini_and_distinguishes_errors(client, monkeypatch, status, message, expected):
+def test_panel_keeps_selected_gemini_and_distinguishes_errors(client, monkeypatch, status, message, expected):
     headers, _, _ = account(client, "gemini-legacy")
     base = "/api/v1/assistant"
     saved = client.put(base + "/profile", headers=headers, json={
-        "provider": "gemini", "api_key": "clave-de-prueba", "model": "gemini-2.5-pro",
+        "provider": "gemini", "api_key": "clave-de-prueba", "model": "models/gemini-2.5-pro",
     })
     assert saved.status_code == 200
-    assert saved.json()["model"] == "gemini-3.8-flash"
+    assert saved.json()["model"] == "models/gemini-2.5-pro"
     assert saved.json()["has_api_key"]
 
     def provider(request):
         assert request.headers["Authorization"] == "Bearer clave-de-prueba"
-        assert json.loads(request.content)["model"] == "gemini-3.8-flash"
+        assert json.loads(request.content)["model"] == "gemini-2.5-pro"
         return httpx.Response(status, json={"error": {"message": message}})
 
     use_transport(monkeypatch, provider)
