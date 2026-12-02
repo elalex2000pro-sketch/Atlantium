@@ -66,6 +66,7 @@ import { api, ApiError } from "@/lib/api";
 import {
   catalogNotice,
   catalogSelection,
+  manualHydrogenOption,
   modelCapabilityLabel,
   useModelCatalog,
 } from "@/lib/ai-models";
@@ -304,6 +305,7 @@ export function SettingsView() {
     catalogRevision,
   );
   const modelSelection = catalogSelection(catalog.catalog, aiProvider, aiModel);
+  const manualHydrogen = manualHydrogenOption(aiProvider, aiModel, catalog.error);
   const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
   const modelCapabilities = modelCapabilityLabel(modelSelection.selected);
 
@@ -1188,6 +1190,11 @@ export function SettingsView() {
                           ));
                           return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
                         })}
+                        {manualHydrogen && (
+                          <option value={`model:${manualHydrogen.id}`} className="bg-background">
+                            {manualHydrogen.label}
+                          </option>
+                        )}
                         <option value="manual" className="bg-background">Escribir ID del modelo…</option>
                       </select>
                       {canListModels && (

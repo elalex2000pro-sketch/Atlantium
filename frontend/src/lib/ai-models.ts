@@ -14,6 +14,12 @@ const CAPABILITY_LABEL: Record<CatalogCapability, string> = {
 
 const MODEL_NOT_LISTED = "El modelo seleccionado no figura en el catálogo del proveedor.";
 const CATALOG_UNDEPLOYED = "El servidor todavía no ofrece el catálogo de modelos.";
+const HYDROGEN_ID = "gemini-4-hydrogen";
+
+export function manualHydrogenOption(provider: string, model: string, error: string | null) {
+  if (provider !== "gemini" || !error || model.replace(/^models\//, "") === HYDROGEN_ID) return null;
+  return { id: HYDROGEN_ID, label: "Gemini 4 Hydrogen · disponibilidad sin verificar" };
+}
 
 const GEMINI_GROUPS = [
   { label: "Rápidos y económicos", family: /(?:^|[-_])(?:flashlite|lite)(?:$|[-_])/i },
@@ -92,7 +98,10 @@ export function useModelCatalog(provider: string, userId: string | undefined, en
     const controller = new AbortController();
     request.current = controller;
     setSnapshot((previous) => ({
-      scope, catalog: previous?.scope === scope ? previous.catalog : null, error: null, loading: true,
+      scope,
+      catalog: previous?.scope === scope ? previous.catalog : null,
+      error: previous?.scope === scope ? previous.error : null,
+      loading: true,
     }));
     try {
       const catalog = await api.listAiModels(provider, refresh, controller.signal);

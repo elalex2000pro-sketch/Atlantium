@@ -21,6 +21,7 @@ import { NotificationBell } from "@/components/notification-center";
 import {
   catalogNotice,
   catalogSelection,
+  manualHydrogenOption,
   modelCapabilityLabel,
   useModelCatalog,
 } from "@/lib/ai-models";
@@ -87,6 +88,7 @@ export function StudioHeader({
   );
   const catalog = useModelCatalog(provider, userId, canListModels);
   const modelSelection = catalogSelection(catalog.catalog, provider, status?.model ?? "");
+  const manualHydrogen = manualHydrogenOption(provider, status?.model ?? "", catalog.error);
   const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
   const visibleNotice = status && provider !== "local" && !canListModels
     ? "Guarda la clave y la configuración del proveedor en Ajustes para consultar el catálogo."
@@ -190,6 +192,11 @@ export function StudioHeader({
                 ));
                 return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
               })}
+              {manualHydrogen && (
+                <option value={manualHydrogen.id} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">
+                  {manualHydrogen.label}
+                </option>
+              )}
             </select>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.75} aria-hidden="true" />
           </label>

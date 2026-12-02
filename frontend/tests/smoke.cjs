@@ -429,8 +429,8 @@ async function main() {
       });
       const catalogPath = '**/api/v1/assistant/models/gemini';
       let refreshes = 0;
-      const newModel = 'gemini-futuro-simulado';
-      const alternatives = ['gemini-2.0-flash-lite-preview', 'gemini-2.0-flash-lite', 'gemini-1.5-pro', newModel];
+      const newModel = 'gemini-4-hydrogen';
+      const alternatives = ['gemini-2.0-flash-lite-preview', 'gemini-2.0-flash-lite', 'gemini-1.5-pro'];
       const groups = ['Rápidos y económicos', 'Equilibrados', 'Avanzados', 'Otros modelos compatibles'];
       const verifyGroups = async select => {
         assert.deepEqual(await select.locator('optgroup').evaluateAll(elements => elements.map(el => el.label)), groups);
@@ -443,8 +443,8 @@ async function main() {
           return route.fulfill({ status: 404, json: { detail: 'Not Found' } });
         }
         const ids = (refreshes >= 2
-          ? ['gemini-3.8-flash']
-          : ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']).concat(alternatives);
+          ? ['gemini-3.8-flash', newModel]
+          : ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview', 'other-text-model']).concat(alternatives);
         await route.fulfill({ json: {
           models: ids.map(id => ({ id, name: id, capabilities: ['generate_content'] })),
           stale: false,
@@ -472,9 +472,12 @@ async function main() {
       await page.getByText('El servidor todavía no ofrece el catálogo de modelos.', { exact: true }).waitFor();
       assert.equal(await model.locator('optgroup').count(), 0);
       assert.equal(await model.inputValue(), 'gemini-3.1-pro-preview');
+      assert.equal(await model.locator(`option[value="${newModel}"]`).textContent(),
+        'Gemini 4 Hydrogen · disponibilidad sin verificar');
       await page.getByRole('button', { name: 'Actualizar catálogo de modelos' }).click();
       await model.locator(`option[value="${newModel}"]`).waitFor({ state: 'attached' });
       await page.getByText('Modelo fuera del catálogo', { exact: true }).waitFor();
+      assert.equal(await model.locator(`optgroup option[value="${newModel}"]`).count(), 1);
       assert.equal(refreshes, 2);
       assert.equal(await model.inputValue(), 'gemini-3.1-pro-preview');
       assert.equal((await request('/assistant/profile', token)).model, 'gemini-3.1-pro-preview');
