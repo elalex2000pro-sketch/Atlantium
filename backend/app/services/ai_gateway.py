@@ -5,7 +5,6 @@ import asyncio
 import ipaddress
 import re
 import socket
-import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -71,7 +70,7 @@ def resolve_profile(user: User, encrypted_key: str | None = None) -> AiProfile:
         else:
             raise AiRequestRejected(status_code=400, detail="Selecciona un proveedor de IA en Ajustes.")
         saved_model = (user.ai_model or "").strip()
-        if saved_model:
+        if saved_model and not (provider == "gemini" and saved_model.lower().removeprefix("models/").startswith("gemini-2.5-")):
             model = vision = saved_model
         api_key = crypto.decrypt(encrypted_key) or ""
     return AiProfile(
@@ -81,21 +80,19 @@ def resolve_profile(user: User, encrypted_key: str | None = None) -> AiProfile:
     )
 
 
-def encrypted_key_query(user_id: uuid.UUID, provider: str):
-    stored = select(UserAiKey.encrypted_key).where(
-        UserAiKey.user_id == user_id, UserAiKey.provider == provider,
-    )
-    if provider == "gemini":
-        selected = select(GeminiCredential.encrypted_key).where(
-            GeminiCredential.user_id == user_id, GeminiCredential.active.is_(True),
-        )
-        stored = select(func.coalesce(selected.scalar_subquery(), stored.scalar_subquery()))
-    return stored
-
-
 async def load_profile(db: AsyncSession, user: User) -> AiProfile:
     provider = active_provider(user)
-    encrypted_key = await db.scalar(encrypted_key_query(user.id, provider)) if provider in REMOTE_PROVIDERS else None
+    encrypted_key = None
+    if provider in REMOTE_PROVIDERS:
+        stored = select(UserAiKey.encrypted_key).where(
+            UserAiKey.user_id == user.id, UserAiKey.provider == provider,
+        )
+        if provider == "gemini":
+            selected = select(GeminiCredential.encrypted_key).where(
+                GeminiCredential.user_id == user.id, GeminiCredential.active.is_(True),
+            )
+            stored = select(func.coalesce(selected.scalar_subquery(), stored.scalar_subquery()))
+        encrypted_key = await db.scalar(stored)
     return resolve_profile(user, encrypted_key)
 
 
@@ -174,8 +171,7 @@ async def record_usage(user: User, source: Source, funding: str) -> None:
 
 
 def gemini_native_url(profile: AiProfile, model: str) -> str:
-    base_url = profile.base_url.rstrip("/").removesuffix("/openai")
-    return f"{base_url}/models/{model.removeprefix('models/')}:generateContent"
+    return f"{profile.base_url.rstrip('/').removesuffix('/openai')}/models/{model}:generateContent"
 
 
 def _custom_hosted() -> bool:
@@ -236,11 +232,13 @@ async def validate_custom_url(base_url: str) -> tuple[httpx.URL, str | None]:
         raise _custom_url_error() from None
 
 
-async def provider_destination(
-    provider: str, endpoint: str, headers: dict[str, str],
-) -> tuple[str, dict[str, str], dict[str, str]]:
-    extensions: dict[str, str] = {}
-    if provider == "custom":
+async def _post(
+    user: User, source: Source, profile: AiProfile, endpoint: str, timeout: int,
+    headers: dict[str, str], **body: Any,
+) -> httpx.Response:
+    extensions = {}
+    pinned = profile.provider == "custom" and _custom_hosted()
+    if profile.provider == "custom":
         url, address = await validate_custom_url(endpoint)
         if address:
             # Conecta a la IP comprobada y conserva el nombre para TLS y Host.
@@ -248,15 +246,6 @@ async def provider_destination(
             headers = {**headers, "Host": url.netloc.decode("ascii")}
             extensions["sni_hostname"] = url.raw_host.decode("ascii")
             endpoint = str(url.copy_with(host=address))
-    return endpoint, headers, extensions
-
-
-async def _post(
-    user: User, source: Source, profile: AiProfile, endpoint: str, timeout: int,
-    headers: dict[str, str], **body: Any,
-) -> httpx.Response:
-    endpoint, headers, extensions = await provider_destination(profile.provider, endpoint, headers)
-    pinned = profile.provider == "custom" and _custom_hosted()
     try:
         await check_quota(user, source, FUNDING)
     except AiRequestRejected as exc:
@@ -401,8 +390,6 @@ async def request_ai(
             headers["Authorization"] = f"Bearer {profile.api_key}"
         endpoint = profile.base_url + "/chat/completions"
         model = profile.vision_model if request.use_vision_model else profile.model
-        if profile.provider == "gemini":
-            model = model.removeprefix("models/")
         if request.minimum_timeout is not None:
             timeout = max(timeout, request.minimum_timeout)
         if request.maximum_timeout is not None:
