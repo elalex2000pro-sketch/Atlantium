@@ -1,13 +1,14 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { LayoutDashboard, Palette, RotateCcw } from "lucide-react";
+import { LayoutDashboard, Palette, PanelLeft, RotateCcw } from "lucide-react";
 
 import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   DASHBOARD_APPEARANCE_DEFAULTS,
+  SIDEBAR_APPEARANCE_DEFAULTS,
   type DashboardMaxWidth,
 } from "@/lib/interface-preferences";
 import { SettingRow, SettingsCard } from "./settings-ui";
@@ -30,6 +31,8 @@ export function AppearancePreferences() {
     dashboardMargin,
     dashboardColumnRatio,
     dashboardMaxWidth,
+    sidebarScale,
+    sidebarTextScale,
     setVisualPreferences,
   } = usePreferences();
 
@@ -205,6 +208,70 @@ export function AppearancePreferences() {
             variant="outline"
             size="sm"
             onClick={() => setVisualPreferences(DASHBOARD_APPEARANCE_DEFAULTS)}
+          >
+            <RotateCcw className="size-3.5" />
+            Restablecer
+          </Button>
+        </SettingRow>
+      </SettingsCard>
+
+      <SettingsCard
+        id="setting-sidebar"
+        icon={PanelLeft}
+        title="Barra lateral"
+        description="Ajusta el tamaño de la barra lateral y el texto de navegación de forma independiente."
+        className="settings-group-flush"
+      >
+        <SettingRow
+          id="setting-sidebar-scale"
+          title="Tamaño de barra lateral"
+          description="Modifica anchura, iconos, altura de filas y espaciado sin cambiar la escala del texto."
+        >
+          <label className="settings-range">
+            <span className="sr-only">Tamaño de barra lateral</span>
+            <input
+              type="range"
+              min="80"
+              max="140"
+              step="5"
+              value={sidebarScale}
+              aria-valuetext={`${sidebarScale} %`}
+              onChange={(event) => setVisualPreferences({ sidebarScale: event.target.valueAsNumber })}
+            />
+            <span aria-hidden>{sidebarScale} %</span>
+          </label>
+        </SettingRow>
+
+        <SettingRow
+          id="setting-sidebar-text-scale"
+          title="Tamaño del texto de navegación"
+          description="Ajusta la tipografía de los enlaces y etiquetas sin alterar la anchura de la barra."
+        >
+          <label className="settings-range">
+            <span className="sr-only">Tamaño del texto de navegación</span>
+            <input
+              type="range"
+              min="80"
+              max="150"
+              step="5"
+              value={sidebarTextScale}
+              aria-valuetext={`${sidebarTextScale} %`}
+              onChange={(event) => setVisualPreferences({ sidebarTextScale: event.target.valueAsNumber })}
+            />
+            <span aria-hidden>{sidebarTextScale} %</span>
+          </label>
+        </SettingRow>
+
+        <SettingRow
+          title="Restablecer barra lateral"
+          description="Devuelve el tamaño de la barra y del texto de navegación al 100 %."
+        >
+          <Button
+            id="setting-sidebar-reset"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setVisualPreferences(SIDEBAR_APPEARANCE_DEFAULTS)}
           >
             <RotateCcw className="size-3.5" />
             Restablecer

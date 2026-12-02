@@ -63,6 +63,8 @@ const INTERFACE_SCRIPT = `(function(){try{
   r.dataset.gradients=p.gradients===true?"on":"off";
   r.dataset.typography=p.typography==="system"||p.typography==="serif"?p.typography:"default";
   if(typeof p.textScale==="number"&&p.textScale>=90&&p.textScale<=125)r.style.setProperty("--user-text-scale",p.textScale+"%");
+  if(typeof p.sidebarScale==="number"&&p.sidebarScale>=80&&p.sidebarScale<=140)r.style.setProperty("--user-sidebar-scale",String(Math.round(p.sidebarScale/5)*.05));
+  if(typeof p.sidebarTextScale==="number"&&p.sidebarTextScale>=80&&p.sidebarTextScale<=150)r.style.setProperty("--user-sidebar-text-scale",String(Math.round(p.sidebarTextScale/5)*.05));
   if(typeof p.animationSpeed==="number"&&p.animationSpeed>=50&&p.animationSpeed<=150)r.style.setProperty("--user-motion-scale",String(100/(Math.round(p.animationSpeed/25)*25)));
   if(typeof p.crystalIntensity==="number"&&p.crystalIntensity>=0&&p.crystalIntensity<=100)r.style.setProperty("--user-crystal-scale",String(Math.round(p.crystalIntensity/5)*.05));
   r.dataset.interfaceStyle=s==="solid"||s==="wallpaper"?s:"glass";

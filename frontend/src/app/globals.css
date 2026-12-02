@@ -1582,3 +1582,33 @@ html[data-typography="serif"] body { font-family: Georgia, serif; }
 html { font-size: var(--user-text-scale, 100%); }
 body { font-size: 0.8125rem; }
 html[data-performance-selected="balanced"] { --profile-crystal-scale: 0.6; }
+
+/* Dimensiones adaptables y personalizables de la barra lateral (escala por ventana + controles independientes). */
+:root {
+  --sidebar-base-width: clamp(204px, min(calc(180px + 3.6vw), calc(164px + 7.6dvh)), 276px);
+  --sidebar-base-collapsed-width: clamp(56px, min(calc(48px + 1.1vw), calc(44px + 2.2dvh)), 76px);
+  --sidebar-base-row-height: clamp(28px, min(calc(24.5px + 0.52vw), calc(22px + 1.1dvh)), 38px);
+  --sidebar-base-icon: clamp(15px, min(calc(13.5px + 0.21vw), calc(13px + 0.39dvh)), 19px);
+  --sidebar-base-font: clamp(12.5px, min(calc(11.7px + 0.125vw), calc(11.4px + 0.23dvh)), 15px);
+
+  --sidebar-width: clamp(164px, calc(var(--sidebar-base-width) * var(--user-sidebar-scale, 1)), min(388px, 42vw));
+  --sidebar-collapsed-width: clamp(46px, calc(var(--sidebar-base-collapsed-width) * var(--user-sidebar-scale, 1)), 108px);
+  --sidebar-row-height: calc(var(--sidebar-base-row-height) * var(--user-sidebar-scale, 1));
+  --sidebar-icon-size: calc(var(--sidebar-base-icon) * var(--user-sidebar-scale, 1));
+  --sidebar-logo-size: calc(var(--sidebar-icon-size) * 1.333);
+  --sidebar-control-size: calc(var(--sidebar-row-height) * 0.875);
+  --sidebar-avatar-size: calc(var(--sidebar-row-height) * 0.75);
+  --sidebar-pad-x: calc(clamp(6px, min(calc(5px + 0.21vw), calc(5px + 0.33dvh)), 11px) * var(--user-sidebar-scale, 1));
+  --sidebar-item-px: calc(clamp(8px, min(calc(6.5px + 0.24vw), calc(6.5px + 0.39dvh)), 13px) * var(--user-sidebar-scale, 1));
+  --sidebar-gap: calc(clamp(8px, min(calc(6.5px + 0.24vw), calc(6.5px + 0.39dvh)), 13px) * var(--user-sidebar-scale, 1));
+  --sidebar-group-gap: calc(clamp(10px, min(calc(8px + 0.55vw), calc(6px + 1.1dvh)), 22px) * var(--user-sidebar-scale, 1));
+  --sidebar-row-gap: calc(clamp(1.5px, 0.2dvh, 4px) * var(--user-sidebar-scale, 1));
+
+  --sidebar-font-size: calc(var(--sidebar-base-font) * var(--user-sidebar-text-scale, 1));
+  --sidebar-group-font-size: calc(var(--sidebar-font-size) * 0.852);
+  --sidebar-brand-font-size: calc(var(--sidebar-font-size) * 1.037);
+  --sidebar-meta-font-size: calc(var(--sidebar-font-size) * 0.926);
+  --sidebar-submeta-font-size: calc(var(--sidebar-font-size) * 0.815);
+  --sidebar-button-font-size: calc(var(--sidebar-font-size) * 0.963);
+  --sidebar-item-min-height: max(var(--sidebar-row-height), calc(var(--sidebar-font-size) * 1.45 + 6px));
+}
