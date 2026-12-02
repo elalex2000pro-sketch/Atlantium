@@ -129,7 +129,7 @@ async function main() {
   console.log('PASS Ajustes: categorías, búsqueda, teclado, preferencias y movimiento');
   if (process.argv.includes('--settings-only')) return;
   await require('./dashboard-e2e.cjs').verifyDashboard(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, ContextPanel y movimiento reducido');
+  console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, próxima tarea en su fila y movimiento reducido');
   if (process.argv.includes('--dashboard-only')) return;
   const cookieMotionOnly = process.argv.includes('--cookie-motion-only');
   if (!cookieMotionOnly) {

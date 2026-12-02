@@ -92,9 +92,8 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     assert.equal(await dateBadge.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(241, 242, 246)');
     assert.match(await hero.getByRole('heading').innerText(), /, Prueba\.$/);
     assert.equal(await hero.getByRole('button', { name: 'Crear con IA' }).count(), 0);
-    const contextPanel = page.getByRole('complementary', { name: 'Panel de contexto' });
-    await contextPanel.getByText('Próxima tarea').waitFor();
-    assert.equal(await contextPanel.getByRole('button', { name: 'Mes anterior' }).count(), 0);
+    assert.equal(await page.getByRole('complementary', { name: 'Panel de contexto' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Mes anterior' }).count(), 0);
     const focusTimer = page.getByRole('region', { name: 'Modo Enfoque' });
     await focusTimer.getByRole('button', { name: '5', exact: true }).click();
     await focusTimer.getByText('05:00', { exact: true }).waitFor();

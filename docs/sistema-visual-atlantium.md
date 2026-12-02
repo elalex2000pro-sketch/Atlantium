@@ -42,7 +42,7 @@ Guía operativa breve para extender el lenguaje visual del Dashboard (inspirado 
 - **Radios anidados coherentes:**
   - Superficies agrupadas (`.ws-surface`, avisos): `10 px` (`--ws-radius-surface`).
   - Controles, filas interactivas y botones (`.ws-row`, `Input`, `Button`): `6–8 px` (`--ws-radius-control: 7px`).
-  - Etiquetas compactas y casillas de verificación: `5 px` (`--ws-radius-tag`).
+  - Etiquetas compactas y casillas de verificación: `5 px`.
 
 ## 5. Separadores, iconografía, controles y listas
 

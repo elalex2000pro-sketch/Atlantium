@@ -351,24 +351,63 @@ async function verifyStudioRedesign(browser, options = {}) {
     const mobile = await createSession({ width: 390, height: 844 });
     mobileCtx = mobile.context;
     const mp = mobile.page;
-    await mp.route('**/api/v1/assistant/messages?*', (route) => route.fulfill({ json: [] }));
+    const mobileHistory = [];
+    await mp.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: mobileHistory }));
     await mp.goto(WEB + '/studio');
     await mp.locator('[data-studio-welcome]').waitFor({ timeout: 30000 });
-    await mp.waitForTimeout(200);
 
     const overflow = await mp.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     assert.ok(overflow <= 1, `Mobile 390px horizontal overflow: ${overflow}px`);
 
-    const sendBox = await mp.getByRole('button', { name: 'Enviar mensaje', exact: true }).boundingBox();
-    const cookieBox = await mp.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA', exact: true }).boundingBox();
+    const send = mp.getByRole('button', { name: 'Enviar mensaje', exact: true });
+    const cookie = mp.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA', exact: true });
+    await send.waitFor();
+    await cookie.waitFor();
+    const sendBox = await send.boundingBox();
+    const cookieBox = await cookie.boundingBox();
+    const brandBox = await mp.locator('header').getByText('Atlantium', { exact: true }).boundingBox();
     const modeBox = await mp.locator('[data-studio-mode-trigger]').boundingBox();
     const micBox = await mp.getByRole('button', { name: 'Dictar mensaje', exact: true }).boundingBox();
-    assert.ok(sendBox && cookieBox && modeBox && micBox);
-    assert.ok(sendBox.x + sendBox.width <= cookieBox.x, 'Send button must clear Cookie launcher on 390px');
-    assert.equal(boxesOverlap(sendBox, cookieBox), false);
+    assert.ok(sendBox && cookieBox && brandBox && modeBox && micBox);
+    assert.equal(boxesOverlap(brandBox, cookieBox), false, 'Cookie must not overlap the brand');
+    assert.equal(boxesOverlap(sendBox, cookieBox), false, 'Send and Cookie must not overlap on 390px');
     assert.equal(boxesOverlap(modeBox, micBox), false, 'Mode selector must not overlap microphone button on 390px');
+
+    const mobileMessage = 'Resume la respiración celular';
+    const mobileReply = 'Respuesta de prueba móvil';
+    await mp.route('**/api/v1/assistant/chat', route => {
+      const createdAt = new Date().toISOString();
+      mobileHistory.push(
+        { id: 'mobile-user', role: 'user', content: route.request().postDataJSON().message, source: null, document_id: null, created_at: createdAt },
+        { id: 'mobile-assistant', role: 'assistant', content: mobileReply, source: 'ai', document_id: null, created_at: createdAt },
+      );
+      return route.fulfill({
+        json: { reply: mobileReply, source: 'ai', document_id: null, created_at: createdAt, pending_action: null },
+      });
+    });
+    await mp.getByLabel('Mensaje para la IA').fill(mobileMessage);
+    const [submission] = await Promise.all([
+      mp.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/assistant/chat'),
+      send.click(),
+    ]);
+    assert.equal(submission.postDataJSON().message, mobileMessage);
+    await mp.getByText(mobileReply, { exact: true }).waitFor();
+
+    const cookieDialog = mp.getByRole('dialog', { name: 'Panel de IA' });
+    await cookie.click();
+    await cookieDialog.waitFor();
+    assert.equal(await cookieDialog.getAttribute('aria-modal'), 'true');
+    await mp.waitForFunction(() => Boolean(document.activeElement?.closest('[data-cookie-ai-dialog]')));
+    await mp.keyboard.press('Escape');
+    await cookieDialog.waitFor({ state: 'hidden' });
+    assert.equal(await cookie.evaluate(button => button === document.activeElement), true, 'Cookie must regain focus');
+    await mp.keyboard.press('Enter');
+    await cookieDialog.waitFor();
+    await mp.keyboard.press('Escape');
+    await cookieDialog.waitFor({ state: 'hidden' });
+    assert.equal(await cookie.evaluate(button => button === document.activeElement), true, 'Cookie must regain keyboard focus');
 
     // Open Sources overlay, test Tab trap and Escape focus return
     await mp.locator('[data-studio-sources-toggle]').click();

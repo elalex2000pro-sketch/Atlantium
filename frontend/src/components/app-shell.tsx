@@ -122,6 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const aiDialog = useRef<HTMLElement>(null);
   const cookieAnchor = useRef<HTMLButtonElement>(null);
   const cookieTrigger = useRef<HTMLButtonElement | null>(null);
+  const pendingCookieFocus = useRef<HTMLButtonElement | null>(null);
   const wasBookReader = useRef(isBookReader);
   const quickAiExpanded = aiMode === "cookie" || aiMode === "quick";
   const readerQuickPanel = isBookReader && quickAiExpanded;
@@ -199,6 +200,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!aiMode) return;
+    pendingCookieFocus.current = null;
     const previousFocus = aiMode === "cookie" ? cookieTrigger.current : document.activeElement;
     if (!aiDialog.current?.contains(document.activeElement)) {
       aiDialog.current?.focus({ preventScroll: true });
@@ -209,7 +211,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+      if (previousFocus instanceof HTMLButtonElement && aiMode === "cookie") {
+        pendingCookieFocus.current = previousFocus;
+      } else if (previousFocus instanceof HTMLElement) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
   }, [aiMode]);
 
@@ -464,7 +470,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onCelebrate={setCookieCelebrating} outfit={cookieOutfit} panelSlot={aiMode ? toastSlot : null} />
       <GamificationThemeSync />
 
-      <AnimatePresence>
+      <AnimatePresence onExitComplete={() => {
+        const trigger = pendingCookieFocus.current;
+        pendingCookieFocus.current = null;
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      }}>
         {aiMode ? (
           <motion.div
             key="ai-drawer"

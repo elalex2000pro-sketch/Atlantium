@@ -27,7 +27,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
     course_id: course.id,
     priority: 'short_task',
     estimated_minutes: 30,
-    due_at: dueSoon,
+    due_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
   });
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   await request('/grades', token, 'POST', {
@@ -46,11 +46,11 @@ async function verifyDashboard(browser, { WEB, request, output }) {
     tasks: { x: 8, y: 0, w: 4, h: 4 },
   });
 
-  const shotDir = output ? path.join(output, 'dashboard-2-1c') : null;
+  const shotDir = output ? path.join(output, 'dashboard-3-1c') : null;
   if (shotDir) await fs.mkdir(shotDir, { recursive: true });
 
   // 1. 1920x1080: Light & Dark, Detailed & Essential, 60/40 fluid layout,
-  // right column order (Calendario -> Enfoque -> Agenda -> Próxima tarea),
+  // right column order (Calendario + Agenda, Enfoque, estadísticas),
   // density switch preserving timer, day selection, disabled past days, and perf.
   {
     const context = await browser.newContext({
@@ -102,7 +102,18 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.locator('[data-dashboard-layout="fixed"]').waitFor({ timeout: 30000 });
       await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
       await page.getByText('Examen de UD2-3 DAS').waitFor({ timeout: 20000 });
-      await page.waitForTimeout(500);
+      await page.getByRole('region', { name: 'Estadísticas de estudio' }).waitFor();
+      const nextTask = page.locator('[data-panel-id="tasks"]').getByRole('article', {
+        name: 'Práctica 1. Espacios y elementos del SCE',
+        exact: true,
+      });
+      await nextTask.getByText('Próxima tarea', { exact: true }).waitFor();
+      assert.equal(await page.locator('[data-next-task]').count(), 1);
+      const xp = page.getByRole('progressbar', { name: /Progreso al nivel/ });
+      await xp.waitFor();
+      const bar = await xp.boundingBox();
+      const xpSection = await page.getByRole('region', { name: /420 EXP/ }).boundingBox();
+      assert.ok(bar && xpSection && Math.abs(bar.width - xpSection.width) <= 1, 'XP bar spans its section');
 
       for (const id of ['hero', 'tasks', 'calendar', 'agenda']) {
         assert.equal(await page.locator(`[data-panel-id="${id}"]`).count(), 1, `Missing panel id ${id}`);
@@ -114,30 +125,46 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-ratio'), '60/40');
       assert.equal(await page.locator('[data-dashboard-layout="fixed"]').getAttribute('data-dashboard-max-width'), 'full');
 
-      // Verify 60/40 2-column layout without 3rd column, unified Calendar+Agenda, Timer below, and ContextPanel integrated in Tasks.
+      // Verify the fluid 60/40 layout and the unified Calendar + Agenda.
       const columnsBox = await page.locator('[data-dashboard-columns]').boundingBox();
       const tasksBox = await page.locator('[data-panel-id="tasks"]').boundingBox();
       const calendarBox = await page.locator('[data-panel-id="calendar"]').boundingBox();
       const timerBox = await page.getByRole('region', { name: 'Modo Enfoque' }).boundingBox();
       const agendaBox = await page.locator('[data-panel-id="agenda"]').boundingBox();
-      const contextBox = await page.getByRole('complementary', { name: 'Panel de contexto' }).boundingBox();
-      assert.ok(columnsBox && tasksBox && calendarBox && timerBox && agendaBox && contextBox);
+      assert.ok(columnsBox && tasksBox && calendarBox && timerBox && agendaBox);
       assert.ok(columnsBox.width > 1350, `Expected fluid width at 1920px, got ${columnsBox.width}`);
       assert.ok(tasksBox.x < calendarBox.x, 'Tasks column must be left of right column');
       assert.ok(Math.abs(agendaBox.x - calendarBox.x) <= 4, 'Calendar and Agenda must be unified in the right column');
       assert.ok(agendaBox.y >= calendarBox.y + calendarBox.height - 4, 'Agenda must sit directly below Calendar');
       assert.ok(timerBox.y >= agendaBox.y + agendaBox.height - 4, 'Focus Timer must sit below unified Calendar + Agenda');
       assert.ok(
-        contextBox.x >= tasksBox.x - 4 && contextBox.x + contextBox.width <= tasksBox.x + tasksBox.width + 4,
-        'ContextPanel (Próxima tarea) must be integrated inside Tasks column (no 3rd column)',
-      );
-      assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         'No horizontal scroll at 1920px',
       );
 
       if (shotDir) {
+        await page.getByRole('region', { name: /420 EXP/ }).getByText('420', { exact: true }).waitFor();
         await page.screenshot({ path: path.join(shotDir, 'dashboard-1920-dark-detailed.png'), fullPage: false });
+      }
+
+      const timerSurface = page.getByRole('region', { name: 'Modo Enfoque' });
+      const filters = await timerSurface.evaluate(element => {
+        const root = document.documentElement;
+        const original = { style: root.dataset.interfaceStyle, performance: root.dataset.performance };
+        try {
+          return ['glass', 'solid', 'wallpaper'].flatMap(style => ['quality', 'efficiency'].map(performance => {
+            root.dataset.interfaceStyle = style;
+            root.dataset.performance = performance;
+            return { style, performance, blur: getComputedStyle(element).backdropFilter };
+          }));
+        } finally {
+          root.dataset.interfaceStyle = original.style;
+          root.dataset.performance = original.performance;
+        }
+      });
+      for (const { style, performance, blur } of filters) {
+        if (style === 'glass' && performance === 'quality') assert.match(blur, /^blur\(/);
+        else assert.equal(blur, 'none', `${style}/${performance} must disable backdrop blur`);
       }
 
       // Start focus timer & fill exam draft before switching density to verify state preservation.
@@ -171,6 +198,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await essentialTimer.getByText('25:00', { exact: true }).waitFor();
 
       if (shotDir) {
+        await page.getByRole('region', { name: /420 EXP/ }).getByText('420', { exact: true }).waitFor();
         await page.screenshot({ path: path.join(shotDir, 'dashboard-1920-light-essential.png'), fullPage: false });
       }
 
@@ -181,8 +209,10 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('[data-dashboard-density="detailed"]').waitFor({ timeout: 20000 });
-      await page.waitForTimeout(450);
+      await nextTask.getByText('Próxima tarea', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Estadísticas de estudio' }).waitFor();
       if (shotDir) {
+        await page.getByRole('region', { name: /420 EXP/ }).getByText('420', { exact: true }).waitFor();
         await page.screenshot({ path: path.join(shotDir, 'dashboard-1920-light-detailed.png'), fullPage: false });
       }
 
@@ -211,11 +241,19 @@ async function verifyDashboard(browser, { WEB, request, output }) {
     }
   }
 
-  // 2. 2560x1440 (Dark & Light) + 390x844 (Mobile + Reduced Motion).
+  // 2. Desktop and mobile captures, with materials and performance profiles exercised separately.
   for (const cfg of [
     { width: 2560, height: 1440, theme: 'dark', density: 'detailed', reducedMotion: 'no-preference', shot: 'dashboard-2560-dark-detailed.png' },
     { width: 2560, height: 1440, theme: 'light', density: 'detailed', reducedMotion: 'no-preference', shot: 'dashboard-2560-light-detailed.png' },
     { width: 390, height: 844, theme: 'dark', density: 'essential', reducedMotion: 'reduce', shot: 'dashboard-390-dark-essential.png' },
+    ...[1366, 390, 430].flatMap(width => ['light', 'dark'].map(theme => ({
+      width,
+      height: { 1366: 768, 390: 844, 430: 932 }[width],
+      theme,
+      density: 'detailed',
+      reducedMotion: 'no-preference',
+      shot: `dashboard-${width}-${theme}-detailed.png`,
+    }))),
   ]) {
     const context = await browser.newContext({
       viewport: { width: cfg.width, height: cfg.height },
@@ -252,7 +290,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
       await page.locator(`[data-dashboard-density="${cfg.density}"]`).waitFor({ timeout: 30000 });
       await page.locator('[data-panel-id="tasks"]').getByText('Práctica 1. Espacios y elementos del SCE').waitFor({ timeout: 20000 });
-      await page.waitForTimeout(450);
+      await page.getByRole('region', { name: 'Estadísticas de estudio' }).waitFor();
 
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -267,8 +305,12 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       if (cfg.width >= 2560) {
         assert.ok(columnsBox.width > 1950, `Expected fluid width at 2560px without 1600/1720 cap, got ${columnsBox.width}`);
         assert.ok(tasksBox.x < calendarBox.x, 'Two columns expected at 2560px');
+      } else if (cfg.width >= 1024) {
+        assert.ok(tasksBox.x < calendarBox.x, `Two columns expected at ${cfg.width}px`);
       } else {
-        assert.ok(calendarBox.y >= tasksBox.y + tasksBox.height - 4, `Stacked columns expected at ${cfg.width}px`);
+        const timer = await page.getByRole('region', { name: 'Modo Enfoque' }).boundingBox();
+        assert.ok(timer && timer.y >= tasksBox.y + tasksBox.height - 4, 'Mobile stacks the columns');
+        assert.ok(calendarBox.y >= timer.y + timer.height - 4, 'Mobile puts Pomodoro before Calendar');
       }
 
       if (cfg.reducedMotion === 'reduce') {
@@ -276,7 +318,8 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       }
 
       if (shotDir) {
-        await page.screenshot({ path: path.join(shotDir, cfg.shot), fullPage: false });
+        await page.getByRole('region', { name: /420 EXP/ }).getByText('420', { exact: true }).waitFor();
+        await page.screenshot({ path: path.join(shotDir, cfg.shot), fullPage: cfg.width < 1024, animations: 'disabled' });
       }
       assert.deepEqual(errors, [], `Dashboard ${cfg.width}px browser errors`);
     } finally {

@@ -66,7 +66,6 @@ function formatDue(value: string | null): string {
  */
 export function ContextPanel({
   dashboard = false,
-  embedded = false,
   collapsible = false,
   defaultOpen = true,
   hideTimer = false,
@@ -75,7 +74,6 @@ export function ContextPanel({
   motionDuration = 0.25,
 }: {
   dashboard?: boolean;
-  embedded?: boolean;
   collapsible?: boolean;
   defaultOpen?: boolean;
   hideTimer?: boolean;
@@ -142,39 +140,6 @@ export function ContextPanel({
   const progress = Math.round(((total - secondsLeft) / total) * 100);
   const isDetailed = density === "detailed";
   const showBody = !collapsible || open;
-
-  if (dashboard && embedded) {
-    return (
-      <aside
-        aria-label="Panel de contexto"
-        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[7px] bg-black/[0.025] px-3 py-2 text-[12.5px] dark:bg-white/[0.035]"
-      >
-        <Link
-          href="/planner"
-          className="group flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="shrink-0 text-[12px] font-medium text-muted-foreground">
-            Próxima tarea
-          </span>
-          <span aria-hidden="true" className="text-muted-foreground/45">·</span>
-          {nextTask ? (
-            <>
-              <span className="min-w-0 flex-1 truncate font-medium text-foreground transition-colors group-hover:text-primary">
-                {nextTask.title}
-              </span>
-              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted-foreground">
-                {formatDue(nextTask.due_at)}
-              </span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">
-              Nada pendiente por ahora
-            </span>
-          )}
-        </Link>
-      </aside>
-    );
-  }
 
   if (dashboard && collapsible) {
     return (
