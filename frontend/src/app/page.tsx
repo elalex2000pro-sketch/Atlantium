@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
-import { ContextPanel } from "@/components/context-panel";
 import { GamificationCard } from "@/components/gamification-card";
 import { usePreferences } from "@/components/preferences-provider";
 import { Input } from "@/components/ui/input";
@@ -40,6 +39,7 @@ import type {
   Book,
   Course,
   DailyAgenda,
+  FocusStats,
   Grade,
   GradeSummary,
   OptimizedPlan,
@@ -83,6 +83,7 @@ export default function DashboardPage() {
     animationSpeed,
   } = usePreferences();
   const [plan, setPlan] = useState<OptimizedPlan | null>(null);
+  const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
   const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -169,6 +170,7 @@ export default function DashboardPage() {
     const runDeferred = () => {
       void Promise.allSettled([
         api.books().then(setBooks).catch(() => setBooks([])),
+        api.focusStats().then(setFocusStats),
         refreshTasks({ silent: true }).catch(() => undefined),
         refreshGradeData().catch(() => undefined),
       ]);
@@ -235,6 +237,19 @@ export default function DashboardPage() {
   );
 
   const tasks = activeTasks;
+  const nextTaskId = useMemo(() => {
+    let nextDue = Infinity;
+    let nextId: string | undefined;
+    for (const task of tasks) {
+      if (!task.due_at) continue;
+      const due = Date.parse(task.due_at);
+      if (due < nextDue) {
+        nextDue = due;
+        nextId = task.id;
+      }
+    }
+    return nextId;
+  }, [tasks]);
   const name = user?.full_name?.trim().split(/\s+/)[0] || user?.email.split("@")[0] || "estudiante";
   const now = new Date();
   const dateLabel = capitalize(
@@ -292,12 +307,15 @@ export default function DashboardPage() {
       isPast: key < todayKey,
     };
   });
+  const selectedDateObj = new Date(`${activeDayKey}T12:00:00`);
+  const middleOfWeek = new Date(weekStart);
+  middleOfWeek.setDate(weekStart.getDate() + 3);
+  const monthAnchor = weekDays.some((day) => day.key === activeDayKey) ? selectedDateObj : middleOfWeek;
   const calendarMonth = capitalize(
-    weekStart.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
+    monthAnchor.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
   );
   const calendarPreview = [...todayItems, ...upcoming].slice(0, 3);
 
-  const selectedDateObj = new Date(`${activeDayKey}T12:00:00`);
   const selectedDateLabel = isSelectedToday
     ? dateLabel
     : capitalize(
@@ -602,7 +620,7 @@ export default function DashboardPage() {
                                   <Pencil className="h-3 w-3" strokeWidth={1.7} />
                                 </button>
                               </div>
-                              <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                              <p className="mt-0.5 break-words text-[12px] text-muted-foreground">
                                 {course?.name ?? "Sin asignatura"} · {formatExamDate(exam)}
                                 {isDetailed && exam.weight !== null ? ` · peso ${exam.weight}%` : ""}
                                 {isDetailed ? (
@@ -693,16 +711,7 @@ export default function DashboardPage() {
           >
             <TaskList
               variant="workspace"
-              headerExtra={
-                <ContextPanel
-                  dashboard
-                  embedded
-                  hideTimer
-                  density={density}
-                  animate={allowPanelMotion}
-                  motionDuration={panelDuration}
-                />
-              }
+              nextTaskId={nextTaskId}
               tasks={tasks}
               historyTasks={overdueTasks}
               deliveryTasks={deliveryTasks}
@@ -811,8 +820,8 @@ export default function DashboardPage() {
         </div>
 
         {/* Columna derecha (~40%): Calendario + Agenda unificados tipo NotePlan y Pomodoro integrado */}
-        <div className="min-w-0 space-y-4">
-          <div className="ws-surface overflow-hidden">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="ws-surface order-2 overflow-hidden lg:order-1">
             <WeekCalendar
               embedded
               month={calendarMonth}
@@ -850,12 +859,32 @@ export default function DashboardPage() {
             />
           </div>
 
-          <DashboardFocusTimer
-            density={density}
-            animate={allowPanelMotion}
-            motionDuration={progressDuration}
-            variants={itemVariants}
-          />
+          <div className="order-1 lg:order-2">
+            <DashboardFocusTimer
+              density={density}
+              animate={allowPanelMotion}
+              motionDuration={progressDuration}
+              variants={itemVariants}
+            />
+          </div>
+
+          {focusStats ? (
+            <section aria-label="Estadísticas de estudio" className="order-3 border-t border-border px-2 pt-4 sm:px-4">
+              <h2 className="text-sm font-semibold">Estudio</h2>
+              <dl className="mt-2 grid grid-cols-2 gap-3">
+                <div>
+                  <dt className="text-xs text-muted-foreground">Esta semana</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">{focusStats.week_minutes} min</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Racha</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">
+                    {focusStats.streak_days} {focusStats.streak_days === 1 ? "día" : "días"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          ) : null}
         </div>
       </div>
 

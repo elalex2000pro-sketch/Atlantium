@@ -181,7 +181,7 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
       onFocus={react}
       className={cn(
         isHeaderPill
-          ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-black/[0.03] pl-1 pr-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-black/[0.06] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
+          ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-black/[0.03] pl-1 pr-2.5 max-[439px]:justify-center max-[439px]:px-1 text-[12px] font-medium text-foreground transition-colors hover:bg-black/[0.06] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
           : "flex shrink-0 items-center justify-center rounded-full text-sm text-muted-foreground transition-transform active:scale-[0.97] hover:bg-black/[0.03] hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:hover:bg-white/[0.05]",
         className,
       )}
@@ -195,7 +195,7 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
         reaction={reaction}
         size={isHeaderPill ? "compact" : "floating"}
       />
-      {isHeaderPill ? <span className="leading-none">Cookie</span> : null}
+      {isHeaderPill ? <span className="hidden min-[440px]:inline leading-none">Cookie</span> : null}
     </button>
   );
 });

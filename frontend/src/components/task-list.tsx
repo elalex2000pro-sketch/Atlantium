@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, type ReactNode } from "react";
+import { memo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarDays,
@@ -85,7 +85,7 @@ interface TaskListProps extends TaskDeliveryActions {
   density?: "essential" | "detailed";
   animate?: boolean;
   variant?: "card" | "workspace";
-  headerExtra?: ReactNode;
+  nextTaskId?: string;
   className?: string;
 }
 
@@ -105,7 +105,7 @@ function TaskListComponent({
   density = "detailed",
   animate = true,
   variant = "card",
-  headerExtra,
+  nextTaskId,
   className,
 }: TaskListProps) {
   const isDetailed = density === "detailed";
@@ -166,6 +166,7 @@ function TaskListComponent({
         key={task.id}
         role="article"
         aria-label={task.title}
+        data-next-task={task.id === nextTaskId && !isHistory ? "" : undefined}
         className={cn(
           "group/row transition-colors",
           expanded
@@ -218,6 +219,11 @@ function TaskListComponent({
                   {task.title}
                   {snoozeLabel(task) && <span className="block text-[11.5px] font-normal text-primary">{snoozeLabel(task)}</span>}
                 </span>
+                {task.id === nextTaskId && !isHistory && (
+                  <span className="rounded-[5px] bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                    Próxima tarea
+                  </span>
+                )}
                 {isHistory && (
                   <span className="shrink-0 rounded-[5px] bg-rose-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-rose-600 dark:text-rose-300">
                     Vencida
@@ -545,7 +551,6 @@ function TaskListComponent({
         </div>
       </div>
 
-      {headerExtra && view === "pending" ? <div className="mb-2">{headerExtra}</div> : null}
 
       {visibleError && (
         <p

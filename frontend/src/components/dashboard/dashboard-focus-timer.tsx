@@ -66,11 +66,11 @@ export function DashboardFocusTimer({
     <motion.section
       variants={variants}
       aria-label="Modo Enfoque"
-      className="ws-surface flex flex-col px-4 py-3.5"
+      className="ws-surface flex flex-col px-4 py-4 shadow-sm sm:px-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center">
+          <div className="relative flex h-[84px] w-[84px] shrink-0 items-center justify-center">
             <svg viewBox="0 0 52 52" className="h-full w-full -rotate-90" aria-hidden="true">
               <circle
                 cx="26"
@@ -79,7 +79,7 @@ export function DashboardFocusTimer({
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2.75"
-                className="text-black/[0.07] dark:text-white/[0.09]"
+                className="text-primary/20"
               />
               <circle
                 cx="26"
@@ -97,15 +97,15 @@ export function DashboardFocusTimer({
                 }}
               />
             </svg>
-            <span className="absolute font-mono text-[12.5px] font-semibold tracking-[-0.02em] tabular-nums text-foreground">
+            <span className="absolute font-mono text-[23px] font-semibold tracking-[-0.045em] tabular-nums text-foreground">
               {formatClock(secondsLeft)}
             </span>
           </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <Timer className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.7} />
-              <h2 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-foreground">
+              <Timer className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.7} />
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">
                 {isDetailed ? "Sesión Pomodoro" : "Modo Enfoque"}
               </h2>
             </div>
@@ -124,7 +124,7 @@ export function DashboardFocusTimer({
                   className={cn(
                     "rounded-[5px] px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums transition-colors",
                     mode === "focus"
-                      ? "bg-white text-foreground shadow-sm dark:bg-white/[0.14] dark:text-white"
+                      ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -139,7 +139,7 @@ export function DashboardFocusTimer({
                   className={cn(
                     "rounded-[5px] px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums transition-colors",
                     mode === "break"
-                      ? "bg-white text-foreground shadow-sm dark:bg-white/[0.14] dark:text-white"
+                      ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -155,12 +155,12 @@ export function DashboardFocusTimer({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={toggle}
             disabled={disabled}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[7px] bg-[#1f1f1d] px-3 text-[12.5px] font-medium text-white transition-[background-color,transform] hover:bg-[#333330] active:scale-[0.98] disabled:opacity-50 dark:bg-[#eeeeec] dark:text-[#191919] dark:hover:bg-white"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[7px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 dark:bg-[color-mix(in_srgb,hsl(var(--primary)),black_20%)] dark:hover:bg-[color-mix(in_srgb,hsl(var(--primary)),black_26%)] motion-safe:active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {running ? <Pause className="h-3.5 w-3.5" strokeWidth={1.9} /> : <Play className="h-3.5 w-3.5" strokeWidth={1.9} />}
             {actionLabel}
@@ -171,7 +171,7 @@ export function DashboardFocusTimer({
             disabled={disabled}
             aria-label="Reiniciar temporizador"
             title="Reiniciar"
-            className="flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.97] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+            className="flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground motion-safe:active:scale-[0.97] disabled:opacity-50 dark:hover:bg-white/[0.06]"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.7} />
           </button>

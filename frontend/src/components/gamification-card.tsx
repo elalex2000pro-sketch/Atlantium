@@ -69,14 +69,14 @@ export function GamificationCard({
       );
     }
 
-    const progressPct = Math.max(4, Math.round(info.progress * 100));
+    const progressPct = Math.round(info.progress * 100);
     const isDetailed = density === "detailed";
 
     return (
       <motion.section
         variants={variants}
         aria-label={`Nivel ${info.level}, ${info.title}, ${info.xp} EXP`}
-        className="flex flex-col justify-center"
+        className="flex flex-col justify-center gap-1.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px]">
@@ -87,22 +87,6 @@ export function GamificationCard({
               <AnimatedCounter value={info.xp} />
               {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} XP
             </span>
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(info.progress * 100)}
-              aria-label={`Progreso al nivel ${info.level + 1}`}
-              className="h-1.5 w-20 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
-            >
-              <div
-                className="h-full rounded-full bg-primary"
-                style={{
-                  width: `${progressPct}%`,
-                  transition: animate ? `width ${motionDuration}s ease-out` : "none",
-                }}
-              />
-            </div>
           </div>
 
           <button
@@ -119,6 +103,23 @@ export function GamificationCard({
               )}
             />
           </button>
+        </div>
+
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(info.progress * 100)}
+          aria-label={`Progreso al nivel ${info.level + 1}`}
+          className="h-2 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
+        >
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{
+              width: `${progressPct}%`,
+              transition: animate ? `width ${motionDuration}s ease-out` : "none",
+            }}
+          />
         </div>
 
         {rewardsOpen ? (
