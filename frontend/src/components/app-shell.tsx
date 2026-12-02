@@ -71,6 +71,7 @@ const HEADER_BUTTON =
   "h-9 w-9 rounded-full text-literal-3f3852 hover:bg-white/60 hover:text-text-on-selection dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white";
 
 const READER_COOKIE_DOCK = "(min-width: 1280px)";
+const DESKTOP_COOKIE_MEDIA = "(min-width: 768px)";
 
 function subscribeReaderCookieDock(onChange: () => void) {
   const media = window.matchMedia(READER_COOKIE_DOCK);
@@ -80,6 +81,16 @@ function subscribeReaderCookieDock(onChange: () => void) {
 
 function canDockReaderCookie() {
   return window.matchMedia(READER_COOKIE_DOCK).matches;
+}
+
+function subscribeDesktopCookie(onChange: () => void) {
+  const media = window.matchMedia(DESKTOP_COOKIE_MEDIA);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function isDesktopCookieViewport() {
+  return window.matchMedia(DESKTOP_COOKIE_MEDIA).matches;
 }
 
 function subscribeCookieOutfit(onChange: () => void) {
@@ -115,9 +126,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const quickAiExpanded = aiMode === "cookie" || aiMode === "quick";
   const readerQuickPanel = isBookReader && quickAiExpanded;
   const wideReader = useSyncExternalStore(subscribeReaderCookieDock, canDockReaderCookie, () => false);
+  const desktopCookie = useSyncExternalStore(subscribeDesktopCookie, isDesktopCookieViewport, () => true);
+  const cookieInMobileHeader = !isBookReader && !desktopCookie;
   const dockedReaderAi = readerQuickPanel && wideReader;
   const readerPanelDuration = reduceMotion ? 0 : animationDuration(0.16, animationSpeed);
   const closeAi = () => setAiMode(null);
+  const handleCookieClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setCookieOrigin({
+      right: window.innerWidth - rect.right + rect.width / 2,
+      bottom: window.innerHeight - rect.bottom + rect.height / 2,
+    });
+    cookieTrigger.current = event.currentTarget;
+    setCookieCard(null);
+    setAiMode("cookie");
+  };
 
   useEffect(() => {
     const dialog = toastSlot?.parentElement;
@@ -262,36 +285,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "border-black/[0.04] bg-literal-f4f4f7/82 backdrop-blur-2xl dark:border-white/[0.06] dark:bg-literal-0c0c0f/82",
               )}
             >
-              <div className="flex items-center justify-between gap-2 px-3 py-2">
+              <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
                 <Link
                   href="/"
-                  className="flex min-w-0 items-center gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-text-on-selection/25 dark:focus-visible:ring-white/35"
+                  className="flex min-w-0 items-center gap-1.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-text-on-selection/25 dark:focus-visible:ring-white/35"
                   aria-label="Atlantium · Inicio"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-inverse text-white">
-                    <Logo className="h-6 w-6" />
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-inverse text-white">
+                    <Logo className="h-5 w-5" />
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-[12.5px] font-semibold leading-tight tracking-[-0.02em] text-text-on-selection dark:text-white/90">
                       Atlantium
                     </span>
-                    <span className="block truncate text-[9.5px] leading-tight text-black/45 dark:text-white/35">
-                      Planificador de estudio
-                    </span>
                   </span>
                 </Link>
                 <div className="flex shrink-0 items-center gap-0.5">
-                  <Suspense fallback={<span className="block h-9 w-9" />}>
+                  {cookieInMobileHeader && !showOnboarding ? (
+                    <CookieButton
+                      ref={cookieAnchor}
+                      variant="header-pill"
+                      reduceMotion={reduceMotion}
+                      celebrating={cookieCelebrating}
+                      outfit={cookieOutfit}
+                      active={!aiMode}
+                      onClick={handleCookieClick}
+                      className={cn("cookie-launcher mr-0.5", aiMode && "invisible")}
+                    />
+                  ) : null}
+                  <Suspense fallback={<span className="block h-8 w-8" />}>
                     <InstallAppButton compact />
                   </Suspense>
-                  <NotificationBell className="h-10 w-10 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
-                  <ThemeCycleButton className="h-10 w-10 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
+                  <NotificationBell className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
+                  <ThemeCycleButton className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white" />
                   <Button
                     variant="ghost"
                     size="icon"
                     onClick={logout}
                     aria-label="Cerrar sesión"
-                    className="h-10 w-10 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white"
+                    className="h-8 w-8 rounded-full text-slate-500 hover:bg-black/[0.05] hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white"
                   >
                     <LogOut className="h-4 w-4" />
                   </Button>
@@ -419,20 +451,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {!isDashboard && !isImmersive && !isPlanner ? <ContextPanel /> : null}
 
         {!isBookReader ? <MobileNavigationBar /> : null}
-        {!showOnboarding && (
+        {!showOnboarding && !cookieInMobileHeader && (
           <CookieButton
             ref={cookieAnchor}
             reduceMotion={reduceMotion}
             celebrating={cookieCelebrating}
             outfit={cookieOutfit}
             active={!aiMode}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setCookieOrigin({ right: window.innerWidth - rect.right + rect.width / 2, bottom: window.innerHeight - rect.bottom + rect.height / 2 });
-              cookieTrigger.current = event.currentTarget;
-              setCookieCard(null);
-              setAiMode("cookie");
-            }}
+            onClick={handleCookieClick}
             className={cn(
               "cookie-launcher fixed right-[calc(var(--shell-right-rail,0px)+1rem+env(safe-area-inset-right,0px))] z-[35] h-14 w-14",
               isBookReader ? "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(var(--mobile-nav-offset)+0.5rem)]",

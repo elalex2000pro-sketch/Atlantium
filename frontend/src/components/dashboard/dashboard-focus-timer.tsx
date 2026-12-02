@@ -58,116 +58,136 @@ export function DashboardFocusTimer({
       ? "Continuar"
       : "Empezar";
 
+  const ringRadius = 26;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - progress / 100);
+
   return (
     <motion.section
       variants={variants}
       aria-label="Modo Enfoque"
-      className="app-glass flex flex-col rounded-2xl p-5 sm:p-6"
+      className="app-glass flex flex-col rounded-[14px] p-4"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Timer className="h-4 w-4 shrink-0 text-slate-500 dark:text-white/55" strokeWidth={1.8} />
-          <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
-            {isDetailed ? "Modo Enfoque / Pomodoro" : "Modo Enfoque"}
-          </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <div className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center">
+            <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90" aria-hidden="true">
+              <circle
+                cx="30"
+                cy="30"
+                r={ringRadius}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.5"
+                className="text-black/[0.08] dark:text-white/[0.1]"
+              />
+              <circle
+                cx="30"
+                cy="30"
+                r={ringRadius}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                className="text-primary"
+                style={{
+                  transition: animate ? `stroke-dashoffset ${motionDuration}s ease-out` : "none",
+                }}
+              />
+            </svg>
+            <span className="absolute font-mono text-[13.5px] font-semibold tracking-[-0.03em] tabular-nums text-slate-900 dark:text-slate-100">
+              {formatClock(secondsLeft)}
+            </span>
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <Timer className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" strokeWidth={1.8} />
+              <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-100">
+                {isDetailed ? "Sesión Pomodoro" : "Modo Enfoque"}
+              </h2>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Modo del temporizador"
+                className="inline-flex items-center gap-0.5 rounded-md border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.09] dark:bg-white/[0.05]"
+              >
+                <button
+                  type="button"
+                  onClick={() => changeMode("focus")}
+                  disabled={disabled}
+                  aria-pressed={mode === "focus"}
+                  title="Concentración"
+                  className={cn(
+                    "rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums transition-colors",
+                    mode === "focus"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
+                  )}
+                >
+                  {DURATIONS.focus / 60}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeMode("break")}
+                  disabled={disabled}
+                  aria-pressed={mode === "break"}
+                  title="Descanso"
+                  className={cn(
+                    "rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums transition-colors",
+                    mode === "break"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
+                  )}
+                >
+                  {DURATIONS.break / 60}
+                </button>
+              </div>
+              {isDetailed && sessionsDone > 0 ? (
+                <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                  {sessionsDone} {sessionsDone === 1 ? "sesión hoy" : "sesiones hoy"}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <div
-            role="group"
-            aria-label="Modo del temporizador"
-            className="flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.09] dark:bg-white/[0.05]"
+          <button
+            type="button"
+            onClick={toggle}
+            disabled={disabled}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-[12.5px] font-semibold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
           >
-            <button
-              type="button"
-              onClick={() => changeMode("focus")}
-              disabled={disabled}
-              aria-pressed={mode === "focus"}
-              title="Concentración"
-              className={cn(
-                "rounded-md font-semibold transition-colors",
-                isDetailed ? "px-2 py-0.5 text-[10.5px]" : "px-1.5 py-0.5 text-[10px]",
-                mode === "focus"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
-              )}
-            >
-              {DURATIONS.focus / 60}
-            </button>
-            <button
-              type="button"
-              onClick={() => changeMode("break")}
-              disabled={disabled}
-              aria-pressed={mode === "break"}
-              title="Descanso"
-              className={cn(
-                "rounded-md font-semibold transition-colors",
-                isDetailed ? "px-2 py-0.5 text-[10.5px]" : "px-1.5 py-0.5 text-[10px]",
-                mode === "break"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white",
-              )}
-            >
-              {DURATIONS.break / 60}
-            </button>
-          </div>
+            {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {actionLabel}
+          </button>
+          <button
+            type="button"
+            onClick={reset}
+            disabled={disabled}
+            aria-label="Reiniciar temporizador"
+            title="Reiniciar"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/[0.08] bg-white/65 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12] dark:hover:text-white"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
           <Link
             href="/focus"
             aria-label="Abrir Modo Enfoque"
             title="Abrir Modo Enfoque"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/60 dark:hover:bg-white/[0.1] dark:hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/[0.08] bg-white/65 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12] dark:hover:text-white"
           >
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>
 
-      <p className="my-5 text-center text-[46px] font-semibold leading-none tracking-[-0.045em] tabular-nums text-slate-900 dark:text-white sm:text-[54px]">
-        {formatClock(secondsLeft)}
-      </p>
-
-      <div className="flex items-center justify-center gap-2">
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={disabled}
-          className="inline-flex h-10 min-w-[118px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
-        >
-          {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          {actionLabel}
-        </button>
-        <button
-          type="button"
-          onClick={reset}
-          disabled={disabled}
-          aria-label="Reiniciar temporizador"
-          title="Reiniciar"
-          className="flex h-10 w-10 items-center justify-center rounded-lg border border-black/[0.08] bg-white/65 text-slate-700 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-white/75 dark:hover:bg-white/[0.12] dark:hover:text-white"
-        >
-          <RotateCcw className="h-4 w-4" />
-        </button>
-      </div>
-
-      {isDetailed ? (
-        <div className="mt-4 h-1 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/10">
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{
-              width: `${progress}%`,
-              transition: animate ? `width ${motionDuration}s ease-out` : "none",
-            }}
-          />
-        </div>
-      ) : null}
-
-      {isDetailed && sessionsDone > 0 ? (
-        <p className="mt-2.5 text-center text-[11px] text-slate-500 dark:text-white/45">
-          {sessionsDone} {sessionsDone === 1 ? "sesión completada hoy" : "sesiones completadas hoy"}
-        </p>
-      ) : null}
-
       {timerNotice ? (
-        <p className="mt-2 text-center text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        <p className="mt-2.5 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300">
           {timerNotice}
         </p>
       ) : null}

@@ -75,7 +75,7 @@ export function CookieOrb({
   greet = false,
   reaction = 0,
   size = "header",
-}: Pick<CookieButtonProps, "reduceMotion" | "decoration" | "outfit"> & { expression?: CookieExpression; idle?: boolean; greet?: boolean; reaction?: number; size?: "header" | "floating" }) {
+}: Pick<CookieButtonProps, "reduceMotion" | "decoration" | "outfit"> & { expression?: CookieExpression; idle?: boolean; greet?: boolean; reaction?: number; size?: "header" | "floating" | "compact" }) {
   const systemReducedMotion = useReducedMotion();
   const foreground = useSyncExternalStore(subscribeForeground, isForeground, () => false);
   const canAnimate = !reduceMotion && !systemReducedMotion && foreground && idle && expression !== "sleeping";
@@ -135,7 +135,10 @@ export function CookieOrb({
       data-cookie-blinking={blinking && canAnimate}
       initial={restingPosition}
       animate={controls}
-      className={cn("pointer-events-none relative block shrink-0 rounded-full border border-sky-200/65 shadow-[inset_0_-3px_6px_#92e6ff70,0_3px_12px_#2478ed70]", size === "floating" ? "h-[52px] w-[52px]" : "h-11 w-11")}
+      className={cn(
+        "pointer-events-none relative block shrink-0 rounded-full border border-sky-200/65 shadow-[inset_0_-3px_6px_#92e6ff70,0_3px_12px_#2478ed70]",
+        size === "floating" ? "h-[52px] w-[52px]" : size === "compact" ? "h-6 w-6" : "h-11 w-11",
+      )}
       style={{ background: "radial-gradient(ellipse at 29% 21%, #d7f0ff 0%, #91b4ff80 11%, transparent 32%), radial-gradient(ellipse at 51% 5%, #243ba5 8%, #3d52e5 49%, #3280ef 71%, #72daff 100%)" }}
     >
       <CookieFace expression={expression} blink={blinking && canAnimate} animateBlink={canAnimate} />
@@ -145,8 +148,8 @@ export function CookieOrb({
   );
 }
 
-export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { active?: boolean; celebrating?: boolean }>(function CookieButton({
-  onClick, reduceMotion, className, decoration, outfit, active = true, celebrating = false,
+export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { active?: boolean; celebrating?: boolean; variant?: "floating" | "header-pill" }>(function CookieButton({
+  onClick, reduceMotion, className, decoration, outfit, active = true, celebrating = false, variant = "floating",
 }, ref) {
   const [expression, setExpression] = useState<CookieExpression>("neutral");
   const [reaction, setReaction] = useState(0);
@@ -165,6 +168,7 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
     setExpression((current) => current === "sleeping" ? "surprised" : current);
     if (active) setReaction((current) => current + 1);
   };
+  const isHeaderPill = variant === "header-pill";
   return (
     <button
       ref={ref}
@@ -176,11 +180,22 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
       onPointerEnter={react}
       onFocus={react}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+        isHeaderPill
+          ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/80 pl-1 pr-2 text-[11.5px] font-medium text-slate-800 shadow-sm transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.12] dark:bg-white/[0.08] dark:text-slate-100 dark:hover:bg-white/[0.14]"
+          : "flex shrink-0 items-center justify-center rounded-full text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
         className,
       )}
     >
-      <CookieOrb reduceMotion={reduceMotion} decoration={decoration} outfit={outfit} expression={celebrating && !reduceMotion ? "happy" : expression} idle={active} reaction={reaction} size="floating" />
+      <CookieOrb
+        reduceMotion={reduceMotion}
+        decoration={decoration}
+        outfit={outfit}
+        expression={celebrating && !reduceMotion ? "happy" : expression}
+        idle={active}
+        reaction={reaction}
+        size={isHeaderPill ? "compact" : "floating"}
+      />
+      {isHeaderPill ? <span className="leading-none">Cookie</span> : null}
     </button>
   );
 });

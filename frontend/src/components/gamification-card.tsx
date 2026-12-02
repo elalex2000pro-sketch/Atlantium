@@ -77,24 +77,24 @@ export function GamificationCard({
       <motion.section
         variants={variants}
         aria-label={`Nivel ${info.level}, ${info.title}, ${info.xp} EXP`}
-        className="space-y-1.5"
+        className="app-glass flex flex-col justify-center rounded-[14px] px-4 py-3.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[12.5px]">
-            <span className="font-semibold text-slate-900 dark:text-white/90">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-100">
               Nivel <AnimatedCounter value={info.level} /> · {info.title}
-            </span>
-            <span className="text-[11.5px] font-medium tabular-nums text-slate-500 dark:text-white/50">
-              (<AnimatedCounter value={info.xp} />
-              {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} EXP)
-            </span>
+            </p>
+            <p className="mt-0.5 font-mono text-[11.5px] font-medium tabular-nums text-primary dark:text-blue-400">
+              <AnimatedCounter value={info.xp} />
+              {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} XP
+            </p>
           </div>
 
           <button
             type="button"
             onClick={() => setRewardsOpen((open) => !open)}
             aria-expanded={rewardsOpen}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-slate-500 transition-colors hover:bg-black/[0.05] hover:text-slate-900 dark:text-white/50 dark:hover:bg-white/[0.07] dark:hover:text-white"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-black/[0.07] bg-black/[0.025] px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
           >
             {isDetailed ? "Recompensas" : "Logros"}
             <ChevronDown
@@ -112,7 +112,7 @@ export function GamificationCard({
           aria-valuemax={100}
           aria-valuenow={Math.round(info.progress * 100)}
           aria-label={`Progreso al nivel ${info.level + 1}`}
-          className="h-2 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
+          className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
         >
           <div
             className="h-full rounded-full bg-primary"
@@ -124,7 +124,7 @@ export function GamificationCard({
         </div>
 
         {rewardsOpen ? (
-          <div className="app-glass mt-2 rounded-2xl p-3">
+          <div className="mt-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
             <RewardShelf level={info.level} />
           </div>
         ) : null}

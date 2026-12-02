@@ -71,16 +71,16 @@ export function AgendaTimeline({
       data-panel-id="agenda"
       className={cn(
         "flex flex-col",
-        embedded ? "pt-4" : "app-glass rounded-2xl p-4 sm:p-5",
+        embedded ? "pt-4" : "app-glass rounded-[14px] p-4",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white/90">
+          <h3 className="text-[14.5px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-slate-100">
             {resolvedHeading}
           </h3>
           {isDetailed ? (
-            <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
+            <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
               {dateLabel} · {totalBlocks} bloque{totalBlocks === 1 ? "" : "s"} ·{" "}
               {formatMinutes(totalMinutes)}
             </p>
@@ -90,14 +90,14 @@ export function AgendaTimeline({
           type="button"
           onClick={onReplan}
           disabled={loading}
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white/60 px-2.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/65 dark:hover:bg-white/10 dark:hover:text-white"
+          className="flex h-7 items-center gap-1.5 rounded-lg border border-black/[0.07] bg-white/60 px-2.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
         >
-          <RefreshCw className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+          <RefreshCw className={loading ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
           Replanificar
         </button>
       </div>
 
-      {isDetailed ? (
+      {isDetailed && totalBlocks > 0 ? (
         <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-900/[0.07] dark:bg-white/[0.09]">
           <div
             className="h-full rounded-full bg-primary"
@@ -129,12 +129,12 @@ export function AgendaTimeline({
         )}
 
         {!loading && !hasAnything && (
-          <div className="flex flex-col items-stretch py-3">
-            <p className="text-[12.5px] font-medium text-slate-700 dark:text-white/75">
+          <div className="flex flex-col items-start py-2">
+            <p className="text-[13px] font-medium text-slate-800 dark:text-slate-200">
               {isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
             </p>
             {isDetailed ? (
-              <p className="mt-1 text-[11.5px] leading-5 text-slate-500 dark:text-white/45">
+              <p className="mt-1 text-[12px] leading-5 text-slate-500 dark:text-slate-400">
                 {isSelectedToday
                   ? "Añade una tarea o planifica tu estudio desde el planificador."
                   : "No hay bloques programados en tu plan actual para este día."}
@@ -142,7 +142,7 @@ export function AgendaTimeline({
             ) : null}
             <Link
               href="/planner"
-              className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+              className="mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/75 px-3 text-[12px] font-medium text-slate-800 transition-colors hover:bg-white hover:text-slate-950 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/[0.11] dark:hover:text-white"
             >
               Abrir planificador
               <ArrowUpRight className="h-3.5 w-3.5" />

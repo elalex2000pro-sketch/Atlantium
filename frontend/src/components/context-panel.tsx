@@ -147,33 +147,33 @@ export function ContextPanel({
     return (
       <aside
         aria-label="Panel de contexto"
-        className="app-glass rounded-2xl p-4 sm:p-5"
+        className="app-glass rounded-[14px] px-4 py-3.5"
       >
         <Link
           href="/planner"
-          className="group block rounded-xl transition-colors"
+          className="group block rounded-lg transition-colors"
         >
-          <p className="text-[11px] font-semibold text-slate-500 dark:text-white/50">
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
             Próxima tarea
           </p>
           {nextTask ? (
             <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-              <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-slate-900 group-hover:text-primary dark:text-white/90">
+              <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-slate-900 transition-colors group-hover:text-primary dark:text-slate-100">
                 {nextTask.title}
               </p>
-              <span className="shrink-0 text-[11.5px] tabular-nums text-slate-500 dark:text-white/50">
+              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
                 {formatDue(nextTask.due_at)}
               </span>
             </div>
           ) : (
-            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-white/50">
+            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
               Nada pendiente. Buen momento para repasar.
             </p>
           )}
         </Link>
         {isDetailed && tasks.length > 0 ? (
-          <div className="mt-3 flex items-center justify-between border-t border-black/[0.06] pt-2.5 text-[11.5px] text-slate-500 dark:border-white/[0.08] dark:text-white/45">
-            <span>
+          <div className="mt-2.5 flex items-center justify-between border-t border-black/[0.06] pt-2 text-[11.5px] text-slate-500 dark:border-white/[0.08] dark:text-slate-400">
+            <span className="tabular-nums">
               {tasks.length} {tasks.length === 1 ? "tarea activa" : "tareas activas"}
             </span>
             <Link href="/planner" className="font-medium text-primary hover:underline">

@@ -353,6 +353,27 @@ export default function DashboardPage() {
     [grades, todayKey],
   );
 
+  const nextExamDays = useMemo(() => {
+    const upcomingKeys = grades
+      .filter((grade) => grade.is_exam && grade.score === null)
+      .map((grade) => examDateKey(grade))
+      .filter((key): key is string => Boolean(key && key >= todayKey))
+      .sort();
+    if (!upcomingKeys.length) return null;
+    const todayDate = new Date(`${todayKey}T12:00:00`);
+    const nextDate = new Date(`${upcomingKeys[0]}T12:00:00`);
+    return Math.round((nextDate.getTime() - todayDate.getTime()) / 86400000);
+  }, [grades, todayKey]);
+
+  const averageGrade = gradeOverTen(gradeSummary?.overall_average_percent);
+
+  const markedDayKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of agenda?.items ?? []) keys.add(localDateKey(new Date(item.start_at)));
+    for (const item of plan?.scheduled ?? []) keys.add(localDateKey(new Date(item.start_at)));
+    return keys;
+  }, [agenda?.items, plan?.scheduled]);
+
   async function savePendingGrade(event: React.FormEvent, exam: Grade) {
     event.preventDefault();
     if (savingGradeId) return;
@@ -440,7 +461,7 @@ export default function DashboardPage() {
       data-dashboard-max-width={dashboardMaxWidth}
       style={dashboardContainerStyle}
       className={cn(
-        "relative mx-auto w-full pb-12 pt-2",
+        "relative mx-auto w-full pb-12 pt-1 md:pb-24",
         isDefaultDashboardMargin
           ? "px-4 sm:px-6 lg:px-8"
           : "px-[min(var(--dashboard-margin),24px)] sm:px-[min(var(--dashboard-margin),32px)] lg:px-[var(--dashboard-margin)]",
@@ -454,29 +475,26 @@ export default function DashboardPage() {
             "--dashboard-right-fr": `${rightColumnRatio}fr`,
           } as React.CSSProperties
         }
-        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] xl:gap-6 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
+        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] xl:gap-5 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
       >
-        {/* Columna izquierda (~60%): saludo, fecha, XP compacto, acciones pendientes, tareas y lectura */}
-        <div className="min-w-0 space-y-5">
-          <div className="space-y-3">
-            <DashboardHero
-              dateLabel={dateLabel}
-              greeting={greeting}
-              name={name}
-              taskCount={tasks.length}
-              planProgress={planProgress}
-              urgentCount={urgentCount}
-              density={density}
-              variants={itemVariants}
-            />
-            <GamificationCard
-              compact
-              density={density}
-              animate={allowPanelMotion}
-              motionDuration={progressDuration}
-              variants={itemVariants}
-            />
-          </div>
+        {/* Columna izquierda (~60%): horizonte diario, acciones pendientes, tareas y dúo lectura/progreso */}
+        <div className="min-w-0 space-y-4">
+          <DashboardHero
+            dateLabel={dateLabel}
+            greeting={greeting}
+            name={name}
+            taskCount={tasks.length}
+            planProgress={planProgress}
+            urgentCount={urgentCount}
+            todayItems={todayItems}
+            totalMinutes={totalMinutes}
+            averageGrade={averageGrade}
+            nextExamDays={nextExamDays}
+            density={density}
+            animate={allowPanelMotion}
+            motionDuration={progressDuration}
+            variants={itemVariants}
+          />
 
           {gradeNotice && (
             <div
@@ -704,6 +722,7 @@ export default function DashboardPage() {
               strikeHistory={autoStrikeOverdue}
               courses={courses}
               density={density}
+              animate={allowPanelMotion}
               onComplete={completeTask}
               onDelete={deleteTask}
               onDeclareDelivery={async (id, body) => {
@@ -717,12 +736,12 @@ export default function DashboardPage() {
               onTaskUpdated={() => void load()}
             />
 
-            {/* Continuar leyendo + Sincronización */}
-            <div className="space-y-3">
+            {/* Dúo inferior equilibrado: Continuar leyendo + Progreso XP */}
+            <div className="grid gap-4 sm:grid-cols-2">
               {continueBook ? (
                 <Link
                   href={`/library/${continueBook.id}`}
-                  className="app-glass group flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
+                  className="app-glass group flex items-center gap-3 rounded-[14px] px-4 py-3.5 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
                 >
                   <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
@@ -731,10 +750,10 @@ export default function DashboardPage() {
                     <BookOpen className="h-4 w-4" strokeWidth={1.8} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white/90">
-                      Continuar leyendo: {continueBook.title}
+                    <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                      {continueBook.title}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-white/45">
+                    <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
                       {continueBook.current_section_title ||
                         `Sección ${continueBook.current_section_index + 1}`}{" "}
                       · {Math.round(continueBook.progress_percent)}%
@@ -749,45 +768,54 @@ export default function DashboardPage() {
                       />
                     </div>
                   </div>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/35 dark:group-hover:text-white/80" />
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-slate-400 dark:group-hover:text-white" />
                 </Link>
               ) : (
                 <Link
                   href="/library"
-                  className="app-glass group flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
+                  className="app-glass group flex items-center gap-3 rounded-[14px] px-4 py-3.5 transition-colors hover:bg-white/80 dark:hover:bg-white/[0.06]"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <BookOpen className="h-4 w-4" strokeWidth={1.8} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-slate-900 dark:text-white/90">
+                    <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
                       {books.length > 0 ? "Continuar leyendo" : "Biblioteca"}
                     </p>
                     {isDetailed ? (
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-white/45">
+                      <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
                         {books.length > 0
-                          ? "Abre un libro y guardaremos tu progreso."
-                          : "Sube un PDF, EPUB o DOCX para empezar."}
+                          ? "Abre un libro para guardar progreso."
+                          : "Sube un PDF, EPUB o DOCX."}
                       </p>
                     ) : null}
                   </div>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-white/35 dark:group-hover:text-white/80" />
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700 dark:text-slate-400 dark:group-hover:text-white" />
                 </Link>
               )}
 
-              <div className="app-glass rounded-2xl px-4 py-2.5">
-                <SyncStatus onSynced={load} />
-              </div>
+              <GamificationCard
+                compact
+                density={density}
+                animate={allowPanelMotion}
+                motionDuration={progressDuration}
+                variants={itemVariants}
+              />
+            </div>
+
+            <div className="px-1">
+              <SyncStatus onSynced={load} />
             </div>
           </motion.div>
         </div>
 
-        {/* Columna derecha (~40%): Calendario, Temporizador destacado, Agenda y Próxima tarea */}
-        <div className="min-w-0 space-y-5">
+        {/* Columna derecha (~40%): Calendario, Temporizador compacto, Agenda y Próxima tarea */}
+        <div className="min-w-0 space-y-4">
           <WeekCalendar
             month={calendarMonth}
             days={weekDays}
             items={calendarPreview}
+            markedDayKeys={markedDayKeys}
             selectedDayKey={activeDayKey}
             onSelectDay={setSelectedDayKey}
             onShiftWeek={(delta) => setWeekOffset((value) => value + delta)}
