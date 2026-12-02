@@ -283,7 +283,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userId, reduceMotion, 
             className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-[var(--ws-radius-control)] text-muted-foreground hover:bg-foreground/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring group-open:bg-foreground/5 md:h-8 md:w-8 [&::-webkit-details-marker]:hidden">
             <Ellipsis className="size-4" aria-hidden="true" />
           </summary>
-          <div className="absolute inset-x-3 top-full ml-auto mt-1 max-h-[min(26rem,65dvh)] max-w-[22rem] overflow-auto overscroll-contain rounded-[var(--ws-radius-surface)] border border-border bg-background py-1 shadow-lg [&_button]:!backdrop-blur-none">
+          <div className="absolute inset-x-3 top-full ml-auto mt-1 max-h-[min(26rem,65dvh)] max-w-[22rem] overflow-auto overscroll-contain rounded-[var(--ws-radius-surface)] border border-border bg-background py-1 shadow-lg">
             <p className="px-4 py-2 text-xs text-muted-foreground">
               {status
                 ? `Proveedor: ${PROVIDER_LABELS[status.provider] ?? status.provider}`
