@@ -74,13 +74,15 @@ function PreviewSection({ entries }: { entries: NonNullable<PanelPreview["sectio
   ));
 }
 
-export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, reduceMotion, celebrating, outfit }: {
+export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, reduceMotion, ambientMotion, animationSpeed, celebrating, outfit }: {
   onClose: () => void;
   fromCookie: boolean;
   card: CookieCard | null;
   userName?: string;
   userId: string;
   reduceMotion: boolean;
+  ambientMotion: boolean;
+  animationSpeed: number;
   celebrating: boolean;
   outfit: readonly string[];
 }) {
@@ -244,8 +246,8 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/50 bg-background/35 px-4 py-3 backdrop-blur-xl">
-        <CookieOrb reduceMotion={reduceMotion} outfit={outfit} expression={celebrating && !reduceMotion ? "happy" : sending ? "thinking" : notice ? "surprised" : messages.length ? "happy" : "neutral"} />
+      <header className="flex shrink-0 items-center gap-3 border-b border-border/50 bg-background/35 px-4 py-3">
+        <CookieOrb reduceMotion={reduceMotion || !ambientMotion} animationSpeed={animationSpeed} outfit={outfit} expression={celebrating && !reduceMotion ? "happy" : sending ? "thinking" : notice ? "surprised" : messages.length ? "happy" : "neutral"} />
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold">Cookie</h2>
           <p className="truncate text-xs text-muted-foreground">
@@ -269,7 +271,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
               {SUGGESTIONS.filter(({ context }) => !context.includes("document") || openBook).map((suggestion) => (
                 <Button type="button" variant="outline" key={suggestion.label} disabled={busy}
                   onClick={() => chooseSuggestion(suggestion)}
-                  className="app-glass h-auto min-h-12 justify-start gap-2 whitespace-normal rounded-2xl p-2.5 text-left text-xs sm:text-sm">
+                  className="app-glass !backdrop-filter-none h-auto min-h-12 justify-start gap-2 whitespace-normal rounded-2xl p-2.5 text-left text-xs sm:text-sm">
                   <suggestion.icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                   {suggestion.label}
                 </Button>
@@ -369,7 +371,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
           </div>
         )}
         </div>
-        <div className="app-glass flex shrink-0 flex-wrap items-end justify-end gap-1.5 rounded-[1.5rem] p-2">
+        <div className="app-glass !backdrop-filter-none flex shrink-0 flex-wrap items-end justify-end gap-1.5 rounded-[1.5rem] p-2">
           <textarea
             ref={messageField}
             aria-label="Mensaje para la IA"
