@@ -10,28 +10,19 @@ import {
   Loader2,
   PanelLeft,
   PanelRight,
-  RefreshCw,
-  RotateCcw,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 
 import { NotificationBell } from "@/components/notification-center";
-import {
-  catalogNotice,
-  catalogSelection,
-  manualHydrogenOption,
-  modelCapabilityLabel,
-  useModelCatalog,
-} from "@/lib/ai-models";
+import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
 import type { StudioMode } from "@/lib/studio";
 import type { AssistantMessage, AssistantStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
   status: AssistantStatus | null;
-  userId: string | undefined;
   changingModel: boolean;
   changeModel: (model: string) => Promise<void>;
   embedded: boolean;
@@ -58,7 +49,6 @@ type Props = {
 
 export function StudioHeader({
   status,
-  userId,
   changingModel,
   changeModel,
   embedded,
@@ -82,28 +72,17 @@ export function StudioHeader({
   hasConversation,
   onClose,
 }: Props) {
-  const provider = status?.provider ?? "local";
-  const canListModels = Boolean(
-    provider !== "local" && status?.has_api_key && (provider !== "custom" || status.base_url),
-  );
-  const catalog = useModelCatalog(provider, userId, canListModels);
-  const modelSelection = catalogSelection(catalog.catalog, provider, status?.model ?? "");
-  const manualHydrogen = manualHydrogenOption(provider, status?.model ?? "", catalog.error);
-  const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
-  const visibleNotice = status && provider !== "local" && !canListModels
-    ? "Guarda la clave y la configuración del proveedor en Ajustes para consultar el catálogo."
-    : modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
   const statusLabel =
     aiState === "thinking"
       ? "Pensando…"
       : aiState === "responding"
         ? "Respondiendo"
-        : catalog.loading
-          ? "Consultando catálogo…"
-          : status ? (status.configured ? "Configurado" : "Sin configurar") : "Cargando…";
+        : status && !status.configured
+          ? "Modo local"
+          : "Conectado";
 
   return (
-    <header className={cn("studio-header", visibleNotice && "flex-wrap")}>
+    <header className="studio-header">
       <input
         ref={importInputRef}
         type="file"
@@ -166,9 +145,8 @@ export function StudioHeader({
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1.5">
-        {status && provider !== "local" && (
-          <label title={modelCapabilityLabel(modelSelection.selected) ?? undefined}
-            className="studio-model-select !max-w-[108px] sm:!max-w-[196px]">
+        {status?.provider === "gemini" && (
+          <label title={GEMINI_RETIRED_NOTE} className="studio-model-select">
             {changingModel ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[color:var(--studio-accent)]" />
             ) : (
@@ -176,25 +154,25 @@ export function StudioHeader({
             )}
             <select
               value={status.model}
-              onFocus={() => void catalog.check()}
               onChange={(event) => void changeModel(event.target.value)}
               disabled={changingModel}
-              aria-label={provider === "gemini" ? "Modelo de Gemini" : "Modelo de IA"}
+              aria-label="Modelo de Gemini"
             >
-              {!modelSelection.selected && (
-                <option value={status.model} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">
-                  {status.model || "Elegir modelo"}
+              {GEMINI_MODEL_OPTIONS.map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
+                >
+                  {option.label.split(" · ")[0].replace(/^Gemini\s+/, "")}
                 </option>
-              )}
-              {modelSelection.groups.map(({ label, options }) => {
-                const entries = options.map((option) => (
-                  <option key={option.id} value={option.id} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">{option.name}</option>
-                ));
-                return label ? <optgroup key={label} label={label}>{entries}</optgroup> : entries;
-              })}
-              {manualHydrogen && (
-                <option value={manualHydrogen.id} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">
-                  {manualHydrogen.label}
+              ))}
+              {!GEMINI_MODEL_OPTIONS.some((option) => option.value === status.model) && (
+                <option
+                  value={status.model}
+                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
+                >
+                  {status.model}
                 </option>
               )}
             </select>
@@ -202,30 +180,14 @@ export function StudioHeader({
           </label>
         )}
 
-        {canListModels && (
-          <button
-            type="button"
-            disabled={catalog.loading || changingModel}
-            onClick={() => void catalog.refresh()}
-            className="studio-icon-btn"
-            aria-label="Actualizar catálogo de modelos"
-            title="Actualizar catálogo de modelos"
-          >
-            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        )}
-
-        {status?.provider === "gemini" && status.default_model && status.model !== status.default_model && (
+        {status?.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
           <button
             type="button"
             disabled={changingModel}
-            onClick={() => void changeModel("")}
+            onClick={() => void changeModel(DEFAULT_GEMINI_MODEL)}
             className="studio-btn h-8 px-2.5 text-[11.5px]"
-            aria-label="Modelo por defecto"
-            title="Modelo por defecto"
           >
-            <RotateCcw className="h-3.5 w-3.5 sm:hidden" strokeWidth={1.75} aria-hidden="true" />
-            <span className="hidden sm:inline">Modelo por defecto</span>
+            Modelo por defecto
           </button>
         )}
 
@@ -305,12 +267,6 @@ export function StudioHeader({
           </button>
         )}
       </div>
-      {visibleNotice && (
-        <p role="status" title={modelsNotice ?? undefined}
-          className="basis-full break-words text-[11px] leading-tight text-[color:var(--studio-ink-secondary)]">
-          {visibleNotice}
-        </p>
-      )}
     </header>
   );
 }

@@ -138,21 +138,6 @@ export interface AssistantStatus {
   has_api_key: boolean;
   providers_with_key?: string[];
   custom_base_url?: string;
-  default_model?: string | null;
-}
-
-export type CatalogCapability = "generate_content" | "image_input" | "tools" | "structured_outputs";
-
-export interface CatalogModel {
-  id: string;
-  name: string;
-  capabilities: CatalogCapability[];
-}
-
-export interface ModelCatalog {
-  models: CatalogModel[];
-  stale: boolean;
-  warning: string | null;
 }
 
 export type PanelContextItem = "history" | "tasks" | "schedule" | "grades" | "document" | "attachments";

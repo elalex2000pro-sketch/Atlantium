@@ -27,7 +27,6 @@ import type {
   GradeSummary,
   ImportantDate,
   Integration,
-  ModelCatalog,
   Notebook,
   NotebookChatResponse,
   NotebookChatMessage,
@@ -171,8 +170,7 @@ async function request<T>(
   const method = (options.method ?? "GET").toUpperCase();
   // Los recibos y la presencia requieren datos vivos. Una respuesta guardada
   // tampoco puede confirmar que se haya enviado una mutación sin conexión.
-  const cacheable = method === "GET" && options.cache !== "no-store" &&
-    !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
+  const cacheable = method === "GET" && !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -194,9 +192,7 @@ async function request<T>(
     }
     throw new ApiError(
       0,
-      options.cache === "no-store"
-        ? "No se pudo contactar con el servidor."
-        : "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
+      "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
     );
   }
 
@@ -462,12 +458,6 @@ export const api = {
   // --- Asistente de IA ---
   assistantStatus: () => request<AssistantStatus>("/api/v1/assistant/status"),
   getAiProfile: () => request<AssistantStatus>("/api/v1/assistant/profile"),
-  listAiModels: (provider: string, refresh: boolean, signal: AbortSignal) =>
-    request<ModelCatalog>(`/api/v1/assistant/models/${encodeURIComponent(provider)}`, {
-      method: refresh ? "POST" : "GET",
-      cache: "no-store",
-      signal,
-    }),
   deleteAiKey: (provider: string) =>
     request<AssistantStatus>(`/api/v1/assistant/profile/keys/${encodeURIComponent(provider)}`, {
       method: "DELETE",
@@ -497,7 +487,6 @@ export const api = {
     api_key?: string | null;
     model?: string | null;
     base_url?: string | null;
-    expected_provider?: string;
   }) =>
     request<AssistantStatus>("/api/v1/assistant/profile", {
       method: "PUT",
