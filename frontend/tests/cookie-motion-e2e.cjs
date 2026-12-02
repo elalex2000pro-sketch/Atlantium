@@ -1,6 +1,105 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
+async function verifyCookiePreferences(browser, { WEB, token, user }) {
+  const cases = [
+    { width: 1440, theme: 'light', style: 'glass', profile: 'quality', speed: 150 },
+    { width: 390, theme: 'dark', style: 'glass', profile: 'balanced', speed: 100 },
+    { width: 1440, theme: 'dark', style: 'solid', profile: 'efficiency', speed: 100 },
+    { width: 390, theme: 'light', style: 'solid', profile: 'quality', speed: 50, panelMotion: false },
+    { width: 1440, theme: 'dark', style: 'wallpaper', profile: 'balanced', speed: 100 },
+    { width: 390, theme: 'light', style: 'wallpaper', profile: 'auto', speed: 100, reduced: true },
+  ];
+  for (const { width, theme, style, profile, speed, panelMotion = true, reduced = false } of cases) {
+    const effective = profile === 'efficiency' || reduced ? 'efficiency' : 'quality';
+    const page = await browser.newPage({
+      viewport: { width, height: 800 }, serviceWorkers: 'block',
+      reducedMotion: reduced ? 'reduce' : 'no-preference',
+    });
+    try {
+      await page.addInitScript(({ token, user, theme, style, profile, speed, panelMotion, reduced }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        localStorage.setItem('academic-autopilot-theme-v18', theme);
+        localStorage.setItem('academic-autopilot-preferences', JSON.stringify({
+          interfaceStyle: style, performanceProfile: profile, animationSpeed: speed,
+          animationLevel: reduced ? 'reduced' : 'standard', panelMotion,
+        }));
+      }, { token, user, theme, style, profile, speed, panelMotion, reduced });
+      await page.route('**/version.json?*', route => route.fulfill({ json: { enabled: false } }));
+      await page.goto(WEB + '/planner');
+      await page.locator(`html[data-theme="${theme}"][data-interface-style="${style}"][data-performance="${effective}"]`).waitFor();
+      const welcome = page.locator('[data-cookie-welcome]');
+      const launcher = page.locator('.cookie-launcher');
+      await welcome.waitFor();
+      assert.equal(await welcome.getAttribute('data-cookie-welcome'), effective === 'efficiency' ? 'corner' : 'center');
+      if (width === 390 && style === 'glass') {
+        // Simular un diálogo que se abre por atributo mientras Cookie saluda.
+        await page.evaluate(() => {
+          const modal = document.createElement('dialog');
+          modal.id = 'cookie-test-modal';
+          document.body.append(modal);
+          modal.showModal();
+        });
+        await welcome.waitFor({ state: 'detached' });
+        await page.evaluate(() => document.getElementById('cookie-test-modal').remove());
+        await welcome.waitFor();
+
+        const landing = await welcome.evaluate(overlay => new Promise(resolve => {
+          const flyingOrb = overlay.querySelector('[data-cookie-orb]');
+          const restingOrb = document.querySelector('.cookie-launcher [data-cookie-orb]');
+          let previous;
+          function sample() {
+            if (overlay.isConnected) {
+              previous = flyingOrb.getBoundingClientRect();
+              requestAnimationFrame(sample);
+            } else {
+              const target = restingOrb.getBoundingClientRect();
+              resolve([
+                Math.abs(previous.x + previous.width / 2 - target.x - target.width / 2),
+                Math.abs(previous.y + previous.height / 2 - target.y - target.height / 2),
+                Math.abs(previous.width - target.width),
+                Math.abs(previous.height - target.height),
+              ]);
+            }
+          }
+          sample();
+        }));
+        assert.ok(landing.every(delta => delta < 4), `El vuelo aterriza sobre el orbe compacto: ${landing}`);
+      } else {
+        await page.keyboard.press('Escape');
+        await welcome.waitFor({ state: 'detached' });
+      }
+
+      const dialog = page.getByRole('dialog', { name: 'Panel de IA' });
+      const flight = page.locator('[data-cookie-panel-flight]');
+      await launcher.focus();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'attached' });
+      assert.equal(await flight.count(), effective === 'quality' && panelMotion ? 1 : 0);
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el.parentElement).backdropFilter !== 'none'),
+        style === 'glass' && effective === 'quality');
+      assert.equal(await dialog.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+
+      // Cerrar durante la apertura e intentar abrir otra vez antes de que termine la salida.
+      await page.keyboard.press('Escape');
+      await launcher.evaluate(el => el.click());
+      await dialog.waitFor({ state: 'detached' });
+      await flight.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.activeElement?.matches('.cookie-launcher'));
+      await page.keyboard.press('Enter');
+      await dialog.getByRole('textbox', { name: 'Mensaje para la IA' }).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.activeElement?.matches('.cookie-launcher'));
+      console.log(`PASS Cookie ${width}px, ${theme}, ${style}, ${profile}, velocidad ${speed}%`);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function verifyCookieMotion(browser, { WEB, token, user, output }) {
   for (const { width, reduced } of [{ width: 1440, reduced: false }, { width: 390, reduced: false }, { width: 390, reduced: true }]) {
     const viewport = { width, height: width === 390 ? 680 : 900 };
@@ -13,6 +112,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        localStorage.setItem('academic-autopilot-preferences', JSON.stringify({ performanceProfile: 'quality' }));
         const xpKey = `autopilot:gamification:${user.id}`;
         if (!localStorage.getItem(xpKey)) localStorage.setItem(xpKey, JSON.stringify({ xp: 90 }));
       }, { token, user });
@@ -228,6 +328,7 @@ async function verifyCookieMotion(browser, { WEB, token, user, output }) {
       await context.close();
     }
   }
+  await verifyCookiePreferences(browser, { WEB, token, user });
 }
 
 module.exports = { verifyCookieMotion };
