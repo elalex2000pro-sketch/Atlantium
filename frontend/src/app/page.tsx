@@ -236,6 +236,7 @@ export default function DashboardPage() {
     [completeTask, load],
   );
 
+  const maxStudyMinutes = Math.max(1, ...(focusStats?.days ?? []).map((day) => day.minutes));
   const tasks = activeTasks;
   const nextTaskId = useMemo(() => {
     let nextDue = Infinity;
@@ -497,7 +498,7 @@ export default function DashboardPage() {
         className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] lg:gap-8 xl:gap-10 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): cabecera abierta, avisos planos, tareas con próxima entrega integrada y recursos/progreso discretos */}
-        <div className="min-w-0 space-y-6 sm:space-y-7">
+        <div className="min-w-0 space-y-7 sm:space-y-8">
           <DashboardHero
             dateLabel={dateLabel}
             greeting={greeting}
@@ -707,7 +708,7 @@ export default function DashboardPage() {
           <motion.div
             variants={itemVariants}
             data-panel-id="tasks"
-            className="min-w-0 space-y-6"
+            className="min-w-0 space-y-8 sm:space-y-10"
           >
             <TaskList
               variant="workspace"
@@ -735,7 +736,7 @@ export default function DashboardPage() {
             />
 
             {/* Acceso abierto a Biblioteca y Documentos + progreso y sincronización discretos */}
-            <div className="space-y-4 border-t border-black/[0.06] pt-5 dark:border-white/[0.07]">
+            <div className="space-y-6 border-t border-black/[0.06] pt-6 dark:border-white/[0.07] sm:space-y-8 sm:pt-8">
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {continueBook ? (
                   <Link
@@ -805,7 +806,7 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              <div className="space-y-2 border-t border-black/[0.05] pt-3.5 dark:border-white/[0.06]">
+              <div className="space-y-2 border-t border-black/[0.05] pt-5 dark:border-white/[0.06] sm:pt-6">
                 <GamificationCard
                   compact
                   density={density}
@@ -883,6 +884,32 @@ export default function DashboardPage() {
                   </dd>
                 </div>
               </dl>
+              {focusStats.days.length > 0 ? (
+                <figure className="mt-5">
+                  <figcaption className="mb-3 text-xs font-medium text-muted-foreground">
+                    Minutos de estudio en los últimos 7 días
+                  </figcaption>
+                  <ul className="flex gap-2 sm:gap-3">
+                    {focusStats.days.map((day) => {
+                      const date = new Date(`${day.date}T12:00:00`);
+                      return (
+                        <li key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                          <span className="text-xs font-medium tabular-nums">{day.minutes}</span>
+                          <div aria-hidden="true" className="flex h-20 w-full items-end rounded-md bg-muted sm:h-28">
+                            <div
+                              className="w-full rounded-md bg-primary"
+                              style={{ height: `${(day.minutes / maxStudyMinutes) * 100}%` }}
+                            />
+                          </div>
+                          <time dateTime={day.date} className="text-xs text-muted-foreground">
+                            {date.toLocaleDateString("es-ES", { weekday: "short" })}
+                          </time>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </figure>
+              ) : null}
             </section>
           ) : null}
         </div>
