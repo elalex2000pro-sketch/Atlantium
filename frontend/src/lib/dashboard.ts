@@ -2,20 +2,6 @@ import type { Variants } from "framer-motion";
 
 import { animationDuration } from "@/lib/interface-preferences";
 
-export const STATS_STAGGER: Variants = {
-  hidden: {},
-  visible: {
-    transition: { staggerChildren: 0.1, delayChildren: 0.1 },
-  },
-};
-
-export const DASHBOARD_STAGGER: Variants = {
-  hidden: {},
-  visible: {
-    transition: { staggerChildren: 0.1, delayChildren: 0.14 },
-  },
-};
-
 export const DASHBOARD_ITEM: Variants = {
   hidden: { opacity: 0, y: 20 },
   visible: {
