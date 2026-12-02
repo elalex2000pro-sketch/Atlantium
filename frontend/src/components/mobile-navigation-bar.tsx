@@ -43,11 +43,11 @@ export function MobileNavigationBar() {
     <nav
       aria-label="Navegación principal"
       className="fixed left-4 right-4 z-40 mx-auto max-w-md md:hidden"
-      style={{ bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))" }}
+      style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
     >
       <div
         data-mobile-nav
-        className="gpu-layer flex items-center gap-0.5 rounded-[var(--radius-30)] border border-white/10 bg-surface-inverse/95 p-1.5 shadow-[shadow:var(--elevation-mobile-navigation-bar-6)] backdrop-blur-2xl"
+        className="gpu-layer flex items-center gap-0.5 rounded-[24px] border border-white/[0.09] bg-surface-inverse/95 p-1 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.55)] backdrop-blur-2xl"
       >
         {PRIMARY_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
@@ -56,9 +56,9 @@ export function MobileNavigationBar() {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className="group relative flex h-14 min-w-11 flex-1 touch-manipulation select-none flex-col items-center justify-center gap-0.5 rounded-[var(--radius-22)] px-0.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-white/55"
+              className="group relative flex h-12 min-w-11 flex-1 touch-manipulation select-none flex-col items-center justify-center gap-0.5 rounded-[18px] px-0.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-white/55"
             >
-              <span className="relative flex h-11 w-11 items-center justify-center">
+              <span className="relative flex h-8 w-10 items-center justify-center">
                 {active ? (
                   animationsReady ? (
                     <MobileNavIndicator forceReduced={animationLevel === "reduced"} />
@@ -68,20 +68,20 @@ export function MobileNavigationBar() {
                 ) : null}
                 <Icon
                   className={cn(
-                    "relative z-10 h-[21px] w-[21px] transition-colors duration-150",
+                    "relative z-10 h-[19px] w-[19px] transition-colors duration-150",
                     active
                       ? "text-text-on-selection"
-                      : "text-white/50 group-hover:text-white/90",
+                      : "text-white/55 group-hover:text-white/90",
                   )}
-                  strokeWidth={active ? 2.1 : 1.8}
+                  strokeWidth={active ? 2 : 1.7}
                 />
               </span>
               <span
                 className={cn(
-                  "relative z-10 w-full truncate text-center text-[9.5px] leading-none min-[360px]:text-[10px]",
+                  "relative z-10 w-full truncate text-center text-[10px] leading-none",
                   active
-                    ? "font-semibold text-white"
-                    : "font-medium text-white/45",
+                    ? "font-medium text-white"
+                    : "font-normal text-white/50",
                 )}
               >
                 {label}

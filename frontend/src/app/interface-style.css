@@ -62,7 +62,7 @@ html[data-interface-style]:not([data-interface-style="glass"]) [data-dashboard-h
 }
 
 html[data-interface-style]:not([data-interface-style="glass"])
-  :is(.app-glass, .app-glass-strong, .app-glass-soft, .glass-card, .glass-strong, .glass-panel, .glass-inset, .vibrancy, [data-onboarding], .chat-dialog),
+  :is(.app-glass, .app-glass-strong, .app-glass-soft, .ws-surface, .glass-card, .glass-strong, .glass-panel, .glass-inset, .vibrancy, [data-onboarding], .chat-dialog),
 html[data-interface-style]:not([data-interface-style="glass"])
   [class*="backdrop-blur"]:where(:not(.fixed.inset-0, .absolute.inset-0[aria-hidden="true"])) {
   background: var(--interface-surface) !important;

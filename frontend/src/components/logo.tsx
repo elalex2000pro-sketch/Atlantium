@@ -9,8 +9,6 @@ import { cn } from "@/lib/utils";
  * degradado azul→violeta. Es SVG puro, sin fondo ni dependencias: se ve igual
  * sobre el rail carbón, el cristal claro o el login.
  */
-const GRADIENT_ID = "autopilot-mark-gradient";
-
 export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -21,22 +19,8 @@ export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
       className={cn("shrink-0", className)}
       {...props}
     >
-      <defs>
-        <linearGradient
-          id={GRADIENT_ID}
-          x1="12"
-          y1="50"
-          x2="52"
-          y2="14"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop stopColor="var(--brand-gradient-0)" />
-          <stop offset="0.55" stopColor="var(--brand-gradient-1)" />
-          <stop offset="1" stopColor="var(--brand-gradient-2)" />
-        </linearGradient>
-      </defs>
       <g
-        stroke={`url(#${GRADIENT_ID})`}
+        stroke="var(--ws-brand-mark, #2383e2)"
         strokeWidth="6.5"
         strokeLinecap="round"
         strokeLinejoin="round"

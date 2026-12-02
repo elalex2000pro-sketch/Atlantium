@@ -8,11 +8,25 @@ const baseline = process.argv.includes('--baseline');
 const output = process.env.REDESIGN_OUTPUT;
 async function verifyStickySidebar(page, sidebar) {
   const top = (await sidebar.boundingBox()).y;
-  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
-  await page.waitForFunction(() => window.scrollY > 100);
-  const scrolledTop = (await sidebar.boundingBox()).y;
-  assert.ok(Math.abs(scrolledTop - top) <= 1, `Sidebar moved from ${top} to ${scrolledTop} on scroll`);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  const injectedSpacer = await page.evaluate(() => {
+    if (document.scrollingElement.scrollHeight > window.innerHeight + 140) return false;
+    const spacer = document.createElement('div');
+    spacer.dataset.sidebarStickyProbe = 'true';
+    spacer.style.height = '400px';
+    document.querySelector('main')?.appendChild(spacer);
+    return true;
+  });
+  try {
+    await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await page.waitForFunction(() => window.scrollY > 100);
+    const scrolledTop = (await sidebar.boundingBox()).y;
+    assert.ok(Math.abs(scrolledTop - top) <= 1, `Sidebar moved from ${top} to ${scrolledTop} on scroll`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  } finally {
+    if (injectedSpacer) {
+      await page.evaluate(() => document.querySelector('[data-sidebar-sticky-probe]')?.remove());
+    }
+  }
 }
 
 async function main() {

@@ -96,7 +96,13 @@ export function CookieWelcome({ anchor, userId, name, reduced, panelOpen, outfit
           {greeting && (
             <motion.div role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
               exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-              className={`absolute bottom-full w-max max-w-[calc(100vw-2rem)] ${reduced ? "right-0 mb-6" : `left-1/2 -translate-x-1/2 ${hasHeadwear ? "mb-12" : "mb-6"}`}`}>
+              className={`absolute w-max max-w-[calc(100vw-2rem)] ${
+                reduced
+                  ? place.y < 120
+                    ? "top-full right-0 mt-3"
+                    : "bottom-full right-0 mb-6"
+                  : `bottom-full left-1/2 -translate-x-1/2 ${hasHeadwear ? "mb-12" : "mb-6"}`
+              }`}>
               <div className="app-glass rounded-2xl px-4 py-2 text-center text-sm font-medium shadow-lg [overflow-wrap:anywhere]">
                 Hola{name ? `, ${name}` : ""}, ¿qué tal?
               </div>
