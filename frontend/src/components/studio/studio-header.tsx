@@ -10,19 +10,27 @@ import {
   Loader2,
   PanelLeft,
   PanelRight,
+  RefreshCw,
+  RotateCcw,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 
 import { NotificationBell } from "@/components/notification-center";
-import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
+import {
+  catalogNotice,
+  catalogSelection,
+  modelCapabilityLabel,
+  useModelCatalog,
+} from "@/lib/ai-models";
 import type { StudioMode } from "@/lib/studio";
 import type { AssistantMessage, AssistantStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
   status: AssistantStatus | null;
+  userId: string | undefined;
   changingModel: boolean;
   changeModel: (model: string) => Promise<void>;
   embedded: boolean;
@@ -49,6 +57,7 @@ type Props = {
 
 export function StudioHeader({
   status,
+  userId,
   changingModel,
   changeModel,
   embedded,
@@ -72,14 +81,23 @@ export function StudioHeader({
   hasConversation,
   onClose,
 }: Props) {
+  const provider = status?.provider ?? "local";
+  const canListModels = Boolean(
+    provider !== "local" && status?.has_api_key && (provider !== "custom" || status.base_url),
+  );
+  const catalog = useModelCatalog(provider, userId, canListModels);
+  const modelSelection = catalogSelection(catalog.catalog, provider, status?.model ?? "");
+  const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
+  const catalogStatus = catalog.loading ? "Consultando catálogo…"
+    : catalog.error ? "Error de catálogo"
+      : catalog.catalog?.stale ? "Catálogo desactualizado"
+        : modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
   const statusLabel =
     aiState === "thinking"
       ? "Pensando…"
       : aiState === "responding"
         ? "Respondiendo"
-        : status && !status.configured
-          ? "Modo local"
-          : "Conectado";
+        : catalogStatus ?? (status ? (status.configured ? "Configurado" : "Sin configurar") : "Cargando…");
 
   return (
     <header className="studio-header">
@@ -139,14 +157,17 @@ export function StudioHeader({
                 status && !status.configured && aiState === "idle" && "studio-status-dot-local",
               )}
             />
-            <span className="truncate">{statusLabel}</span>
+            <span className="truncate" role="status" title={modelsNotice ?? undefined}>
+              {statusLabel}
+            </span>
           </p>
         </div>
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1.5">
-        {status?.provider === "gemini" && (
-          <label title={GEMINI_RETIRED_NOTE} className="studio-model-select">
+        {status && provider !== "local" && (
+          <label title={modelCapabilityLabel(modelSelection.selected) ?? undefined}
+            className="studio-model-select !max-w-[108px] sm:!max-w-[196px]">
             {changingModel ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[color:var(--studio-accent)]" />
             ) : (
@@ -154,40 +175,54 @@ export function StudioHeader({
             )}
             <select
               value={status.model}
+              onFocus={() => void catalog.check()}
               onChange={(event) => void changeModel(event.target.value)}
               disabled={changingModel}
-              aria-label="Modelo de Gemini"
+              aria-label={provider === "gemini" ? "Modelo de Gemini" : "Modelo de IA"}
             >
-              {GEMINI_MODEL_OPTIONS.map((option) => (
-                <option
-                  key={option.value}
-                  value={option.value}
-                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
-                >
-                  {option.label.split(" · ")[0].replace(/^Gemini\s+/, "")}
-                </option>
-              ))}
-              {!GEMINI_MODEL_OPTIONS.some((option) => option.value === status.model) && (
-                <option
-                  value={status.model}
-                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
-                >
-                  {status.model}
+              {!modelSelection.selected && (
+                <option value={status.model} className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100">
+                  {status.model || "Elegir modelo"}
                 </option>
               )}
+              {modelSelection.options.map((option) => (
+                <option
+                  key={option.id}
+                  value={option.id}
+                  className="bg-white text-slate-900 dark:bg-[#141821] dark:text-slate-100"
+                >
+                  {option.name}
+                </option>
+              ))}
             </select>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.75} aria-hidden="true" />
           </label>
         )}
 
-        {status?.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
+        {canListModels && (
+          <button
+            type="button"
+            disabled={catalog.loading || changingModel}
+            onClick={() => void catalog.refresh()}
+            className="studio-icon-btn"
+            aria-label="Actualizar catálogo de modelos"
+            title="Actualizar catálogo de modelos"
+          >
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
+
+        {status?.provider === "gemini" && status.default_model && status.model !== status.default_model && (
           <button
             type="button"
             disabled={changingModel}
-            onClick={() => void changeModel(DEFAULT_GEMINI_MODEL)}
+            onClick={() => void changeModel("")}
             className="studio-btn h-8 px-2.5 text-[11.5px]"
+            aria-label="Modelo por defecto"
+            title="Modelo por defecto"
           >
-            Modelo por defecto
+            <RotateCcw className="h-3.5 w-3.5 sm:hidden" strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden sm:inline">Modelo por defecto</span>
           </button>
         )}
 

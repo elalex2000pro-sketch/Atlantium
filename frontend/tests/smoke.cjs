@@ -423,8 +423,24 @@ async function main() {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       console.log(`PASS ${viewport.width} panel de IA: proveedor, clave, texto y pantalla conservada`);
 
-      // Persist the model through the real test API; simulate provider replies only.
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', model: 'gemini-2.5-flash' });
+      // Persist the model through the real test API; serve a simulated catalog and replies.
+      await request('/assistant/profile', token, 'PUT', {
+        provider: 'gemini', api_key: 'clave-simulada', model: 'gemini-2.5-flash',
+      });
+      const catalogPath = '**/api/v1/assistant/models/gemini';
+      let refreshes = 0;
+      const newModel = 'gemini-futuro-simulado';
+      await page.route(catalogPath, async route => {
+        if (route.request().method() === 'POST') refreshes++;
+        const ids = refreshes
+          ? ['gemini-3.8-flash', newModel]
+          : ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+        await route.fulfill({ json: {
+          models: ids.map(id => ({ id, name: id, capabilities: ['generate_content'] })),
+          stale: false,
+          warning: null,
+        } });
+      });
       await visit('/studio');
       const studioSend = await page.getByRole('button', { name: 'Enviar mensaje' }).boundingBox();
       const studioCookie = await quickTrigger.boundingBox();
@@ -435,11 +451,28 @@ async function main() {
         'Studio send and Cookie must not overlap',
       );
       const model = page.getByLabel('Modelo de Gemini');
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
+      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-2.5-flash');
+      await model.locator('option[value="gemini-3.1-pro-preview"]').waitFor({ state: 'attached' });
       await model.selectOption('gemini-3.1-pro-preview');
       await page.getByText('Modelo de IA actualizado:', { exact: false }).waitFor();
       await page.reload();
       await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.1-pro-preview');
+      await page.getByRole('button', { name: 'Actualizar catálogo de modelos' }).click();
+      await model.locator(`option[value="${newModel}"]`).waitFor({ state: 'attached' });
+      await page.getByText('Modelo fuera del catálogo', { exact: true }).waitFor();
+      assert.equal(refreshes, 1);
+      assert.equal(await model.inputValue(), 'gemini-3.1-pro-preview');
+      assert.equal((await request('/assistant/profile', token)).model, 'gemini-3.1-pro-preview');
+      await visit('/settings?tab=integrations');
+      await page.locator('#setting-ai').click();
+      const settingsModel = page.getByLabel('Modelo', { exact: true });
+      await settingsModel.locator(`option[value="model:${newModel}"]`).waitFor({ state: 'attached' });
+      await page.getByText('El modelo seleccionado no figura en el catálogo del proveedor.', { exact: true }).waitFor();
+      assert.equal(await settingsModel.inputValue(), 'model:gemini-3.1-pro-preview');
+      assert.deepEqual(await settingsModel.locator('option').allTextContents(), [
+        'Modelo predeterminado', 'gemini-3.1-pro-preview', 'gemini-3.8-flash', newModel, 'Escribir ID del modelo…',
+      ]);
+      await visit('/studio');
       let providerReplied = false;
       const requestIds = [];
       const reply = 'Este modelo ya no está disponible. Elige otro en Ajustes';
@@ -468,7 +501,8 @@ async function main() {
       await page.unroute('**/api/v1/assistant/chat');
       await page.unroute('**/api/v1/assistant/messages?*');
       await request('/assistant/profile', token, 'PUT', { provider: 'local', model: '' });
-      console.log(`PASS ${viewport.width} Gemini model persistence, error and default recovery`);
+      await page.unroute(catalogPath);
+      console.log(`PASS ${viewport.width} catálogo compartido, conservación del modelo, error y recuperación`);
       await visit('/studio?mode=audio');
       let recordedBytes = 0;
       await page.route('**/api/v1/transcribe', route => {

@@ -90,6 +90,11 @@ async function verifyStudioRedesign(browser, options = {}) {
       sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
     }, { token, user });
     const page = await context.newPage();
+    await page.route('**/api/v1/assistant/models/gemini', (route) => route.fulfill({ json: {
+      models: [{ id: 'gemini-3.8-flash', name: 'Gemini Flash de prueba', capabilities: [] }],
+      stale: false,
+      warning: null,
+    } }));
     page.on('pageerror', (e) => errors.push(e.message));
     return { context, page };
   }
