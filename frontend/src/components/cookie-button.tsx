@@ -4,17 +4,22 @@ import type { MouseEventHandler, ReactNode } from "react";
 import { forwardRef, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { CookieCosmetics } from "@/components/cookie-cosmetics";
+import { animationDuration } from "@/lib/interface-preferences";
 import { cn } from "@/lib/utils";
 
 type CookieButtonProps = {
   onClick: MouseEventHandler<HTMLButtonElement>;
   reduceMotion: boolean;
+  animationSpeed?: number;
+  onIntent?: () => void;
   className?: string;
   decoration?: ReactNode;
   outfit?: readonly string[];
 };
 
 export type CookieExpression = "neutral" | "happy" | "thinking" | "surprised" | "sleeping";
+
+export const COOKIE_FLOATING_ORB_SIZE = 48;
 
 const restingPosition = { scale: 1, y: 0 };
 const sway = { scale: [1, 1.055, 1], y: [0, -2.5, 0] };
@@ -34,10 +39,11 @@ function isForeground() {
   return !document.hidden && document.hasFocus();
 }
 
-function CookieFace({ expression, blink, animateBlink }: {
+function CookieFace({ expression, blink, animateBlink, animationSpeed }: {
   expression: CookieExpression;
   blink: boolean;
   animateBlink: boolean;
+  animationSpeed: number;
 }) {
   const closed = expression === "sleeping" || expression === "happy";
   const thinking = expression === "thinking";
@@ -45,7 +51,7 @@ function CookieFace({ expression, blink, animateBlink }: {
   return (
     <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full" fill="none" aria-hidden="true">
       <g transform="translate(0 18)">
-        <motion.g initial={false} animate={{ scaleY: blink ? 0.12 : 1 }} transition={{ duration: animateBlink ? 0.09 : 0 }}>
+        <motion.g initial={false} animate={{ scaleY: blink ? 0.12 : 1 }} transition={{ duration: animateBlink ? animationDuration(0.09, animationSpeed) : 0 }}>
           {[14, 26].map((x) => closed ? (
             <path key={x} d={expression === "happy" ? `M${x - 3} 1 q3 -5 6 0` : `M${x - 3} 0 q3 4 6 0`}
               stroke="#f0faff" strokeWidth="2.1" strokeLinecap="round" />
@@ -68,6 +74,7 @@ function CookieFace({ expression, blink, animateBlink }: {
 
 export function CookieOrb({
   reduceMotion,
+  animationSpeed = 100,
   decoration,
   outfit,
   expression = "neutral",
@@ -75,33 +82,34 @@ export function CookieOrb({
   greet = false,
   reaction = 0,
   size = "header",
-}: Pick<CookieButtonProps, "reduceMotion" | "decoration" | "outfit"> & { expression?: CookieExpression; idle?: boolean; greet?: boolean; reaction?: number; size?: "header" | "floating" | "compact" }) {
+}: Pick<CookieButtonProps, "reduceMotion" | "animationSpeed" | "decoration" | "outfit"> & { expression?: CookieExpression; idle?: boolean; greet?: boolean; reaction?: number; size?: "header" | "floating" | "compact" }) {
   const systemReducedMotion = useReducedMotion();
   const foreground = useSyncExternalStore(subscribeForeground, isForeground, () => false);
-  const canAnimate = !reduceMotion && !systemReducedMotion && foreground && idle && expression !== "sleeping";
+  const motionEnabled = !reduceMotion && !systemReducedMotion && foreground && expression !== "sleeping";
+  const canSway = motionEnabled && idle;
+  const canBlink = motionEnabled && (idle || greet);
   const controls = useAnimationControls();
   const playing = useRef<symbol | null>(null);
-  const previousCue = useRef({ expression, reaction, greet: false });
+  const previousCue = useRef({ expression, reaction });
   const [blinking, setBlinking] = useState(false);
 
   useEffect(() => {
     const previous = previousCue.current;
-    const greetingStarted = greet && !previous.greet;
     const expressionChanged = previous.expression !== expression && expression !== "neutral";
-    previousCue.current = { expression, reaction, greet };
-    if (!canAnimate) {
+    previousCue.current = { expression, reaction };
+    if (!canSway) {
       playing.current = null;
       controls.stop();
       controls.set(restingPosition);
       return;
     }
-    if (playing.current || !(greetingStarted || expressionChanged || previous.reaction !== reaction)) return;
+    if (playing.current || !(expressionChanged || previous.reaction !== reaction)) return;
     const cue = Symbol();
     playing.current = cue;
-    void controls.start(sway, { duration: greetingStarted ? 3.8 : 0.3, ease: "easeInOut" }).then(() => {
+    void controls.start(sway, { duration: animationDuration(0.3, animationSpeed), ease: "easeInOut" }).then(() => {
       if (playing.current === cue) playing.current = null;
     });
-  }, [canAnimate, controls, expression, greet, reaction]);
+  }, [animationSpeed, canSway, controls, expression, reaction]);
 
   useEffect(() => () => {
     playing.current = null;
@@ -109,30 +117,30 @@ export function CookieOrb({
   }, [controls]);
 
   useEffect(() => {
-    if (!canAnimate) return;
+    if (!canBlink) return;
     let timer: ReturnType<typeof setTimeout>;
     const next = (delay = 3000 + Math.random() * 3000) => {
       timer = setTimeout(() => {
         setBlinking(true);
         timer = setTimeout(() => {
           setBlinking(false);
-          next();
-        }, 155);
+          if (!greet) next();
+        }, animationDuration(155, animationSpeed));
       }, delay);
     };
-    next(greet ? 650 : undefined);
+    next(greet ? animationDuration(650, animationSpeed) : undefined);
     return () => {
       clearTimeout(timer);
       setBlinking(false);
     };
-  }, [canAnimate, expression, greet]);
+  }, [animationSpeed, canBlink, greet]);
 
   return (
     <motion.span
       aria-hidden="true"
       data-cookie-orb
       data-cookie-expression={expression}
-      data-cookie-blinking={blinking && canAnimate}
+      data-cookie-blinking={blinking && canBlink}
       initial={restingPosition}
       animate={controls}
       className={cn(
@@ -141,15 +149,16 @@ export function CookieOrb({
       )}
       style={{ background: "radial-gradient(ellipse at 29% 21%, #d7f0ff 0%, #91b4ff80 11%, transparent 32%), radial-gradient(ellipse at 51% 5%, #243ba5 8%, #3d52e5 49%, #3280ef 71%, #72daff 100%)" }}
     >
-      <CookieFace expression={expression} blink={blinking && canAnimate} animateBlink={canAnimate} />
+      <CookieFace expression={expression} blink={blinking && canBlink} animateBlink={canBlink} animationSpeed={animationSpeed} />
       {outfit?.length ? <CookieCosmetics outfit={outfit} /> : null}
       {decoration}
     </motion.span>
   );
 }
 
-export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { active?: boolean; celebrating?: boolean; variant?: "floating" | "header-pill" }>(function CookieButton({
-  onClick, reduceMotion, className, decoration, outfit, active = true, celebrating = false, variant = "floating",
+export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { active?: boolean; celebrating?: boolean; ambientMotion?: boolean; variant?: "floating" | "header-pill" }>(function CookieButton({
+  onClick, onIntent, reduceMotion, animationSpeed, className, decoration, outfit, active = true,
+  celebrating = false, ambientMotion = true, variant = "floating",
 }, ref) {
   const [expression, setExpression] = useState<CookieExpression>("neutral");
   const [reaction, setReaction] = useState(0);
@@ -177,8 +186,14 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
       aria-haspopup="dialog"
       title="Abrir Cookie, tu asistente de IA"
       onClick={onClick}
-      onPointerEnter={react}
-      onFocus={react}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse" || event.pointerType === "pen") onIntent?.();
+        react();
+      }}
+      onFocus={() => {
+        onIntent?.();
+        react();
+      }}
       className={cn(
         isHeaderPill
           ? "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-black/[0.08] bg-black/[0.03] pl-1 pr-2.5 max-[439px]:justify-center max-[439px]:px-1 text-[12px] font-medium text-foreground transition-colors hover:bg-black/[0.06] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
@@ -187,7 +202,8 @@ export const CookieButton = forwardRef<HTMLButtonElement, CookieButtonProps & { 
       )}
     >
       <CookieOrb
-        reduceMotion={reduceMotion}
+        reduceMotion={reduceMotion || !ambientMotion}
+        animationSpeed={animationSpeed}
         decoration={decoration}
         outfit={outfit}
         expression={celebrating && !reduceMotion ? "happy" : expression}
