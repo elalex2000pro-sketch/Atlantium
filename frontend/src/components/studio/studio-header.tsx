@@ -88,19 +88,18 @@ export function StudioHeader({
   const catalog = useModelCatalog(provider, userId, canListModels);
   const modelSelection = catalogSelection(catalog.catalog, provider, status?.model ?? "");
   const modelsNotice = catalogNotice(catalog.catalog, catalog.error, modelSelection.missing);
-  const catalogStatus = catalog.loading ? "Consultando catálogo…"
-    : catalog.error ? "Error de catálogo"
-      : catalog.catalog?.stale ? "Catálogo desactualizado"
-        : modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
+  const visibleNotice = modelSelection.missing ? "Modelo fuera del catálogo" : modelsNotice;
   const statusLabel =
     aiState === "thinking"
       ? "Pensando…"
       : aiState === "responding"
         ? "Respondiendo"
-        : catalogStatus ?? (status ? (status.configured ? "Configurado" : "Sin configurar") : "Cargando…");
+        : catalog.loading
+          ? "Consultando catálogo…"
+          : status ? (status.configured ? "Configurado" : "Sin configurar") : "Cargando…";
 
   return (
-    <header className="studio-header">
+    <header className={cn("studio-header", visibleNotice && "flex-wrap")}>
       <input
         ref={importInputRef}
         type="file"
@@ -157,9 +156,7 @@ export function StudioHeader({
                 status && !status.configured && aiState === "idle" && "studio-status-dot-local",
               )}
             />
-            <span className="truncate" role="status" title={modelsNotice ?? undefined}>
-              {statusLabel}
-            </span>
+            <span className="truncate">{statusLabel}</span>
           </p>
         </div>
       </div>
@@ -302,6 +299,12 @@ export function StudioHeader({
           </button>
         )}
       </div>
+      {visibleNotice && (
+        <p role="status" title={modelsNotice ?? undefined}
+          className="basis-full break-words text-[11px] leading-tight text-[color:var(--studio-ink-secondary)]">
+          {visibleNotice}
+        </p>
+      )}
     </header>
   );
 }
