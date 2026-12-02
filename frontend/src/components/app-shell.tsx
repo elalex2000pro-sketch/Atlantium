@@ -544,6 +544,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               tabIndex={-1}
               className={cn(
                 "flex w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-white/15 shadow-[shadow:var(--elevation-app-shell-4)] outline-none dark:border-white/10",
+                quickAiExpanded && "[&_:is(.app-glass-strong,button)]:![backdrop-filter:none] [&_:is(.app-glass-strong,button)]:![-webkit-backdrop-filter:none]",
                 dockedReaderAi
                   ? cn("pdf-reader-cookie-panel", interfaceStyle !== "glass" && "!bg-[var(--interface-surface)]")
                   : quickAiExpanded
@@ -573,10 +574,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : reduceMotion ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 34 }}
               onClick={(event) => event.stopPropagation()}
             >
-              <div ref={setToastSlot} className={cn(
-                "shrink-0",
-                quickAiExpanded && "[&_.app-glass-strong]:!backdrop-blur-none [&_button]:!backdrop-blur-none",
-              )} />
+              <div ref={setToastSlot} className="shrink-0" />
               <Suspense
                 fallback={
                   <div className="flex h-full items-center justify-center gap-2 text-[12px] text-slate-500 dark:text-white/45">
