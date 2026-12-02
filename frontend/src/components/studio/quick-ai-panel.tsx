@@ -3,7 +3,9 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { BookOpen, CalendarDays, FileText, Lightbulb, ListChecks, Send, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Paperclip, Send, X } from "lucide-react";
+
+import "./studio-workspace.css";
 
 import { CookieOrb } from "@/components/cookie-button";
 import { CookieProgress } from "@/components/cookie-progress";
@@ -38,12 +40,12 @@ const CONTEXT_LABELS: Record<PanelContextItem, string> = {
 const CONTEXT_ITEMS = Object.keys(CONTEXT_LABELS) as PanelContextItem[];
 type PanelMessage = AssistantMessage & { role: "user" | "assistant" };
 
-const SUGGESTIONS: { label: string; context: PanelContextItem[]; icon: typeof BookOpen }[] = [
-  { label: "¿Qué tengo mañana?", context: ["tasks", "schedule"], icon: CalendarDays },
-  { label: "¿Qué debería estudiar hoy?", context: ["tasks", "grades"], icon: ListChecks },
-  { label: "Hazme preguntas de repaso", context: [], icon: BookOpen },
-  { label: "Explícame un tema", context: [], icon: Lightbulb },
-  { label: "Resume la página del PDF abierto", context: ["document"], icon: FileText },
+const SUGGESTIONS: { label: string; context: PanelContextItem[] }[] = [
+  { label: "¿Qué tengo mañana?", context: ["tasks", "schedule"] },
+  { label: "¿Qué debería estudiar hoy?", context: ["tasks", "grades"] },
+  { label: "Hazme preguntas de repaso", context: [] },
+  { label: "Explícame un tema", context: [] },
+  { label: "Resume la página del PDF abierto", context: ["document"] },
 ];
 
 function readAttachment(file: File): Promise<ChatAttachment> {
@@ -74,11 +76,10 @@ function PreviewSection({ entries }: { entries: NonNullable<PanelPreview["sectio
   ));
 }
 
-export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, reduceMotion, animateOrb, speed, celebrating, outfit }: {
+export function QuickAiPanel({ onClose, fromCookie, card, userId, reduceMotion, animateOrb, speed, celebrating, outfit }: {
   onClose: () => void;
   fromCookie: boolean;
   card: CookieCard | null;
-  userName?: string;
   userId: string;
   reduceMotion: boolean;
   animateOrb: boolean;
@@ -103,7 +104,10 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
   const openBook = useSyncExternalStore(subscribeOpenBook, getOpenBook, () => null);
   const scroll = useRef<HTMLDivElement>(null);
   const messageField = useRef<HTMLTextAreaElement>(null);
-  const contextScroll = useRef<HTMLDivElement>(null);
+  const secondaryMenu = useRef<HTMLDetailsElement>(null);
+  const contextMenu = useRef<HTMLDetailsElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const missingKey = status && status.provider !== "local" && !status.has_api_key;
   const settingsNeeded = status && !status.configured;
   const busy = sending || reviewing;
@@ -135,13 +139,10 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
     return () => { active = false; };
   }, [documentSelected]);
 
+  const approval = review?.preview.approval;
   useEffect(() => {
-    const region = contextScroll.current;
-    const section = region?.querySelector("details[open]");
-    if (review && !review.confirmed && region && section) {
-      region.scrollTop += section.getBoundingClientRect().top - region.getBoundingClientRect().top;
-    }
-  }, [review]);
+    if (approval) reviewHeading.current?.focus();
+  }, [approval]);
 
   function toggle(item: PanelContextItem, checked: boolean) {
     setReview(null);
@@ -149,6 +150,22 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
     setNotice("");
     if (item === "attachments" && !checked) setAttachments([]);
     setSelected((items) => checked ? [...items, item] : items.filter((value) => value !== item));
+  }
+
+  function pickAttachments(event: React.ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!picked.length) return;
+    const allowed = ["image/png", "image/jpeg", "image/webp"];
+    const invalid = picked.length > 6 || picked.some((file) => !allowed.includes(file.type)) ||
+      picked.reduce((total, file) => total + file.size, 0) > 3 * 1024 * 1024;
+    setReview(null);
+    setPreviewRequested(false);
+    setAttachments(invalid ? [] : picked);
+    setNotice(invalid ? "Elige hasta seis imágenes PNG, JPG o WebP con un máximo de 3 MB en total." : "");
+    if (!invalid) {
+      setSelected((items) => items.includes("attachments") ? items : [...items, "attachments"]);
+    }
   }
 
   const refreshStatus = useCallback(async () => {
@@ -160,10 +177,12 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
     }
   }, []);
 
-  const previewMessage = useCallback(async (confirmed: boolean) => {
+  const previewMessage = useCallback(async () => {
     if (!status?.configured || missingKey || !draft.trim() || busy) return;
     setNotice("");
     setReview(null);
+    if (contextMenu.current) contextMenu.current.open = false;
+    if (secondaryMenu.current) secondaryMenu.current.open = false;
     setReviewing(true);
     try {
       const context: PanelPreviewRequest["context"] = { selected };
@@ -190,7 +209,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
         context.attachments = await Promise.all(attachments.map(readAttachment));
       }
       const payload = { message: draft.trim(), provider: status.provider, context };
-      setReview({ payload, preview: await api.previewPanelChat(payload), confirmed });
+      setReview({ payload, preview: await api.previewPanelChat(payload), confirmed: false });
     } catch (error) {
       setNotice(errorMessage(error));
       if (error instanceof ApiError && (error.status === 409 || error.status === 400)) await refreshStatus();
@@ -202,10 +221,11 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
   useEffect(() => {
     if (!previewRequested || !status?.configured || busy) return;
     setPreviewRequested(false);
-    void previewMessage(false);
+    void previewMessage();
   }, [previewRequested, status, busy, previewMessage]);
 
   function chooseSuggestion(suggestion: (typeof SUGGESTIONS)[number]) {
+    if (secondaryMenu.current) secondaryMenu.current.open = false;
     setDraft(suggestion.label);
     setSelected(suggestion.context);
     setTaskId("");
@@ -233,6 +253,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
       ]);
       setDraft("");
       setReview(null);
+      messageField.current?.focus({ preventScroll: true });
     } catch (error) {
       setNotice(errorMessage(error));
       if (error instanceof ApiError && [400, 404, 409, 413].includes(error.status)) {
@@ -244,134 +265,128 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
     }
   }
 
+  const expression = celebrating && !reduceMotion ? "happy" : sending ? "thinking" : notice ? "surprised" : messages.length ? "happy" : "neutral";
+  const orb = (size: "compact" | "floating") => (
+    <CookieOrb size={size} reduceMotion={!animateOrb} speed={speed} outfit={outfit} expression={expression} />
+  );
+
   return (
     <>
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/50 bg-background/35 px-4 py-3">
-        <CookieOrb reduceMotion={!animateOrb} speed={speed} outfit={outfit} expression={celebrating && !reduceMotion ? "happy" : sending ? "thinking" : notice ? "surprised" : messages.length ? "happy" : "neutral"} />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold">Cookie</h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {status
-              ? `Proveedor: ${PROVIDER_LABELS[status.provider] ?? status.provider}`
-              : loadFailed ? "Proveedor no disponible" : "Consultando proveedor…"}
-          </p>
-        </div>
-        <Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel de IA" onClick={onClose}>
-          <X className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      </header>
-      <CookieProgress userId={userId} outfit={outfit} />
-      <div ref={scroll} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {!messages.length && (
-          <div className="space-y-4">
-            <p className="text-lg font-semibold leading-snug">
-              Hola{userName ? `, ${userName}` : ""}, soy Cookie. Pregúntame lo que quieras.
+      <header className="relative z-10 flex min-h-12 shrink-0 items-center gap-1 border-b border-border/50 px-3 py-1 md:px-4">
+        {messages.length > 0 && <div className="mr-2">{orb("compact")}</div>}
+        <h2 className="min-w-0 flex-1 text-[15px] font-semibold">Cookie</h2>
+        <details ref={secondaryMenu} className="group"
+          onToggle={(event) => {
+            if (event.currentTarget.open && contextMenu.current) contextMenu.current.open = false;
+          }}>
+          <summary aria-label="Opciones de Cookie"
+            className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-[var(--ws-radius-control)] text-muted-foreground hover:bg-foreground/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring group-open:bg-foreground/5 md:h-8 md:w-8 [&::-webkit-details-marker]:hidden">
+            <Ellipsis className="size-4" aria-hidden="true" />
+          </summary>
+          <div className="absolute inset-x-3 top-full ml-auto mt-1 max-h-[min(26rem,65dvh)] max-w-[22rem] overflow-auto overscroll-contain rounded-[var(--ws-radius-surface)] border border-border bg-background py-1 shadow-lg [&_button]:!backdrop-blur-none">
+            <p className="px-4 py-2 text-xs text-muted-foreground">
+              {status
+                ? `Proveedor: ${PROVIDER_LABELS[status.provider] ?? status.provider}`
+                : loadFailed ? "Proveedor no disponible" : "Consultando proveedor…"}
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              {SUGGESTIONS.filter(({ context }) => !context.includes("document") || openBook).map((suggestion) => (
-                <Button type="button" variant="outline" key={suggestion.label} disabled={busy}
-                  onClick={() => chooseSuggestion(suggestion)}
-                  className="app-glass h-auto min-h-12 justify-start gap-2 whitespace-normal rounded-2xl p-2.5 text-left text-xs sm:text-sm">
-                  <suggestion.icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  {suggestion.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div aria-live="polite" className="space-y-3">
-        {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
-        {sending && <TypingBubble />}
-        </div>
-      </div>
-      <form onSubmit={send} className="flex max-h-[65%] shrink-0 flex-col gap-2 border-t border-border/50 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div ref={contextScroll} className="min-h-0 space-y-2 overflow-y-auto">
-        {settingsNeeded ? (
-          <p role="status" className="text-sm">
-            {missingKey ? "Falta tu clave de IA en Ajustes" : "Configura tu motor de IA en Ajustes."}{" "}
-            <Link className="underline underline-offset-4" href="/settings?tab=integrations" onClick={onClose}>
-              Abrir Ajustes de IA
-            </Link>
-          </p>
-        ) : loadFailed ? (
-          <p role="status" className="text-sm">No se pudo consultar el proveedor. Vuelve a abrir el panel.</p>
-        ) : null}
-        {notice && !(settingsNeeded && notice === "Falta tu clave de IA en Ajustes") && (
-          <p role="alert" className="text-sm text-destructive">
-            {notice}
-            {notice === GEMINI_MODEL_UNAVAILABLE && (
-              <> <Link className="underline" href="/settings?tab=integrations" onClick={onClose}>Elegir otro modelo en Ajustes</Link></>
-            )}
-          </p>
-        )}
-        <fieldset disabled={busy} className="space-y-2 rounded-xl border border-border/50 bg-background/30 px-3 pb-3">
-          <legend className="px-1 text-sm font-medium">Contexto del envío</legend>
-          {CONTEXT_ITEMS.map((item) => (
-            <div key={item}>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={selected.includes(item)}
-                  onChange={(event) => toggle(item, event.target.checked)} />
-                {item === "tasks" && taskId ? "Tarea seleccionada" : CONTEXT_LABELS[item]}
-              </label>
-              {item === "document" && selected.includes(item) && (
-                <select aria-label="Elegir documento o PDF" value={documentChoice}
-                  onChange={(event) => { setDocumentChoice(event.target.value); setReview(null); setPreviewRequested(false); }}
-                  className="mt-2 w-full rounded-lg border border-border bg-background p-2 text-sm">
-                  <option value="">Elige un documento</option>
-                  {openBook && <option value="open-pdf">PDF abierto · pág. {openBook.page}</option>}
-                  {documentChoice && documentChoice !== "open-pdf" && !files?.some((file) => file.id === documentChoice) &&
-                    <option value={documentChoice}>Documento seleccionado</option>}
-                  {files?.filter((file) => COOKIE_DOCUMENT_EXTENSION.test(file.filename)).map((file) => (
-                    <option key={file.id} value={file.id}>{file.filename}</option>
-                  ))}
-                </select>
-              )}
-              {item === "attachments" && selected.includes(item) && (
-                <input type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="Seleccionar imágenes"
-                  className="mt-2 w-full text-xs"
-                  onChange={(event) => {
-                    setReview(null);
-                    const picked = Array.from(event.target.files ?? []);
-                    const allowed = ["image/png", "image/jpeg", "image/webp"];
-                    if (picked.length > 6 || picked.some((file) => !allowed.includes(file.type)) ||
-                      picked.reduce((total, file) => total + file.size, 0) > 3 * 1024 * 1024) {
-                      setAttachments([]);
-                      event.target.value = "";
-                      setNotice("Elige hasta seis imágenes PNG, JPG o WebP con un máximo de 3 MB en total.");
-                    } else {
-                      setAttachments(picked);
-                      setNotice("");
-                    }
-                  }}
-                />
-              )}
-              {review?.preview.sections[item] && (
-                <details key={review.preview.approval} open={review.confirmed ? undefined : true}
-                  className="ml-5 mt-1 rounded-lg border border-border/50 p-2 text-xs">
-                  <summary className="cursor-pointer">Vista previa · {item === "tasks" && taskId ? "Tarea seleccionada" : CONTEXT_LABELS[item]}</summary>
-                  <PreviewSection entries={review.preview.sections[item]} />
-                </details>
-              )}
-            </div>
-          ))}
-        </fieldset>
-        {review && (
-          <div role="status" className="space-y-1 rounded-lg border border-border/50 p-2 text-xs">
-            <p>Destino: {PROVIDER_LABELS[review.preview.provider] ?? review.preview.provider} · {review.preview.model}</p>
-            {!review.confirmed && <p>Revisa el contexto antes de habilitar el envío.</p>}
-            <p>{review.preview.characters.toLocaleString("es")} caracteres de texto
-              {review.preview.image_bytes > 0 ? ` · ≈ ${Math.ceil(review.preview.image_bytes / 1024)} KB de imágenes` : ""}</p>
-            {(review.preview.characters > 24_000 || review.preview.image_bytes > 2 * 1024 * 1024) && (
-              <p>El envío es grande. Puedes desmarcar elementos y revisarlo otra vez.</p>
-            )}
-            <details key={review.preview.approval} open={review.confirmed ? undefined : true}>
-              <summary className="cursor-pointer">Vista previa · Mensaje actual</summary>
-              <PreviewSection entries={review.preview.sections.message ?? []} />
+            <CookieProgress userId={userId} outfit={outfit} />
+            <details className="px-4 py-2">
+              <summary className="cursor-pointer rounded-sm text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">Sugerencias</summary>
+              <ul className="mt-1">
+                {SUGGESTIONS.filter(({ context }) => !context.includes("document") || openBook).map((suggestion) => (
+                  <li key={suggestion.label}>
+                    <Button type="button" variant="ghost" size="sm" disabled={busy}
+                      onClick={() => chooseSuggestion(suggestion)} className="w-full justify-start whitespace-normal text-left">
+                      {suggestion.label}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
             </details>
           </div>
+        </details>
+        <Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel de IA" onClick={onClose}
+          className="rounded-[var(--ws-radius-control)] text-muted-foreground">
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      </header>
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        {!messages.length && !sending && (
+          <div className="flex min-h-full flex-col items-center justify-center gap-3 text-center">
+            {orb("floating")}
+            <div className="space-y-1">
+              <p className="text-xl font-semibold leading-tight tracking-[-0.02em]">¿En qué puedo ayudarte?</p>
+              <p className="text-sm text-muted-foreground">Tu asistente académico</p>
+            </div>
+          </div>
         )}
+        <div aria-live="polite"
+          className="space-y-3 [--studio-bubble-ai-bg:transparent] [--studio-bubble-ai-border:transparent] [&_.studio-bubble]:max-w-full [&_.studio-bubble-row-user>div]:max-w-[85%]">
+          {messages.map((message) => <MessageBubble key={message.id} message={message} reduceMotion={!animateOrb} cookieOutfit={outfit} />)}
+          {sending && <TypingBubble reduceMotion={!animateOrb} cookieOutfit={outfit} />}
         </div>
-        <div className="app-glass flex shrink-0 flex-wrap items-end justify-end gap-1.5 rounded-[1.5rem] p-2">
+      </div>
+      <form onSubmit={send} className="flex max-h-[75%] shrink-0 flex-col gap-2 border-t border-border/50 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4">
+        {(settingsNeeded || loadFailed || notice || review) && (
+          <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain px-1">
+            {settingsNeeded ? (
+              <p role="status" className="text-sm">
+                {missingKey ? "Falta tu clave de IA en Ajustes" : "Configura tu motor de IA en Ajustes."}{" "}
+                <Link className="underline underline-offset-4" href="/settings?tab=integrations" onClick={onClose}>
+                  Abrir Ajustes de IA
+                </Link>
+              </p>
+            ) : loadFailed ? (
+              <p role="status" className="text-sm">No se pudo consultar el proveedor. Vuelve a abrir el panel.</p>
+            ) : null}
+            {notice && !(settingsNeeded && notice === "Falta tu clave de IA en Ajustes") && (
+              <p role="alert" className="text-sm text-destructive">
+                {notice}
+                {notice === GEMINI_MODEL_UNAVAILABLE && (
+                  <> <Link className="underline" href="/settings?tab=integrations" onClick={onClose}>Elegir otro modelo en Ajustes</Link></>
+                )}
+              </p>
+            )}
+            {review && (
+              <section aria-labelledby="cookie-review-title" className="space-y-2 py-1 text-xs">
+                <h3 ref={reviewHeading} id="cookie-review-title" tabIndex={-1}
+                  className="rounded-sm text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                  Revisión del envío
+                </h3>
+                <p className="break-words">
+                  Destino: {PROVIDER_LABELS[review.preview.provider] ?? review.preview.provider} · Modelo: {review.preview.model}
+                </p>
+                <p className="text-muted-foreground">{review.preview.characters.toLocaleString("es")} caracteres de texto
+                  {review.preview.image_bytes > 0 ? ` · ≈ ${Math.ceil(review.preview.image_bytes / 1024)} KB de imágenes` : ""}</p>
+                {(review.preview.characters > 24_000 || review.preview.image_bytes > 2 * 1024 * 1024) && (
+                  <p>El envío es grande. Puedes desmarcar elementos y revisarlo otra vez.</p>
+                )}
+                <div key={review.preview.approval} className="divide-y divide-border/50 rounded-[var(--ws-radius-control)] border border-border/50">
+                  <details open className="p-2">
+                    <summary className="cursor-pointer">Vista previa · Mensaje actual</summary>
+                    <PreviewSection entries={review.preview.sections.message ?? []} />
+                  </details>
+                  {CONTEXT_ITEMS.map((item) => {
+                    const entries = review.preview.sections[item];
+                    if (!entries) return null;
+                    return (
+                      <details key={item} open className="p-2">
+                        <summary className="cursor-pointer">Vista previa · {item === "tasks" && taskId ? "Tarea seleccionada" : CONTEXT_LABELS[item]}</summary>
+                        <PreviewSection entries={entries} />
+                      </details>
+                    );
+                  })}
+                </div>
+                <label className="flex min-h-8 cursor-pointer items-center gap-2 py-1 font-medium">
+                  <input type="checkbox" className="size-4 shrink-0 accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" checked={review.confirmed} disabled={busy}
+                    onChange={(event) => setReview({ ...review, confirmed: event.target.checked })} />
+                  Autorizo el envío del contenido revisado a este destino.
+                </label>
+              </section>
+            )}
+          </div>
+        )}
+        <div className="relative shrink-0 rounded-[var(--ws-radius-surface)] border border-border bg-background/80 p-1.5 focus-within:border-ring/60">
           <textarea
             ref={messageField}
             aria-label="Mensaje para la IA"
@@ -381,15 +396,67 @@ export function QuickAiPanel({ onClose, fromCookie, card, userName, userId, redu
             onChange={(event) => { setDraft(event.target.value); setReview(null); setPreviewRequested(false); }}
             readOnly={busy}
             placeholder="Escribe tu mensaje"
-            className="min-w-[8rem] flex-1 resize-none rounded-2xl bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="block w-full resize-none rounded-[var(--ws-radius-control)] bg-transparent px-2 py-1.5 text-base outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:text-sm"
           />
-          <Button type="button" variant="outline" className="rounded-full" onClick={() => void previewMessage(true)}
-            disabled={!status?.configured || Boolean(missingKey) || !draft.trim() || busy}>
-            {reviewing ? "Revisando…" : "Revisar envío"}
-          </Button>
-          <Button type="submit" size="icon" className="rounded-full" aria-label="Enviar mensaje" disabled={!review?.confirmed || busy}>
-            <Send className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          {attachments.length > 0 && (
+            <p className="mb-1 truncate px-2 text-xs text-muted-foreground" title={attachments.map((file) => file.name).join(", ")}>
+              {attachments.map((file) => file.name).join(", ")}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+            <input ref={fileInput} hidden type="file" multiple accept="image/png,image/jpeg,image/webp"
+              aria-label="Seleccionar imágenes" disabled={busy} onChange={pickAttachments} />
+            <Button type="button" variant="ghost" size="icon" aria-label="Adjuntar imágenes" title="Adjuntar imágenes" disabled={busy}
+              onClick={() => fileInput.current?.click()} className="rounded-[var(--ws-radius-control)] text-muted-foreground">
+              <Paperclip className="size-4" aria-hidden="true" />
+            </Button>
+            <details ref={contextMenu} className="group"
+              onToggle={(event) => {
+                if (event.currentTarget.open && secondaryMenu.current) secondaryMenu.current.open = false;
+              }}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-[var(--ws-radius-control)] px-2 text-xs text-muted-foreground hover:bg-foreground/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring group-open:bg-foreground/5 md:min-h-8 [&::-webkit-details-marker]:hidden">
+                Contexto
+                <ChevronDown className="size-3.5 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="absolute inset-x-0 bottom-full z-10 mb-1 max-h-[min(18rem,40dvh)] overflow-auto overscroll-contain rounded-[var(--ws-radius-surface)] border border-border bg-background p-3 shadow-lg">
+                <fieldset disabled={busy} className="space-y-1">
+                  <legend className="mb-1 text-xs font-semibold">Contexto del envío</legend>
+                  {CONTEXT_ITEMS.map((item) => (
+                    <div key={item}>
+                      <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm">
+                        <input type="checkbox" className="size-4 shrink-0 accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" checked={selected.includes(item)}
+                          onChange={(event) => toggle(item, event.target.checked)} />
+                        {item === "tasks" && taskId ? "Tarea seleccionada" : CONTEXT_LABELS[item]}
+                      </label>
+                      {item === "document" && selected.includes(item) && (
+                        <select aria-label="Elegir documento o PDF" value={documentChoice}
+                          onChange={(event) => { setDocumentChoice(event.target.value); setReview(null); setPreviewRequested(false); }}
+                          className="mt-2 w-full rounded-lg border border-border bg-background p-2 text-sm">
+                          <option value="">Elige un documento</option>
+                          {openBook && <option value="open-pdf">PDF abierto · pág. {openBook.page}</option>}
+                          {documentChoice && documentChoice !== "open-pdf" && !files?.some((file) => file.id === documentChoice) &&
+                            <option value={documentChoice}>Documento seleccionado</option>}
+                          {files?.filter((file) => COOKIE_DOCUMENT_EXTENSION.test(file.filename)).map((file) => (
+                            <option key={file.id} value={file.id}>{file.filename}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  ))}
+                </fieldset>
+              </div>
+            </details>
+            <Button type="button" variant="ghost" size="sm" className="ml-auto rounded-[var(--ws-radius-control)] px-2"
+              onClick={() => void previewMessage()}
+              disabled={!status?.configured || Boolean(missingKey) || !draft.trim() || busy}>
+              {reviewing ? "Revisando…" : "Revisar envío"}
+            </Button>
+            <Button type="submit" size="icon" aria-label="Enviar mensaje" title="Enviar mensaje"
+              className="rounded-[var(--ws-radius-control)] border border-transparent bg-foreground text-background shadow-none hover:bg-foreground/85 active:bg-foreground/75"
+              disabled={!review?.confirmed || busy}>
+              <Send className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </form>
     </>

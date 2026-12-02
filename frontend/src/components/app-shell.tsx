@@ -523,10 +523,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             key="ai-drawer"
             className={cn(
               "fixed inset-0 z-[95] flex justify-end",
-              dockedReaderAi ? "pdf-reader-cookie-dock" : "bg-slate-950/35",
+              dockedReaderAi ? "pdf-reader-cookie-dock" : quickAiExpanded ? "bg-black/10 dark:bg-black/20" : "bg-slate-950/35",
               !quickAiExpanded && "backdrop-blur-sm",
-              quickAiExpanded && !dockedReaderAi && interfaceStyle === "glass" && effectivePerformanceProfile !== "efficiency" &&
-                "backdrop-blur-[calc(4px*var(--user-crystal-scale,1)*var(--profile-crystal-scale,1))]",
               quickAiExpanded && !dockedReaderAi && "items-end pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             )}
             initial={{ opacity: 0 }}
@@ -547,9 +545,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className={cn(
                 "flex w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-white/15 shadow-[shadow:var(--elevation-app-shell-4)] outline-none dark:border-white/10",
                 dockedReaderAi
-                  ? "pdf-reader-cookie-panel"
+                  ? cn("pdf-reader-cookie-panel", interfaceStyle !== "glass" && "!bg-[var(--interface-surface)]")
                   : quickAiExpanded
-                  ? "h-full max-h-[48rem] origin-bottom-right rounded-[24px] border bg-background/95"
+                  ? cn(
+                      "h-full origin-bottom-right rounded-[24px] border !border-border/60 !shadow-xl md:max-h-[44rem] min-[1800px]:max-h-[48rem]",
+                      interfaceStyle !== "glass" ? "bg-[var(--interface-surface)]"
+                        : effectivePerformanceProfile === "efficiency" ? "bg-background"
+                        : "bg-background/95 backdrop-blur-[calc(4px*var(--user-crystal-scale,1)*var(--profile-crystal-scale,1))]",
+                    )
                   : "h-dvh border-l bg-literal-f4f4f7/92 backdrop-blur-3xl dark:bg-literal-0b0f18/94",
               )}
               style={expandQuickPanel && cookieOrigin ? {
@@ -580,7 +583,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {quickAiExpanded ? (
                   <QuickAiPanel onClose={closeAi} fromCookie={aiMode === "cookie"} card={aiMode === "cookie" ? cookieCard : null}
-                    userName={firstName} userId={user.id} reduceMotion={animationLevel === "reduced" || systemReducedMotion} animateOrb={cookieMotion}
+                    userId={user.id} reduceMotion={animationLevel === "reduced" || systemReducedMotion} animateOrb={cookieMotion}
                     speed={animationSpeed} celebrating={cookieCelebrating} outfit={cookieOutfit} />
                 ) : <IAStudio embedded onClose={closeAi} />}
               </Suspense>

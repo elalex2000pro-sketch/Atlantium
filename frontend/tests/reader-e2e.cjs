@@ -143,6 +143,7 @@ async function verifyCookie(page, shotDir) {
   assert.equal(await usePdf.isChecked(), false, 'El PDF se autoriza explícitamente');
   await page.getByRole('button', { name: 'Página siguiente' }).click();
   await waitForPage(page, 2);
+  await panel.locator('summary').filter({ hasText: /^Contexto$/ }).click();
   await usePdf.check();
   const chooser = panel.getByRole('combobox', { name: 'Elegir documento o PDF' });
   assert.match(await chooser.locator('option[value="open-pdf"]').innerText(), /pág\. 2/);
