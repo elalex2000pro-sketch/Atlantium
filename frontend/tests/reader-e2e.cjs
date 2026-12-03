@@ -80,6 +80,10 @@ const pdfPage = (page, number) => page.locator('.pdf-reader-pages [data-page="' 
 const pageField = (page) => page.getByRole('spinbutton', { name: 'Ir a la página' });
 const sidebar = (page) => page.getByRole('complementary', { name: 'Panel del documento' });
 const reader = (page) => page.getByRole('region', { name: 'Páginas del PDF' });
+const undoButton = (page) => page.getByRole('button', { name: 'Deshacer subrayado', exact: true });
+const readMarks = (page) => page.evaluate(() =>
+  JSON.parse(localStorage.getItem('autopilot_reader_highlights_v1') || '{}'),
+);
 const waitForPage = (page, number) => page.waitForFunction(
   (value) => document.querySelector('input[aria-label="Ir a la página"]')?.value === String(value), number,
 );
@@ -183,16 +187,26 @@ async function verifyReader(browser, { WEB, request, output }) {
     const smallHref = await importBook(page, 'Biologia celular', 3);
     const largeHref = await importBook(page, 'Manual de biologia', 240);
     const smallId = smallHref.split('/').at(-1);
-    await page.evaluate((id) => {
-      localStorage.setItem('autopilot_reader_highlights_v1', JSON.stringify({
-        [id]: [{ id: 'existing', page: 1, rects: [{ x: 0.075, y: 0.16, w: 0.18, h: 0.019 }], createdAt: 1 }],
+    const largeId = largeHref.split('/').at(-1);
+    const oldMarks = {
+      [smallId]: [{ id: 'existing', page: 1, rects: [{ x: 0.075, y: 0.16, w: 0.18, h: 0.019 }], createdAt: 1 }],
+      [largeId]: [{ id: 'other-existing', page: 2, rects: [{ x: 0.1, y: 0.2, w: 0.18, h: 0.019 }], createdAt: 2 }],
+    };
+    const savedOrder = ['select', 'highlight', 'bookmark', 'notes', 'width', 'height', 'studio'];
+    await page.evaluate(({ oldMarks, savedOrder }) => {
+      localStorage.setItem('autopilot_reader_highlights_v1', JSON.stringify(oldMarks));
+      localStorage.setItem('atlantium:reader-toolbar', JSON.stringify({
+        order: savedOrder, hidden: ['studio'], navigationRight: false, collapsed: false,
       }));
-    }, smallId);
+    }, { oldMarks, savedOrder });
     await page.goto(WEB + smallHref);
     const first = pdfPage(page, 1);
     const marks = first.locator('.pdf-highlight:not(.pdf-highlight-draft)');
     await marks.first().waitFor({ timeout: 45000 });
     assert.equal(await marks.count(), 1);
+    assert.equal(await undoButton(page).isDisabled(), true);
+    assert.deepEqual(await page.locator('[data-reader-tool]').evaluateAll((buttons) =>
+      buttons.map((button) => button.dataset.readerTool)), [...savedOrder.filter((id) => id !== 'studio'), 'undo']);
     await first.locator('.annotationLayer a[href="https://example.com/"]').waitFor({ state: 'attached' });
     assert.equal(await page.getByRole('navigation', { name: 'Navegación principal' }).count(), 0);
     const originalPixel = await waitForInk(page);
@@ -224,20 +238,76 @@ async function verifyReader(browser, { WEB, request, output }) {
     await page.mouse.move(text.x + text.width * 0.52, text.y + text.height * 0.55, { steps: 10 });
     await page.mouse.up();
     assert.match(await page.evaluate(() => getSelection().toString()), /La membrana/);
+    // Un arrastre desde texto ya seleccionado inicia el arrastre nativo de Chromium.
+    await page.mouse.click(text.x - 20, text.y + text.height * 0.55);
     await page.getByRole('button', { name: 'Subrayar texto' }).click();
+    const secondLine = await first.locator('.textLayer').getByText(/Los fosfolípidos forman/).boundingBox();
     await page.mouse.move(text.x + 2, text.y + text.height * 0.55);
     await page.mouse.down();
-    await page.mouse.move(text.x + text.width * 0.52, text.y + text.height * 0.55, { steps: 10 });
+    await page.mouse.move(secondLine.x + secondLine.width * 0.65, secondLine.y + secondLine.height * 0.55, { steps: 10 });
     await page.mouse.up();
     await marks.nth(1).waitFor();
     assert.equal(await page.evaluate(() => getSelection().toString()), '');
+    const withText = await readMarks(page);
+    assert.equal(withText[smallId].length, 2);
+    assert.ok(withText[smallId][1].rects.length > 1, 'Un subrayado de texto puede contener varios rectángulos');
     assert.ok((await marks.nth(1).evaluate((mark) => mark.getBoundingClientRect().height)) < text.height * 1.5);
-    const pageBox = await first.locator('canvas').boundingBox();
-    await page.mouse.move(pageBox.x + 85, pageBox.y + 405);
-    await page.mouse.down();
-    await page.mouse.move(pageBox.x + 182, pageBox.y + 425, { steps: 6 });
+    const beginRegion = async () => {
+      const box = await first.locator('canvas').boundingBox();
+      await page.mouse.move(box.x + 85, box.y + 405);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 182, box.y + 425, { steps: 6 });
+    };
+    const addRegion = async (previousCount) => {
+      await beginRegion();
+      await page.mouse.up();
+      await marks.nth(previousCount).waitFor();
+    };
+    await beginRegion();
+    const draft = first.locator('.pdf-highlight-draft');
+    await draft.waitFor();
+    await reader(page).dispatchEvent('pointercancel', { pointerId: 1 });
     await page.mouse.up();
-    await marks.nth(2).waitFor();
+    await draft.waitFor({ state: 'detached' });
+    const box = await first.locator('canvas').boundingBox();
+    await page.mouse.click(box.x + 85, box.y + 405);
+    assert.deepEqual(await readMarks(page), withText, 'Cancelar o hacer clic sin arrastrar no crea marcas');
+    await addRegion(await marks.count());
+    const withRegion = await readMarks(page);
+    assert.equal(withRegion[smallId].length, 3);
+    assert.equal(withRegion[smallId][2].rects.length, 1);
+
+    await sidebar(page).getByRole('button', { name: 'Notas' }).click();
+    const notes = sidebar(page).getByRole('textbox', { name: 'Notas del libro' });
+    await notes.press('x');
+    assert.equal(await notes.inputValue(), 'x');
+    await notes.press('Control+z');
+    assert.equal(await notes.inputValue(), '', 'Ctrl+Z deshace la escritura en notas');
+    assert.deepEqual(await readMarks(page), withRegion);
+    await undoButton(page).click();
+    assert.deepEqual(await readMarks(page), withText, 'El botón deshace la región más reciente');
+    await reader(page).focus();
+    await page.keyboard.press('Meta+z');
+    await marks.nth(1).waitFor({ state: 'detached' });
+    assert.deepEqual(await readMarks(page), oldMarks, 'Cmd+Z deshace todos los rectángulos de la misma marca');
+    assert.equal(await undoButton(page).isDisabled(), true);
+
+    await page.reload();
+    await marks.first().waitFor({ timeout: 45000 });
+    assert.deepEqual(await readMarks(page), oldMarks);
+    assert.equal(await marks.count(), 1);
+    assert.equal(await undoButton(page).isDisabled(), true);
+    await waitForInk(page);
+    await viewerHandles(page);
+    await page.getByRole('button', { name: 'Subrayar texto' }).click();
+    await addRegion(1);
+    await addRegion(2);
+    await reader(page).focus();
+    await page.keyboard.press('Control+z');
+    await marks.nth(2).waitFor({ state: 'detached' });
+    const beforeLeaving = await readMarks(page);
+    assert.equal(beforeLeaving[smallId].length, 2);
+    assert.equal(await undoButton(page).isEnabled(), true);
     await page.getByRole('button', { name: 'Seleccionar texto' }).click();
 
     await sidebar(page).getByRole('button', { name: 'Índice' }).click();
@@ -253,6 +323,11 @@ async function verifyReader(browser, { WEB, request, output }) {
     await page.keyboard.press('Control+f');
     const search = sidebar(page).getByRole('textbox', { name: 'Buscar texto en el PDF' });
     assert.ok(await search.evaluate((element) => document.activeElement === element));
+    await search.press('x');
+    assert.equal(await search.inputValue(), 'x');
+    await search.press('Control+z');
+    assert.equal(await search.inputValue(), '');
+    assert.deepEqual(await readMarks(page), beforeLeaving);
     await search.fill('Halora');
     await search.press('Enter');
     await sidebar(page).getByRole('button', { name: /Página 3/ }).click();
@@ -275,6 +350,12 @@ async function verifyReader(browser, { WEB, request, output }) {
     await customize.waitFor();
     await page.getByRole('button', { name: 'Subir «Subrayar texto»' }).click();
     assert.equal(await page.locator('[data-reader-tool]').first().getAttribute('data-reader-tool'), 'highlight');
+    const moveUndo = page.getByRole('button', { name: 'Subir «Deshacer subrayado»' });
+    await moveUndo.click();
+    await moveUndo.click();
+    await moveUndo.click();
+    await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).uncheck();
+    assert.equal(await undoButton(page).count(), 0);
     await page.getByRole('checkbox', { name: 'Ajustar al alto', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Desplazar la navegación a la derecha' }).check();
     await page.keyboard.press('Escape');
@@ -285,6 +366,13 @@ async function verifyReader(browser, { WEB, request, output }) {
 
     await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
     await page.waitForURL(WEB + '/library');
+    await page.locator('a[href="' + largeHref + '"]:visible').first().click();
+    await waitForInk(page);
+    await reader(page).focus();
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await readMarks(page), beforeLeaving, 'Otro libro no puede deshacer las marcas del primero');
+    await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
+    await page.waitForURL(WEB + '/library');
     await page.locator('a[href="' + smallHref + '"]:visible').first().click();
     await waitForPage(page, 3);
     await third.locator('.textLayer').waitFor();
@@ -293,13 +381,20 @@ async function verifyReader(browser, { WEB, request, output }) {
     await page.getByRole('button', { name: 'Mostrar herramientas', exact: true }).click();
     assert.equal(await page.locator('[data-reader-tool]').first().getAttribute('data-reader-tool'), 'highlight');
     assert.equal(await page.getByRole('button', { name: 'Ajustar al alto' }).count(), 0);
+    assert.equal(await undoButton(page).count(), 0);
+    await settings.click();
+    await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).check();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-reader-tool="undo"] + [data-reader-tool]').getAttribute('data-reader-tool'), 'width');
+    assert.equal(await undoButton(page).isDisabled(), true, 'Volver al libro inicia una sesión de deshacer nueva');
     await sidebar(page).getByRole('button', { name: 'Notas' }).click();
     assert.equal(await sidebar(page).getByRole('textbox', { name: 'Notas del libro' }).inputValue(), 'Revisar el transporte activo');
     await sidebar(page).getByRole('button', { name: 'Marcas' }).click();
     await sidebar(page).getByRole('button', { name: 'Página 2', exact: true }).waitFor();
     await goToPage(page, 1);
-    await marks.nth(2).waitFor();
-    assert.equal(await marks.count(), 3);
+    await marks.nth(1).waitFor();
+    assert.equal(await marks.count(), 2);
+    assert.deepEqual(await readMarks(page), beforeLeaving);
 
     await page.goto(WEB + largeHref);
     await waitForInk(page);
