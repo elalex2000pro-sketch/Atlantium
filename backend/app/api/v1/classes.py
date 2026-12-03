@@ -50,7 +50,7 @@ from app.schemas.classroom import (
 )
 from app.schemas.file import DocumentRead
 from app.schemas.notebook import NotebookRead
-from app.services import class_service
+from app.services import class_service, object_lifecycle
 from app.services.realtime import notify
 
 logger = get_logger(__name__)
@@ -426,6 +426,7 @@ async def delete_class(
     member_user_ids = await class_service.member_ids(db, class_id)
     await db.delete(shared_class)
     await db.commit()
+    await object_lifecycle.retry_cleanup(db)
     for user_id in member_user_ids:
         notify(user_id, "classes", {"class_id": str(class_id), "action": "deleted"})
 

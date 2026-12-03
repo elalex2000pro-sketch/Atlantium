@@ -96,7 +96,7 @@ def test_migration_0034_preserves_existing_documents_and_sessions(tmp_path: Path
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "database_url_sync", sync_url)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0034_storage_s3_infrastructure")
 
     with engine.begin() as conn:
         doc_row = conn.execute(

@@ -99,11 +99,15 @@ class ChatMessage(UUIDPkMixin, TimestampMixin, Base):
         String(12), default="sent", server_default="sent", nullable=False
     )
 
-    # Adjunto: se guarda en disco y aqui solo quedan los metadatos.
+    # El adjunto se guarda fuera de la base de datos.
     attachment_name: Mapped[str | None] = mapped_column(String(300))
     attachment_type: Mapped[str | None] = mapped_column(String(120))
     attachment_size: Mapped[int | None] = mapped_column(Integer)
     attachment_path: Mapped[str | None] = mapped_column(String(500))
+    storage_backend: Mapped[str] = mapped_column(
+        String(16), default="local", server_default="local", nullable=False
+    )
+    storage_bucket: Mapped[str | None] = mapped_column(String(255))
 
     conversation: Mapped[ChatConversation] = relationship(back_populates="messages")
     sender: Mapped[User] = relationship()

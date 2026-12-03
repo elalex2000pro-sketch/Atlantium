@@ -1,4 +1,4 @@
-"""Pruebas aisladas en PostgreSQL real: migracion 0034, compatibilidad y concurrencia de cuotas."""
+"""PostgreSQL 16 isolated migration, quota and storage recovery tests."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +11,7 @@ import httpx
 import psycopg2
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -26,9 +26,10 @@ from app.db.base import utcnow
 from app.db.session import get_db
 from app.main import app
 from app.models.document import Document
+from app.models.storage_cleanup import StorageCleanup
 from app.models.upload_session import UploadSession
 from app.models.user import User
-from app.services import quota_service, storage_service, upload_service
+from app.services import object_lifecycle, quota_service, storage_service, upload_service
 
 
 def _require_pg_urls() -> tuple[str, str]:
@@ -38,9 +39,13 @@ def _require_pg_urls() -> tuple[str, str]:
     url = make_url(raw_async)
     assert url.drivername == "postgresql+asyncpg"
     assert url.host in {"127.0.0.1", "::1"}
-    sync_url = os.environ.get("ATLANTIUM_STORAGE_TEST_POSTGRES_SYNC") or str(
-        url.set(drivername="postgresql+psycopg2")
+    assert url.database == "atlantium_storage_test"
+    expected_sync_url = url.set(drivername="postgresql+psycopg2")
+    sync_url = os.environ.get(
+        "ATLANTIUM_STORAGE_TEST_POSTGRES_SYNC",
+        expected_sync_url.render_as_string(hide_password=False),
     )
+    assert make_url(sync_url) == expected_sync_url
     return raw_async, sync_url
 
 
@@ -52,18 +57,21 @@ def _alembic_config(sync_url: str) -> Config:
     return cfg
 
 
-def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: pytest.MonkeyPatch):
+def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypatch: pytest.MonkeyPatch):
     _, sync_url = _require_pg_urls()
     url = make_url(sync_url)
     monkeypatch.setattr(settings, "database_url_sync", sync_url)
     cfg = _alembic_config(sync_url)
 
-    # Partir exactamente desde 0033 con datos heredados reales
-    command.downgrade(cfg, "0033_gemini_timestamp_defaults")
-
     uid = str(uuid.uuid4())
     doc_id = str(uuid.uuid4())
     sess_id = str(uuid.uuid4())
+    conversation_id = str(uuid.uuid4())
+    msg_id = str(uuid.uuid4())
+    class_id = str(uuid.uuid4())
+    assignment_id = str(uuid.uuid4())
+    completion_id = str(uuid.uuid4())
+    work_file_id = str(uuid.uuid4())
 
     def _connect():
         return psycopg2.connect(
@@ -73,6 +81,14 @@ def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: 
             user=url.username,
             password=url.password,
         )
+
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('alembic_version')")
+        has_revision = cur.fetchone()[0] is not None
+    if not has_revision:
+        command.upgrade(cfg, "0033_gemini_timestamp_defaults")
+    else:
+        command.downgrade(cfg, "0033_gemini_timestamp_defaults")
 
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -95,7 +111,37 @@ def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: 
             (sess_id, uid),
         )
 
-    command.upgrade(cfg, "0034_storage_s3_infrastructure")
+        cur.execute(
+            "INSERT INTO chat_conversations (id, kind, owner_id) VALUES (%s, 'group', %s)",
+            (conversation_id, uid),
+        )
+        cur.execute(
+            """INSERT INTO chat_messages
+            (id, conversation_id, sender_id, content, attachment_path, attachment_size)
+            VALUES (%s, %s, %s, '', %s, 5)""",
+            (msg_id, conversation_id, uid, r"chat\old\notes.pdf"),
+        )
+        cur.execute(
+            "INSERT INTO shared_classes (id, name, code, owner_id) VALUES (%s, 'Fixture', %s, %s)",
+            (class_id, class_id[:6], uid),
+        )
+        cur.execute(
+            """INSERT INTO class_assignments (id, class_id, created_by, title)
+            VALUES (%s, %s, %s, 'Fixture')""",
+            (assignment_id, class_id, uid),
+        )
+        cur.execute(
+            """INSERT INTO class_assignment_completions (id, assignment_id, user_id)
+            VALUES (%s, %s, %s)""",
+            (completion_id, assignment_id, uid),
+        )
+        cur.execute(
+            """INSERT INTO class_work_files (id, work_id, name, storage_path, size)
+            VALUES (%s, %s, 'work.pdf', 'classwork/legacy', 5)""",
+            (work_file_id, completion_id),
+        )
+
+    command.upgrade(cfg, "head")
 
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -115,6 +161,17 @@ def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: 
         assert row[2] == 0
         assert row[3] == "[]"
         assert row[4] is None and row[5] is None and row[6] is None
+
+        cur.execute(
+            "SELECT storage_backend, storage_bucket, attachment_path FROM chat_messages WHERE id = %s",
+            (msg_id,),
+        )
+        assert cur.fetchone() == ("local", None, r"chat\old\notes.pdf")
+        cur.execute(
+            "SELECT storage_backend, storage_bucket, storage_path FROM class_work_files WHERE id = %s",
+            (work_file_id,),
+        )
+        assert cur.fetchone() == ("local", None, "classwork/legacy")
 
         # Multiples idempotency_key NULL permitidos por el indice parcial
         cur.execute(
@@ -151,6 +208,17 @@ def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: 
     command.upgrade(cfg, "head")
     with _connect() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM users WHERE id = %s", (uid,))
+        cur.execute("DELETE FROM chat_conversations WHERE id = %s", (conversation_id,))
+        cur.execute(
+            """SELECT key, incomplete FROM storage_cleanup
+            WHERE key IN (%s, %s, %s, %s)""",
+            ("u/g/antiguo.pdf", "u/g/parcial-legacy.pdf", r"chat\old\notes.pdf", "classwork/legacy"),
+        )
+        assert set(cur.fetchall()) == {
+            ("u/g/antiguo.pdf", False), ("u/g/parcial-legacy.pdf", True),
+            (r"chat\old\notes.pdf", False), ("classwork/legacy", False),
+        }
+
 
 
 @pytest_asyncio.fixture
@@ -358,3 +426,153 @@ async def test_postgres_refresh_failure_and_concurrent_purge(
         )
         assert r1 + r2 == 1
         assert fake.multiparts == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["cancel", "commit_ack"])
+async def test_postgres_multipart_finalization_is_safe(pg_env, monkeypatch, failure):
+    _, sessions, create_user = pg_env
+    uid, _ = await create_user("pg_finish")
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "storage-test")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://objects.example.invalid")
+    monkeypatch.setattr(settings, "aws_access_key_id", "synthetic")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "synthetic")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    backend = storage_service.S3StorageBackend
+    original = backend.complete_multipart_upload
+
+    async def remote_complete(self, *args, **kwargs):
+        entered.set()
+        if failure == "cancel":
+            await release.wait()
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(backend, "complete_multipart_upload", remote_complete)
+    async with sessions() as writer, sessions() as canceller:
+        upload = await upload_service.create_upload_session(
+            writer, user_id=uid, filename="race.pdf", size_bytes=5
+        )
+        upload_id, key = upload.id, upload.storage_key
+        await upload_service.append_local_or_s3_chunk(writer, upload, index=0, data=b"bytes")
+
+        if failure == "commit_ack":
+            commit = writer.commit
+
+            async def lose_ack():
+                await commit()
+                if entered.is_set():
+                    raise RuntimeError("commit acknowledgment lost")
+
+            monkeypatch.setattr(writer, "commit", lose_ack)
+            with pytest.raises(RuntimeError, match="acknowledgment lost"):
+                await upload_service.complete_upload_session(writer, upload)
+            monkeypatch.setattr(writer, "commit", commit)
+            resumed = await canceller.get(UploadSession, upload_id)
+            document, created = await upload_service.complete_upload_session(canceller, resumed)
+            assert not created
+        else:
+            stale = await canceller.get(UploadSession, upload_id)
+            completion = asyncio.create_task(upload_service.complete_upload_session(writer, upload))
+            await asyncio.wait_for(entered.wait(), 5)
+            cancellation = asyncio.create_task(upload_service.abort_upload_session(canceller, stale))
+            try:
+                done, _ = await asyncio.wait({cancellation}, timeout=0.25)
+            finally:
+                release.set()
+                results = await asyncio.gather(completion, cancellation, return_exceptions=True)
+            assert not done, results
+            document, created = results[0]
+            assert created
+            assert results[1] is None
+
+        assert document.storage_key == key
+        assert ("storage-test", key) in fake.objects
+        assert fake.multiparts == {}
+
+
+@pytest.mark.asyncio
+async def test_postgres_chat_and_documents_share_quota(pg_env, monkeypatch):
+    client, sessions, create_user = pg_env
+    uid, headers = await create_user("pg_cross_consumer")
+    recipient_id, _ = await create_user("pg_recipient")
+    monkeypatch.setattr(settings, "storage_backend", "local")
+    monkeypatch.setattr(settings, "storage_max_user_mb", 1)
+    conversation = await client.post("/api/v1/chat/conversations", headers=headers, json={
+        "kind": "group", "title": "Synthetic", "member_ids": [str(recipient_id)],
+    })
+    assert conversation.status_code == 201, conversation.text
+    chat_url = f"/api/v1/chat/conversations/{conversation.json()['id']}/messages"
+    body = {"file": ("quota.pdf", b"v" * (600 * 1024), "application/pdf")}
+    chat, document = await asyncio.gather(
+        client.post(chat_url, headers=headers, files=body),
+        client.post("/api/v1/files", headers=headers, files=body),
+    )
+    assert sorted([chat.status_code, document.status_code]) == [201, 413]
+    assert len([p for p in Path(settings.files_dir).rglob("*") if p.is_file()]) == 1
+    async with sessions() as db:
+        snapshot = await quota_service.get_usage_snapshot(db, uid)
+        assert snapshot.user_committed_bytes == 600 * 1024
+        assert snapshot.user_reserved_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_postgres_deletion_preserves_alias_and_retries_remote_failure(pg_env, monkeypatch):
+    client, sessions, create_user = pg_env
+    uid, headers = await create_user("pg_cleanup")
+    other_uid, other_headers = await create_user("pg_alias")
+    fake = InMemoryS3Client()
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "storage-test")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://objects.example.invalid")
+    monkeypatch.setattr(settings, "aws_access_key_id", "synthetic")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "synthetic")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+    response = await client.post("/api/v1/files", headers=headers, files={
+        "file": ("shared.txt", b"fixture", "text/plain"),
+    })
+    assert response.status_code == 201, response.text
+    document_id = uuid.UUID(response.json()["id"])
+    async with sessions.begin() as db:
+        doc = await db.get(Document, document_id)
+        assert doc.user_id == uid
+        key = doc.storage_key
+        alias_id = uuid.uuid4()
+        db.add(Document(
+            id=alias_id, user_id=other_uid, filename=doc.filename,
+            storage_path=doc.storage_path, size_bytes=doc.size_bytes,
+            storage_backend=doc.storage_backend, storage_bucket=doc.storage_bucket,
+            storage_key=key,
+        ))
+
+    async with sessions() as db:
+        snapshot = await quota_service.get_usage_snapshot(db, uid)
+        assert snapshot.user_committed_bytes == len(b"fixture")
+        assert snapshot.project_committed_bytes == len(b"fixture")
+
+    first = await client.delete(f"/api/v1/files/{document_id}", headers=headers)
+    assert first.status_code == 204, first.text
+    second_path = f"/api/v1/files/{alias_id}"
+    assert (await client.get(f"{second_path}/download", headers=other_headers)).content == b"fixture"
+    fake.fail_on_operation["delete_object"] = fake._client_error(
+        "SlowDown", "Synthetic network failure", "DeleteObject", 503
+    )
+    second = await client.delete(second_path, headers=other_headers)
+    assert second.status_code == 204, second.text
+    assert ("storage-test", key) in fake.objects
+    async with sessions() as db:
+        job = await db.scalar(select(StorageCleanup.id).where(StorageCleanup.key == key))
+        assert job is not None
+        fake.fail_on_operation.clear()
+        await db.execute(
+            update(StorageCleanup).where(StorageCleanup.id == job).values(available_at=utcnow())
+        )
+        await db.commit()
+        assert await object_lifecycle.process_cleanup(db, job_id=job) == 1
+    assert fake.objects == {}

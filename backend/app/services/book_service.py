@@ -17,6 +17,7 @@ import uuid
 import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -33,8 +34,9 @@ from app.models.book import Book, BookSection
 from app.models.document import Document
 from app.models.user import User
 from app.schemas.book import BookCitation
-from app.services import ai_gateway
+from app.services import ai_gateway, storage_service
 from app.services.ai_errors import AiRequestRejected, log_provider_error
+from app.services.document_processing import check_archive_size
 from app.services.realtime import notify
 
 logger = get_logger(__name__)
@@ -217,11 +219,15 @@ def _pdf_outline(reader: PdfReader) -> list[tuple[int, str]]:
 
 
 def _extract_pdf(path: str, fallback_title: str) -> ExtractedBook:
-    try:
-        reader = PdfReader(path)
-    except Exception as exc:
-        raise ValueError("No se pudo abrir el PDF. Comprueba que no esté dañado.") from exc
+    with open(path, "rb") as handle:
+        try:
+            reader = PdfReader(handle)
+        except Exception as exc:
+            raise ValueError("No se pudo abrir el PDF. Comprueba que no esté dañado.") from exc
+        return _read_pdf(reader, fallback_title)
 
+
+def _read_pdf(reader: PdfReader, fallback_title: str) -> ExtractedBook:
     if reader.is_encrypted:
         try:
             reader.decrypt("")
@@ -235,11 +241,15 @@ def _extract_pdf(path: str, fallback_title: str) -> ExtractedBook:
     author = str(metadata.get("/Author") or "").strip() or None
 
     pages: list[tuple[int, str]] = []
+    remaining = settings.book_max_chars
     for index, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
         except Exception:
             text = ""
+        remaining -= len(text)
+        if remaining < 0:
+            raise ValueError("El libro supera el límite de texto de la biblioteca.")
         pages.append((index, text))
 
     if sum(len(text.strip()) for _, text in pages) < 80:
@@ -338,6 +348,13 @@ def _epub_metadata(root: ET.Element, namespace: dict[str, str]) -> tuple[str | N
     return title, author
 
 
+def _epub_metadata_xml(archive: zipfile.ZipFile, entry: str) -> ET.Element:
+    if archive.getinfo(entry).file_size > settings.book_max_chars:
+        raise ValueError("Los metadatos del EPUB superan el límite de procesamiento.")
+    with archive.open(entry) as handle:
+        return ET.parse(handle).getroot()
+
+
 def _extract_epub(path: str, fallback_title: str) -> ExtractedBook:
     try:
         archive = zipfile.ZipFile(path)
@@ -346,7 +363,7 @@ def _extract_epub(path: str, fallback_title: str) -> ExtractedBook:
 
     with archive:
         try:
-            container = ET.fromstring(archive.read("META-INF/container.xml"))
+            container = _epub_metadata_xml(archive, "META-INF/container.xml")
             # El elemento rootfile vive en el namespace OCF; buscar por nombre
             # local evita depender del prefijo o del namespace exacto.
             rootfile = next(
@@ -360,7 +377,7 @@ def _extract_epub(path: str, fallback_title: str) -> ExtractedBook:
             opf_path = rootfile.attrib.get("full-path") if rootfile is not None else None
             if not opf_path:
                 raise ValueError("EPUB sin archivo de contenido")
-            opf = ET.fromstring(archive.read(opf_path))
+            opf = _epub_metadata_xml(archive, opf_path)
         except KeyError as exc:
             raise ValueError("El EPUB está incompleto o protegido con DRM.") from exc
         except ET.ParseError as exc:
@@ -394,17 +411,27 @@ def _extract_epub(path: str, fallback_title: str) -> ExtractedBook:
             )
 
         sections: list[ExtractedSection] = []
+        remaining = settings.book_max_chars
         for position, href in enumerate(spine, start=1):
             try:
-                raw = archive.read(href)
+                entry = archive.getinfo(href)
             except KeyError:
                 continue
+            if entry.file_size > settings.book_max_chars * 4:
+                raise ValueError("Una sección del EPUB supera el límite de procesamiento.")
             try:
                 parser = _HtmlTextParser()
-                parser.feed(raw.decode("utf-8", errors="replace"))
+                with archive.open(entry) as raw:
+                    with TextIOWrapper(raw, encoding="utf-8", errors="replace") as handle:
+                        while block := handle.read(64 * 1024):
+                            parser.feed(block)
+                parser.close()
                 content = parser.text()
             except Exception:
                 continue
+            remaining -= len(content)
+            if remaining < 0:
+                raise ValueError("El libro supera el límite de texto de la biblioteca.")
             if len(content) < MIN_SECTION_CHARS:
                 continue
             heading = parser.headings[0] if parser.headings else f"Sección {position}"
@@ -425,6 +452,7 @@ def _extract_docx(path: str, fallback_title: str) -> ExtractedBook:
     if DocxDocument is None:
         raise ValueError("El soporte para DOCX no está disponible en el servidor.")
     try:
+        check_archive_size(path)
         doc = DocxDocument(path)
     except Exception as exc:
         raise ValueError("No se pudo leer el DOCX. Comprueba que no esté dañado.") from exc
@@ -466,9 +494,11 @@ def _extract_docx(path: str, fallback_title: str) -> ExtractedBook:
 def _extract_text_file(path: str, fallback_title: str, markdown: bool) -> ExtractedBook:
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            raw = handle.read()
+            raw = handle.read(settings.book_max_chars + 1)
     except OSError as exc:
         raise ValueError("No se pudo leer el archivo de texto.") from exc
+    if len(raw) > settings.book_max_chars:
+        raise ValueError("El libro supera el límite de texto de la biblioteca.")
     raw = _clean_text(raw)
     if not raw:
         raise ValueError("El archivo de texto está vacío.")
@@ -534,6 +564,19 @@ def extract_book(path: str, filename: str) -> ExtractedBook:
 # --------------------------------------------------------------------------- #
 # Procesamiento en segundo plano
 # --------------------------------------------------------------------------- #
+def _extract_stored_book(document: Document) -> ExtractedBook:
+    try:
+        with storage_service.document_temp_copy(document) as path:
+            return extract_book(str(path), document.filename)
+    except storage_service.StorageNotFoundError as exc:
+        raise ValueError(
+            "El archivo original ya no está en el servidor (puede haber ocurrido un "
+            "redespliegue). Vuelve a subirlo."
+        ) from exc
+    except (OSError, storage_service.StorageError) as exc:
+        raise ValueError("No se pudo leer el libro en almacenamiento. Inténtalo más tarde.") from exc
+
+
 async def process_book(book_id: uuid.UUID) -> None:
     """Extrae el texto y guarda todas las secciones. Se ejecuta en segundo plano."""
     async with AsyncSessionLocal() as db:
@@ -544,13 +587,7 @@ async def process_book(book_id: uuid.UUID) -> None:
         try:
             if document is None:
                 raise ValueError("El archivo original ya no está disponible. Vuelve a subir el libro.")
-            path = Path(settings.files_dir) / document.storage_path
-            if not path.exists():
-                raise ValueError(
-                    "El archivo original ya no está en el servidor (puede haber ocurrido un "
-                    "redespliegue). Vuelve a subirlo."
-                )
-            extracted = await asyncio.to_thread(extract_book, str(path), document.filename)
+            extracted = await asyncio.to_thread(_extract_stored_book, document)
             await db.execute(delete(BookSection).where(BookSection.book_id == book.id))
             for index, section in enumerate(extracted.sections):
                 content = section.content.strip()

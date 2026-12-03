@@ -8,38 +8,23 @@ manteniendo accesibles los objetos S3 incluso tras una reversion a `local`.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 
+from app.api import storage
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
-from app.core.logging import get_logger
 from app.core.text import normalize_filename
 from app.models.course import Course
 from app.models.document import Document
 from app.models.shared_class import ClassMembership, SharedClass
 from app.schemas.file import DocumentRead
-from app.services import class_service, quota_service, storage_service, upload_service
+from app.services import class_service, object_lifecycle, storage_service, upload_service
 from app.services.realtime import notify
-from app.services.storage_service import (
-    LocalStorageBackend,
-    StorageBackendUnavailableError,
-    StorageError,
-    StorageNotFoundError,
-    StorageSizeLimitError,
-)
-
-logger = get_logger(__name__)
 
 router = APIRouter(prefix="/files", tags=["files"])
-
-_CHUNK_SIZE = 1024 * 1024  # 1 MB
-
 
 @router.get("", response_model=list[DocumentRead])
 async def list_files(
@@ -86,94 +71,27 @@ async def upload_file(
             detail=f"Extension no permitida. Permitidas: {allowed}",
         )
 
-    try:
-        backend = storage_service.get_storage_backend()
-    except StorageBackendUnavailableError as exc:
-        await file.close()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
-
-    limits = quota_service.get_storage_limits()
-    if file.size is not None:
-        try:
-            await quota_service.ensure_quota_available(
-                db, user_id, file.size, limits=limits
-            )
-        except quota_service.QuotaExceededError as exc:
-            await file.close()
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=exc.detail,
-            ) from exc
-
     document_id = uuid.uuid4()
-    storage_key = upload_service.build_storage_path(
-        user_id, course_id, None, document_id, extension
-    )
+    key = upload_service.build_storage_path(user_id, course_id, None, document_id, extension)
     content_type = file.content_type or "application/octet-stream"
-
-    async def _upload_chunks() -> AsyncIterator[bytes]:
-        while chunk := await file.read(_CHUNK_SIZE):
-            yield chunk
-
-    try:
-        stored = await backend.write_stream(
-            storage_key,
-            _upload_chunks(),
+    async with storage.store_upload(
+        db, user_id, key, file, content_type=content_type, size=await storage.upload_size(file)
+    ) as stored:
+        document = Document(
+            id=document_id,
+            user_id=user_id,
+            course_id=course_id,
+            filename=original,
             content_type=content_type,
-            max_bytes=limits.max_file_bytes,
+            size_bytes=stored.size_bytes,
+            storage_path=stored.key,
+            storage_backend=stored.backend,
+            storage_bucket=stored.bucket,
+            storage_key=stored.key,
+            etag=stored.etag,
         )
-    except StorageSizeLimitError as exc:
-        max_mb = max(1, limits.max_file_bytes // (1024 * 1024))
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"El archivo supera el limite de {max_mb} MB",
-        ) from exc
-    except (OSError, StorageError) as exc:
-        logger.error("No se pudo guardar el archivo: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="No se pudo guardar el archivo",
-        ) from exc
-    finally:
-        await file.close()
-
-    committed = False
-    try:
-        async with quota_service.quota_lock(db, user_id):
-            await quota_service.ensure_quota_available(
-                db, user_id, stored.size_bytes, limits=limits
-            )
-            document = Document(
-                id=document_id,
-                user_id=user_id,
-                course_id=course_id,
-                filename=original,
-                content_type=content_type,
-                size_bytes=stored.size_bytes,
-                storage_path=stored.key,
-                storage_backend=stored.backend,
-                storage_bucket=stored.bucket,
-                storage_key=stored.key,
-                etag=stored.etag,
-            )
-            db.add(document)
-            await db.flush()
-            await db.commit()
-            committed = True
-    except quota_service.QuotaExceededError as exc:
-        await db.rollback()
-        await _cleanup_object_quietly(backend, stored.key)
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=exc.detail,
-        ) from exc
-    except Exception:
-        if not committed:
-            await db.rollback()
-            await _cleanup_object_quietly(backend, stored.key)
-        raise
+        db.add(document)
+        await db.flush()
 
     await db.refresh(document)
     notify(user_id, "files", {"action": "created", "id": str(document.id)})
@@ -186,62 +104,12 @@ async def download_file(
 ):
     """Descarga un documento propio o compartido en una clase a la que perteneces."""
     document = await _get_readable_document(db, current_user.id, document_id)
-    safe_name = normalize_filename(document.filename)
-    media_type = document.content_type or "application/octet-stream"
-
-    try:
-        backend = storage_service.resolve_backend_for_document(document)
-    except StorageBackendUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-
-    loc = storage_service.document_location(document)
-    if isinstance(backend, LocalStorageBackend):
-        abs_path = backend.resolve_path(loc.key)
-        if not abs_path.is_file():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="El archivo no existe en el almacenamiento",
-            )
-        return FileResponse(
-            abs_path,
-            filename=safe_name,
-            media_type=media_type,
-        )
-
-    try:
-        meta = await backend.head(loc.key)
-    except StorageError as exc:
-        logger.error("Error al consultar objeto S3 %s: %s", loc.key, exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo leer el archivo del almacenamiento remoto",
-        ) from exc
-    if meta is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="El archivo no existe en el almacenamiento",
-        )
-
-    async def _stream_s3() -> AsyncIterator[bytes]:
-        try:
-            async for chunk in backend.open_stream(loc.key, chunk_size=_CHUNK_SIZE):
-                yield chunk
-        except StorageNotFoundError:
-            return
-
-    headers = {
-        "Content-Disposition": (
-            f'attachment; filename="archivo"; filename*=UTF-8\'\'{quote(safe_name)}'
-        ),
-        "Content-Length": str(meta.size_bytes),
-    }
-    return StreamingResponse(
-        _stream_s3(),
-        media_type=media_type,
-        headers=headers,
+    return await storage.download(
+        storage_service.document_location(document),
+        filename=normalize_filename(document.filename),
+        media_type=document.content_type or "application/octet-stream",
+        missing="El archivo no existe en el almacenamiento",
+        fallback="archivo" if document.storage_backend == "s3" else None,
     )
 
 
@@ -262,20 +130,11 @@ async def delete_file(
                 detail="Solo quien lo subio o el propietario de la clase pueden borrarlo",
             )
 
-    loc = storage_service.document_location(document)
-    try:
-        backend = storage_service.resolve_backend_for_document(document)
-    except StorageBackendUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-
     owner_id = document.user_id
     class_id = document.class_id
     await db.delete(document)
     await db.commit()
-    await _cleanup_object_quietly(backend, loc.key)
+    await object_lifecycle.retry_cleanup(db)
 
     notify(owner_id, "files", {"action": "deleted", "id": str(document_id)})
     if current_user.id != owner_id:
@@ -287,13 +146,6 @@ async def delete_file(
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
-async def _cleanup_object_quietly(backend: storage_service.StorageBackend, key: str) -> None:
-    try:
-        await backend.delete(key)
-    except Exception as exc:  # noqa: BLE001 - best effort tras commit o fallo
-        logger.warning("No se pudo borrar objeto %s (%s): %s", key, backend.name, exc)
-
-
 async def _ensure_owned_course(
     db: DbSession, user_id: uuid.UUID, course_id: uuid.UUID
 ) -> None:

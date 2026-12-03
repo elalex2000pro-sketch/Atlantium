@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -18,8 +19,14 @@ from app.db.base import utcnow
 from app.models.ai_output import AiOutput
 from app.models.document import Document
 from app.models.user import User
-from app.services import ai_gateway
-from app.services.ai_errors import AiRequestRejected, GeminiResponseError, gemini_error_code, log_provider_error
+from app.services import ai_gateway, object_lifecycle, storage_service
+from app.services.ai_errors import (
+    AiRequestRejected,
+    GeminiResponseError,
+    gemini_error_code,
+    log_provider_error,
+)
+from app.services.document_processing import check_archive_size
 from app.services.pdf_service import build_infographic_pdf, build_mindmap_pdf, build_summary_pdf
 
 try:
@@ -35,64 +42,87 @@ except Exception:  # pragma: no cover
 logger = get_logger(__name__)
 
 
+class MissingDocumentError(ValueError):
+    """The record exists but its contents are no longer in storage."""
+
+
 def extract_text(document: Document, *, truncate: bool = True) -> str:
-    abs_path = os.path.join(settings.files_dir, document.storage_path)
-    if not os.path.exists(abs_path):
-        raise ValueError("Archivo no encontrado en almacenamiento")
+    try:
+        with storage_service.document_temp_copy(document) as path:
+            return _extract_text(path, Path(document.filename).suffix.lower(), truncate)
+    except storage_service.StorageNotFoundError as exc:
+        raise MissingDocumentError("Archivo no encontrado en almacenamiento") from exc
+    except (OSError, storage_service.StorageError) as exc:
+        raise ValueError("No se pudo leer el archivo en almacenamiento") from exc
 
-    ext = Path(document.filename).suffix.lower()
 
+def _extract_text(path: Path, ext: str, truncate: bool) -> str:
     if ext == ".pdf":
         try:
-            reader = PdfReader(abs_path)
-            text = "\n".join((page.extract_text() or "") for page in reader.pages)
+            with path.open("rb") as handle:
+                reader = PdfReader(handle)
+                return _collect_text((page.extract_text() or "" for page in reader.pages), truncate)
         except Exception as exc:
             raise ValueError("No se pudo extraer texto del PDF") from exc
-        return _sanitize(text, truncate=truncate)
 
     if ext in (".txt", ".md", ".csv"):
         try:
-            with open(abs_path, encoding="utf-8", errors="replace") as f:
-                return _sanitize(f.read(), truncate=truncate)
-        except Exception as exc:
+            with path.open(encoding="utf-8", errors="replace") as handle:
+                limit = settings.ai_studio_max_chars if truncate else settings.book_max_chars
+                return _collect_text([handle.read(limit + 1)], truncate)
+        except OSError as exc:
             raise ValueError("No se pudo leer el archivo de texto") from exc
 
-    if ext in (".docx",) and DocxDocument is not None:
+    if ext == ".docx" and DocxDocument is not None:
         try:
-            doc = DocxDocument(abs_path)
-            text = "\n".join(p.text for p in doc.paragraphs)
+            check_archive_size(path)
+            doc = DocxDocument(str(path))
+            return _collect_text((paragraph.text for paragraph in doc.paragraphs), truncate)
         except Exception as exc:
             raise ValueError("No se pudo leer el archivo DOCX") from exc
-        return _sanitize(text, truncate=truncate)
 
     if ext in (".xlsx", ".xlsm") and load_workbook is not None:
         try:
-            workbook = load_workbook(abs_path, read_only=True, data_only=True)
-            parts: list[str] = []
-            for sheet in workbook.worksheets:
-                parts.append(f"# Hoja: {sheet.title}")
-                for row_index, row in enumerate(sheet.iter_rows(values_only=True)):
-                    if truncate and row_index > 1500:
-                        parts.append("... (hoja truncada)")
-                        break
-                    cells = [str(value).strip() for value in row if value is not None and str(value).strip()]
-                    if cells:
-                        parts.append(" | ".join(cells))
-            workbook.close()
+            check_archive_size(path)
+            with path.open("rb") as handle:
+                workbook = load_workbook(handle, read_only=True, data_only=True)
+                try:
+                    return _collect_text(_workbook_lines(workbook, truncate), truncate)
+                finally:
+                    workbook.close()
         except Exception as exc:
             raise ValueError("No se pudo leer el archivo de Excel") from exc
-        return _sanitize("\n".join(parts), truncate=truncate)
 
     raise ValueError(f"Formato no soportado para resumen/infografia: {ext or 'desconocido'}")
 
 
-def _sanitize(text: str, *, truncate: bool = True) -> str:
-    if not text:
-        return ""
-    # Limitar longitud para evitar prompts excesivos
-    if truncate and len(text) > settings.ai_studio_max_chars:
-        text = text[: settings.ai_studio_max_chars] + "\n\n[...texto truncado...]"
-    return text.strip()
+def _workbook_lines(workbook, truncate: bool) -> Iterable[str]:
+    for sheet in workbook.worksheets:
+        yield f"# Hoja: {sheet.title}"
+        for index, row in enumerate(sheet.iter_rows(values_only=True)):
+            if truncate and index > 1500:
+                yield "... (hoja truncada)"
+                break
+            cells = [str(value).strip() for value in row if value is not None and str(value).strip()]
+            if cells:
+                yield " | ".join(cells)
+
+
+def _collect_text(parts: Iterable[str], truncate: bool) -> str:
+    limit = settings.ai_studio_max_chars if truncate else settings.book_max_chars
+    collected = []
+    remaining = limit
+    for part in parts:
+        if collected:
+            part = "\n" + part
+        if len(part) > remaining:
+            if not truncate:
+                raise ValueError("El archivo supera el límite de texto")
+            collected.append(part[:remaining] + "\n\n[...texto truncado...]")
+            break
+        collected.append(part)
+        remaining -= len(part)
+    return "".join(collected).strip()
 
 
 async def call_llm(
@@ -199,7 +229,7 @@ async def generate(
     kind: str,
 ) -> AiOutput:
     source = "ai"
-    text = extract_text(document)
+    text = await run_in_threadpool(extract_text, document)
     try:
         data = await call_llm(db, user, text, kind)
     except AiRequestRejected:
@@ -238,53 +268,43 @@ async def generate(
             data.get("stats", []) or [],
         )
 
-    out_doc = await _save_generated_pdf(db, user, document, kind, data, pdf_bytes)
-    ai_out = AiOutput(
-        user_id=user.id,
-        source_document_id=document.id,
-        output_document_id=out_doc.id,
-        kind=kind,
-        title=normalize_filename(str(data.get("title", f"{kind} - {document.filename}")))[:500],
-        content=(data.get("summary") if kind == "summary" else json.dumps(data))[:200000],
-        source=source,
-    )
-    db.add(ai_out)
-    await db.commit()
+    user_id = user.id
+    source_id = document.id
+    course_id = document.course_id
+    key = f"{user_id}/generated/{kind}-{uuid.uuid4().hex}.pdf"
+    title = normalize_filename(str(data.get("title", f"{kind} - {document.filename}")))[:500]
+    content = (data.get("summary", "") if kind == "summary" else json.dumps(data))[:200000]
+
+    async def pdf_chunks():
+        yield pdf_bytes
+
+    async with object_lifecycle.store_new_file(
+        db, user_id, key, pdf_chunks(), size=len(pdf_bytes), content_type="application/pdf"
+    ) as stored:
+        output_id = uuid.uuid4()
+        db.add(Document(
+            id=output_id,
+            user_id=user_id,
+            course_id=course_id,
+            filename=normalize_filename(f"{data.get('title', 'Documento')} [{kind}].pdf"),
+            content_type="application/pdf",
+            size_bytes=stored.size_bytes,
+            storage_path=stored.key,
+            storage_backend=stored.backend,
+            storage_bucket=stored.bucket,
+            storage_key=stored.key,
+            etag=stored.etag,
+        ))
+        await db.flush()
+        ai_out = AiOutput(
+            user_id=user_id,
+            source_document_id=source_id,
+            output_document_id=output_id,
+            kind=kind,
+            title=title,
+            content=content,
+            source=source,
+        )
+        db.add(ai_out)
     await db.refresh(ai_out)
     return ai_out
-
-
-def _write_bytes(path: str, data: bytes) -> None:
-    with open(path, "wb") as f:
-        f.write(data)
-
-
-async def _save_generated_pdf(
-    db: AsyncSession,
-    user: User,
-    document: Document,
-    kind: str,
-    data: dict[str, Any],
-    pdf_bytes: bytes,
-) -> Document:
-    os.makedirs(settings.files_dir, exist_ok=True)
-    base_dir = os.path.join(settings.files_dir, str(user.id), "generated")
-    os.makedirs(base_dir, exist_ok=True)
-    fname = f"{kind}-{uuid.uuid4().hex}.pdf"
-    abs_path = os.path.join(base_dir, fname)
-    _write_bytes(abs_path, pdf_bytes)
-    rel_path = os.path.join(str(user.id), "generated", fname)
-
-    out_doc = Document(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        course_id=document.course_id,
-        filename=normalize_filename(f"{data.get('title', 'Documento')} [{kind}].pdf"),
-        content_type="application/pdf",
-        size_bytes=len(pdf_bytes),
-        storage_path=rel_path,
-    )
-    db.add(out_doc)
-    await db.commit()
-    await db.refresh(out_doc)
-    return out_doc

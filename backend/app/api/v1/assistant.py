@@ -6,7 +6,6 @@ solo se ejecutan cuando el usuario confirma (endpoint /confirm).
 """
 import base64
 import binascii
-import os
 import uuid
 from datetime import timedelta, timezone
 from typing import Any
@@ -28,8 +27,8 @@ from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
 from app.models.user_ai_key import UserAiKey
 from app.schemas.assistant import (
-    AiProvider,
     AiProfileUpdate,
+    AiProvider,
     AssistantImportRequest,
     AssistantMessageRead,
     AssistantStatus,
@@ -49,8 +48,21 @@ from app.schemas.assistant import (
     PendingAction,
     ProposalStatus,
 )
-from app.services import ai_gateway, ai_panel_context, ai_service, ai_studio_service, ai_tools, assistant_operations
-from app.services.ai_errors import AiRequestRejected, gemini_error_code, log_provider_error, provider_error_message
+from app.services import (
+    ai_gateway,
+    ai_panel_context,
+    ai_service,
+    ai_studio_service,
+    ai_tools,
+    assistant_operations,
+    storage_service,
+)
+from app.services.ai_errors import (
+    AiRequestRejected,
+    gemini_error_code,
+    log_provider_error,
+    provider_error_message,
+)
 from app.services.realtime import notify
 
 logger = get_logger(__name__)
@@ -777,7 +789,7 @@ async def _load_attachment(
 
     content_type = (document.content_type or "").lower()
     if content_type in _IMAGE_TYPES:
-        return _image_data_url(document), None, document.filename
+        return await _image_data_url(document), None, document.filename
 
     try:
         text = await run_in_threadpool(ai_studio_service.extract_text, document)
@@ -791,25 +803,20 @@ async def _load_attachment(
     return None, text, document.filename
 
 
-def _image_data_url(document: Document) -> str:
-    """Carga un documento de imagen y lo devuelve como data URL base64."""
-    if document.size_bytes > settings.ai_max_image_mb * 1024 * 1024:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"La imagen supera el limite de {settings.ai_max_image_mb} MB",
-        )
-
-    abs_path = os.path.join(settings.files_dir, document.storage_path)
-    if not os.path.exists(abs_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="La imagen no existe")
-
+async def _image_data_url(document: Document) -> str:
+    """Load a bounded image for the vision provider."""
     try:
-        with open(abs_path, "rb") as handle:
-            encoded = base64.b64encode(handle.read()).decode("ascii")
-    except OSError as exc:  # pragma: no cover - best effort
-        log_provider_error(logger, None, exc)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="No se pudo leer la imagen"
-        ) from exc
-
+        raw = await storage_service.read_document_bytes(
+            document, max_bytes=settings.ai_max_image_mb * 1024 * 1024
+        )
+    except storage_service.StorageSizeLimitError as exc:
+        raise HTTPException(413, f"La imagen supera el limite de {settings.ai_max_image_mb} MB") from exc
+    except storage_service.StorageNotFoundError as exc:
+        raise HTTPException(404, "La imagen no existe") from exc
+    except storage_service.StorageBackendUnavailableError as exc:
+        raise HTTPException(503, "Almacenamiento no disponible") from exc
+    except (OSError, storage_service.StorageError) as exc:
+        logger.warning("No se pudo leer una imagen (%s)", type(exc).__name__)
+        raise HTTPException(500, "No se pudo leer la imagen") from exc
+    encoded = base64.b64encode(raw).decode("ascii")
     return f"data:{document.content_type.lower()};base64,{encoded}"

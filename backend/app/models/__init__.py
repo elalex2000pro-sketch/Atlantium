@@ -5,7 +5,14 @@ from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
 from app.models.book import Book, BookMessage, BookSection
 from app.models.chat import ChatConversation, ChatMember, ChatMessage
-from app.models.classwork import ClassAssignment, ClassAssignmentCompletion, ClassTopic, ClassWorkFile, ClassAssignmentAttachment, ClassWorkComment
+from app.models.classwork import (
+    ClassAssignment,
+    ClassAssignmentAttachment,
+    ClassAssignmentCompletion,
+    ClassTopic,
+    ClassWorkComment,
+    ClassWorkFile,
+)
 from app.models.course import Course
 from app.models.document import Document
 from app.models.enums import (
@@ -18,10 +25,11 @@ from app.models.enums import (
 )
 from app.models.flashcard import Flashcard
 from app.models.focus_session import FocusSession
+from app.models.gemini_credential import GeminiCredential
 from app.models.grade import Grade
 from app.models.important_date import ImportantDate
 from app.models.integration import Integration
-from app.models.notebook import Notebook, NotebookSource, NotebookMessage, NotebookAction
+from app.models.notebook import Notebook, NotebookAction, NotebookMessage, NotebookSource
 from app.models.quiz import Quiz
 from app.models.reminder_settings import ReminderSettings
 from app.models.schedule_block import ScheduleBlock
@@ -31,12 +39,12 @@ from app.models.shared_class import (
     ClassMessage,
     SharedClass,
 )
+from app.models.storage_cleanup import StorageCleanup
 from app.models.sync_log import SyncLog
 from app.models.task import Task
 from app.models.timetable_entry import TimetableEntry
 from app.models.upload_session import UploadSession
 from app.models.user import User
-from app.models.gemini_credential import GeminiCredential
 from app.models.user_ai_key import UserAiKey
 
 __all__ = [
@@ -72,6 +80,7 @@ __all__ = [
     "ReminderSettings",
     "ScheduleBlock",
     "SharedClass",
+    "StorageCleanup",
     "SyncLog",
     "Task",
     "TimetableEntry",

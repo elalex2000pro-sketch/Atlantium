@@ -1,15 +1,18 @@
 """Worker en background: sincronizacion periodica via APScheduler."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.session import AsyncSessionLocal
+from app.services.object_lifecycle import process_cleanup
 from app.services.reminders_service import send_pending_reminders
 from app.services.sync_service import sync_all_users
-from app.services.upload_service import purge_stale_sessions
+from app.services.upload_service import cleanup_orphan_s3_uploads, purge_stale_sessions
 
 logger = get_logger(__name__)
 
@@ -32,8 +35,17 @@ async def _run_cleanup_job() -> None:
     async with AsyncSessionLocal() as session:
         try:
             await purge_stale_sessions(session)
+            await cleanup_orphan_s3_uploads(session, minimum_age=timedelta(days=1))
         except Exception as exc:  # noqa: BLE001 - el worker nunca debe caer
             logger.exception("Fallo la limpieza de subidas: %s", exc)
+
+
+async def _run_storage_cleanup_job() -> None:
+    async with AsyncSessionLocal() as session:
+        try:
+            await process_cleanup(session)
+        except Exception as exc:  # noqa: BLE001 - retry on the next scheduled run
+            logger.exception("Fallo la limpieza de objetos: %s", exc)
 
 
 async def _run_reminders_job() -> None:
@@ -66,6 +78,14 @@ def start_scheduler() -> AsyncIOScheduler | None:
         _run_cleanup_job,
         trigger=IntervalTrigger(hours=6),
         id="cleanup_uploads",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    _scheduler.add_job(
+        _run_storage_cleanup_job,
+        trigger=IntervalTrigger(minutes=5),
+        id="cleanup_storage_objects",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

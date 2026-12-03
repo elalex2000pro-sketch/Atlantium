@@ -19,11 +19,13 @@ import posixpath
 import tempfile
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
+    aclosing,
     asynccontextmanager,
+    closing,
     contextmanager,
 )
 from dataclasses import dataclass
@@ -295,14 +297,15 @@ class StorageBackend(ABC):
         *,
         chunk_size: int = DEFAULT_STREAM_CHUNK_BYTES,
         byte_range: tuple[int, int | None] | None = None,
-    ) -> AsyncIterator[bytes]: ...
+    ) -> AsyncGenerator[bytes, None]: ...
 
     async def read_bytes(self, key: str, *, max_bytes: int | None = None) -> bytes:
         buf = bytearray()
-        async for chunk in self.open_stream(key):
-            if max_bytes is not None and len(buf) + len(chunk) > max_bytes:
-                raise StorageSizeLimitError("El objeto supera el tamano maximo de lectura")
-            buf.extend(chunk)
+        async with aclosing(self.open_stream(key)) as stream:
+            async for chunk in stream:
+                if max_bytes is not None and len(buf) + len(chunk) > max_bytes:
+                    raise StorageSizeLimitError("El objeto supera el tamano maximo de lectura")
+                buf.extend(chunk)
         return bytes(buf)
 
     @abstractmethod
@@ -501,7 +504,7 @@ class LocalStorageBackend(StorageBackend):
         *,
         chunk_size: int = DEFAULT_STREAM_CHUNK_BYTES,
         byte_range: tuple[int, int | None] | None = None,
-    ) -> AsyncIterator[bytes]:
+    ) -> AsyncGenerator[bytes, None]:
         target = self.resolve_path(key)
 
         def _open():
@@ -677,6 +680,8 @@ class LocalStorageBackend(StorageBackend):
             if part_file.exists():
                 with part_file.open("r+b") as fh:
                     if expected_size is not None:
+                        if os.fstat(fh.fileno()).st_size < expected_size:
+                            raise StorageNotFoundError("La subida no tiene todos los datos en disco")
                         fh.truncate(expected_size)
                     fh.flush()
                     os.fsync(fh.fileno())
@@ -885,7 +890,7 @@ class S3StorageBackend(StorageBackend):
         *,
         chunk_size: int = DEFAULT_STREAM_CHUNK_BYTES,
         byte_range: tuple[int, int | None] | None = None,
-    ) -> AsyncIterator[bytes]:
+    ) -> AsyncGenerator[bytes, None]:
         normalized = normalize_storage_key(key)
         params: dict[str, Any] = {"Bucket": self._bucket, "Key": normalized}
         if byte_range is not None:
@@ -913,6 +918,8 @@ class S3StorageBackend(StorageBackend):
                 if not data:
                     break
                 yield data
+        except BotoCoreError as exc:
+            raise StorageError("No se pudo completar la lectura de S3") from exc
         finally:
             await asyncio.to_thread(body.close)
 
@@ -1014,20 +1021,21 @@ class S3StorageBackend(StorageBackend):
         except BotoCoreError as exc:
             raise StorageError(f"Error de conexion S3 {normalized}: {exc}") from exc
 
-        tmp = tempfile.NamedTemporaryFile(prefix="atl-s3-", suffix=suffix, delete=False)
-        tmp_path = Path(tmp.name)
-        body = resp["Body"]
+        tmp_path = None
         try:
-            try:
-                while data := body.read(DEFAULT_STREAM_CHUNK_BYTES):
-                    tmp.write(data)
-                tmp.flush()
-            finally:
-                body.close()
-                tmp.close()
+            with closing(resp["Body"]) as body, tempfile.NamedTemporaryFile(
+                prefix="atl-s3-", suffix=suffix, delete=False
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                try:
+                    while data := body.read(DEFAULT_STREAM_CHUNK_BYTES):
+                        tmp.write(data)
+                except BotoCoreError as exc:
+                    raise StorageError("No se pudo completar la copia local de S3") from exc
             yield tmp_path
         finally:
-            tmp_path.unlink(missing_ok=True)
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
     # --- Multipart (Neon S3 compatible) ---
     async def create_multipart_upload(
@@ -1293,6 +1301,31 @@ def get_storage_backend(
         client = _get_or_create_s3_client(factory=s3_client_factory)
         return S3StorageBackend(bucket=bucket or settings.s3_bucket, client=client)
     raise StorageValidationError(f"Backend de almacenamiento desconocido: {target}")
+
+
+def attachment_location(record, path: str) -> StorageLocation:
+    """Resolve legacy local paths and persisted S3 keys for chat and classwork."""
+    return StorageLocation(
+        backend=record.storage_backend or "local",
+        key=normalize_storage_key(path),
+        bucket=record.storage_bucket,
+    )
+
+
+def document_temp_copy(document: Document) -> AbstractContextManager[Path]:
+    """Use inside the same worker as the parser so cancellation cannot leak copies."""
+    location = document_location(document)
+    backend = get_storage_backend(location.backend, bucket=location.bucket)
+    return backend.local_temp_copy_sync(location.key)
+
+
+async def read_document_bytes(document: Document, *, max_bytes: int) -> bytes:
+    """Bounded read for consumers whose external APIs require bytes (images)."""
+    if document.size_bytes > max_bytes:
+        raise StorageSizeLimitError("El objeto supera el tamaño máximo de lectura")
+    location = document_location(document)
+    backend = get_storage_backend(location.backend, bucket=location.bucket)
+    return await backend.read_bytes(location.key, max_bytes=max_bytes)
 
 
 def document_location(document: Document) -> StorageLocation:

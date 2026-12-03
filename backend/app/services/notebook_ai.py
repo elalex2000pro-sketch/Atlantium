@@ -4,27 +4,27 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import uuid
 import re
 import unicodedata
+import uuid
 from collections import Counter
 from pathlib import Path
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.base import utcnow
-from app.models.notebook import NotebookSource, NotebookMessage, NotebookAction
 from app.models.book import Book, BookSection
 from app.models.document import Document
 from app.models.flashcard import Flashcard
+from app.models.notebook import NotebookAction, NotebookMessage, NotebookSource
 from app.models.quiz import Quiz
-from app.services import ai_gateway, ai_studio_service, ai_tools
+from app.services import ai_gateway, ai_studio_service, ai_tools, storage_service
 from app.services.ai_errors import AiRequestRejected, log_provider_error
 from app.services.realtime import notify
 
@@ -122,10 +122,19 @@ async def load_sources(db, notebook, source_ids):
 
 
 def document_parts(document):
-    if Path(document.filename).suffix.lower() == '.pdf':
-        reader = PdfReader(str(Path(settings.files_dir) / document.storage_path))
-        return [(i, p.extract_text() or '') for i,p in enumerate(reader.pages, 1)]
-    return [(None, ai_studio_service.extract_text(document, truncate=False))]
+    if Path(document.filename).suffix.lower() != '.pdf':
+        return [(None, ai_studio_service.extract_text(document, truncate=False))]
+    parts = []
+    remaining = settings.book_max_chars
+    with storage_service.document_temp_copy(document) as path, path.open("rb") as handle:
+        reader = PdfReader(handle)
+        for number, page in enumerate(reader.pages, 1):
+            text = page.extract_text() or ""
+            remaining -= len(text)
+            if remaining < 0:
+                raise ValueError("El archivo supera el límite de texto")
+            parts.append((number, text))
+    return parts
 
 
 def cited_numbers(text, citations):

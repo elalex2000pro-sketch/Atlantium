@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
-import os
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
-from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.api import storage
 from app.api.deps import CurrentUser, DbSession
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.text import normalize_filename
 from app.models.chat import ChatConversation, ChatMember, ChatMessage
@@ -29,6 +25,7 @@ from app.schemas.chat import (
     ChatMessageRead,
     ChatUserRead,
 )
+from app.services import object_lifecycle, storage_service
 from app.services.realtime import manager, notify
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -501,7 +498,7 @@ async def invite_member(
 )
 async def leave_conversation(conversation_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     """Sale de la conversacion. Si queda vacia, se elimina con sus mensajes."""
-    conversation, membership = await _require_member(db, conversation_id, current_user.id)
+    conversation, membership = await _require_member(db, conversation_id, current_user.id, lock=True)
     if conversation.kind == "direct":
         raise HTTPException(
             status_code=400, detail="Los chats privados conservan sus dos participantes"
@@ -516,6 +513,8 @@ async def leave_conversation(conversation_id: uuid.UUID, current_user: CurrentUs
     if int(remaining) == 0:
         await db.delete(conversation)
     await db.commit()
+    if int(remaining) == 0:
+        await object_lifecycle.retry_cleanup(db)
 
 
 @router.post("/conversations/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
@@ -671,47 +670,25 @@ async def list_messages(
     ]
 
 
-def _write_attachment(directory: str, name: str, data: bytes) -> None:
-    os.makedirs(directory, exist_ok=True)
-    with open(os.path.join(directory, name), "wb") as handle:
-        handle.write(data)
-
-
-async def _save_attachment(conversation_id: uuid.UUID, upload: UploadFile) -> dict[str, object]:
+async def _attachment_upload_info(upload: UploadFile) -> tuple[str, str, str, int]:
     filename = normalize_filename(upload.filename or "adjunto")
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if extension not in _ALLOWED_ATTACHMENTS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato de adjunto no permitido",
-        )
-    data = await upload.read(MAX_ATTACHMENT_MB * 1024 * 1024 + 1)
-    if len(data) > MAX_ATTACHMENT_MB * 1024 * 1024:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"El adjunto supera {MAX_ATTACHMENT_MB} MB",
-        )
-    if not data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El adjunto esta vacio")
-
-    relative_dir = os.path.join("chat", str(conversation_id))
-    absolute_dir = os.path.join(settings.files_dir, relative_dir)
-    stored_name = f"{uuid.uuid4().hex}.{extension}"
-    await asyncio.to_thread(_write_attachment, absolute_dir, stored_name, data)
-
-    return {
-        "attachment_name": filename[:300],
-        "attachment_type": {
-            "png": "image/png",
-            "jpg": "image/jpeg",
-            "jpeg": "image/jpeg",
-            "gif": "image/gif",
-            "webp": "image/webp",
-            "pdf": "application/pdf",
-        }.get(extension, "application/octet-stream"),
-        "attachment_size": len(data),
-        "attachment_path": os.path.join(relative_dir, stored_name),
-    }
+        raise HTTPException(400, "Formato de adjunto no permitido")
+    size = await storage.upload_size(upload)
+    if size > MAX_ATTACHMENT_MB * 1024 * 1024:
+        raise HTTPException(413, f"El adjunto supera {MAX_ATTACHMENT_MB} MB")
+    if not size:
+        raise HTTPException(400, "El adjunto esta vacio")
+    content_type = {
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "gif": "image/gif",
+        "webp": "image/webp",
+        "pdf": "application/pdf",
+    }.get(extension, "application/octet-stream")
+    return filename[:300], extension, content_type, size
 
 
 @router.post(
@@ -741,18 +718,32 @@ async def send_message(
             detail="Escribe un mensaje o adjunta un archivo",
         )
 
-    attachment = await _save_attachment(conversation.id, file) if file else {}
-
     message = ChatMessage(
         conversation_id=conversation.id,
         sender_id=current_user.id,
         content=text,
         created_at=datetime.now(tz=UTC),
-        **attachment,
     )
-    conversation.updated_at = datetime.now(tz=UTC)
-    db.add(message)
-    await db.commit()
+    if file is not None:
+        filename, extension, content_type, size = await _attachment_upload_info(file)
+        key = f"chat/{conversation_id}/{uuid.uuid4().hex}.{extension}"
+        async with storage.store_upload(
+            db, current_user.id, key, file, content_type=content_type, size=size,
+            max_bytes=MAX_ATTACHMENT_MB * 1024 * 1024,
+        ) as stored:
+            conversation, _ = await _require_member(db, conversation_id, current_user.id, lock=True)
+            message.attachment_name = filename
+            message.attachment_type = content_type
+            message.attachment_size = stored.size_bytes
+            message.attachment_path = stored.key
+            message.storage_backend = stored.backend
+            message.storage_bucket = stored.bucket
+            conversation.updated_at = datetime.now(tz=UTC)
+            db.add(message)
+    else:
+        conversation.updated_at = datetime.now(tz=UTC)
+        db.add(message)
+        await db.commit()
     await db.refresh(message)
 
     read = _message_read(message, current_user)
@@ -781,7 +772,7 @@ async def send_message(
 @router.get("/messages/{message_id}/attachment")
 async def download_attachment(
     message_id: uuid.UUID, current_user: CurrentUser, db: DbSession
-) -> FileResponse:
+):
     """Descarga el adjunto de un mensaje (solo miembros de la conversacion)."""
     message = (
         await db.execute(select(ChatMessage).where(ChatMessage.id == message_id))
@@ -790,20 +781,10 @@ async def download_attachment(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Adjunto no encontrado")
     await _require_member(db, message.conversation_id, current_user.id)
 
-    absolute_path = os.path.join(settings.files_dir, message.attachment_path)
-    if not os.path.exists(absolute_path):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="El archivo ya no esta en el servidor",
-        )
-    return FileResponse(
-        absolute_path,
-        media_type=message.attachment_type or "application/octet-stream",
+    return await storage.download(
+        storage_service.attachment_location(message, message.attachment_path),
         filename=message.attachment_name or "adjunto",
-        headers={
-            "Content-Disposition": (
-                f"attachment; filename=\"adjunto\"; "
-                f"filename*=UTF-8''{quote(message.attachment_name or 'adjunto')}"
-            )
-        },
+        media_type=message.attachment_type or "application/octet-stream",
+        missing="El archivo ya no esta en el servidor",
+        fallback="adjunto",
     )
