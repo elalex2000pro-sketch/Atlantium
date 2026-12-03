@@ -83,6 +83,8 @@ const primaryActionClass =
   "inline-flex h-8 shrink-0 items-center justify-center gap-2 bg-foreground px-3 text-background hover:bg-foreground/85 max-md:h-11";
 const secondaryActionClass =
   "ws-row inline-flex h-8 items-center gap-2 border border-foreground/10 px-3 text-foreground max-md:h-11";
+const coverFrameClass =
+  "relative aspect-[3/4] shrink-0 overflow-hidden rounded-md border border-foreground/10 bg-muted shadow-sm";
 const menuWidth = 216;
 const menuHeight = 224;
 const iconClass = "size-4 shrink-0";
@@ -522,7 +524,7 @@ export default function LibraryView() {
       initial={allowEntryMotion ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: entryDuration, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto w-full max-w-[1440px] px-4 py-2 text-foreground sm:px-5 lg:px-10 xl:px-12"
+      className="w-full px-4 py-2 text-foreground sm:px-5 lg:px-6"
     >
       <input
         ref={inputRef}
@@ -620,7 +622,7 @@ export default function LibraryView() {
         <div
           data-library-layout
           className={cn(
-            "mt-6 grid grid-cols-1 items-start gap-6 sm:mt-7 lg:gap-8 xl:gap-10",
+            "mt-6 grid grid-cols-1 items-start gap-6 sm:mt-7 lg:gap-8",
             !recentsCollapsed && "xl:[grid-template-columns:minmax(0,1fr)_clamp(13rem,20%,16rem)]",
           )}
         >
@@ -768,7 +770,7 @@ export default function LibraryView() {
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
                 className={
                   viewMode === "grid"
-                    ? "relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6 xl:gap-x-6"
+                    ? "relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6 xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] xl:gap-x-6"
                     : "relative flex flex-col divide-y divide-foreground/10 border-y border-foreground/10"
                 }
               >
@@ -802,8 +804,9 @@ export default function LibraryView() {
                             href={`/library/${book.id}`}
                             aria-label={`Abrir ${book.title}`}
                             className={cn(
-                              "relative shrink-0 overflow-hidden rounded-[4px] bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              isDetailed ? "aspect-[3/4] w-11" : "aspect-[3/4] w-9 max-md:w-11",
+                              coverFrameClass,
+                              "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              isDetailed ? "w-11" : "w-9 max-md:w-11",
                             )}
                           >
                             <BookCover book={book} sizes="48px" />
@@ -865,17 +868,22 @@ export default function LibraryView() {
                         initial={allowPanelMotion ? { opacity: 0, scale: 0.98, y: 8 } : false}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={allowPanelMotion ? { opacity: 0, scale: 0.96 } : { opacity: 0 }}
+                        whileHover={allowPanelMotion ? { y: -2 } : undefined}
                         transition={{ duration: itemDuration, ease: [0.22, 1, 0.36, 1] }}
                         onContextMenu={(event) => {
                           event.preventDefault();
                           openMenu(book, { x: event.clientX, y: event.clientY });
                         }}
-                        className="group flex min-w-0 flex-col"
+                        className="group flex min-w-0 max-w-56 flex-col"
                       >
                         <Link
                           href={`/library/${book.id}`}
                           aria-label={`Abrir ${book.title}`}
-                          className="relative block aspect-[3/4] w-full overflow-hidden rounded-[4px] bg-muted shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className={cn(
+                            coverFrameClass,
+                            "block w-full rounded-lg shadow-[0_6px_18px_-12px_rgb(0_0_0/0.35)] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            allowPanelMotion && "transition-shadow duration-200 group-hover:shadow-[0_10px_22px_-12px_rgb(0_0_0/0.4)]",
+                          )}
                         >
                           <BookCover
                             book={book}
@@ -994,7 +1002,7 @@ export default function LibraryView() {
                         href={`/library/${book.id}`}
                         className="ws-row group flex min-w-0 items-center gap-3 px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="relative aspect-[3/4] w-9 shrink-0 overflow-hidden rounded-[4px] bg-muted">
+                        <span className={cn(coverFrameClass, "w-9")}>
                           <BookCover book={book} sizes="40px" />
                         </span>
                         <span className="min-w-0 flex-1">
@@ -1127,7 +1135,7 @@ export default function LibraryView() {
                 El archivo, la portada, las notas y los marcadores se borrarán de este dispositivo.
               </p>
               <div className="mt-4 flex items-center gap-3 border-y border-foreground/10 py-3">
-                <span className="relative aspect-[3/4] w-10 shrink-0 overflow-hidden rounded-[4px] bg-muted">
+                <span className={cn(coverFrameClass, "w-10")}>
                   <BookCover book={pendingDelete} sizes="40px" />
                 </span>
                 <div className="min-w-0">

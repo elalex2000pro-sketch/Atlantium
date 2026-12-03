@@ -300,6 +300,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/planner" || pathname === "/calendar" || pathname === "/schedule";
   const isFocus = pathname === "/focus";
   const isChat = pathname === "/chat";
+  const isLibrary = pathname === "/library";
   const hasWideContent = WIDE_CONTENT_ROUTES.has(pathname) || pathname.startsWith("/classes/");
   const isImmersive = pathname === "/studio" || isBookReader || isChat;
 
@@ -425,8 +426,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )
                   : isPlanner || isFocus
                     ? "max-w-none pb-2 pt-5 lg:px-8"
-                    : "max-w-7xl pb-2 pt-5",
-                hasWideContent && !isDashboard && !isPlanner && !isFocus && "2xl:max-w-content",
+                    : cn("pb-2 pt-5", !isLibrary && "max-w-7xl"),
+                hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
               )}
             >
               <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
@@ -471,8 +472,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 isChat && "px-4 py-4 md:pl-4 md:pr-5",
                 isChat && "max-w-content",
                 (isDashboard || isPlanner || isFocus) && "max-w-none",
-                !isImmersive && !isPlanner && !isDashboard && !isFocus && "max-w-7xl",
-                hasWideContent && !isDashboard && !isPlanner && !isFocus && "2xl:max-w-content",
+                !isImmersive && !isPlanner && !isDashboard && !isFocus && !isLibrary && "max-w-7xl",
+                hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
               )}
             >
               <ErrorBoundary resetKey={pathname}>
