@@ -15,12 +15,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
   Check,
-  Clock,
-  Folder,
   FolderInput,
   HardDrive,
   LayoutGrid,
-  Library,
   List,
   Loader2,
   PanelRightClose,
@@ -75,6 +72,21 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
   { value: "not-started", label: "Sin empezar" },
 ];
 
+const controlClass =
+  "rounded-[7px] text-[0.75rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] disabled:opacity-50";
+const iconControlClass =
+  "ws-row inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground max-md:size-11";
+const segmentClass =
+  "relative inline-flex h-8 items-center justify-center whitespace-nowrap text-muted-foreground hover:text-foreground max-md:h-11";
+const segmentGroupClass = "inline-flex items-center gap-0.5 rounded-[10px] bg-foreground/5 p-0.5";
+const primaryActionClass =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-2 bg-foreground px-3 text-background hover:bg-foreground/85 max-md:h-11";
+const secondaryActionClass =
+  "ws-row inline-flex h-8 items-center gap-2 border border-foreground/10 px-3 text-foreground max-md:h-11";
+const menuWidth = 216;
+const menuHeight = 224;
+const iconClass = "size-4 shrink-0";
+
 const VIEW_MODE_KEY_PREFIX = "atlantium:library:view-mode:";
 const RECENTS_COLLAPSED_KEY_PREFIX = "atlantium:library:recents-collapsed:";
 
@@ -109,11 +121,11 @@ const BookCover = memo(function BookCover({
     return (
       <div
         className={cn(
-          "flex h-full w-full items-center justify-center bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-300",
+          "flex h-full w-full items-center justify-center bg-muted text-muted-foreground",
           className,
         )}
       >
-        <BookOpen className="h-7 w-7 opacity-65" />
+        <BookOpen aria-hidden="true" className="h-1/4 w-1/4 max-w-8" strokeWidth={1.7} />
       </div>
     );
   }
@@ -128,6 +140,24 @@ const BookCover = memo(function BookCover({
     />
   );
 });
+
+function ReadingProgress({ percent, className }: { percent: number; className?: string }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label="Progreso de lectura"
+      aria-valuenow={percent}
+      className={cn("flex min-w-0 items-center gap-2", className)}
+    >
+      <span className="h-0.5 flex-1 overflow-hidden rounded-full bg-foreground/10">
+        <span className="block h-full bg-primary" style={{ width: `${percent}%` }} />
+      </span>
+      <span aria-hidden="true" className="w-[4ch] shrink-0 text-right font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+        {percent}%
+      </span>
+    </span>
+  );
+}
 
 export default function LibraryView() {
   const { user } = useAuth();
@@ -176,6 +206,15 @@ export default function LibraryView() {
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
+  );
+
+  const segmentIndicator = (layoutId: string) => (
+    <motion.span
+      aria-hidden="true"
+      layoutId={allowEntryMotion ? layoutId : undefined}
+      transition={{ duration: allowEntryMotion ? animationDuration(0.18, animationSpeed) : 0, ease: [0.22, 1, 0.36, 1] }}
+      className="absolute inset-0 rounded-[7px] bg-primary/10"
+    />
   );
 
   const entryDuration = allowEntryMotion ? animationDuration(0.22, animationSpeed) : 0;
@@ -328,14 +367,12 @@ export default function LibraryView() {
   const openMenu = useCallback((book: LocalBook, point?: { x: number; y: number }) => {
     lastFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const width = 216;
-    const height = 224;
-    const x = point?.x ?? window.innerWidth / 2 - width / 2;
-    const y = point?.y ?? window.innerHeight / 2 - height / 2;
+    const x = point?.x ?? window.innerWidth / 2 - menuWidth / 2;
+    const y = point?.y ?? window.innerHeight / 2 - menuHeight / 2;
     setMenu({
       book,
-      x: Math.max(12, Math.min(x, window.innerWidth - width - 12)),
-      y: Math.max(12, Math.min(y, window.innerHeight - height - 12)),
+      x: Math.max(12, Math.min(x, window.innerWidth - menuWidth - 12)),
+      y: Math.max(12, Math.min(y, window.innerHeight - menuHeight - 12)),
     });
   }, []);
 
@@ -361,8 +398,10 @@ export default function LibraryView() {
     const firstItem = menuRef.current?.querySelector<HTMLButtonElement>(
       'button[role="menuitemradio"]:not([disabled])',
     );
-    firstItem?.focus();
-    const onResizeOrScroll = () => closeMenu();
+    firstItem?.focus({ preventScroll: true });
+    const onScroll = (event: Event) => {
+      if (event.target !== menuRef.current) closeMenu();
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -392,12 +431,16 @@ export default function LibraryView() {
       }
     };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("resize", onResizeOrScroll);
-    window.addEventListener("scroll", onResizeOrScroll, true);
+    window.addEventListener("resize", closeMenu);
+    // Un desplazamiento previo al clic puede emitir su evento en este mismo fotograma.
+    const scrollListenerFrame = window.requestAnimationFrame(() => {
+      window.addEventListener("scroll", onScroll, true);
+    });
     return () => {
+      window.cancelAnimationFrame(scrollListenerFrame);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", onResizeOrScroll);
-      window.removeEventListener("scroll", onResizeOrScroll, true);
+      window.removeEventListener("resize", closeMenu);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [menu, closeMenu]);
 
@@ -443,13 +486,11 @@ export default function LibraryView() {
       {
         id: "all" as const,
         label: "Todos",
-        hint: "Toda tu biblioteca local",
         count: books.length,
       },
       ...LIBRARY_CATEGORIES.map((option) => ({
         id: option.id,
         label: option.label,
-        hint: option.hint,
         count: categoryCounts.get(option.id) ?? 0,
       })),
     ],
@@ -473,10 +514,6 @@ export default function LibraryView() {
     tabRefs.current[nextIndex]?.focus();
   };
 
-  const gridColumnsClass = recentsCollapsed
-    ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 min-[2100px]:grid-cols-7"
-    : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 min-[2100px]:grid-cols-6";
-
   return (
     <motion.div
       data-library-view
@@ -485,7 +522,7 @@ export default function LibraryView() {
       initial={allowEntryMotion ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: entryDuration, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto w-full max-w-[2400px] px-4 py-5 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-[1440px] px-4 py-2 text-foreground sm:px-5 lg:px-10 xl:px-12"
     >
       <input
         ref={inputRef}
@@ -501,19 +538,19 @@ export default function LibraryView() {
 
       <header
         data-library-header
-        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+        className="flex flex-wrap items-end justify-between gap-4 border-b border-foreground/10 pb-4"
       >
         <div className="min-w-0">
-          <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[32px]">
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.026em]">
             Biblioteca
           </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-black/[0.06] bg-white/60 px-2 py-0.5 text-[11.5px] font-medium text-slate-600 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-white/60">
-              <HardDrive className="h-3 w-3 shrink-0" />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-muted-foreground">
+            <span className="inline-flex items-center gap-2">
+              <HardDrive className={iconClass} strokeWidth={1.7} />
               Solo en este dispositivo
             </span>
             {isDetailed && books.length > 0 ? (
-              <p className="text-[12px] text-slate-500 dark:text-white/50">
+              <p className="font-mono tabular-nums">
                 {books.length} {books.length === 1 ? "PDF" : "PDFs"} · {formatBytes(totalSize)}
               </p>
             ) : null}
@@ -521,16 +558,16 @@ export default function LibraryView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-black/[0.08] bg-white/70 px-3 text-[12px] font-medium text-slate-600 backdrop-blur-xl dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/65">
+          <label className="inline-flex items-center rounded-[7px] border border-foreground/10 pl-2 text-[0.75rem] text-muted-foreground">
             <span className="whitespace-nowrap">Guardar en</span>
             <select
               value={importCategory}
               onChange={(event) => setImportCategory(normalizeCategory(event.target.value))}
               aria-label="Sección para los nuevos PDFs"
-              className="max-w-[128px] cursor-pointer truncate bg-transparent text-[12px] font-semibold text-slate-900 outline-none dark:text-white"
+              className="h-8 max-w-32 cursor-pointer truncate rounded-[7px] bg-transparent px-1 font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
             >
               {LIBRARY_CATEGORIES.map((option) => (
-                <option key={option.id} value={option.id} className="text-slate-900">
+                <option key={option.id} value={option.id} className="bg-card text-foreground">
                   {option.label}
                 </option>
               ))}
@@ -540,12 +577,12 @@ export default function LibraryView() {
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={importing}
-            className="inline-flex h-9 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 dark:bg-white dark:text-slate-950 dark:hover:bg-white/90"
+            className={cn(controlClass, primaryActionClass)}
           >
             {importing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
             ) : (
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className={iconClass} strokeWidth={1.7} />
             )}
             {importing ? "Importando…" : "Importar PDF"}
           </button>
@@ -555,67 +592,47 @@ export default function LibraryView() {
       {error ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/90 p-3 text-[13px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
+          className="mt-4 flex items-center gap-3 rounded-[10px] bg-rose-500/10 p-2 pl-3 text-[0.8125rem] text-rose-700 dark:text-rose-300"
         >
-          <span className="min-w-0 flex-1">{error}</span>
+          <span className="min-w-0 flex-1 break-words">{error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
             aria-label="Cerrar aviso"
-            className="rounded-md p-1 hover:bg-rose-100 dark:hover:bg-rose-500/15"
+            className={cn(controlClass, iconControlClass)}
           >
-            <X className="h-4 w-4" />
+            <X className={iconClass} strokeWidth={1.7} />
           </button>
         </div>
       ) : null}
 
       {loading ? (
-        <div className="mt-12 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-white/50">
-          <Loader2 className="h-4 w-4 animate-spin" />
+        <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+          <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
           Leyendo tu biblioteca local…
         </div>
       ) : books.length === 0 ? (
-        <section className="glass-card mt-6 rounded-2xl border-dashed p-8 text-center sm:p-12">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-black/[0.04] text-slate-500 dark:bg-white/[0.06] dark:text-white/60">
-            <BookOpen className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 text-lg font-semibold tracking-[-0.02em] text-slate-900 dark:text-white">
-            Aún no tienes libros
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-sm text-[13px] text-slate-500 dark:text-white/55">
-            Importa uno o varios PDF para empezar a leer sin salir del navegador.
-          </p>
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={importing}
-            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-white/90"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Importar PDF
-          </button>
+        <section className="space-y-2 py-6">
+          <h2 className="text-base font-semibold tracking-[-0.018em]">Aún no tienes libros</h2>
+          <p className="text-sm text-muted-foreground">Importa un PDF para empezar tu biblioteca local.</p>
         </section>
       ) : (
         <div
           data-library-layout
           className={cn(
-            "mt-5 grid grid-cols-1 items-start gap-5",
-            !recentsCollapsed && "lg:grid-cols-[minmax(0,1fr)_272px] 2xl:grid-cols-[minmax(0,1fr)_304px]",
+            "mt-6 grid grid-cols-1 items-start gap-6 sm:mt-7 lg:gap-8 xl:gap-10",
+            !recentsCollapsed && "xl:[grid-template-columns:minmax(0,1fr)_clamp(13rem,20%,16rem)]",
           )}
         >
           {/* Columna principal: Colecciones arriba + controles + cuadrícula/lista */}
-          <div className="min-w-0 space-y-5">
+          <div className="min-w-0 space-y-6 sm:space-y-7">
             {/* Colecciones (categorías existentes con contadores reales) */}
             <section aria-label="Colecciones">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-white/50">
-                  Colecciones
-                </h2>
-              </div>
+              <h2 className="mb-2 text-base font-semibold tracking-[-0.018em]">Colecciones</h2>
               <div
                 role="tablist"
                 aria-label="Secciones de la biblioteca"
-                className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5"
+                className="flex flex-wrap gap-1 border-b border-foreground/10 pb-2"
               >
                 {categoryTabs.map((tab, index) => {
                   const active = category === tab.id;
@@ -632,48 +649,16 @@ export default function LibraryView() {
                       onClick={() => setCategory(tab.id)}
                       onKeyDown={(event) => handleCategoryKeyDown(event, index)}
                       className={cn(
-                        "relative flex min-w-0 items-center gap-2.5 rounded-lg border px-3 text-left transition-colors",
-                        isDetailed ? "py-2.5" : "py-2",
-                        active
-                          ? "border-slate-900/20 bg-white/90 text-slate-950 shadow-sm dark:border-white/25 dark:bg-white/[0.14] dark:text-white"
-                          : "border-black/[0.07] bg-white/55 text-slate-700 hover:bg-white/80 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white/75 dark:hover:bg-white/[0.08]",
+                        controlClass,
+                        segmentClass,
+                        "gap-1.5 px-2",
+                        active && "text-foreground",
                       )}
                     >
-                      <span
-                        className={cn(
-                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
-                          active
-                            ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                            : "bg-black/[0.05] text-slate-500 dark:bg-white/[0.08] dark:text-white/60",
-                        )}
-                      >
-                        {tab.id === "all" ? (
-                          <Library className="h-3.5 w-3.5" />
-                        ) : (
-                          <Folder className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-1.5">
-                          <span className="truncate text-[12.5px] font-semibold">
-                            {tab.label}
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums",
-                              active
-                                ? "bg-slate-900/10 text-slate-800 dark:bg-white/20 dark:text-white"
-                                : "bg-black/[0.05] text-slate-500 dark:bg-white/[0.08] dark:text-white/55",
-                            )}
-                          >
-                            {tab.count}
-                          </span>
-                        </span>
-                        {isDetailed ? (
-                          <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-white/45">
-                            {tab.hint}
-                          </span>
-                        ) : null}
+                      {active ? segmentIndicator("library-collection") : null}
+                      <span className="relative">{tab.label}</span>
+                      <span className="relative font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+                        {tab.count}
                       </span>
                     </button>
                   );
@@ -683,11 +668,11 @@ export default function LibraryView() {
 
             {/* Barra de herramientas: título activo, filtros de lectura, alternancia lista/cuadrícula y botón de recientes */}
             <section aria-label="Libros">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white">
+                  <h2 className="text-base font-semibold tracking-[-0.018em]">
                     {category === "all" ? "Todos los libros" : categoryLabel(category)}
-                    <span className="ml-2 text-[12px] font-normal text-slate-500 dark:text-white/50">
+                    <span className="ml-2 align-middle font-mono text-[0.75rem] font-normal tabular-nums text-muted-foreground">
                       {visibleBooks.length} de {books.length}
                     </span>
                   </h2>
@@ -697,7 +682,7 @@ export default function LibraryView() {
                   <div
                     role="group"
                     aria-label="Filtrar por estado de lectura"
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/[0.07] bg-white/55 p-1 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04]"
+                    className={segmentGroupClass}
                   >
                     {FILTERS.map((option) => {
                       const active = filter === option.value;
@@ -708,13 +693,14 @@ export default function LibraryView() {
                           onClick={() => setFilter(option.value)}
                           aria-pressed={active}
                           className={cn(
-                            "h-7 touch-manipulation rounded-md px-2.5 text-[12px] font-medium transition-colors",
-                            active
-                              ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                              : "text-slate-600 hover:bg-black/[0.05] hover:text-slate-900 dark:text-white/65 dark:hover:bg-white/[0.08] dark:hover:text-white",
+                            controlClass,
+                            segmentClass,
+                            "px-2.5",
+                            active && "text-foreground",
                           )}
                         >
-                          {option.label}
+                          {active ? segmentIndicator("library-filter") : null}
+                          <span className="relative">{option.label}</span>
                         </button>
                       );
                     })}
@@ -723,7 +709,7 @@ export default function LibraryView() {
                   <div
                     role="group"
                     aria-label="Modo de visualización"
-                    className="inline-flex items-center gap-0.5 rounded-lg border border-black/[0.07] bg-white/55 p-1 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04]"
+                    className={segmentGroupClass}
                   >
                     <button
                       type="button"
@@ -732,13 +718,14 @@ export default function LibraryView() {
                       aria-label="Vista en cuadrícula"
                       title="Vista en cuadrícula"
                       className={cn(
-                        "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors",
-                        viewMode === "grid"
-                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                          : "text-slate-500 hover:bg-black/[0.05] hover:text-slate-900 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white",
+                        controlClass,
+                        segmentClass,
+                        "w-8 max-md:w-11",
+                        viewMode === "grid" && "text-foreground",
                       )}
                     >
-                      <LayoutGrid className="h-3.5 w-3.5" />
+                      {viewMode === "grid" ? segmentIndicator("library-view-mode") : null}
+                      <LayoutGrid className={cn(iconClass, "relative")} strokeWidth={1.7} />
                     </button>
                     <button
                       type="button"
@@ -747,13 +734,14 @@ export default function LibraryView() {
                       aria-label="Vista en lista"
                       title="Vista en lista"
                       className={cn(
-                        "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors",
-                        viewMode === "list"
-                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                          : "text-slate-500 hover:bg-black/[0.05] hover:text-slate-900 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white",
+                        controlClass,
+                        segmentClass,
+                        "w-8 max-md:w-11",
+                        viewMode === "list" && "text-foreground",
                       )}
                     >
-                      <List className="h-3.5 w-3.5" />
+                      {viewMode === "list" ? segmentIndicator("library-view-mode") : null}
+                      <List className={cn(iconClass, "relative")} strokeWidth={1.7} />
                     </button>
                   </div>
 
@@ -763,9 +751,9 @@ export default function LibraryView() {
                       onClick={toggleRecents}
                       aria-expanded={false}
                       aria-label="Mostrar lecturas recientes"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/65 px-2.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.11]"
+                      className={cn(controlClass, secondaryActionClass)}
                     >
-                      <PanelRightOpen className="h-3.5 w-3.5" />
+                      <PanelRightOpen className={iconClass} strokeWidth={1.7} />
                       Recientes
                     </button>
                   ) : null}
@@ -778,11 +766,11 @@ export default function LibraryView() {
                 data-library-books
                 data-view-mode={viewMode}
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-                className={cn(
+                className={
                   viewMode === "grid"
-                    ? `grid gap-3.5 ${gridColumnsClass}`
-                    : "flex flex-col gap-2",
-                )}
+                    ? "relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6 xl:gap-x-6"
+                    : "relative flex flex-col divide-y divide-foreground/10 border-y border-foreground/10"
+                }
               >
                 <AnimatePresence mode="popLayout" initial={false}>
                   {visibleBooks.map((book) => {
@@ -805,77 +793,65 @@ export default function LibraryView() {
                             event.preventDefault();
                             openMenu(book, { x: event.clientX, y: event.clientY });
                           }}
-                          className="glass-card group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:border-black/[0.12] dark:hover:border-white/[0.16]"
+                          className={cn(
+                            "ws-row grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-1 sm:grid-cols-[auto_minmax(0,1fr)_7rem_auto] sm:gap-4 sm:px-2",
+                            isDetailed ? "py-3" : "py-2",
+                          )}
                         >
                           <Link
                             href={`/library/${book.id}`}
+                            aria-label={`Abrir ${book.title}`}
                             className={cn(
-                              "relative shrink-0 overflow-hidden rounded-md border border-black/[0.08] bg-slate-100 shadow-sm dark:border-white/[0.1] dark:bg-slate-800",
-                              isDetailed ? "aspect-[3/4] w-11" : "aspect-[3/4] w-9",
+                              "relative shrink-0 overflow-hidden rounded-[4px] bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              isDetailed ? "aspect-[3/4] w-11" : "aspect-[3/4] w-9 max-md:w-11",
                             )}
                           >
                             <BookCover book={book} sizes="48px" />
                           </Link>
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <Link
-                                href={`/library/${book.id}`}
-                                className="truncate text-[13.5px] font-semibold text-slate-900 hover:underline dark:text-white"
-                              >
-                                {book.title}
-                              </Link>
-                              {isDetailed ? (
-                                <span className="inline-flex shrink-0 items-center rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 dark:bg-white/[0.08] dark:text-white/65">
-                                  {categoryLabel(book.category)}
-                                </span>
-                              ) : null}
-                            </div>
-
+                            <Link
+                              href={`/library/${book.id}`}
+                              title={book.title}
+                              className="block truncate rounded-[4px] text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {book.title}
+                            </Link>
                             {isDetailed ? (
-                              <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-white/50">
-                                {book.author} · {book.pages} páginas · {formatBytes(book.size)} · {readingText}
+                              <p className="mt-1 truncate text-[0.75rem] text-muted-foreground">
+                                {categoryLabel(book.category)} · {book.author}
+                                <span className="hidden tabular-nums sm:inline"> · {book.pages} páginas · {formatBytes(book.size)}</span>
                               </p>
-                            ) : (
-                              <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-white/50">
-                                {readingText}
-                              </p>
-                            )}
+                            ) : null}
+                            <p className="mt-1 text-[0.7rem] tabular-nums text-muted-foreground">
+                              {readingText}
+                            </p>
+                            <ReadingProgress percent={percent} className="mt-1 max-w-28 sm:hidden" />
                           </div>
 
-                          <div className="hidden w-28 shrink-0 items-center gap-2 sm:flex">
-                            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/15">
-                              <div
-                                className="h-full rounded-full bg-slate-900 dark:bg-white"
-                                style={{ width: `${percent}%` }}
-                              />
-                            </div>
-                            <span className="w-8 text-right text-[11px] font-medium tabular-nums text-slate-500 dark:text-white/60">
-                              {percent}%
-                            </span>
-                          </div>
+                          <ReadingProgress percent={percent} className="hidden sm:flex" />
 
-                          <div className="flex shrink-0 items-center gap-1">
+                          <div className="flex shrink-0 items-center">
                             <button
                               type="button"
                               onClick={(event) => {
                                 const rect = event.currentTarget.getBoundingClientRect();
-                                openMenu(book, { x: rect.right - 216, y: rect.bottom + 6 });
+                                openMenu(book, { x: rect.right - menuWidth, y: rect.bottom + 6 });
                               }}
                               aria-label={`Mover ${book.title} a otra sección`}
                               title="Mover a otra sección"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-black/[0.06] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:text-white/45 dark:hover:bg-white/10 dark:hover:text-white"
+                              className={cn(controlClass, iconControlClass)}
                             >
-                              <FolderInput className="h-3.5 w-3.5" />
+                              <FolderInput className={iconClass} strokeWidth={1.7} />
                             </button>
                             <button
                               type="button"
                               onClick={() => openDeleteDialog(book)}
                               aria-label={`Eliminar ${book.title}`}
                               title="Eliminar PDF y datos locales"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-white/45 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+                              className={cn(controlClass, iconControlClass, "hover:text-rose-700 dark:hover:text-rose-300")}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className={iconClass} strokeWidth={1.7} />
                             </button>
                           </div>
                         </motion.article>
@@ -889,87 +865,65 @@ export default function LibraryView() {
                         initial={allowPanelMotion ? { opacity: 0, scale: 0.98, y: 8 } : false}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={allowPanelMotion ? { opacity: 0, scale: 0.96 } : { opacity: 0 }}
-                        whileHover={allowPanelMotion ? { y: -2 } : undefined}
                         transition={{ duration: itemDuration, ease: [0.22, 1, 0.36, 1] }}
                         onContextMenu={(event) => {
                           event.preventDefault();
                           openMenu(book, { x: event.clientX, y: event.clientY });
                         }}
-                        className="glass-card group flex min-w-0 flex-col rounded-xl p-2.5 transition-colors hover:border-black/[0.12] dark:hover:border-white/[0.16]"
+                        className="group flex min-w-0 flex-col"
                       >
                         <Link
                           href={`/library/${book.id}`}
-                          className="relative block aspect-[3/4] w-full overflow-hidden rounded-lg border border-black/[0.08] bg-slate-100 shadow-[0_6px_18px_-12px_rgba(15,23,42,0.35)] transition-shadow duration-200 group-hover:shadow-[0_10px_22px_-12px_rgba(15,23,42,0.4)] dark:border-white/[0.1] dark:bg-slate-800"
+                          aria-label={`Abrir ${book.title}`}
+                          className="relative block aspect-[3/4] w-full overflow-hidden rounded-[4px] bg-muted shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <BookCover
                             book={book}
-                            sizes="(max-width: 640px) 46vw, (max-width: 1280px) 24vw, 220px"
+                            sizes="(max-width: 639px) 44vw, 220px"
                           />
                         </Link>
 
-                        <div className="mt-2.5 flex min-w-0 flex-1 flex-col">
-                          <div className="flex items-start justify-between gap-1">
-                            <Link
-                              href={`/library/${book.id}`}
-                              className="line-clamp-2 min-w-0 flex-1 text-[13px] font-semibold leading-snug text-slate-900 hover:underline dark:text-white/95"
-                            >
-                              {book.title}
-                            </Link>
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  const rect = event.currentTarget.getBoundingClientRect();
-                                  openMenu(book, { x: rect.right - 216, y: rect.bottom + 6 });
-                                }}
-                                aria-label={`Mover ${book.title} a otra sección`}
-                                title="Mover a otra sección"
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-black/[0.06] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:text-white/40 dark:hover:bg-white/10 dark:hover:text-white"
-                              >
-                                <FolderInput className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openDeleteDialog(book)}
-                                aria-label={`Eliminar ${book.title}`}
-                                title="Eliminar PDF y datos locales"
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-white/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
+                        <div className="mt-2 flex min-w-0 flex-1 flex-col">
+                          <Link
+                            href={`/library/${book.id}`}
+                            title={book.title}
+                            className="line-clamp-2 rounded-[4px] text-sm font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {book.title}
+                          </Link>
                           {isDetailed ? (
-                            <div className="mt-1 space-y-1">
-                              <p className="truncate text-[11px] text-slate-500 dark:text-white/50">
-                                {book.author}
-                              </p>
-                              <p className="truncate text-[10.5px] text-slate-400 dark:text-white/40">
-                                {book.pages} páginas · {formatBytes(book.size)}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="inline-flex items-center rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/[0.08] dark:text-white/60">
-                                  {categoryLabel(book.category)}
-                                </span>
-                                <span className="text-[10.5px] text-slate-500 dark:text-white/45">
-                                  {readingText}
-                                </span>
-                              </div>
+                            <div className="mt-1 space-y-1 text-[0.75rem] text-muted-foreground">
+                              <p className="truncate">{categoryLabel(book.category)} · {book.author}</p>
+                              <p className="truncate tabular-nums">{book.pages} páginas · {formatBytes(book.size)}</p>
                             </div>
                           ) : null}
-
-                          <div className="mt-auto pt-2.5">
+                          <div className="mt-auto pt-2">
+                            <p className="text-[0.7rem] tabular-nums text-muted-foreground">{readingText}</p>
                             <div className="flex items-center gap-2">
-                              <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/15">
-                                <div
-                                  className="h-full rounded-full bg-slate-900 dark:bg-white"
-                                  style={{ width: `${percent}%` }}
-                                />
+                              <ReadingProgress percent={percent} className="flex-1" />
+                              <div className="flex shrink-0 items-center">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    const rect = event.currentTarget.getBoundingClientRect();
+                                    openMenu(book, { x: rect.right - menuWidth, y: rect.bottom + 6 });
+                                  }}
+                                  aria-label={`Mover ${book.title} a otra sección`}
+                                  title="Mover a otra sección"
+                                  className={cn(controlClass, iconControlClass)}
+                                >
+                                  <FolderInput className={iconClass} strokeWidth={1.7} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteDialog(book)}
+                                  aria-label={`Eliminar ${book.title}`}
+                                  title="Eliminar PDF y datos locales"
+                                  className={cn(controlClass, iconControlClass, "hover:text-rose-700 dark:hover:text-rose-300")}
+                                >
+                                  <Trash2 className={iconClass} strokeWidth={1.7} />
+                                </button>
                               </div>
-                              <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-slate-500 dark:text-white/60">
-                                {percent}%
-                              </span>
                             </div>
                           </div>
                         </div>
@@ -985,10 +939,10 @@ export default function LibraryView() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: itemDuration }}
-                    className="col-span-full rounded-xl border border-dashed border-black/[0.1] px-4 py-8 text-center text-[12.5px] text-slate-500 dark:border-white/[0.12] dark:text-white/45"
+                    className="col-span-full py-4 text-sm text-muted-foreground"
                   >
-                    {category === "all"
-                      ? "No hay libros en este filtro."
+                    {filter !== "all"
+                      ? "No hay libros que coincidan con el filtro."
                       : `Aún no hay PDFs en ${categoryLabel(category)}.`}
                   </motion.p>
                 ) : null}
@@ -996,7 +950,7 @@ export default function LibraryView() {
             </section>
           </div>
 
-          {/* Panel único de Lecturas recientes (arriba en móvil, lateral derecho en escritorio) */}
+          {/* Panel único de Lecturas recientes (integrado en el lienzo) */}
           <AnimatePresence initial={false}>
             {!recentsCollapsed && recentBooks.length > 0 ? (
               <motion.aside
@@ -1007,65 +961,52 @@ export default function LibraryView() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={allowPanelMotion ? { opacity: 0, x: 12 } : { opacity: 0 }}
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-                className="glass-card order-first rounded-2xl p-4 lg:sticky lg:top-5 lg:order-none"
+                className="order-first min-w-0 border-b border-foreground/10 pb-4 xl:sticky xl:top-5 xl:order-none xl:border-b-0 xl:border-l xl:pb-0 xl:pl-5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-slate-500 dark:text-white/55" />
-                    <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
-                      Lecturas recientes
-                    </h2>
-                  </div>
+                  <h2 className="text-base font-semibold tracking-[-0.018em]">
+                    Lecturas recientes
+                  </h2>
                   <button
                     type="button"
                     onClick={toggleRecents}
                     aria-expanded={true}
                     aria-label="Ocultar lecturas recientes"
                     title="Ocultar lecturas recientes"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-black/[0.06] hover:text-slate-900 dark:text-white/55 dark:hover:bg-white/10 dark:hover:text-white"
+                    className={cn(controlClass, iconControlClass)}
                   >
-                    <PanelRightClose className="h-4 w-4" />
+                    <PanelRightClose className={iconClass} strokeWidth={1.7} />
                   </button>
                 </div>
 
                 {!hasStartedBooks && isDetailed ? (
-                  <p className="mt-1.5 text-[11.5px] text-slate-500 dark:text-white/45">
-                    Aún no has iniciado lectura; abre cualquier PDF para retomar desde su página.
+                  <p className="mt-1 text-[0.75rem] text-muted-foreground">
+                    Abre un PDF para empezar a leer.
                   </p>
                 ) : null}
 
-                <div className="mt-3 space-y-2.5">
+                <div className="mt-2 grid gap-x-4 sm:grid-cols-2 xl:grid-cols-1">
                   {recentBooks.map((book) => {
                     const percent = progressPercent(book);
                     return (
                       <Link
                         key={book.id}
                         href={`/library/${book.id}`}
-                        className="group flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white/55 p-2 transition-colors hover:bg-white/90 dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                        className="ws-row group flex min-w-0 items-center gap-3 px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="relative aspect-[3/4] w-10 shrink-0 overflow-hidden rounded-md border border-black/[0.08] bg-slate-100 shadow-sm dark:border-white/[0.1] dark:bg-slate-800">
+                        <span className="relative aspect-[3/4] w-9 shrink-0 overflow-hidden rounded-[4px] bg-muted">
                           <BookCover book={book} sizes="40px" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="line-clamp-2 block text-[12.5px] font-semibold leading-snug text-slate-900 group-hover:underline dark:text-white">
+                          <span className="line-clamp-2 block text-sm font-medium leading-snug group-hover:underline">
                             {book.title}
                           </span>
-                          <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-white/50">
+                          <span className="mt-1 block text-[0.75rem] tabular-nums text-muted-foreground">
                             {book.lastPage > 1
                               ? `Pág. ${book.lastPage} de ${book.pages}`
                               : "Sin empezar"}
                           </span>
-                          <span className="mt-1.5 flex items-center gap-2">
-                            <span className="block h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/15">
-                              <span
-                                className="block h-full rounded-full bg-slate-900 dark:bg-white"
-                                style={{ width: `${percent}%` }}
-                              />
-                            </span>
-                            <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-slate-500 dark:text-white/55">
-                              {percent}%
-                            </span>
-                          </span>
+                          <ReadingProgress percent={percent} className="mt-1 max-w-36" />
                         </span>
                       </Link>
                     );
@@ -1081,9 +1022,9 @@ export default function LibraryView() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] right-4 z-[70] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-black/[0.08] bg-white/90 px-4 py-3 text-xs text-slate-800 shadow-lg backdrop-blur-2xl dark:border-white/10 dark:bg-slate-900/92 dark:text-white/85 lg:bottom-5"
+          className="ws-surface fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] right-4 z-[70] flex max-w-[calc(100vw-2rem)] items-center gap-3 px-4 py-3 text-xs text-foreground shadow-md lg:bottom-5"
         >
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-slate-700 dark:text-white" />
+          <Loader2 className={cn(iconClass, "text-muted-foreground", allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
           <span className="min-w-0 truncate">{importLabel || "Preparando importación…"}</span>
         </div>
       ) : null}
@@ -1111,11 +1052,11 @@ export default function LibraryView() {
               animate={{ opacity: 1, scale: 1 }}
               exit={allowPanelMotion ? { opacity: 0, scale: 0.96 } : { opacity: 0 }}
               transition={{ duration: allowPanelMotion ? animationDuration(0.16, animationSpeed) : 0 }}
-              style={{ left: menu.x, top: menu.y }}
-              className="fixed w-[216px] rounded-xl border border-black/[0.08] bg-white/95 p-1.5 shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/95"
+              style={{ left: menu.x, top: menu.y, width: menuWidth }}
+              className="ws-surface fixed max-h-[calc(100dvh-24px)] overflow-y-auto p-1.5 shadow-lg"
               onClick={(event) => event.stopPropagation()}
             >
-              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-white/40">
+              <p className="px-2 py-1 text-[0.75rem] font-medium text-muted-foreground">
                 Mover a
               </p>
               {LIBRARY_CATEGORIES.map((option) => {
@@ -1129,14 +1070,13 @@ export default function LibraryView() {
                     disabled={current}
                     onClick={() => void moveBook(menu.book, option.id)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
-                      current
-                        ? "text-slate-400 dark:text-white/35"
-                        : "text-slate-700 hover:bg-black/[0.05] dark:text-white/80 dark:hover:bg-white/10",
+                      controlClass,
+                      "ws-row flex min-h-8 w-full items-center justify-between gap-2 px-2 text-left max-md:min-h-11",
+                      current && "bg-primary/10 text-foreground disabled:opacity-100",
                     )}
                   >
                     {option.label}
-                    {current ? <Check className="h-3.5 w-3.5" /> : null}
+                    {current ? <Check className={iconClass} strokeWidth={1.7} /> : null}
                   </button>
                 );
               })}
@@ -1153,7 +1093,7 @@ export default function LibraryView() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: allowPanelMotion ? animationDuration(0.18, animationSpeed) : 0 }}
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
             onClick={() => !deleting && closeDeleteDialog()}
           >
             <motion.div
@@ -1161,54 +1101,38 @@ export default function LibraryView() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="delete-local-book-title"
+              aria-describedby="delete-local-book-description"
               initial={allowPanelMotion ? { opacity: 0, scale: 0.96, y: 8 } : false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={allowPanelMotion ? { opacity: 0, scale: 0.96, y: 6 } : { opacity: 0 }}
               transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/95"
+              className="ws-surface max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-4 shadow-lg sm:p-5"
               onClick={(event) => event.stopPropagation()}
             >
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
-                  <Trash2 className="h-4.5 w-4.5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-rose-600 dark:text-rose-300">
-                    Biblioteca local
-                  </p>
-                  <h2
-                    id="delete-local-book-title"
-                    className="mt-0.5 text-lg font-semibold tracking-[-0.02em] text-slate-900 dark:text-white"
-                  >
-                    ¿Eliminar este PDF?
-                  </h2>
-                </div>
+              <div className="flex items-center justify-between gap-3">
+                <h2 id="delete-local-book-title" className="text-base font-semibold tracking-[-0.018em]">
+                  ¿Eliminar este PDF?
+                </h2>
                 <button
                   type="button"
                   onClick={closeDeleteDialog}
                   disabled={deleting}
                   aria-label="Cerrar"
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white"
+                  className={cn(controlClass, iconControlClass)}
                 >
-                  <X className="h-4 w-4" />
+                  <X className={iconClass} strokeWidth={1.7} />
                 </button>
               </div>
-              <p className="mt-3 text-[13px] leading-5 text-slate-600 dark:text-white/60">
-                Se borrarán el archivo, la portada, las marcas y las notas de{" "}
-                <strong className="text-slate-900 dark:text-white">
-                  {pendingDelete.title}
-                </strong>{" "}
-                de este dispositivo.
+              <p id="delete-local-book-description" className="mt-2 text-sm text-muted-foreground">
+                El archivo, la portada, las notas y los marcadores se borrarán de este dispositivo.
               </p>
-              <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-white/[0.04]">
-                <span className="relative flex h-14 w-10 shrink-0 overflow-hidden rounded-md bg-slate-200 dark:bg-slate-800">
+              <div className="mt-4 flex items-center gap-3 border-y border-foreground/10 py-3">
+                <span className="relative aspect-[3/4] w-10 shrink-0 overflow-hidden rounded-[4px] bg-muted">
                   <BookCover book={pendingDelete} sizes="40px" />
                 </span>
                 <div className="min-w-0">
-                  <p className="line-clamp-2 text-[12.5px] font-semibold text-slate-900 dark:text-white/90">
-                    {pendingDelete.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-white/45">
+                  <p className="break-words text-sm font-medium">{pendingDelete.title}</p>
+                  <p className="mt-1 text-[0.75rem] tabular-nums text-muted-foreground">
                     {pendingDelete.pages} páginas · {formatBytes(pendingDelete.size)}
                   </p>
                 </div>
@@ -1219,7 +1143,7 @@ export default function LibraryView() {
                   type="button"
                   onClick={closeDeleteDialog}
                   disabled={deleting}
-                  className="h-9 rounded-lg border border-black/[0.08] px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-white/10 dark:text-white/75 dark:hover:bg-white/10"
+                  className={cn(controlClass, secondaryActionClass)}
                 >
                   Cancelar
                 </button>
@@ -1227,12 +1151,12 @@ export default function LibraryView() {
                   type="button"
                   onClick={() => void confirmDelete()}
                   disabled={deleting}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
+                  className={cn(controlClass, "inline-flex h-8 items-center gap-2 bg-rose-700 px-3 text-white hover:bg-rose-800 max-md:h-11")}
                 >
                   {deleting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
                   ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className={iconClass} strokeWidth={1.7} />
                   )}
                   Eliminar PDF
                 </button>
