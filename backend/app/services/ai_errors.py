@@ -11,6 +11,7 @@ REMOTE_PROVIDERS = frozenset({"gemini", "openai", "claude", "openrouter", "custo
 
 
 class AiErrorCode(str, Enum):
+    PROVIDER_DISABLED = "ai_provider_disabled"
     CREDENTIALS_REQUIRED = "ai_credentials_required"
     INVALID_CREDENTIALS = "ai_invalid_credentials"
     PERMISSION_DENIED = "ai_permission_denied"

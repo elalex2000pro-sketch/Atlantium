@@ -296,22 +296,32 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor({ state: 'hidden' });
       await findSetting('proveedor de IA', 'setting-ai-provider');
       await panel.getByRole('button', { name: 'Guardar motor IA' }).waitFor();
+      await panel.getByText('Los proveedores externos y personalizados están deshabilitados.', { exact: false }).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Gemini', exact: true }).count(), 0);
+
+      // Simulate the read-only list of credentials saved before the policy changed.
+      const credentialRoute = '**/api/v1/assistant/profile/gemini-keys';
+      const credentialId = 'c0d3a000-1234-4321-8765-123456789abc';
+      let deleted = false;
+      await page.route(credentialRoute, route => route.fulfill({ json: {
+        primary_present: false, primary_active: false,
+        credentials: deleted ? [] : [{ id: credentialId, label: 'Credencial de prueba', active: true }],
+      } }));
+      await page.route(credentialRoute + '/' + credentialId, route => {
+        assert.equal(route.request().method(), 'DELETE');
+        deleted = true;
+        return route.fulfill({ json: { primary_present: false, primary_active: false, credentials: [] } });
+      });
       await findSetting('claves Gemini', 'setting-gemini-keys');
-      await panel.getByLabel("Nombre de la credencial").fill("Cuenta de ejemplo");
-      await panel.getByLabel("Clave Gemini", { exact: true }).fill("fixture-invalida-para-pruebas");
-      await panel.getByRole("button", { name: "Añadir credencial" }).click();
-      await panel.getByRole("button", { name: "Usar Cuenta de ejemplo" }).click();
-      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await findSetting('claves Gemini', 'setting-gemini-keys');
-      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
-      await panel.getByRole("button", { name: "Editar Cuenta de ejemplo" }).click();
-      await panel.getByLabel("Nombre de la credencial").fill("Credencial de prueba");
-      await panel.getByRole("button", { name: "Guardar cambios" }).click();
-      await panel.getByText(/Credencial de prueba.*Activa/).waitFor();
-      page.once("dialog", dialog => dialog.accept());
-      await panel.getByRole("button", { name: "Eliminar Credencial de prueba" }).click();
-      await panel.getByText("Todavía no hay claves Gemini guardadas.").waitFor();
+      await panel.getByText('Credencial de prueba', { exact: true }).waitFor();
+      assert.equal(await panel.getByRole('button', { name: 'Añadir credencial' }).count(), 0);
+      assert.equal(await panel.getByRole('button', { name: 'Usar' }).count(), 0);
+      page.once('dialog', dialog => dialog.accept());
+      await panel.getByRole('button', { name: 'Eliminar Credencial de prueba' }).click();
+      await panel.getByText('Todavía no hay claves Gemini guardadas.').waitFor();
+      assert.ok(deleted);
+      await page.unroute(credentialRoute);
+      await page.unroute(credentialRoute + '/' + credentialId);
 
       await findSetting('Telegram', 'setting-telegram');
       await panel.getByRole('button', { name: 'Guardar recordatorios' }).waitFor();
@@ -371,7 +381,7 @@ async function verifySettings(browser, { WEB, request, output }) {
           }
           if (id === "integrations") {
             await findSetting("claves Gemini", "setting-gemini-keys");
-            await panel.getByLabel("Nombre de la credencial").waitFor();
+            await panel.getByText("Las claves existentes se conservan cifradas.", { exact: false }).waitFor();
           }
           await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
           await page.screenshot({ path: path.join(output, `ajustes-${viewport.width}-${id}-desplegado.png`), fullPage: true, animations: "disabled" });

@@ -9,6 +9,10 @@ import pytest
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.book import Book
+from app.models.user import User
+from app.models.user_ai_key import UserAiKey
+from app.core import crypto
+from test_ai_gateway import use_transport
 from test_chat_flow import account
 from test_peer_classwork import client
 
@@ -38,7 +42,7 @@ def test_classifies_gemini_failures_without_echoing_remote_data(status, detail, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("native", [False, True])
-async def test_gemini_does_not_restart_after_persistent_tool(monkeypatch, native):
+async def test_gemini_does_not_restart_after_persistent_tool(simulated_provider_policy, monkeypatch, native):
     profile = ai_gateway.AiProfile("gemini", "https://gemini.invalid/openai", "test", "test", "fake", 0, 5, True, 3)
     first = (
         {"candidates": [{"content": {"parts": [{"functionCall": {"name": "create_task", "args": {}}}]}}]}
@@ -113,16 +117,17 @@ async def test_gemini_document_generation_does_not_save_fake_success(monkeypatch
         await ai_studio_service.generate(None, user, None, "summary")
 
 @pytest.mark.parametrize("provider", ["gemini", "openai", "claude", "openrouter", "custom"])
-def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, provider):
+def test_legacy_provider_is_blocked_in_every_route(client, monkeypatch, provider):
     monkeypatch.setattr(settings, "ai_api_key", "clave-global-simulada")
     monkeypatch.setattr(settings, "ai_enabled", True)
     calls = []
 
-    async def unexpected_request(*args, **kwargs):
-        calls.append(True)
-        raise AssertionError("La solicitud no debe llegar a ningún motor")
+    def unexpected_request(request):
+        calls.append(request)
+        return httpx.Response(500)
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", unexpected_request)
+    use_transport(monkeypatch, unexpected_request)
+    monkeypatch.setattr(crypto, "decrypt", lambda _: pytest.fail("No debe descifrar claves bloqueadas"))
     headers, student, _ = account(client, "student")
     base = "/api/v1"
     doc = client.post(
@@ -145,21 +150,31 @@ def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, p
                 user_id=uuid.UUID(student["id"]), title="Matemáticas", source_filename="libro.pdf",
                 format="pdf", status="ready", total_sections=1, text_available=True,
             )
+            user = await db.get(User, uuid.UUID(student["id"]))
+            user.ai_provider = provider
+            user.ai_model = "gemini-3.8-flash"
+            user.ai_base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+            db.add(UserAiKey(user_id=user.id, provider=provider, encrypted_key=crypto.encrypt("clave-guardada-simulada")))
             db.add(book)
             await db.commit()
             return book.id
 
     book_id = asyncio.run(create_book())
-    profile = {"provider": provider}
-    if provider == "custom":
-        profile.update(base_url="https://motor.example.invalid/v1", model="simulado")
-    configured = client.put(base + "/assistant/profile", headers=headers, json=profile)
-    assert configured.status_code == 200, configured.text
-    assert not configured.json()["configured"]
+    profile = client.get(base + "/assistant/profile", headers=headers).json()
+    assert profile["provider"] == provider and not profile["configured"]
+    assert profile["providers_with_key"] == [provider]
+    assert not profile["has_api_key"]
+    assert profile["provider_block_reason"]
 
     doc_id, photo_id, notebook_id = doc.json()["id"], photo.json()["id"], notebook.json()["id"]
     cases = [
-        ("/assistant/chat", {"json": {"message": "Hola"}}),
+        ("/assistant/profile/gemini-check", {}),
+        ("/assistant/panel/preview", {"json": {"message": "Hola", "provider": provider}}),
+        ("/assistant/panel/chat", {"json": {"message": "Hola", "provider": provider, "approval": "old"}}),
+        ("/assistant/chat", {"json": {"request_id": str(uuid.uuid4()), "message": "Hola"}}),
+        ("/assistant/chat", {"json": {"request_id": str(uuid.uuid4()), "attachments": [{
+            "name": "foto.png", "mime_type": "image/png", "data": "iVBORw0KGgo=",
+        }]}}),
         ("/studio/generate", {"json": {"document_id": doc_id, "kind": "summary"}}),
         (f"/notebooks/{notebook_id}/chat", {"json": {"question": "Explica los apuntes"}}),
         ("/flashcards/generate", {"json": {"notebook_id": notebook_id}}),
@@ -172,22 +187,31 @@ def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, p
     ]
     for path, body in cases:
         response = client.post(base + path, headers=headers, **body)
-        assert response.status_code == 400, (path, response.text)
-        assert response.json() == {"detail": "Falta tu clave de IA en Ajustes"}, path
+        assert response.status_code == 403, (path, response.text)
+        assert response.headers["X-AI-Error-Code"] == "ai_provider_disabled"
+        assert "deshabilitado" in response.json()["detail"]
+        assert "clave-guardada-simulada" not in response.text
+        assert "googleapis.com" not in response.text
+    rejected = client.put(base + "/assistant/profile", headers=headers, json={
+        "provider": provider, "api_key": "clave-nueva-simulada", "base_url": "http://localhost:11434/v1",
+    })
+    assert rejected.status_code == 403
+    assert "clave-nueva-simulada" not in rejected.text
     assert calls == []
     assert client.get(base + "/assistant/messages", headers=headers).json() == []
+    assert client.get(base + "/assistant/profile", headers=headers).json()["provider"] == provider
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("server_key", ["", "clave-global-simulada"])
 async def test_local_studio_still_calls_configured_server(monkeypatch, server_key):
-    monkeypatch.setattr(settings, "ai_base_url", "http://ollama.example.invalid/v1")
+    monkeypatch.setattr(settings, "ai_base_url", "http://127.0.0.1:11434/v1")
     monkeypatch.setattr(settings, "ai_model", "modelo-local")
     monkeypatch.setattr(settings, "ai_api_key", server_key)
     user = SimpleNamespace(ai_provider="local", ai_api_key_encrypted=None, ai_model=None, ai_base_url=None)
 
     async def post(client, url, *, json, headers, extensions):
-        assert url == "http://ollama.example.invalid/v1/chat/completions"
+        assert url == "http://127.0.0.1:11434/v1/chat/completions"
         assert json["model"] == "modelo-local"
         assert headers.get("Authorization") == (f"Bearer {server_key}" if server_key else None)
         request = httpx.Request("POST", url)

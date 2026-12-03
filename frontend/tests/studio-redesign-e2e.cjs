@@ -73,11 +73,8 @@ async function verifyStudioRedesign(browser, options = {}) {
     'apuntes-celula.txt',
   );
   await req('/files', token, 'POST', sourceForm);
-  await req('/assistant/profile', token, 'PUT', {
-    provider: 'gemini',
-    model: 'gemini-3.8-flash',
-    api_key: 'clave-simulada-test',
-  });
+  const profile = await req('/assistant/profile', token, 'PUT', { provider: 'local' });
+  assert.equal(profile.provider, 'local');
 
   const errors = [];
   async function createSession(viewport = { width: 1440, height: 960 }) {

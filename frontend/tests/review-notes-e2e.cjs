@@ -11,7 +11,7 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
     async function request(route,body,method='POST'){const r=await fetch(API+route,{method,headers,...(body?{body:JSON.stringify(body)}:{})});assert.ok(r.ok,route+': '+r.status);return r.status===204?null:r.json();}
     const user=await request('/auth/me',null,'GET');
     for(const kind of ['notes','attached','missing-ai','empty']){
-      await request('/assistant/profile',{provider:kind==='missing-ai'?'gemini':'local',api_key:'',model:'test',base_url:kind==='missing-ai'?'':'http://example.invalid/v1'},'PUT');
+      await request('/assistant/profile',{provider:'local'},'PUT');
       const note=await request('/notebooks',{title:kind,content:kind==='attached'||kind==='empty'?'':'La mitocondria produce ATP mediante respiración celular.'});
       if(kind==='attached'){
         const form=new FormData();form.set('file',new Blob(['La mitocondria produce ATP mediante respiración celular.'],{type:'text/plain'}),'celulas.txt');
@@ -19,6 +19,12 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
       }
       const c=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block'});await c.addInitScript(({token,user})=>{localStorage.setItem('autopilot_token',token);localStorage.setItem('autopilot_user',JSON.stringify(user));localStorage.setItem('hasCompletedOnboarding_v1','true');},{token:account.access_token,user});
       const page=await c.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+      const blockedMessage = 'Gemini está deshabilitado. Puedes elegir el motor local en Ajustes.';
+      if(kind==='missing-ai'){
+        await page.route('**/api/v1/notebooks/'+note.id+'/chat',route=>route.fulfill({
+          status:403, json:{detail:blockedMessage},
+        }));
+      }
       page.on('request',r=>{if(r.method()==='POST'&&(/\/api\/v1\/files(?:\/|$)/.test(r.url())||r.url().endsWith('/sources')))errors.push('No debe subir archivos ni crear fuentes implícitamente');});
       try{
         await page.goto(WEB+'/review?notebook='+note.id,{waitUntil:'networkidle'});await page.getByLabel('Pregunta al cuaderno',{exact:true}).waitFor();
@@ -29,12 +35,12 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
         }else{
           assert.equal(await send.isEnabled(),true,'Chat debe aceptar los apuntes o la fuente');await send.click();
           if(kind==='missing-ai'){
-            await page.getByText('Para usar Chat y Studio, abre Ajustes y configura tu modelo y, si lo necesita, su clave de IA.',{exact:true}).waitFor({timeout:4000});
+            await page.getByText(blockedMessage,{exact:true}).waitFor({timeout:4000});
             if(width<1024)await page.getByRole('button',{name:'Studio',exact:true}).click();
             const response=page.waitForResponse(r=>r.url().endsWith('/notebooks/'+note.id+'/chat')&&r.request().method()==='POST');
             await page.getByRole('button',{name:'Tarjetas',exact:true}).click();const result=await(await response).json();
-            assert.ok(result.answer.includes('Ajustes'));assert.equal(result.actions.length,0);
-            await page.getByText('Para usar Chat y Studio, abre Ajustes y configura tu modelo y, si lo necesita, su clave de IA.',{exact:true}).first().waitFor();
+            assert.equal(result.detail,blockedMessage);
+            await page.getByText(blockedMessage,{exact:true}).first().waitFor();
           }
           else{
             await page.getByText('Produce ATP',{exact:false}).first().waitFor({timeout:8000});

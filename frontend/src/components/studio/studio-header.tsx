@@ -78,7 +78,7 @@ export function StudioHeader({
       : aiState === "responding"
         ? "Respondiendo"
         : status && !status.configured
-          ? "Modo local"
+          ? "Motor no disponible"
           : "Conectado";
 
   return (
@@ -145,7 +145,7 @@ export function StudioHeader({
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-1.5">
-        {status?.provider === "gemini" && (
+        {status?.configured && status.provider === "gemini" && (
           <label title={GEMINI_RETIRED_NOTE} className="studio-model-select">
             {changingModel ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[color:var(--studio-accent)]" />
@@ -180,7 +180,7 @@ export function StudioHeader({
           </label>
         )}
 
-        {status?.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
+        {status?.configured && status.provider === "gemini" && status.model !== DEFAULT_GEMINI_MODEL && (
           <button
             type="button"
             disabled={changingModel}

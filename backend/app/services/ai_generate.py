@@ -28,9 +28,9 @@ async def generate_json(
     """Pide a la IA del usuario un objeto JSON valido."""
     profile = await ai_gateway.load_profile(db, user)
     ai_gateway.require_personal_key(profile)
-    if not profile.configured or not profile.api_key:
+    if not profile.configured:
         raise AiNotConfigured(
-            "Configura tu IA en Ajustes (Gemini, ChatGPT, Claude u OpenRouter) para usar esta funcion."
+            "Necesitas un motor de IA local configurado para usar esta función."
         )
 
     msg = await ai_gateway.request_ai(
@@ -58,9 +58,9 @@ async def generate_json_with_image(
     """Pide a un modelo con vision que devuelva JSON a partir de una imagen."""
     profile = await ai_gateway.load_profile(db, user)
     ai_gateway.require_personal_key(profile)
-    if not profile.configured or not profile.api_key:
+    if not profile.configured:
         raise AiNotConfigured(
-            "Para leer una foto necesitas una IA con vision configurada en Ajustes (OpenAI o Gemini)."
+            "Para leer una foto necesitas un modelo local con visión."
         )
     encoded = base64.b64encode(image_bytes).decode("ascii")
     messages = [
@@ -78,7 +78,7 @@ async def generate_json_with_image(
     ]
     msg = await ai_gateway.request_ai(
         db, user, "horario", "imagen",
-        ai_gateway.ChatRequest(messages, temperature=0.2, max_tokens=max_tokens, minimum_timeout=120),
+        ai_gateway.ChatRequest(messages, temperature=0.2, max_tokens=max_tokens, use_vision_model=True, minimum_timeout=120),
         profile=profile,
     )
     content = msg.get("content") or ""

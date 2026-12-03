@@ -77,37 +77,31 @@ async def check_api():
             "/api/v1/assistant/profile/gemini-keys", headers=headers,
             json={"label": "Nueva", "api_key": "gemini-new-fixture"},
         )
-        assert response.status_code == 201
+        assert response.status_code == 403
+        assert response.headers["X-AI-Error-Code"] == "ai_provider_disabled"
         assert "gemini-new-fixture" not in response.text
-        rows = response.json()["credentials"]
-        new_id = next(row["id"] for row in rows if row["label"] == "Nueva")
-        selected = await client.put(
-            "/api/v1/assistant/profile/gemini-keys/active", headers=headers, json={"id": new_id},
-        )
-        assert selected.status_code == 200
-        assert [row["id"] for row in selected.json()["credentials"] if row["active"]] == [new_id]
         listed = await client.get("/api/v1/assistant/profile/gemini-keys", headers=headers)
         assert listed.status_code == 200
-        assert listed.json() == selected.json()
+        assert listed.json()["primary_present"]
+        assert listed.json()["credentials"] == [{"id": existing_id, "label": "Anterior", "active": True}]
+        profile = await client.get("/api/v1/assistant/profile", headers=headers)
+        assert profile.json()["provider"] == "gemini"
+        assert not profile.json()["configured"]
+        assert existing_encrypted not in listed.text
     from app.db.session import engine
     await engine.dispose()
-    return new_id
 
 
-new_id = asyncio.run(check_api())
+asyncio.run(check_api())
 with connect() as connection, connection.cursor() as cursor:
     cursor.execute(
         "SELECT id, label, encrypted_key, active, created_at, updated_at FROM gemini_credentials WHERE user_id = %s",
         (user_id,),
     )
     rows = {str(row[0]): row[1:] for row in cursor.fetchall()}
-    assert rows[existing_id][0:3] == ("Anterior", existing_encrypted, False)
-    assert rows[existing_id][3] == existing_timestamps[0]
-    assert rows[new_id][0] == "Nueva" and rows[new_id][2] is True
-    assert crypto.decrypt(rows[new_id][1]) == "gemini-new-fixture"
-    assert rows[new_id][3] is not None and rows[new_id][4] is not None
+    assert rows == {existing_id: ("Anterior", existing_encrypted, True, *existing_timestamps)}
     cursor.execute("SELECT encrypted_key FROM user_ai_keys WHERE user_id = %s AND provider = 'gemini'", (user_id,))
     assert cursor.fetchone() == (encrypted,)
     cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
 
-print("Migración, conservación, creación y selección de credenciales Gemini: OK")
+print("Migración, conservación y bloqueo de credenciales Gemini: OK")

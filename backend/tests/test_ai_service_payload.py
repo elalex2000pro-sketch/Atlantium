@@ -99,7 +99,7 @@ def test_resolve_profile_usa_los_modelos_gemini_elegidos(
         assert resolved.vision_model == model
 
 
-def test_actualizar_perfil_cambia_el_modelo(client):
+def test_actualizar_perfil_cambia_el_modelo(simulated_provider_policy, client):
     headers, _, _ = account(client, "modelo")
     url = "/api/v1/assistant/profile"
     initial = client.put(url, headers=headers, json={"provider": "gemini", "api_key": "simulada"})

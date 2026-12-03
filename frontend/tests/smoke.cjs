@@ -272,7 +272,21 @@ async function main() {
       console.log(`PASS ${viewport.width} ${reader} (link and direct)`);
       for (const [route, target] of [['/assistant', '/studio?mode=chat'], ['/transcribe', '/studio?mode=audio'], ['/subjects', '/academics'], ['/exams', '/academics']]) await visit(route, target);
       }
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', api_key: '' });
+      const localProfile = await request('/assistant/profile', token, 'PUT', { provider: 'local' });
+      const blocked = await fetch(API + '/api/v1/assistant/profile', {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'gemini' }),
+      });
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.headers.get('X-AI-Error-Code'), 'ai_provider_disabled');
+      const { detail: blockedReason } = await blocked.json();
+      const statusRoute = '**/api/v1/assistant/status';
+      const legacyStatus = {
+        ...localProfile, provider: 'gemini', configured: false, has_api_key: false,
+        provider_block_reason: blockedReason,
+      };
+      await page.route(statusRoute, route => route.fulfill({ json: legacyStatus }));
       await visit('/planner');
       await page.locator('main').evaluate(element => { element.dataset.aiSmoke = 'preserved'; });
       const quickTrigger = page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA', exact: true });
@@ -323,14 +337,14 @@ async function main() {
       await cookieOptions.click();
       await quickPanel.getByText('Proveedor: Gemini', { exact: true }).waitFor();
       assert.equal(await quickTrigger.isVisible(), false);
-      await quickPanel.getByText('Falta tu clave de IA en Ajustes', { exact: false }).waitFor();
+      await quickPanel.getByText(blockedReason, { exact: false }).waitFor();
       assert.equal(await quickPanel.getByRole('link', { name: 'Abrir Ajustes de IA' }).getAttribute('href'), '/settings?tab=integrations');
       assert.ok(await quickPanel.getByRole('button', { name: 'Enviar mensaje' }).isDisabled());
       await page.keyboard.press('Escape');
       await quickPanel.waitFor({ state: 'hidden' });
       assert.equal(await quickTrigger.evaluate(element => document.activeElement === element), true);
       assert.equal(await page.locator('main').getAttribute('data-ai-smoke'), 'preserved');
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', api_key: 'clave-simulada' });
+      await page.unroute(statusRoute);
       let quickRequest;
       let quickSends = 0;
       await page.route('**/api/v1/assistant/panel/chat', route => {
@@ -348,13 +362,13 @@ async function main() {
       assert.equal(await quickPanel.getByRole('checkbox', { name: 'Mensajes anteriores de esta conversación' }).isChecked(), true);
       assert.equal(await quickPanel.getByRole('checkbox', { name: 'Tareas pendientes' }).isChecked(), false);
       await cookieOptions.click();
-      await quickPanel.getByText('Proveedor: Gemini', { exact: true }).waitFor();
+      await quickPanel.getByText('Proveedor: Motor local', { exact: true }).waitFor();
       await quickPanel.locator('summary').filter({ hasText: /^Sugerencias$/ }).click();
       await suggestion.click();
       const sendCookie = quickPanel.getByRole('button', { name: 'Enviar mensaje' });
       const reviewCookie = quickPanel.getByRole('button', { name: 'Revisar envío' });
       await quickPanel.getByRole('heading', { name: 'Revisión del envío' }).waitFor();
-      await quickPanel.getByText(/Destino: Gemini · Modelo: .+/).waitFor();
+      await quickPanel.getByText(/Destino: Motor local · Modelo: .+/).waitFor();
       await quickPanel.locator('pre').filter({ hasText: '¿Qué tengo mañana?' }).waitFor();
       assert.equal(await quickMessage.inputValue(), '¿Qué tengo mañana?');
       assert.ok(await sendCookie.isDisabled());
@@ -388,7 +402,7 @@ async function main() {
       assert.equal(quickRequest.context.attachments[0].name, 'cookie.png');
       assert.equal(quickRequest.context.attachments[0].mime_type, 'image/png');
       assert.equal(quickRequest.message, '¿Qué tengo mañana?');
-      assert.equal(quickRequest.provider, 'gemini');
+      assert.equal(quickRequest.provider, 'local');
       if (process.env.SMOKE_OUTPUT) await page.screenshot({ path: path.join(output, `cookie-conversacion-${viewport.width}.png`) });
 
       await quickMessage.fill('¿Y después?');
@@ -450,7 +464,6 @@ async function main() {
       await quickPanel.waitFor({ state: 'hidden' });
       await page.unroute('**/api/v1/assistant/panel/chat');
       await visit('/planner');
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', api_key: '' });
       await page.evaluate(() => {
         const key = 'academic-autopilot-preferences';
         localStorage.setItem(key, JSON.stringify({
@@ -465,7 +478,7 @@ async function main() {
       await quickMessage.waitFor();
       assert.equal(await quickMessage.evaluate(element => document.activeElement === element), true);
       await cookieOptions.click();
-      await quickPanel.getByText('Proveedor: Gemini', { exact: true }).waitFor();
+      await quickPanel.getByText('Proveedor: Motor local', { exact: true }).waitFor();
       await quickPanel.getByRole('button', { name: 'Cerrar panel de IA' }).click();
       await quickPanel.waitFor({ state: 'hidden' });
       await page.evaluate(() => {
@@ -482,8 +495,7 @@ async function main() {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       console.log(`PASS ${viewport.width} panel de IA: proveedor, clave, texto y pantalla conservada`);
 
-      // Persist the model through the real test API; simulate provider replies only.
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', model: 'gemini-2.5-flash' });
+      await page.route(statusRoute, route => route.fulfill({ json: legacyStatus }));
       await visit('/studio');
       const studioSend = await page.getByRole('button', { name: 'Enviar mensaje' }).boundingBox();
       const studioCookie = await quickTrigger.boundingBox();
@@ -493,12 +505,10 @@ async function main() {
         studioSend.y + studioSend.height <= studioCookie.y || studioCookie.y + studioCookie.height <= studioSend.y,
         'Studio send and Cookie must not overlap',
       );
-      const model = page.getByLabel('Modelo de Gemini');
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
-      await model.selectOption('gemini-3.1-pro-preview');
-      await page.getByText('Modelo de IA actualizado:', { exact: false }).waitFor();
+      await page.getByText(blockedReason, { exact: false }).waitFor();
+      assert.equal(await page.getByLabel('Modelo de Gemini').count(), 0);
+      await page.unroute(statusRoute);
       await page.reload();
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.1-pro-preview');
       let providerReplied = false;
       const requestIds = [];
       const reply = 'Este modelo ya no está disponible. Elige otro en Ajustes';
@@ -522,12 +532,10 @@ async function main() {
       await until(() => requestIds.length === 3, 'Nuevo envío intencionado');
       assert.notEqual(requestIds[2], requestIds[0]);
       assert.equal(await page.getByRole('link', { name: 'Elegir otro modelo en Ajustes' }).getAttribute('href'), '/settings?tab=integrations');
-      await page.getByRole('button', { name: 'Modelo por defecto', exact: true }).click();
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
       await page.unroute('**/api/v1/assistant/chat');
       await page.unroute('**/api/v1/assistant/messages?*');
       await request('/assistant/profile', token, 'PUT', { provider: 'local', model: '' });
-      console.log(`PASS ${viewport.width} Gemini model persistence, error and default recovery`);
+      console.log(`PASS ${viewport.width} Studio: bloqueo del perfil anterior y recuperación local`);
       await visit('/studio?mode=audio');
       let recordedBytes = 0;
       await page.route('**/api/v1/transcribe', route => {

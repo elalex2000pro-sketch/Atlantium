@@ -134,8 +134,7 @@ async def import_timetable(
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=(
-                    "No se pudo leer la foto. Necesitas una IA con vision (OpenAI o Gemini) "
-                    "configurada en Ajustes."
+                    "No se pudo leer la foto. Necesitas un modelo de visión en el motor local."
                 ),
             ) from exc
     else:

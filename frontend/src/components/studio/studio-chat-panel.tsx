@@ -286,7 +286,7 @@ export function StudioChatPanel({
             <p className="studio-detail-only text-center text-[11px] text-[color:var(--studio-ink-muted)]">
               {status?.configured
                 ? `Conectado a ${status.provider} · ${status.model}`
-                : "Sin motor externo: respuestas por reglas"}
+                : "Motor de IA no disponible"}
               {status?.tools_enabled
                 ? " · Las acciones sobre tareas o calendario requieren confirmación"
                 : ""}

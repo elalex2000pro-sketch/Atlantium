@@ -55,6 +55,42 @@ def active_provider(user: User) -> str:
     return (user.ai_provider or settings.ai_default_provider).lower()
 
 
+def provider_block_reason(
+    provider: str, *, base_url: str | None = None, models: tuple[str, ...] | None = None,
+) -> str | None:
+    """Only allow the administrator-configured local runtime for student data."""
+    if provider == "gemini":
+        return "Gemini está deshabilitado en Atlantium para proteger a los estudiantes. Puedes elegir el motor local en Ajustes."
+    if provider != "local":
+        return "Los proveedores externos y personalizados están deshabilitados. Puedes elegir el motor local en Ajustes."
+
+    base_url = settings.ai_base_url if base_url is None else base_url
+    models = (settings.ai_model, settings.ai_vision_model) if models is None else models
+    try:
+        url = httpx.URL(base_url.strip())
+    except (httpx.InvalidURL, ValueError):
+        url = httpx.URL("")
+    if (
+        url.scheme not in {"http", "https"}
+        or url.host not in {"127.0.0.1", "::1", "localhost", "host.docker.internal"}
+        or url.userinfo or url.query or url.fragment
+        or any(model.strip().lower().endswith((":cloud", "-cloud")) for model in models)
+    ):
+        return "El motor de IA necesita un servidor y modelos locales configurados por el administrador."
+    return None
+
+
+def require_eligible_provider(
+    provider: str, *, base_url: str | None = None, models: tuple[str, ...] | None = None,
+) -> None:
+    reason = provider_block_reason(provider, base_url=base_url, models=models)
+    if reason:
+        raise AiRequestRejected(
+            status_code=403, detail=reason,
+            headers={"X-AI-Error-Code": AiErrorCode.PROVIDER_DISABLED.value},
+        )
+
+
 def resolve_profile(user: User, encrypted_key: str | None = None) -> AiProfile:
     provider = active_provider(user)
     if provider == "local":
@@ -82,6 +118,7 @@ def resolve_profile(user: User, encrypted_key: str | None = None) -> AiProfile:
 
 async def load_profile(db: AsyncSession, user: User) -> AiProfile:
     provider = active_provider(user)
+    require_eligible_provider(provider)
     encrypted_key = None
     if provider in REMOTE_PROVIDERS:
         stored = select(UserAiKey.encrypted_key).where(
@@ -98,6 +135,7 @@ async def load_profile(db: AsyncSession, user: User) -> AiProfile:
 
 async def test_gemini_model(profile: AiProfile) -> dict[str, int | str | None]:
     """Check model metadata without sending prompts or returning provider errors verbatim."""
+    require_eligible_provider("gemini")
     require_personal_key(profile)
     model = profile.model.removeprefix("models/")
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,120}", model):
@@ -236,6 +274,7 @@ async def _post(
     user: User, source: Source, profile: AiProfile, endpoint: str, timeout: int,
     headers: dict[str, str], **body: Any,
 ) -> httpx.Response:
+    require_eligible_provider(profile.provider, base_url=endpoint, models=(profile.model, profile.vision_model))
     extensions = {}
     pinned = profile.provider == "custom" and _custom_hosted()
     if profile.provider == "custom":
@@ -253,7 +292,7 @@ async def _post(
             exc.headers = {**(exc.headers or {}), "X-AI-Error-Code": AiErrorCode.LOCAL_QUOTA.value}
         raise
     try:
-        async with httpx.AsyncClient(timeout=timeout, trust_env=not pinned, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=profile.provider != "local" and not pinned, follow_redirects=False) as client:
             response = await client.post(endpoint, headers=headers, extensions=extensions, **body)
         if not response.is_success:
             try:
@@ -272,7 +311,7 @@ def _audio_unsupported() -> AiRequestRejected:
     return AiRequestRejected(
         status_code=400,
         detail="Este proveedor no admite la transcripción de audio en Atlantium. "
-        "Selecciona OpenAI, OpenRouter o un servidor compatible en Ajustes.",
+        "La transcripción requiere un servidor local con un modelo de audio compatible.",
     )
 
 
@@ -345,6 +384,7 @@ async def request_ai(
 ) -> dict[str, Any]:
     """Envía un turno o una transcripción y aplica cuota a cada intento real."""
     profile = profile if profile is not None else await load_profile(db, user)
+    require_eligible_provider(profile.provider, base_url=profile.base_url, models=(profile.model, profile.vision_model))
     require_personal_key(profile)
     if isinstance(request, AudioRequest):
         if operation != "audio":
@@ -355,6 +395,7 @@ async def request_ai(
             raise _audio_unsupported()
         headers = {"Authorization": f"Bearer {profile.api_key}"} if profile.api_key else {}
         model = settings.ai_transcribe_model
+        require_eligible_provider(profile.provider, base_url=profile.base_url, models=(model,))
         if profile.provider == "openrouter" and "/" not in model:
             model = f"openai/{model}"
         response = await _post(

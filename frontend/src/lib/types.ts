@@ -130,6 +130,7 @@ export interface AssistantMessage {
 export interface AssistantStatus {
   enabled: boolean;
   configured: boolean;
+  provider_block_reason?: string | null;
   model: string;
   vision_model: string;
   tools_enabled: boolean;

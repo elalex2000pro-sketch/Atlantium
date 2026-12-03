@@ -1426,11 +1426,10 @@ export function IAStudio({
             <div className="studio-banner studio-banner-warn" role="status">
               <Sparkles className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.6} />
               <span>
-                La IA no está configurada.{" "}
+                {status.provider_block_reason ?? "La IA no está configurada."}{" "}
                 <Link href="/settings" className="font-semibold underline underline-offset-2">
-                  Elige un motor en Ajustes
-                </Link>{" "}
-                para respuestas reales; mientras tanto uso el motor local de reglas.
+                  Abrir Ajustes de IA
+                </Link>
               </span>
             </div>
           )}

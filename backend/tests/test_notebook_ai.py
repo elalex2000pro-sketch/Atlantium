@@ -160,7 +160,7 @@ def test_notebook_preserves_tools_when_provider_rejects_request(monkeypatch):
         return httpx.Response(400,json={'error':'tools unsupported'})
     original=httpx.AsyncClient
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs: original(transport=httpx.MockTransport(handle),**kwargs))
-    profile=ai_gateway.AiProfile('local','https://example.invalid/v1','test','test','',0,5,True,1)
+    profile=ai_gateway.AiProfile('local','http://127.0.0.1:11434/v1','test','test','',0,5,True,1)
     payload=ai_gateway.ChatRequest([{'role':'user','content':'JSON'}],tools=notebook_ai.tool_schemas())
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(ai_gateway.request_ai(None,None,'notas','texto',payload,profile=profile))

@@ -331,7 +331,7 @@ export function QuickAiPanel({ onClose, fromCookie, card, userId, reduceMotion, 
           <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain px-1">
             {settingsNeeded ? (
               <p role="status" className="text-sm">
-                {missingKey ? "Falta tu clave de IA en Ajustes" : "Configura tu motor de IA en Ajustes."}{" "}
+                {status.provider_block_reason ?? (missingKey ? "Falta tu clave de IA en Ajustes" : "Configura tu motor de IA en Ajustes.")}{" "}
                 <Link className="underline underline-offset-4" href="/settings?tab=integrations" onClick={onClose}>
                   Abrir Ajustes de IA
                 </Link>

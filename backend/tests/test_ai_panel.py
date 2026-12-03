@@ -10,7 +10,7 @@ from test_chat_flow import account
 from test_peer_classwork import client
 
 
-def test_panel_sends_only_the_current_message(client, monkeypatch):
+def test_panel_sends_only_the_current_message(simulated_provider_policy, client, monkeypatch):
     headers, _, _ = account(client, "panel")
     base = "/api/v1/assistant"
     assert client.put(base + "/profile", headers=headers, json={
@@ -71,7 +71,7 @@ def test_panel_sends_only_the_current_message(client, monkeypatch):
     (400, "Model gemini-3.8-flash is no longer available", "Este modelo ya no está disponible. Elige otro en Ajustes"),
     (400, "Invalid request", "Gemini no admite esta solicitud"),
 ])
-def test_panel_replaces_legacy_gemini_and_distinguishes_errors(client, monkeypatch, status, message, expected):
+def test_panel_replaces_legacy_gemini_and_distinguishes_errors(simulated_provider_policy, client, monkeypatch, status, message, expected):
     headers, _, _ = account(client, "gemini-legacy")
     base = "/api/v1/assistant"
     saved = client.put(base + "/profile", headers=headers, json={
@@ -98,7 +98,7 @@ def test_panel_replaces_legacy_gemini_and_distinguishes_errors(client, monkeypat
     assert "clave-de-prueba" not in response.text
 
 
-def test_panel_blocks_changed_provider_and_missing_key(client, monkeypatch):
+def test_panel_blocks_changed_provider_and_missing_key(simulated_provider_policy, client, monkeypatch):
     headers, _, _ = account(client, "panel-sin-clave")
     base = "/api/v1/assistant"
     assert client.put(base + "/profile", headers=headers, json={"provider": "claude"}).status_code == 200
@@ -115,7 +115,7 @@ def test_panel_blocks_changed_provider_and_missing_key(client, monkeypatch):
     assert response.json() == {"detail": "Falta tu clave de IA en Ajustes"}
 
 
-def test_panel_preview_matches_provider_and_rejects_stale_or_foreign_approval(client, monkeypatch):
+def test_panel_preview_matches_provider_and_rejects_stale_or_foreign_approval(simulated_provider_policy, client, monkeypatch):
     alice, _, _ = account(client, "alice")
     bob, _, _ = account(client, "bob")
     base = "/api/v1/assistant"
@@ -187,7 +187,7 @@ def test_panel_preview_matches_provider_and_rejects_stale_or_foreign_approval(cl
     assert "TEXTO PRIVADO DE BOB" in own.text
 
 
-def test_cookie_task_card_previews_only_own_task_and_requires_approval(client, monkeypatch):
+def test_cookie_task_card_previews_only_own_task_and_requires_approval(simulated_provider_policy, client, monkeypatch):
     alice, _, _ = account(client, "cookie-alice")
     bob, _, _ = account(client, "cookie-bob")
     base = "/api/v1/assistant"

@@ -77,26 +77,26 @@ _ATTACHMENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 @router.get("/status", response_model=AssistantStatus)
 async def assistant_status(current_user: CurrentUser, db: DbSession) -> AssistantStatus:
-    profile = await ai_gateway.load_profile(db, current_user)
+    provider = ai_gateway.active_provider(current_user)
+    block_reason = ai_gateway.provider_block_reason(provider)
+    profile = await ai_gateway.load_profile(db, current_user) if block_reason is None else None
     providers = set(await db.scalars(select(UserAiKey.provider).where(UserAiKey.user_id == current_user.id)))
-    if "gemini" not in providers and (
-        (profile.provider == "gemini" and profile.api_key)
-        or await db.scalar(select(GeminiCredential.id).where(
-            GeminiCredential.user_id == current_user.id, GeminiCredential.active.is_(True),
-        ))
+    if "gemini" not in providers and await db.scalar(
+        select(GeminiCredential.id).where(GeminiCredential.user_id == current_user.id).limit(1)
     ):
         providers.add("gemini")
     return AssistantStatus(
         enabled=settings.ai_enabled,
-        configured=profile.configured,
-        model=profile.model,
-        vision_model=profile.vision_model,
-        tools_enabled=profile.tools_enabled,
-        base_url=ai_gateway.public_base_url(profile.base_url),
-        provider=profile.provider,
-        has_api_key=bool(profile.api_key),
+        configured=bool(profile and profile.configured),
+        provider_block_reason=block_reason,
+        model=profile.model if profile else "",
+        vision_model=profile.vision_model if profile else "",
+        tools_enabled=bool(profile and profile.tools_enabled),
+        base_url=ai_gateway.public_base_url(profile.base_url) if profile else "",
+        provider=provider,
+        has_api_key=bool(profile and profile.api_key),
         providers_with_key=sorted(providers),
-        custom_base_url=ai_gateway.public_base_url(current_user.ai_base_url or ""),
+        custom_base_url=ai_gateway.public_base_url(current_user.ai_base_url or "") if profile else "",
     )
 
 
@@ -111,8 +111,10 @@ async def _lock_profile(current_user: User, db: DbSession) -> None:
     await db.scalar(select(User.id).where(User.id == current_user.id).with_for_update())
 
 
-async def _store_key(current_user: User, db: DbSession, provider: AiProvider, key: str) -> None:
-    if provider == "gemini":
+async def _store_key(
+    current_user: User, db: DbSession, provider: AiProvider, key: str, *, primary: bool = False,
+) -> None:
+    if provider == "gemini" and not primary:
         active = await db.scalar(select(GeminiCredential).where(
             GeminiCredential.user_id == current_user.id, GeminiCredential.active.is_(True),
         ))
@@ -143,6 +145,7 @@ async def update_profile(
     payload: AiProfileUpdate, current_user: CurrentUser, db: DbSession
 ) -> AssistantStatus:
     """Cambia el proveedor de IA (Local, Gemini, ChatGPT, Claude...) y su clave."""
+    ai_gateway.require_eligible_provider(payload.provider)
     key = payload.api_key.get_secret_value().strip() if payload.api_key is not None else None
     if key is not None and len(key) > 500:
         raise HTTPException(status_code=400, detail="La clave de IA supera la longitud permitida.")
@@ -155,7 +158,7 @@ async def update_profile(
     if payload.provider != current_user.ai_provider and payload.model is None:
         current_user.ai_model = None
     current_user.ai_provider = payload.provider
-    if key is not None:
+    if key is not None and payload.provider != "local":
         await _store_key(current_user, db, payload.provider, key)
     if payload.model is not None:
         # Cadena vacia = volver al modelo por defecto del proveedor.
@@ -168,11 +171,13 @@ async def update_profile(
 
 
 @router.delete("/profile/keys/{provider}", response_model=AssistantStatus)
-async def delete_profile_key(provider: AiProvider, current_user: CurrentUser, db: DbSession) -> AssistantStatus:
+async def delete_profile_key(
+    provider: AiProvider, current_user: CurrentUser, db: DbSession, primary: bool = False,
+) -> AssistantStatus:
     """Borra solo la clave del proveedor indicado en la cuenta autenticada."""
     await _lock_profile(current_user, db)
     await db.refresh(current_user)
-    await _store_key(current_user, db, provider, "")
+    await _store_key(current_user, db, provider, "", primary=primary)
     await db.commit()
     return await assistant_status(current_user, db)
 
@@ -215,6 +220,7 @@ def _gemini_key_fields(payload: GeminiCredentialWrite, *, creating: bool) -> tup
 async def create_gemini_key(
     payload: GeminiCredentialWrite, current_user: CurrentUser, db: DbSession,
 ) -> GeminiCredentialsRead:
+    ai_gateway.require_eligible_provider("gemini")
     label, key = _gemini_key_fields(payload, creating=True)
     assert key is not None
     await _lock_profile(current_user, db)
@@ -227,6 +233,7 @@ async def create_gemini_key(
 async def select_gemini_key(
     payload: GeminiCredentialSelection, current_user: CurrentUser, db: DbSession,
 ) -> GeminiCredentialsRead:
+    ai_gateway.require_eligible_provider("gemini")
     await _lock_profile(current_user, db)
     if payload.id is None:
         if await db.get(UserAiKey, (current_user.id, "gemini")) is None:
@@ -249,6 +256,7 @@ async def select_gemini_key(
 async def edit_gemini_key(
     key_id: uuid.UUID, payload: GeminiCredentialWrite, current_user: CurrentUser, db: DbSession,
 ) -> GeminiCredentialsRead:
+    ai_gateway.require_eligible_provider("gemini")
     label, key = _gemini_key_fields(payload, creating=False)
     await _lock_profile(current_user, db)
     credential = await _owned_gemini_key(db, current_user.id, key_id)
@@ -272,6 +280,7 @@ async def delete_gemini_key(
 @router.post("/profile/gemini-check", response_model=GeminiConnectionRead)
 @limiter.limit("6/minute")
 async def check_gemini_connection(request: Request, current_user: CurrentUser, db: DbSession) -> GeminiConnectionRead:
+    ai_gateway.require_eligible_provider("gemini")
     profile = await ai_gateway.load_profile(db, current_user)
     if profile.provider != "gemini":
         raise HTTPException(status_code=400, detail="Selecciona y guarda Gemini como proveedor antes de comprobar el modelo.")
@@ -357,6 +366,9 @@ async def chat(
     if not created:
         return await _replay_chat(db, user_id, operation, payload.document_id)
 
+    profile = await ai_gateway.load_profile(db, current_user)
+    ai_gateway.require_personal_key(profile)
+
     prepared = _prepare_attachments(payload.attachments)
     if (
         not payload.message.strip()
@@ -369,8 +381,6 @@ async def chat(
             detail="Escribe un mensaje o adjunta una imagen o un documento",
         )
 
-    profile = await ai_gateway.load_profile(db, current_user)
-    ai_gateway.require_personal_key(profile)
     image_data_urls = [item["data_url"] for item in prepared]
     document_text: str | None = None
     document_name: str | None = None

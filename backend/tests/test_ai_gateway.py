@@ -38,7 +38,7 @@ def use_transport(monkeypatch, handler):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", PROVIDERS)
 @pytest.mark.parametrize("operation", OPERATIONS)
-async def test_gateway_covers_providers_and_operations(monkeypatch, provider, operation):
+async def test_gateway_covers_providers_and_operations(simulated_provider_policy, monkeypatch, provider, operation):
     monkeypatch.setattr(settings, "environment", "test")
     monkeypatch.setattr(settings, "ai_api_key", "")
     monkeypatch.setattr(settings, "ai_transcribe_model", "whisper-1")
@@ -103,7 +103,7 @@ async def test_gateway_covers_providers_and_operations(monkeypatch, provider, op
 
 @pytest.mark.asyncio
 async def test_gateway_does_not_remove_tools_after_400(monkeypatch):
-    profile = ai_gateway.AiProfile("local", "http://ollama.invalid/v1", "test", "test", "", 0, 5, True, 2)
+    profile = ai_gateway.AiProfile("local", "http://127.0.0.1:11434/v1", "test", "test", "", 0, 5, True, 2)
     user = SimpleNamespace(id=uuid.uuid4())
     order = []
 
@@ -129,7 +129,7 @@ async def test_gateway_does_not_remove_tools_after_400(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_quota_rejection_prevents_network_and_accounting(monkeypatch):
-    profile = ai_gateway.AiProfile("local", "http://ollama.invalid/v1", "test", "test", "", 0, 5, False, 1)
+    profile = ai_gateway.AiProfile("local", "http://127.0.0.1:11434/v1", "test", "test", "", 0, 5, False, 1)
     quota = AsyncMock(side_effect=AiRequestRejected(status_code=429, detail="Cuota de prueba"))
     usage = AsyncMock()
     monkeypatch.setattr(ai_gateway, "check_quota", quota)
@@ -153,7 +153,7 @@ def gemini_profile():
     (503, None, 0.5), (503, "0", 0), (503, "invalid", None),
     (503, "Wed, 21 Oct 2015 07:28:00 GMT", 0), (400, "1", None),
 ])
-async def test_gemini_retry_is_bounded_and_preserves_tools(monkeypatch, status, hint, wait):
+async def test_gemini_retry_is_bounded_and_preserves_tools(simulated_provider_policy, monkeypatch, status, hint, wait):
     bodies = []
 
     def handle(request):
@@ -188,7 +188,7 @@ async def test_gemini_retry_is_bounded_and_preserves_tools(monkeypatch, status, 
     (False, {"choices": [{"message": {"content": "  "}}]}, "ai_empty_response"),
     (False, [], "ai_empty_response"),
 ])
-async def test_success_status_can_contain_a_blocked_or_empty_reply(monkeypatch, native, body, code):
+async def test_success_status_can_contain_a_blocked_or_empty_reply(simulated_provider_policy, monkeypatch, native, body, code):
     use_transport(monkeypatch, lambda request: httpx.Response(200, json=body))
     payload = ai_gateway.GeminiRequest("sistema", []) if native else ai_gateway.ChatRequest([])
     with pytest.raises(ai_gateway.GeminiResponseError) as failure:
@@ -202,7 +202,7 @@ async def test_success_status_can_contain_a_blocked_or_empty_reply(monkeypatch, 
     "localhost", "127.0.0.2", "10.1.2.3", "172.31.1.2", "192.168.1.2", "169.254.1.2",
     "[::1]", "[::ffff:10.1.2.3]", "privado.example",
 ])
-async def test_hosted_custom_does_not_send_to_private_destination(monkeypatch, host):
+async def test_hosted_custom_does_not_send_to_private_destination(simulated_provider_policy, monkeypatch, host):
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", AsyncMock(return_value=[
         (2, 1, 6, "", ("8.8.8.8", 443)),
@@ -216,7 +216,7 @@ async def test_hosted_custom_does_not_send_to_private_destination(monkeypatch, h
 
 
 @pytest.mark.asyncio
-async def test_hosted_custom_uses_checked_address_and_does_not_follow_redirects(monkeypatch):
+async def test_hosted_custom_uses_checked_address_and_does_not_follow_redirects(simulated_provider_policy, monkeypatch):
     monkeypatch.setattr(settings, "environment", "staging")
     dns = AsyncMock(return_value=[(2, 1, 6, "", ("8.8.8.8", 443))])
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
@@ -239,7 +239,7 @@ async def test_hosted_custom_uses_checked_address_and_does_not_follow_redirects(
     assert dns.await_count == 1
 
 
-def test_profile_keeps_credentials_by_provider_and_deletes_only_the_requested_key(client, monkeypatch):
+def test_profile_keeps_credentials_by_provider_and_deletes_only_the_requested_key(simulated_provider_policy, client, monkeypatch):
     headers, account_data, _ = account(client, "clave")
     other, _, _ = account(client, "otra-clave")
     url = "/api/v1/assistant/profile"
@@ -297,7 +297,7 @@ def test_profile_keeps_credentials_by_provider_and_deletes_only_the_requested_ke
     asyncio.run(verify_legacy_removed())
 
 
-def test_profile_rejects_private_custom_url_before_saving_credentials(client, monkeypatch):
+def test_profile_rejects_private_custom_url_before_saving_credentials(simulated_provider_policy, client, monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     headers, _, _ = account(client, "url-invalida")
     url = "/api/v1/assistant/profile"
@@ -332,3 +332,40 @@ def test_migration_copies_ciphertext_to_selected_provider_and_keeps_original():
         assert db.exec_driver_sql("SELECT ai_api_key_encrypted FROM users ORDER BY id").scalars().all() == [
             encrypted, None,
         ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("provider", "url", "model"), [
+    ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini"),
+    ("custom", "http://127.0.0.1:11434/v1", "proxy"),
+    ("local", "https://generativelanguage.googleapis.com/v1beta/openai", "proxy"),
+    ("local", "http://127.0.0.1:11434/v1?key=fixture-secret", "test"),
+    ("local", "http://127.0.0.1:11434/v1", "model:cloud"),
+])
+async def test_policy_blocks_pre_resolved_profiles(monkeypatch, provider, url, model):
+    use_transport(monkeypatch, lambda request: pytest.fail("No debe conectar"))
+    profile = ai_gateway.AiProfile(provider, url, model, model, "fixture-secret", 0, 5, True, 2)
+    for operation, payload in (
+        ("texto", ai_gateway.ChatRequest([])),
+        ("imagen", ai_gateway.GeminiRequest("", [])),
+        ("audio", ai_gateway.AudioRequest("clase.mp3", b"test", "audio/mpeg")),
+    ):
+        with pytest.raises(AiRequestRejected) as failure:
+            await ai_gateway.request_ai(None, None, "studio", operation, payload, profile=profile)
+        assert failure.value.headers["X-AI-Error-Code"] == "ai_provider_disabled"
+        assert "fixture-secret" not in failure.value.detail
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_does_not_follow_external_redirect(monkeypatch):
+    calls = []
+
+    def redirect(request):
+        calls.append(request.url.host)
+        return httpx.Response(307, headers={"Location": "https://generativelanguage.googleapis.com/"})
+
+    use_transport(monkeypatch, redirect)
+    profile = ai_gateway.AiProfile("local", "http://127.0.0.1:11434/v1", "test", "test", "", 0, 5, True, 2)
+    with pytest.raises(httpx.HTTPStatusError):
+        await ai_gateway.request_ai(None, None, "studio", "texto", ai_gateway.ChatRequest([]), profile=profile)
+    assert calls == ["127.0.0.1"]

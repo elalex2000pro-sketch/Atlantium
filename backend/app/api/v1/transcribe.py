@@ -46,8 +46,7 @@ async def transcribe(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=(
-                "No se pudo transcribir. La transcripcion usa el endpoint Whisper de OpenAI; "
-                "configura OpenAI en Ajustes o un servicio compatible."
+                "No se pudo transcribir. El motor local debe admitir la transcripción de audio."
             ),
         ) from exc
     return {"text": text, "filename": filename}

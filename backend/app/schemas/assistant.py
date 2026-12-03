@@ -131,6 +131,7 @@ class ProposalStatus(BaseModel):
 class AssistantStatus(BaseModel):
     enabled: bool
     configured: bool
+    provider_block_reason: str | None = None
     model: str
     vision_model: str
     tools_enabled: bool

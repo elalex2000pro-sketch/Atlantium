@@ -3,6 +3,7 @@ import asyncio
 import uuid
 
 import httpx
+import pytest
 
 from test_ai_gateway import use_transport
 
@@ -12,6 +13,7 @@ from app.core import crypto
 from app.db.session import get_db
 from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
+from app.models.user_ai_key import UserAiKey
 from app.services import ai_gateway
 from test_chat_flow import account
 from test_peer_classwork import client  # noqa: F401
@@ -20,7 +22,7 @@ PROFILE = "/api/v1/assistant/profile"
 KEYS = PROFILE + "/gemini-keys"
 
 
-def test_gemini_crud_preserves_provider_keys_and_isolates_other_users(client):
+def test_gemini_crud_preserves_provider_keys_and_isolates_other_users(simulated_provider_policy, client):
     auth, me, _ = account(client, "gemini-credentials")
     other, _, _ = account(client, "other-gemini-credentials")
     legacy = "fixture-gemini-principal"
@@ -75,7 +77,7 @@ def test_gemini_crud_preserves_provider_keys_and_isolates_other_users(client):
             assert crypto.decrypt(encrypted) == rotated
     asyncio.run(inspect_ciphertext())
 
-    # The original deletion endpoint removes one effective key, not the whole list.
+    # The original endpoint removes the effective key when no primary flag is given.
     removed = call("DELETE", PROFILE + "/keys/gemini")
     assert removed["providers_with_key"] == ["gemini", "openai"]
     assert gateway_key() == legacy
@@ -88,7 +90,7 @@ def test_gemini_crud_preserves_provider_keys_and_isolates_other_users(client):
     assert gateway_key() == legacy
 
 
-def test_first_named_credential_requires_explicit_selection(client):
+def test_first_named_credential_requires_explicit_selection(simulated_provider_policy, client):
     auth, _, _ = account(client, "first-credential")
     call = lambda payload: client.post(KEYS, headers=auth, json=payload)
     assert call({"label": "Prueba", "api_key": " "}).status_code == 400
@@ -102,7 +104,7 @@ def test_first_named_credential_requires_explicit_selection(client):
     assert result.json()["providers_with_key"] == ["gemini"]
 
 
-def test_connection_checks_model_with_active_key_and_sanitizes_provider_error(client, monkeypatch):
+def test_connection_checks_model_with_active_key_and_sanitizes_provider_error(simulated_provider_policy, client, monkeypatch):
     auth, _, _ = account(client, "gemini-model-check")
     client.put(PROFILE, headers=auth, json={"provider": "gemini", "api_key": "fixture-old-key", "model": "gemini-example"})
     named = client.post(KEYS, headers=auth, json={"label": "Activa", "api_key": "fixture-active-key"}).json()
@@ -125,3 +127,59 @@ def test_connection_checks_model_with_active_key_and_sanitizes_provider_error(cl
     limited = check()
     assert limited.status_code == 429
     assert "fixture-active-key" not in limited.text
+
+
+def test_disabled_gemini_keys_stay_encrypted_and_can_be_deleted(client, monkeypatch):
+    auth, me, _ = account(client, "legacy-keys")
+    other, other_user, _ = account(client, "other-legacy-keys")
+    primary = crypto.encrypt("fixture-primary-disabled")
+    named = crypto.encrypt("fixture-named-disabled")
+
+    async def seed():
+        async for db in client.app.dependency_overrides[get_db]():
+            ids = []
+            for value in (me, other_user):
+                user = await db.get(User, uuid.UUID(value["id"]))
+                user.ai_provider = "gemini"
+                user.ai_api_key_encrypted = primary
+                db.add(UserAiKey(user_id=user.id, provider="gemini", encrypted_key=primary))
+                credential = GeminiCredential(user_id=user.id, encrypted_key=named, label="Guardada", active=True)
+                db.add(credential)
+                await db.flush()
+                ids.append(str(credential.id))
+            await db.commit()
+            return ids
+
+    mine, foreign = asyncio.run(seed())
+    monkeypatch.setattr(crypto, "decrypt", lambda _: pytest.fail("No debe descifrar claves bloqueadas"))
+
+    def call(method, route, status, *, headers=auth, **kwargs):
+        response = client.request(method, route, headers=headers, **kwargs)
+        assert response.status_code == status
+        for secret in (primary, named, "fixture-primary-disabled", "fixture-named-disabled"):
+            assert secret not in response.text
+        return response.json()
+
+    assert call("GET", KEYS, 200)["credentials"] == [{"id": mine, "label": "Guardada", "active": True}]
+    call("POST", KEYS, 403, json={"label": "Nueva", "api_key": "fixture-new"})
+    call("PUT", KEYS + "/active", 403, json={"id": None})
+    call("PATCH", KEYS + "/" + mine, 403, json={"label": "Otra"})
+    call("DELETE", KEYS + "/" + foreign, 404)
+    call("DELETE", PROFILE + "/keys/gemini?primary=true", 200)
+    remaining = call("GET", KEYS, 200)
+    assert not remaining["primary_present"]
+    assert remaining["credentials"][0]["id"] == mine
+    assert call("DELETE", KEYS + "/" + mine, 200)["credentials"] == []
+    assert call("GET", KEYS, 200, headers=other)["primary_present"]
+    assert call("GET", KEYS, 200, headers=other)["credentials"][0]["id"] == foreign
+
+    async def inspect_storage():
+        async for db in client.app.dependency_overrides[get_db]():
+            user = await db.get(User, uuid.UUID(me["id"]))
+            assert user.ai_api_key_encrypted is None
+            other_account = await db.get(User, uuid.UUID(other_user["id"]))
+            assert other_account.ai_api_key_encrypted == primary
+            assert await db.scalar(select(GeminiCredential.encrypted_key).where(
+                GeminiCredential.id == uuid.UUID(foreign)
+            )) == named
+    asyncio.run(inspect_storage())
