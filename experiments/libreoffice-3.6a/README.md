@@ -2,7 +2,9 @@
 
 **Viable en Linux/X11 para los flujos ensayados.** Electron 45 alojó Writer, Calc, Impress, Draw, Base (Firebird) y Math de LibreOffice oficial 26.8.3.1. UNO creó, editó, guardó y reabrió documentos sintéticos. Writer verificó menú, diálogo de apertura, teclado, ratón, foco, portapapeles, redimensionado, pantalla completa 2560×1440, navegación Office ↔ Documentos y cierre con cambios. Las ventanas hijas coexistieron con la barra lateral real de Atlantium.
 
-**Windows.** Electron proporciona HWND y LibreOffice implementa `SYSTEM_WIN32`. La vía candidata es `XSystemChildFactory` con `XFrame`. `SetParent` entre procesos puede reiniciar el modo DPI. La prueba nativa de Windows sigue pendiente. [Electron](https://www.electronjs.org/docs/latest/api/browser-window#wingetnativewindowhandle) · [LibreOffice](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/vcl/win/app/salinst.cxx#L687-L691) · [Win32](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent)
+**Windows 11.** La sonda pasa el HWND de Electron como `hyper` a `Toolkit.createSystemChild` con `SYSTEM_WIN32`. LibreOffice crea la ventana hija durante la llamada y el auxiliar comprueba su padre real con `GetAncestor`. UNO inicializa el `XFrame` y reutiliza las pruebas de documentos sintéticos. `SetWindowPos` coloca el HWND dentro del área de contenido y permite comparar su geometría y DPI con la ventana de Electron. Se evita `SetParent`, que entre procesos puede reiniciar el modo DPI. [Electron](https://www.electronjs.org/docs/latest/api/browser-window#wingetnativewindowhandle) · [XSystemChildFactory](https://api.libreoffice.org/docs/idl/ref/interfacecom_1_1sun_1_1star_1_1awt_1_1XSystemChildFactory.html) · [Implementación Win32](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/vcl/win/app/salinst.cxx#L687-L691) · [SetParent](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent)
+
+**Estado de 3.6A.2.** El entorno de esta ejecución es Linux. Falta una sesión interactiva en Windows 11 para comprobar la instalación, la ventana embebida y su comportamiento. La viabilidad de Win32 sigue abierta.
 
 **macOS.** Aqua devuelve `nullptr` al crear la ventana hija. **Web.** El WASM documentado cubre Writer. LibreOfficeKit aporta edición por teselas. OfficeBean depende de Java/AWT. [Aqua](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/vcl/osx/salinst.cxx#L786-L789) · [WASM](https://github.com/LibreOffice/core/blob/master/static/README.wasm.md) · [LOKit](https://docs.libreoffice.org/libreofficekit.html) · [Ejemplos SDK](https://api.libreoffice.org/examples/DevelopersGuide/examples.html)
 
@@ -27,52 +29,65 @@ LO_PROGRAM=/opt/libreoffice26.8/program desktop/node_modules/.bin/electron exper
 
 Módulos `writer`, `calc`, `impress`, `draw`, `base`, `math`. F11 con foco en Atlantium. Usa archivos sintéticos. La consola indica dónde quedan.
 
-## Abrir desde Codex local en Windows 11
+## Ejecutar en Windows 11 nativo
 
-El lanzador requiere Linux/X11. En Windows 11 la vía es **WSL2 con WSLg**.
-La sonda se verificó en Debian/X11. WSLg queda pendiente de prueba.
-Si aún falta WSL2, ejecuta en PowerShell como administrador
-`wsl --install -d Ubuntu-24.04`, reinicia e inicializa Ubuntu. Para una
-instalación existente, usa `wsl --update` y verifica la versión 2 con
-`wsl -l -v`. [Guía de WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)
+Desde la raíz del worktree experimental, en PowerShell con Node.js 22 y Python 3.12. Si faltan las dependencias del worktree, prepara las versiones que ya fija el repositorio.
 
-En la terminal local de Codex, entra en Ubuntu mediante `wsl -d Ubuntu-24.04`
-(usa el nombre indicado por `wsl -l -v`). Ejecuta estos comandos en Ubuntu con
-Git, Node.js 22 con npm y Python 3 con soporte para entornos virtuales.
-
-```bash
-cd ~
-git clone --branch experiment/libreoffice-3.6a --single-branch https://github.com/elalex2000pro-sketch/Atlantium.git Atlantium-libreoffice-3.6a
-cd Atlantium-libreoffice-3.6a
-test -n "$DISPLAY"
-npm --prefix frontend ci
-npm --prefix desktop ci
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix desktop ci
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 ```
 
-En Ubuntu x86-64, descarga el paquete oficial **Linux x86-64 (deb)**. Desde
-la carpeta del archivo descargado, extráelo en una carpeta nueva de tu usuario.
-[Paquetes oficiales de LibreOffice](https://www.libreoffice.org/download/)
+Comprueba LibreOffice antes de levantar servicios. La sonda consulta el registro de UNO en ambas vistas y comprueba las rutas de Program Files. Para una instalación oficial en otra ruta, configura `LO_PROGRAM` con su directorio `program`. Si falta LibreOffice, detén la prueba y solicita autorización para instalar el paquete oficial. El Python incluido en LibreOffice ejecuta el puente con la versión de PyUNO que le corresponde. [Detección UNO](https://docs.libreoffice.org/cppuhelper/html/findsofficepath_8c_source.html) · [Python en LibreOffice](https://help.libreoffice.org/latest/en-US/text/sbasic/python/running_scripts.html?System=WIN) · [Descarga oficial](https://www.libreoffice.org/download/)
 
-```bash
-lo_dir=$(mktemp -d "$HOME/atlantium-lo.XXXXXXXX")
-tar -xzf LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz -C "$lo_dir"
-mkdir "$lo_dir/runtime"
-for paquete in "$lo_dir"/LibreOffice_*/DEBS/*.deb; do
-  case "$paquete" in *debian-menus*) continue ;; esac
-  dpkg-deb -x "$paquete" "$lo_dir/runtime" || break
-done
-lo_program="$lo_dir/runtime/opt/libreoffice26.8/program"
-"$lo_program/soffice" --version
+```powershell
+.\desktop\node_modules\.bin\electron.cmd .\experiments\libreoffice-3.6a\probe.cjs --detect
 ```
 
-Abre dos terminales de Ubuntu en `~/Atlantium-libreoffice-3.6a`.
-Ejecuta los dos primeros bloques de «Ejecutar en Linux/X11» de arriba.
-En el bloque de la API, usa `../.venv/bin/python` en lugar de `python`.
-En la terminal donde extrajiste LibreOffice, lanza Writer:
+Inicia la API aislada y el frontend en dos terminales distintas, cada una abierta en la raíz del worktree.
 
-```bash
-cd ~/Atlantium-libreoffice-3.6a
-LO_PROGRAM="$lo_program" desktop/node_modules/.bin/electron experiments/libreoffice-3.6a/probe.cjs writer
+```powershell
+$env:AUTOPILOT_TEST_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ('atlantium-lo-api-' + [guid]::NewGuid())
+$env:AI_ENABLED = 'false'
+Set-Location backend
+..\.venv\Scripts\python.exe -m uvicorn chat_test_server:app --app-dir tests --host 127.0.0.1 --port 8106
+```
+
+```powershell
+$env:NEXT_PUBLIC_API_URL = 'http://127.0.0.1:8106'
+$env:NEXT_TELEMETRY_DISABLED = '1'
+npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1 --port 3106
+```
+
+En una tercera terminal, inicia Writer. La consola indica los PID, el DPI, los HWND y la carpeta temporal de los documentos. Cada ejecución usa perfiles nuevos. En Windows, UNO escucha solo en `127.0.0.1` en un puerto efímero. Los pipes de LibreOffice en Win32 carecen de un rechazo explícito a clientes SMB remotos. [Código de los pipes Win32](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/sal/osl/w32/pipe.cxx#L173-L181)
+
+```powershell
+.\desktop\node_modules\.bin\electron.cmd .\experiments\libreoffice-3.6a\probe.cjs writer
+```
+
+### Validación en Windows
+
+1. Confirma la cadena `HWND` y el mensaje de guardado y reapertura de Writer. Guarda la versión de LibreOffice desde **Ayuda → Acerca de LibreOffice**.
+2. Escribe, selecciona texto con el ratón, prueba `Ctrl+Z`, transfiere el foco entre Writer y la barra lateral, y comprueba que la rueda funciona en ambos. Abre un menú y un diálogo de apertura y cancelación. Usa solo archivos de la carpeta de evidencias.
+3. Edita el documento sintético, guarda con `Ctrl+S` y reábrelo para confirmar el cambio. Prueba también el cierre con cambios pendientes y la opción de volver al editor.
+4. Comprueba Office → Documentos → Office, minimizado, restauración y maximizado. Prueba `F11` desde la barra lateral. Repite con 100 %, 125 % y 150 % de escala, y mueve la ventana entre monitores si tienen escalas distintas. Contrasta los límites y DPI de la consola con lo que se ve.
+5. Si Writer supera las pruebas, repite el lanzamiento con `calc`, `impress`, `draw`, `base` y `math`. Cierra la ventana anterior antes de iniciar el siguiente módulo.
+
+Para medir consumo, toma una muestra aproximadamente cada cinco segundos durante un minuto en reposo y otro minuto mientras editas. Sustituye los PID por los números de la consola. La muestra incluye los procesos auxiliares de Electron y LibreOffice. `CPU` son segundos acumulados. Calcula el incremento entre muestras y el máximo de `WorkingSet64` por proceso. Anota cierres, bloqueos y fallos de foco o dibujo durante diez ciclos de navegación y cambio de tamaño.
+
+```powershell
+$probeRoots = @('PID_ELECTRON', 'PID_UNO', 'PID_LIBREOFFICE') | ForEach-Object { [int]$_ }
+1..12 | ForEach-Object {
+    $snapshot = Get-CimInstance Win32_Process
+    $processIds = @($probeRoots)
+    $parents = $processIds
+    while ($parents.Count) {
+        $parents = @($snapshot | Where-Object { $_.ParentProcessId -in $parents -and $_.ProcessId -notin $processIds } | Select-Object -ExpandProperty ProcessId)
+        $processIds += $parents
+    }
+    Get-Process -Id $processIds -ErrorAction SilentlyContinue | Select-Object @{n='Hora';e={ Get-Date -Format o }}, Id, ProcessName, CPU, WorkingSet64, PrivateMemorySize64
+    Start-Sleep -Seconds 5
+} | Export-Csv -NoTypeInformation (Join-Path ([System.IO.Path]::GetTempPath()) ('atlantium-lo-' + [guid]::NewGuid() + '.csv'))
 ```

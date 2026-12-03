@@ -1,23 +1,33 @@
-"""Sonda local para los binarios originales de LibreOffice bajo X11."""
+"""Sonda local para alojar LibreOffice original en Win32 o X11."""
 
+# ruff: noqa: E402
+# En Win32, la ruta de DLL debe configurarse antes de importar PyUNO.
 import ctypes as c
+from ctypes import wintypes
 from itertools import chain
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
 
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    # CPython >= 3.8 no busca las dependencias de pyuno.pyd en PATH.
+    dll_directory = os.add_dll_directory(sys.argv[1])
+
 import uno
 from com.sun.star.beans import PropertyValue
 from com.sun.star.document.MacroExecMode import NEVER_EXECUTE
 from com.sun.star.document.UpdateDocMode import NO_UPDATE
 from com.sun.star.frame.FrameSearchFlag import ALL
-from com.sun.star.lang.SystemDependent import SYSTEM_XWINDOW
+from com.sun.star.lang.SystemDependent import SYSTEM_WIN32, SYSTEM_XWINDOW
+from com.sun.star.uno import Exception as UnoException
 
 
 DOCUMENTS = {
@@ -74,6 +84,83 @@ class NativeSlot:
         self.x11.XCloseDisplay(self.display)
 
 
+class Win32Slot:
+    def __init__(self, parent):
+        self.window = c.c_void_p(parent).value
+        self.peer = None
+        self.visible = False
+        self.user32 = c.WinDLL("user32", use_last_error=True)
+        hwnd, uint, boolean = wintypes.HWND, wintypes.UINT, wintypes.BOOL
+        signatures = {
+            "SetThreadDpiAwarenessContext": (wintypes.HANDLE, [wintypes.HANDLE]),
+            "GetWindowThreadProcessId": (wintypes.DWORD, [hwnd, c.POINTER(wintypes.DWORD)]),
+            "GetAncestor": (hwnd, [hwnd, uint]),
+            "GetDpiForWindow": (uint, [hwnd]),
+            "GetClientRect": (boolean, [hwnd, c.POINTER(wintypes.RECT)]),
+            "GetWindowRect": (boolean, [hwnd, c.POINTER(wintypes.RECT)]),
+            "ClientToScreen": (boolean, [hwnd, c.POINTER(wintypes.POINT)]),
+            "SetWindowPos": (boolean, [hwnd, hwnd, c.c_int, c.c_int, c.c_int, c.c_int, uint]),
+        }
+        for name, (result, args) in signatures.items():
+            fn = getattr(self.user32, name)
+            fn.restype, fn.argtypes = result, args
+        # -4 es DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2. Solo afecta al auxiliar.
+        if not self.user32.SetThreadDpiAwarenessContext(c.c_void_p(-4)):
+            raise c.WinError(c.get_last_error())
+        if not self.user32.GetDpiForWindow(self.window):
+            raise RuntimeError("Electron no proporcionó un HWND válido.")
+
+    def attach(self, peer):
+        handle = peer.getWindowHandle(uno.ByteSequence(b""), SYSTEM_WIN32)
+        if not isinstance(handle, int) or not handle:
+            raise RuntimeError("LibreOffice no devolvió un HWND para el XWindowPeer.")
+        self.handle = c.c_void_p(handle).value
+        # GA_PARENT verifica la relación real de ventana hija. El propietario no cuenta.
+        if self.user32.GetAncestor(self.handle, 1) != self.window:
+            raise RuntimeError("El HWND de LibreOffice no es hijo directo del HWND de Electron.")
+        pid = wintypes.DWORD()
+        if not self.user32.GetWindowThreadProcessId(self.handle, c.byref(pid)):
+            raise c.WinError(c.get_last_error())
+        print(f"PID auxiliar UNO {os.getpid()} · PID LibreOffice {pid.value}", flush=True)
+        self.peer = peer
+
+    def show(self, bounds):
+        if self.user32.GetAncestor(self.handle, 1) != self.window:
+            raise RuntimeError("LibreOffice dejó de ser una ventana hija de Electron.")
+        x, y, width, height = bounds
+        client = wintypes.RECT()
+        if not self.user32.GetClientRect(self.window, c.byref(client)):
+            raise c.WinError(c.get_last_error())
+        if x + width > client.right + 2 or y + height > client.bottom + 2:
+            self.hide()
+            print(f"Área Win32 fuera del cliente: {bounds} · {client.right}×{client.bottom}", flush=True)
+            return False
+        # HWND_TOP, SWP_NOACTIVATE | SWP_NOOWNERZORDER. Mantiene el foco actual.
+        if not self.user32.SetWindowPos(self.handle, None, *bounds, 0x0010 | 0x0200):
+            raise c.WinError(c.get_last_error())
+        if not self.visible:
+            self.peer.setVisible(True)
+            self.visible = True
+
+        origin, rect = wintypes.POINT(), wintypes.RECT()
+        if not (self.user32.ClientToScreen(self.window, c.byref(origin)) and
+                self.user32.GetWindowRect(self.handle, c.byref(rect))):
+            raise c.WinError(c.get_last_error())
+        actual = (rect.left - origin.x, rect.top - origin.y, rect.right - rect.left, rect.bottom - rect.top)
+        parent_dpi = self.user32.GetDpiForWindow(self.window)
+        child_dpi = self.user32.GetDpiForWindow(self.handle)
+        print(f"Win32 · objetivo {tuple(bounds)} · HWND {actual} · DPI {parent_dpi}/{child_dpi}", flush=True)
+        if any(abs(target - measured) > 2 for target, measured in zip(bounds, actual)):
+            self.hide()
+            raise RuntimeError("Windows no colocó el editor dentro del área solicitada.")
+        return True
+
+    def hide(self):
+        if self.visible:
+            self.peer.setVisible(False)
+            self.visible = False
+
+
 def option(name, value):
     item = PropertyValue()
     item.Name, item.Value = name, value
@@ -84,11 +171,20 @@ def service(ctx, name):
     return ctx.ServiceManager.createInstanceWithContext(name, ctx)
 
 
-def connect(pipe, process):
+def uno_address():
+    if WINDOWS:
+        # Los named pipes de LibreOffice en Win32 no rechazan clientes SMB remotos.
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            return f"socket,host=127.0.0.1,port={reservation.getsockname()[1]}"
+    return "pipe,name=atlantium36a" + uuid.uuid4().hex
+
+
+def connect(address, process):
     resolver = service(uno.getComponentContext(), "com.sun.star.bridge.UnoUrlResolver")
     for _ in range(100):
         try:
-            return resolver.resolve(f"uno:pipe,name={pipe};urp;StarOffice.ComponentContext")
+            return resolver.resolve(f"uno:{address};urp;StarOffice.ComponentContext")
         except uno.getClass("com.sun.star.connection.NoConnectException"):
             if process.poll() is not None:
                 break
@@ -214,30 +310,52 @@ def request_close(action, desktop, model, output):
     return True
 
 
+def wait_for_office(process):
+    try:
+        return process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if WINDOWS:
+            # El cargador oficial crea soffice.bin. Termina solo el árbol de esta sonda.
+            taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            process.terminate()
+        return process.wait(timeout=5)
+
+
 def run(program, output, module, parent):
-    slot = NativeSlot(parent)
+    slot = Win32Slot(parent) if WINDOWS else NativeSlot(parent)
+    system_type = SYSTEM_WIN32 if WINDOWS else SYSTEM_XWINDOW
     try:
         pending = commands()
         first = next(pending)
         if first[0] != "view":
             raise RuntimeError("El primer mensaje debe definir el área de LibreOffice.")
-        slot.show(first[1:])
+        if not WINDOWS:
+            slot.show(first[1:])
         with tempfile.TemporaryDirectory(prefix="atlantium-lo-perfil-") as directory:
-            pipe = "atlantium36a" + uuid.uuid4().hex
+            address = uno_address()
+            office_args = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL}
+            if not WINDOWS:
+                office_args["env"] = {**os.environ, "SAL_USE_VCLPLUGIN": "gen"}
             process = subprocess.Popen([
-                str(program / "soffice"), "-env:UserInstallation=" + Path(directory).as_uri(),
+                str(program / ("soffice.exe" if WINDOWS else "soffice")),
+                "-env:UserInstallation=" + Path(directory).as_uri(),
                 "--norestore", "--nodefault", "--nofirststartwizard", "--nologo",
-                f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
-            ], cwd=output, env={**os.environ, "SAL_USE_VCLPLUGIN": "gen"})
+                f"--accept={address};urp;StarOffice.ServiceManager",
+            ], cwd=output, **office_args)
             try:
-                ctx = connect(pipe, process)
+                ctx = connect(address, process)
                 desktop = service(ctx, "com.sun.star.frame.Desktop")
                 toolkit = service(ctx, "com.sun.star.awt.Toolkit")
-                peer = toolkit.createSystemChild(
-                    uno.Any("hyper", slot.window), uno.ByteSequence(b""), SYSTEM_XWINDOW,
-                )
+                peer = uno.invoke(toolkit, "createSystemChild", (
+                    uno.Any("hyper", c.c_int64(slot.window).value), uno.ByteSequence(b""), system_type,
+                ))
                 if not peer:
                     raise RuntimeError("XSystemChildFactory no devolvió un XWindowPeer.")
+                if WINDOWS:
+                    slot.attach(peer)
                 frame = service(ctx, "com.sun.star.frame.Frame")
                 frame.initialize(peer)
                 frame.setName(FRAME_NAME)
@@ -245,13 +363,20 @@ def run(program, output, module, parent):
                 model = None
                 for action, *bounds in chain((first,), pending):
                     if action == "view":
-                        slot.show(bounds)
+                        if slot.show(bounds) is False:
+                            continue
                         if model is None:
-                            peer.setVisible(True)
+                            if not WINDOWS:
+                                peer.setVisible(True)
                             model = document(ctx, desktop, frame, output, module)
-                            handle = peer.getWindowHandle(uno.ByteSequence(b""), SYSTEM_XWINDOW)
-                            print(f"Verificado {module} · Electron {parent:#x} · "
-                                  f"X11 {slot.window:#x} → {handle.WindowHandle:#x}", flush=True)
+                            if WINDOWS:
+                                if not slot.show(bounds):
+                                    continue
+                                chain_label = f"HWND {parent:#x} → {slot.handle:#x}"
+                            else:
+                                handle = peer.getWindowHandle(uno.ByteSequence(b""), SYSTEM_XWINDOW)
+                                chain_label = f"Electron {parent:#x} · X11 {slot.window:#x} → {handle.WindowHandle:#x}"
+                            print(f"{module} guardado y reabierto en el frame · {chain_label}", flush=True)
                         print("Área nativa", *bounds, flush=True)
                     elif action == "hide":
                         slot.hide()
@@ -260,21 +385,23 @@ def run(program, output, module, parent):
                         try:
                             if request_close(action, desktop, model, output):
                                 break
-                        except uno.Exception as error:
+                        except UnoException as error:
                             if process.poll() is not None:
                                 break
                             print(error, file=sys.stderr, flush=True)
                             print("Cierre bloqueado", flush=True)
             finally:
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.terminate()
-                    process.wait(timeout=5)
+                exit_code = wait_for_office(process)
+            if exit_code:
+                raise RuntimeError(f"LibreOffice terminó con código {exit_code}.")
     finally:
-        slot.close()
+        if not WINDOWS:
+            slot.close()
 
 
 if __name__ == "__main__":
-    program, output, module, parent = sys.argv[1:]
-    run(Path(program), Path(output), module, int(parent))
+    if WINDOWS and sys.argv[2:] == ["--detect"]:
+        service(uno.getComponentContext(), "com.sun.star.bridge.UnoUrlResolver")
+    else:
+        program, output, module, parent = sys.argv[1:]
+        run(Path(program), Path(output), module, int(parent))
