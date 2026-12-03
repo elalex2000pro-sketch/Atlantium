@@ -19,7 +19,7 @@ import {
 import { useFocusTimer } from "@/components/focus/focus-timer-provider";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { DURATIONS } from "@/lib/focus-timer";
+import { formatTimerMinutes } from "@/lib/focus-timer";
 import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -88,12 +88,28 @@ export function ContextPanel({
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
 
-  const { mode, secondsLeft, running, ready, finishing, completed, sessionsDone, notice, toggle, reset, changeMode } = useFocusTimer();
+  const {
+    mode, duration: total, durations, modeMinutes, secondsLeft, running, paused, ready,
+    finishing, completed, sessionsDone, notice, canRetry, retry, toggle, reset, changeMode,
+  } = useFocusTimer();
   const timerDisabled = !ready || finishing;
-  const total = DURATIONS[mode];
   const timerNotice = notice ?? (completed
-    ? mode === "focus" ? "Sesión completada. Descansa 5 minutos." : "Descanso terminado."
+    ? mode === "focus" ? `Sesión completada. Descansa ${formatTimerMinutes(durations.break)}.` : "Descanso terminado."
     : null);
+  const timerFeedback = (
+    <>
+      {timerNotice ? (
+        <p role="status" className={cn("mt-1.5 text-center text-[9.5px] font-medium", notice ? "text-amber-800 dark:text-amber-200" : "text-emerald-600 dark:text-emerald-300")}>
+          {timerNotice}
+        </p>
+      ) : null}
+      {canRetry ? (
+        <button type="button" onClick={retry} className="mx-auto mt-1 block text-[10px] font-medium text-primary underline">
+          Reintentar guardado
+        </button>
+      ) : null}
+    </>
+  );
 
   const load = useCallback(async () => {
     try {
@@ -242,7 +258,7 @@ export function ContextPanel({
                   <div className="mt-3 flex gap-1.5">
                     <Button size="sm" onClick={toggle} disabled={timerDisabled} className="h-8 flex-1 rounded-lg text-[11.5px]">
                       {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                      {running ? "Pausar" : secondsLeft > 0 && secondsLeft < total ? "Continuar" : "Empezar"}
+                      {running ? "Pausar" : paused ? "Continuar" : "Empezar"}
                     </Button>
                     <Button
                       size="sm"
@@ -255,6 +271,7 @@ export function ContextPanel({
                       <RotateCcw className="h-3.5 w-3.5" />
                     </Button>
                   </div>
+                  {timerFeedback}
                 </section>
               ) : null}
             </motion.div>
@@ -391,6 +408,7 @@ export function ContextPanel({
               onClick={() => changeMode("focus")}
               disabled={timerDisabled}
               aria-pressed={mode === "focus"}
+              title="Concentración"
               className={cn(
                 "rounded-full px-2 py-0.5 text-[9.5px] font-semibold transition-colors",
                 mode === "focus"
@@ -398,13 +416,14 @@ export function ContextPanel({
                   : "text-slate-500 dark:text-white/40",
               )}
             >
-              {DURATIONS.focus / 60}
+              {modeMinutes.focus}
             </button>
             <button
               type="button"
               onClick={() => changeMode("break")}
               disabled={timerDisabled}
               aria-pressed={mode === "break"}
+              title="Descanso"
               className={cn(
                 "rounded-full px-2 py-0.5 text-[9.5px] font-semibold transition-colors",
                 mode === "break"
@@ -412,7 +431,7 @@ export function ContextPanel({
                   : "text-slate-500 dark:text-white/40",
               )}
             >
-              {DURATIONS.break / 60}
+              {modeMinutes.break}
             </button>
           </div>
         </div>
@@ -435,7 +454,7 @@ export function ContextPanel({
             className="h-8 flex-1 text-[11px]"
           >
             {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            {running ? "Pausar" : secondsLeft > 0 && secondsLeft < total ? "Continuar" : "Empezar"}
+            {running ? "Pausar" : paused ? "Continuar" : "Empezar"}
           </Button>
           <Button
             size="sm"
@@ -455,11 +474,7 @@ export function ContextPanel({
             {sessionsDone} {sessionsDone === 1 ? "sesión completada" : "sesiones completadas"}
           </p>
         ) : null}
-        {timerNotice ? (
-          <p className="mt-1.5 text-center text-[9.5px] font-medium text-emerald-600 dark:text-emerald-300">
-            {timerNotice}
-          </p>
-        ) : null}
+        {timerFeedback}
       </section>
     </aside>
   );

@@ -715,10 +715,11 @@ export const api = {
   focusStats: () => request<FocusStats>("/api/v1/focus/stats"),
   focusSessions: (limit = 20) =>
     request<FocusSession[]>(`/api/v1/focus/sessions?limit=${limit}`),
-  logFocusSession: (minutes: number, kind: "focus" | "break" = "focus") =>
+  logFocusSession: (minutes: number, kind: "focus" | "break" = "focus", clientSessionId?: string, signal?: AbortSignal) =>
     request<FocusSession>("/api/v1/focus/sessions", {
       method: "POST",
-      body: JSON.stringify({ minutes, kind }),
+      body: JSON.stringify({ minutes, kind, client_session_id: clientSessionId }),
+      signal,
     }),
 
   // --- Recordatorios ---
