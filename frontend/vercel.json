@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "codex/atlantium-library-3-4a": false
+    }
+  },
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
