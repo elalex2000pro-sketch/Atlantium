@@ -55,37 +55,36 @@ export function DailyFocus({
   return (
     <section
       aria-label="Plan de hoy"
-      data-spotlight
-      className="app-glass flex flex-col rounded-2xl p-5 sm:p-6"
+      className="flex min-w-0 flex-col"
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
-              <ListChecks className="h-4 w-4 shrink-0 text-slate-500 dark:text-white/55" strokeWidth={1.8} />
+            <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+              <ListChecks className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
               <span className="truncate">Plan de hoy</span>
               {!isDetailed && totalCount > 0 ? (
-                <span className="text-[11.5px] font-normal tabular-nums text-slate-500 dark:text-white/45">
+                <span className="text-[11.5px] font-normal font-mono tabular-nums text-muted-foreground">
                   {completedCount}/{totalCount}
                 </span>
               ) : null}
             </h2>
             {isDetailed ? (
-              <p className="mt-0.5 truncate text-[12px] capitalize text-slate-500 dark:text-white/45">
+              <p className="mt-0.5 truncate text-[12px] capitalize text-muted-foreground">
                 {today}
               </p>
             ) : null}
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={onReplan}
             disabled={loading}
-            className="h-8 shrink-0 rounded-lg border-black/[0.08] bg-white/60 px-2.5 text-[11.5px] font-medium text-slate-700 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-white/80 dark:hover:bg-white/[0.1]"
+            className="h-9 shrink-0 rounded-[7px] px-2 text-[12px] text-muted-foreground"
           >
             {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
@@ -95,12 +94,12 @@ export function DailyFocus({
 
         {isDetailed ? (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11.5px] text-slate-500 dark:text-white/50">
+            <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
               <span>
                 {formatMinutes(agenda?.completed_minutes ?? 0)} de{" "}
                 {formatMinutes(agenda?.total_minutes ?? 0)}
               </span>
-              <span className="tabular-nums font-medium">
+              <span className="font-mono tabular-nums font-medium">
                 {Math.round(agenda?.progress_percent ?? 0)}%
               </span>
             </div>
@@ -111,32 +110,31 @@ export function DailyFocus({
 
       <div className="mt-4">
         {loading && (
-          <p className="py-4 text-sm text-slate-500 dark:text-white/50">Cargando plan…</p>
+          <p className="py-4 text-sm text-muted-foreground">Cargando plan…</p>
         )}
         {!loading && totalCount === 0 && (
-          <p className="py-7 text-center text-[13px] text-slate-500 dark:text-white/45">
-            No hay bloques para hoy. Disfruta el descanso o añade tareas.
+          <p className="py-2 text-[13px] text-muted-foreground">
+            No hay bloques para hoy.
           </p>
         )}
 
         {totalCount > 0 ? (
-          <ul className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+          <ul className="divide-y divide-foreground/10 border-y border-foreground/10">
             {agenda?.items.map((item) => {
               const current = isNow(item);
               return (
                 <li
                   key={item.task_id}
                   className={cn(
-                    "flex items-center gap-3 py-2.5 transition-colors first:pt-1 last:pb-0",
-                    current &&
-                      "-mx-2 rounded-lg bg-primary/[0.06] px-2 dark:bg-primary/12",
+                    "ws-row flex min-h-12 items-center gap-2 py-1",
+                    current && "bg-primary/[0.06]",
                   )}
                 >
                   <button
                     type="button"
                     aria-label="Completar sesión"
                     onClick={() => onComplete(item.task_id)}
-                    className="shrink-0 rounded-full text-slate-400 outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/35 dark:text-white/40 dark:hover:text-primary"
+                    className="ws-row grid size-8 shrink-0 place-items-center text-muted-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
                   >
                     {item.completed ? (
                       <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -148,14 +146,14 @@ export function DailyFocus({
                   <div className="min-w-0 flex-1">
                     <p
                       className={cn(
-                        "truncate text-[13.5px] font-medium text-slate-800 dark:text-white/90",
+                        "truncate text-[13.5px] font-medium text-foreground",
                         item.completed && "line-through opacity-55",
                       )}
                     >
                       {item.title}
                     </p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
-                      <span className="tabular-nums">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground">
+                      <span className="font-mono tabular-nums">
                         {formatTime(item.start_at)}–{formatTime(item.end_at)}
                       </span>
                       {isDetailed && item.course_name ? (
@@ -165,7 +163,7 @@ export function DailyFocus({
                   </div>
 
                   {current ? (
-                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-primary">
+                    <span className="shrink-0 px-1 text-[11px] font-semibold text-primary">
                       Ahora
                     </span>
                   ) : null}

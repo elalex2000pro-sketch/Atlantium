@@ -398,7 +398,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
     }
   }
 
-  // 4. Capturas visuales (claro y oscuro, Habitual e Inmersivo, 1920x1080, 2560x1440, 390px)
+  // 4. Capturas comparables en ambos modos, temas, anchos móviles y perfiles.
   if (output) {
     const shotDir = path.join(output, 'focus-screenshots');
     await fs.mkdir(shotDir, { recursive: true });
@@ -406,43 +406,91 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       { label: '1920x1080', width: 1920, height: 1080 },
       { label: '2560x1440', width: 2560, height: 1440 },
       { label: '390px', width: 390, height: 844 },
+      { label: '430px', width: 430, height: 932 },
     ];
     for (const theme of ['light', 'dark']) {
-      for (const vp of viewports) {
+      const variants = [
+        ...viewports,
+        { label: '430px-ahorro', width: 430, height: 932, performance: 'efficiency' },
+        { label: '430px-solido', width: 430, height: 932, style: 'solid' },
+        { label: '1920x1080-fondo', width: 1920, height: 1080, style: 'wallpaper', reducedMotion: 'reduce' },
+      ];
+      for (const vp of variants) {
         const context = await browser.newContext({
           viewport: { width: vp.width, height: vp.height },
           colorScheme: theme,
+          reducedMotion: vp.reducedMotion,
           serviceWorkers: 'block',
         });
         try {
-          await context.addInitScript(({ token, user, theme }) => {
+          await context.addInitScript(({ token, user, theme, style, performance }) => {
             localStorage.setItem('autopilot_token', token);
             localStorage.setItem('autopilot_user', JSON.stringify(user));
             localStorage.setItem('hasCompletedOnboarding_v1', 'true');
             localStorage.setItem('theme', theme);
             localStorage.setItem('academic-autopilot-theme-v18', theme);
+            localStorage.setItem('academic-autopilot-preferences', JSON.stringify({
+              interfaceStyle: style,
+              performanceProfile: performance,
+              animationLevel: 'fluid',
+            }));
             sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
             localStorage.setItem(
               `autopilot:focus:prefs:v1:${user.id}`,
               JSON.stringify({ view: 'habitual', density: 'detailed' }),
             );
-          }, { token, user, theme });
+          }, { token, user, theme, style: vp.style ?? 'glass', performance: vp.performance ?? 'auto' });
 
           const page = await context.newPage();
           await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
-          await page.locator('[data-focus-view="habitual"]').waitFor();
-          await page.waitForTimeout(450);
+          const habitual = page.locator('[data-focus-view="habitual"]');
+          await habitual.waitFor();
+          await page.waitForFunction(({ theme, style, performance }) => {
+            const root = document.documentElement;
+            return root.classList.contains('dark') === (theme === 'dark')
+              && root.dataset.interfaceStyle === style
+              && root.dataset.performanceSelected === performance;
+          }, { theme, style: vp.style ?? 'glass', performance: vp.performance ?? 'auto' });
+          await habitual.getByText('50 min', { exact: true }).first().waitFor();
+          assert.ok(await habitual.evaluate(el => el.scrollWidth <= el.clientWidth + 1), vp.label);
+          if (vp.performance === 'efficiency' || vp.reducedMotion === 'reduce') {
+            assert.equal(await habitual.locator('svg circle[stroke-dashoffset]').evaluate(el => el.style.transition), 'none');
+          }
           await page.screenshot({
             path: path.join(shotDir, `focus-habitual-${theme}-${vp.label}.png`),
             fullPage: true,
           });
+          if (vp.label === '1920x1080') {
+            await habitual.getByRole('button', { name: /Ambiente de estudio/i }).click();
+            await habitual.getByRole('button', { name: /Últimos 7 días/i }).click();
+            await habitual.getByRole('slider', { name: 'Volumen del ambiente' }).waitFor();
+            await habitual.locator('#focus-history-panel').waitFor();
+            await page.screenshot({
+              path: path.join(shotDir, `focus-habitual-${theme}-1920x1080-paneles.png`),
+              fullPage: true,
+              animations: 'disabled',
+            });
+          }
 
           await page.getByRole('main').getByRole('button', { name: 'Inmersivo', exact: true }).click();
-          await page.locator('[data-focus-view="immersive"]').waitFor();
-          await page.waitForTimeout(450);
+          const immersive = page.locator('[data-focus-view="immersive"]');
+          await immersive.waitFor();
+          assert.ok(await immersive.evaluate(el => el.scrollWidth <= el.clientWidth + 1), vp.label);
           await page.screenshot({
             path: path.join(shotDir, `focus-immersive-${theme}-${vp.label}.png`),
+            animations: 'disabled',
           });
+          if (vp.width <= 430) {
+            await immersive.getByRole('button', { name: 'Opciones de enfoque' }).click();
+            const options = immersive.getByRole('dialog', { name: 'Opciones de Modo Enfoque' });
+            await options.waitFor();
+            await page.screenshot({
+              path: path.join(shotDir, `focus-immersive-${theme}-${vp.label}-opciones.png`),
+              animations: 'disabled',
+            });
+            const box = await options.boundingBox();
+            assert.ok(box && box.x >= -1 && box.x + box.width <= vp.width + 1, `${vp.label} ${JSON.stringify(box)}`);
+          }
         } finally {
           await context.close();
         }
