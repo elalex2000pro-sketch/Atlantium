@@ -30,11 +30,25 @@ async function remote(){
   const statuses=await get('/commits/'+sha+'/statuses?per_page=100');
   checkRemote(runs.workflow_runs,statuses,sha);console.log('Versiones, etiqueta, CI y dos Vercel correctos para '+sha);
 }
+function checkManifestNotesAndUrl(manifest,root,version){
+  if(manifest.releaseUrl!==undefined)assert.equal(manifest.releaseUrl,`https://github.com/${RELEASES_REPO}/releases/tag/v${version}`,'releaseUrl debe apuntar al repositorio público de releases');
+  return require('./metadata.cjs').parseNotes(fs.readFileSync(path.join(root,'docs/releases',version+'.md'),'utf8'));
+}
 function checkDraft(root,version){
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'frontend/public/version.json'),'utf8'));
   assert.equal(manifest.enabled,false,'El candidato debe mantener el aviso web desactivado hasta la aprobación final');
-  if(manifest.releaseUrl!==undefined)assert.equal(manifest.releaseUrl,`https://github.com/${RELEASES_REPO}/releases/tag/v${version}`,'releaseUrl debe apuntar al repositorio público de releases');
-  return require('./metadata.cjs').parseNotes(fs.readFileSync(path.join(root,'docs/releases',version+'.md'),'utf8'));
+  return checkManifestNotesAndUrl(manifest,root,version);
+}
+function checkPublished(root,version){
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,'frontend/public/version.json'),'utf8'));
+  assert.ok(manifest.enabled===true||manifest.enabled===undefined,'La versión publicada debe tener el aviso web activo');
+  assert.ok(Number.isSafeInteger(manifest.sizeBytes)&&manifest.sizeBytes>0,'La versión publicada debe incluir sizeBytes real');
+  assert.ok(typeof manifest.publishedAt==='string'&&Number.isFinite(Date.parse(manifest.publishedAt)),'La versión publicada debe incluir publishedAt válido');
+  return checkManifestNotesAndUrl(manifest,root,version);
+}
+function checkManifest(root,version){
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,'frontend/public/version.json'),'utf8'));
+  return manifest.enabled===false?checkDraft(root,version):checkPublished(root,version);
 }
 function checkReleaseAssets(directory,version){
   assert.match(version,/^\d+\.\d+\.\d+$/,'Versión inválida para validar artefactos');
@@ -62,7 +76,7 @@ function checkReleaseAssets(directory,version){
   for(const req of required)assert.ok(names.has(req),'Falta artefacto obligatorio en la release: '+req);
   return entries.map(e=>e.name).sort();
 }
-module.exports={RELEASES_REPO,checkVersions,checkRemote,checkDraft,checkReleaseAssets};
+module.exports={RELEASES_REPO,checkVersions,checkRemote,checkDraft,checkPublished,checkManifest,checkReleaseAssets};
 if(require.main===module)(async()=>{
   if(process.argv[2]==='--remote')await remote();
   else if(process.argv[2]==='--assets'){

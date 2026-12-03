@@ -1,13 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {RELEASES_REPO,checkVersions,checkRemote,checkDraft,checkReleaseAssets}=require('./check.cjs'),{createMetadata}=require('./metadata.cjs');
+const {RELEASES_REPO,checkVersions,checkRemote,checkDraft,checkPublished,checkManifest,checkReleaseAssets}=require('./check.cjs'),{createMetadata}=require('./metadata.cjs');
 const ROOT=path.resolve(__dirname,'../..');
 test('versiones reales coherentes y rechazo de etiqueta distinta o preliminar',()=>{
   const v=checkVersions();assert.equal(checkVersions(undefined,'v'+v),v);for(const tag of ['v9.0.0','v'+v+'-beta.1'])assert.throws(()=>checkVersions(undefined,tag));
-  assert.equal(checkDraft(ROOT,v).length>0,true);
+  assert.equal(checkManifest(ROOT,v).length>0,true);
   const parts=v.split('.').map(Number);
   assert.ok(parts[0]>1||(parts[0]===1&&(parts[1]>7||(parts[1]===7&&parts[2]>0))),'La versión puente debe superar 1.7.0');
 });
-test('todas las raíces de versión deben coincidir',()=>{
+test('todas las raíces de versión deben coincidir y los estados candidato y publicado se validan por separado',()=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'version-check-'));
   try{for(const file of ['frontend/package.json','frontend/package-lock.json','desktop/package.json','desktop/package-lock.json','frontend/public/version.json']){
     fs.mkdirSync(path.dirname(path.join(tmp,file)),{recursive:true});fs.writeFileSync(path.join(tmp,file),JSON.stringify({version:'1.3.46',packages:{'':{version:'1.3.46'}}}));
@@ -15,10 +15,21 @@ test('todas las raíces de versión deben coincidir',()=>{
   assert.equal(checkVersions(tmp),'1.3.46');fs.writeFileSync(path.join(tmp,'desktop/package-lock.json'),JSON.stringify({version:'1.3.46',packages:{'':{version:'1.3.45'}}}));assert.throws(()=>checkVersions(tmp));
   fs.mkdirSync(path.join(tmp,'docs/releases'),{recursive:true});fs.writeFileSync(path.join(tmp,'docs/releases/1.3.46.md'),'## Novedades\n- Una mejora.\n## Correcciones\n## Avisos');
   assert.throws(()=>checkDraft(tmp,'1.3.46'));
+  const url=`https://github.com/${RELEASES_REPO}/releases/tag/v1.3.46`;
   fs.writeFileSync(path.join(tmp,'frontend/public/version.json'),JSON.stringify({version:'1.3.46',enabled:false,releaseUrl:'https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/tag/v1.3.46'}));
   assert.throws(()=>checkDraft(tmp,'1.3.46'));
-  fs.writeFileSync(path.join(tmp,'frontend/public/version.json'),JSON.stringify({version:'1.3.46',enabled:false,releaseUrl:`https://github.com/${RELEASES_REPO}/releases/tag/v1.3.46`}));
+  fs.writeFileSync(path.join(tmp,'frontend/public/version.json'),JSON.stringify({version:'1.3.46',enabled:false,releaseUrl:url}));
   assert.equal(checkDraft(tmp,'1.3.46').length,1);
+  assert.equal(checkManifest(tmp,'1.3.46').length,1);
+  assert.throws(()=>checkPublished(tmp,'1.3.46'));
+  fs.writeFileSync(path.join(tmp,'frontend/public/version.json'),JSON.stringify({version:'1.3.46',enabled:true,sizeBytes:112773851,publishedAt:'2026-12-03T12:11:03Z',releaseUrl:url}));
+  assert.throws(()=>checkDraft(tmp,'1.3.46'));
+  assert.equal(checkPublished(tmp,'1.3.46').length,1);
+  assert.equal(checkManifest(tmp,'1.3.46').length,1);
+  for(const bad of [{sizeBytes:null,publishedAt:'2026-12-03T12:11:03Z'},{sizeBytes:0,publishedAt:'2026-12-03T12:11:03Z'},{sizeBytes:123,publishedAt:null},{sizeBytes:123,publishedAt:'no-fecha'}]){
+    fs.writeFileSync(path.join(tmp,'frontend/public/version.json'),JSON.stringify({version:'1.3.46',enabled:true,releaseUrl:url,...bad}));
+    assert.throws(()=>checkPublished(tmp,'1.3.46'));
+  }
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('CI y ambos Vercel del mismo commit son obligatorios',()=>{
