@@ -466,6 +466,10 @@ async function main() {
         assert.equal(await calendarSection.getByText('Examen de prueba', { exact: true }).count(), 0);
         assert.equal(await agendaDrawer.getByText('Examen de prueba', { exact: true }).count(), 0);
 
+        await popover.getByRole('button', { name: 'Personal', exact: true }).click();
+        await calendarSection.getByText('Examen de prueba', { exact: true }).waitFor();
+        assert.equal(await calendarSection.getByText('Seminario de aula', { exact: true }).count(), 0);
+
         // 4. Restaurar origen "Todos" y activar clases del horario en el calendario.
         await popover.getByRole('button', { name: 'Todos', exact: true }).click();
         await popover.getByLabel('Mostrar clases del horario').check();
@@ -583,8 +587,9 @@ async function main() {
         });
         const capital = label.charAt(0).toUpperCase() + label.slice(1);
         await calendarSection.getByRole('button', { name: new RegExp('^' + capital + ':') }).click();
-        await agendaToggle.click();
-        await agendaDrawer.getByRole('button', { name: 'Ver agenda', exact: true }).click();
+        await page.waitForFunction(
+          () => document.querySelector('[data-planner-view]')?.getAttribute('data-planner-view') === 'day',
+        );
         await calendarSection.getByRole('button', { name: 'Editar Tarea editada', exact: true }).waitFor();
       });
 

@@ -89,33 +89,32 @@ export function PlannerTimetableTools({
   const isDetailed = density === "detailed";
 
   return (
-    <div id="planner-timetable" className="space-y-4">
-      <section className="app-glass rounded-2xl border border-black/[0.07] p-4 sm:p-5 dark:border-white/[0.08]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary dark:bg-primary/20 dark:text-white">
-              <CalendarDays className="h-4 w-4" strokeWidth={1.8} />
-            </span>
+    <div id="planner-timetable" className="space-y-6">
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ws-border)] pb-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
             <div className="min-w-0">
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white">
+              <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-[#1f1f1d] dark:text-[#eeeeec]">
                 Horario de clases
               </h2>
               {isDetailed && (
-                <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/45">
+                <p className="mt-0.5 text-[12px] text-[#787774] dark:text-[#8f8e8a]">
                   Tu horario semanal. Pulsa una franja para editarla o quitarla.
                 </p>
               )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-8 items-center rounded-lg border border-black/[0.06] bg-black/[0.025] px-2.5 text-[11px] font-semibold text-slate-600 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white/60">
+            <span className="inline-flex h-8 items-center rounded-[7px] border border-[var(--ws-border)] px-2.5 font-mono text-[11.5px] font-medium tabular-nums text-[#787774] dark:text-[#8f8e8a]">
               {entries.length} franja{entries.length === 1 ? "" : "s"}
             </span>
             <Button
               type="button"
               size="sm"
+              data-touch-compact=""
               onClick={startAddClass}
-              className="h-8 rounded-lg px-3 text-[12px]"
+              className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
             >
               <Plus className="h-3.5 w-3.5" />
               Añadir asignatura
@@ -123,9 +122,9 @@ export function PlannerTimetableTools({
           </div>
         </div>
 
-        <div className="mt-4">
+        <div>
           {entries.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-black/[0.08] bg-black/[0.02] px-4 py-8 text-center text-[12.5px] text-slate-500 dark:border-white/[0.08] dark:bg-white/[0.02] dark:text-white/45">
+            <p className="rounded-[10px] border border-dashed border-[var(--ws-border)] px-4 py-8 text-center text-[12.5px] text-[#787774] dark:text-[#8f8e8a]">
               No hay asignaturas en el horario. Añade la primera con el formulario inferior o importa un documento.
             </p>
           ) : (
@@ -155,20 +154,20 @@ export function PlannerTimetableTools({
         <form
           ref={classFormRef}
           onSubmit={saveClass}
-          className="app-glass-soft rounded-2xl border border-black/[0.07] p-4 sm:p-5 dark:border-white/[0.08]"
+          className="ws-surface p-4 sm:p-5"
         >
           <div className="flex items-center gap-2">
             {editingClassId ? (
-              <Pencil className="h-4 w-4 text-primary" />
+              <Pencil className="h-4 w-4 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
             ) : (
-              <Plus className="h-4 w-4 text-primary" />
+              <Plus className="h-4 w-4 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
             )}
-            <p className="text-[14px] font-semibold text-slate-900 dark:text-white">
+            <p className="text-[14px] font-semibold tracking-[-0.01em] text-[#1f1f1d] dark:text-[#eeeeec]">
               {editingClassId ? "Editar asignatura" : "Añadir asignatura al horario"}
             </p>
           </div>
           {editingClassId && isDetailed && (
-            <p className="mt-1 text-[11.5px] text-slate-500 dark:text-white/45">
+            <p className="mt-1 text-[11.5px] text-[#787774] dark:text-[#8f8e8a]">
               Los cambios se guardan en este dispositivo y sustituyen a la franja actual.
             </p>
           )}
@@ -247,7 +246,7 @@ export function PlannerTimetableTools({
             <Button
               type="submit"
               size="sm"
-              className="h-auto whitespace-normal py-2 text-left"
+              className="h-auto rounded-[7px] bg-[#1f1f1d] px-3 py-2 text-left text-[12px] font-medium whitespace-normal text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
               disabled={savingClass}
             >
               {savingClass ? (
@@ -267,20 +266,20 @@ export function PlannerTimetableTools({
           </div>
         </form>
 
-        <div className="app-glass-soft rounded-2xl border border-black/[0.07] p-4 sm:p-5 dark:border-white/[0.08]">
+        <div className="ws-surface p-4 sm:p-5">
           <div className="flex items-center gap-2">
-            <FileUp className="h-4 w-4 text-primary" />
-            <p className="text-[14px] font-semibold text-slate-900 dark:text-white">
+            <FileUp className="h-4 w-4 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
+            <p className="text-[14px] font-semibold tracking-[-0.01em] text-[#1f1f1d] dark:text-[#eeeeec]">
               Importar horario
             </p>
           </div>
           {isDetailed && (
             <>
-              <p className="mt-1.5 text-[11.5px] leading-5 text-slate-500 dark:text-white/45">
+              <p className="mt-1.5 text-[12px] leading-5 text-[#787774] dark:text-[#8f8e8a]">
                 Sube una foto, PDF o Word. La IA detecta días, horas y asignaturas; sin IA se usa un
                 lector de líneas.
               </p>
-              <p className="mt-1 text-[10.5px] leading-4 text-slate-400 dark:text-white/35">
+              <p className="mt-1 text-[11px] leading-4 text-[#787774]/80 dark:text-[#8f8e8a]/80">
                 El resultado se guarda como tu horario personalizado en este dispositivo.
               </p>
             </>
@@ -290,21 +289,22 @@ export function PlannerTimetableTools({
             type="file"
             accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.xlsx"
             onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
-            className="mt-3 block w-full text-[11.5px] text-slate-500 file:mr-3 file:rounded-lg file:border file:border-black/[0.08] file:bg-black/[0.04] file:px-3 file:py-1.5 file:text-[11px] file:font-medium file:text-slate-700 hover:file:bg-black/[0.07] dark:text-white/45 dark:file:border-white/10 dark:file:bg-white/[0.06] dark:file:text-white/75"
+            className="mt-3 block w-full text-[11.5px] text-[#787774] file:mr-3 file:rounded-[7px] file:border file:border-[var(--ws-border)] file:bg-black/[0.04] file:px-3 file:py-1.5 file:text-[11.5px] file:font-medium file:text-[#1f1f1d] hover:file:bg-black/[0.07] dark:text-[#8f8e8a] dark:file:bg-white/[0.06] dark:file:text-[#eeeeec]"
           />
           <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-white/55">
+            <label className="flex items-center gap-2 text-[12px] text-[#787774] dark:text-[#8f8e8a]">
               <input
                 type="checkbox"
                 checked={replace}
                 onChange={(event) => setReplace(event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 accent-[#0066FF] dark:border-white/20"
+                className="h-4 w-4 rounded accent-primary"
               />
               Reemplazar el horario actual
             </label>
             <Button
               type="button"
               size="sm"
+              className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
               onClick={() => void importSchedule()}
               disabled={importing || !importFile}
             >

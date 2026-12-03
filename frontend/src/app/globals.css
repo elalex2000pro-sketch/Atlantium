@@ -10,6 +10,15 @@
   src: url("/fonts/inter-var-latin.woff2") format("woff2");
 }
 
+/* Caveat Brush (Pablo Impallari · SIL Open Font License 1.1), alojada localmente. */
+@font-face {
+  font-family: "Caveat Brush";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/caveat-brush-latin.woff2") format("woff2");
+}
+
 @layer base {
   /* Paleta Muted Light / Soft Slate: pizarra fría, mate y sin blancos puros. */
   :root {

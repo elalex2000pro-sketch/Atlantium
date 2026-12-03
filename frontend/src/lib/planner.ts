@@ -66,7 +66,7 @@ const SUBJECT_TONES = [
 ];
 
 export const selectClass =
-  "flex h-9 w-full rounded-xl bg-slate-900/[0.035] px-3 text-[13px] text-slate-800 backdrop-blur-3xl transition-[background-color,box-shadow] duration-150 focus-visible:bg-slate-900/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/25 dark:bg-white/[0.055] dark:text-white/90 dark:focus-visible:bg-white/[0.08]";
+  "flex h-9 w-full rounded-[7px] border border-black/[0.08] bg-white/70 px-3 text-[13px] text-foreground transition-[border-color,box-shadow,background-color] duration-150 focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-white/[0.09] dark:bg-white/[0.04] dark:focus-visible:bg-white/[0.07]";
 
 export type Notice = { tone: "success" | "error" | "info"; text: string };
 export type EnrichedClassEvent = ClassEvent & { class_name?: string };

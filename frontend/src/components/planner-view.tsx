@@ -63,6 +63,7 @@ import {
   parseKey,
   readSavedPlannerView,
   savePlannerView,
+  selectClass,
   subjectName,
   timeToMinutes,
   weekdayIndex,
@@ -624,10 +625,10 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const monthPendingExamCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return exams.filter(
+    return filteredExams.filter(
       (exam) => exam.score === null && examDateKey(exam)?.startsWith(prefix),
     ).length;
-  }, [cursor, exams]);
+  }, [cursor, filteredExams]);
 
   const monthImportantCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
@@ -642,6 +643,11 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setConfirmDeleteClassId(null);
     const date = parseKey(key);
     if (date) setClassDay(weekdayIndex(date));
+  }
+
+  function openDayFromMonth(key: string) {
+    selectDay(key);
+    changeViewMode("day");
   }
 
   function changeMonth(delta: number) {
@@ -1083,7 +1089,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       data-planner-section={activeSection}
       data-planner-view={viewMode}
       data-planner-density={density}
-      className="relative w-full px-4 pb-12 pt-2 sm:px-6 lg:px-8"
+      className="relative w-full px-4 pb-12 pt-1 sm:px-6 md:pb-16 lg:px-10 xl:px-12"
     >
       <PlannerHeader
         activeSection={activeSection}
@@ -1099,46 +1105,45 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
         setNotice={setNotice}
       />
 
-      <div className="mt-4">
+      <div className="mt-5">
         {activeSection === "calendar" ? (
           <div
             id="planner-panel-calendar"
             role="tabpanel"
             aria-labelledby="planner-tab-calendar"
             className={cn(
-              "grid min-w-0 items-start gap-4",
-              agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_350px]" : "grid-cols-1",
+              "grid min-w-0 items-start gap-5",
+              agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : "grid-cols-1",
             )}
           >
             <div className="min-w-0 space-y-4">
-              <section
-                id="planner-calendar"
-                className="app-glass min-w-0 rounded-2xl border border-black/[0.07] p-4 sm:p-5 dark:border-white/[0.08]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+              <section id="planner-calendar" className="min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
                     <div className="flex items-center gap-1">
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="icon"
-                        className="h-8 w-8 rounded-lg"
+                        data-touch-compact=""
+                        className="h-8 w-8 rounded-[7px] border border-[var(--ws-border)] bg-transparent text-[#787774] hover:bg-black/[0.04] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:bg-white/[0.06] dark:hover:text-[#eeeeec]"
                         onClick={() => changePeriod(-1)}
                         aria-label="Periodo anterior"
                       >
-                        <ChevronLeft className="h-4 w-4" />
+                        <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
                       </Button>
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="icon"
-                        className="h-8 w-8 rounded-lg"
+                        data-touch-compact=""
+                        className="h-8 w-8 rounded-[7px] border border-[var(--ws-border)] bg-transparent text-[#787774] hover:bg-black/[0.04] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:bg-white/[0.06] dark:hover:text-[#eeeeec]"
                         onClick={() => changePeriod(1)}
                         aria-label="Periodo siguiente"
                       >
-                        <ChevronRight className="h-4 w-4" />
+                        <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
                       </Button>
                     </div>
-                    <div className="min-w-0">
-                      <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white sm:text-[21px]">
+                    <div className="order-2 w-full min-w-0 sm:order-none sm:w-auto">
+                      <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#1f1f1d] dark:text-[#eeeeec] sm:text-[20px]">
                         {viewMode === "month"
                           ? monthLabel
                           : viewMode === "week"
@@ -1146,7 +1151,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                             : longDate(selectedDay)}
                       </h2>
                       {density === "detailed" && (
-                        <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-white/45">
+                        <p className="mt-0.5 text-[12px] tabular-nums text-[#787774] dark:text-[#8f8e8a]">
                           {viewMode === "month"
                             ? `${monthExamCount} exámenes · ${monthPending} tareas · ${monthImportantCount} fechas importantes`
                             : viewMode === "week"
@@ -1158,18 +1163,19 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                     <Button
                       variant="outline"
                       size="sm"
+                      data-touch-compact=""
                       onClick={goToday}
-                      className="h-8 rounded-lg px-2.5 text-[12px]"
+                      className="h-8 rounded-[7px] border-[var(--ws-border)] bg-transparent px-2.5 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]"
                     >
                       Hoy
                     </Button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex w-full flex-wrap items-center gap-2 sm:w-auto">
                     <div
                       role="group"
                       aria-label="Vista del calendario"
-                      className="inline-flex rounded-xl border border-black/[0.07] bg-slate-900/[0.04] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.05]"
+                      className="inline-flex rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
                     >
                       {VIEW_MODES.map((mode) => {
                         const pressed = viewMode === mode.id;
@@ -1177,35 +1183,52 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                           <button
                             key={mode.id}
                             type="button"
+                            data-touch-compact=""
                             onClick={() => changeViewMode(mode.id)}
                             aria-pressed={pressed}
                             className={cn(
-                              "rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
+                              "relative rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors",
                               pressed
-                                ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
-                                : "text-slate-500 hover:text-slate-800 dark:text-white/50 dark:hover:text-white/85",
+                                ? "text-[#1f1f1d] dark:text-[#eeeeec]"
+                                : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
                             )}
                           >
-                            {mode.label}
+                            {pressed ? (
+                              <motion.span
+                                layoutId="planner-view-tab"
+                                transition={
+                                  allowNavMotion
+                                    ? { type: "spring", stiffness: 460, damping: 36, duration: navDuration }
+                                    : { duration: 0 }
+                                }
+                                className="absolute inset-0 rounded-[5px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28]"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            <span className="relative z-10">{mode.label}</span>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div ref={filtersContainerRef} className="relative">
+                    <div ref={filtersContainerRef} className="sm:relative">
                       <Button
                         type="button"
-                        variant={activeFilterCount > 0 ? "secondary" : "outline"}
+                        variant="outline"
                         size="sm"
+                        data-touch-compact=""
                         onClick={() => setFiltersOpen((open) => !open)}
                         aria-expanded={filtersOpen}
                         aria-controls="planner-filters-popover"
-                        className="h-8 rounded-lg px-2.5 text-[12px]"
+                        className={cn(
+                          "h-8 rounded-[7px] border-[var(--ws-border)] bg-transparent px-2.5 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]",
+                          activeFilterCount > 0 && "bg-black/[0.05] dark:bg-white/[0.08]",
+                        )}
                       >
-                        <Filter className="h-3.5 w-3.5" />
+                        <Filter className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                         <span>Filtros</span>
                         {activeFilterCount > 0 && (
-                          <span className="rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-semibold text-primary-foreground">
+                          <span className="rounded-[5px] bg-[#1f1f1d] px-1.5 py-0.2 font-mono text-[10px] font-medium tabular-nums text-[#fcfbfa] dark:bg-[#eeeeec] dark:text-[#1f1f1d]">
                             {activeFilterCount}
                           </span>
                         )}
@@ -1221,13 +1244,13 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
                             transition={{ duration: allowPanelMotion ? panelDuration * 0.75 : 0 }}
-                            className="app-glass-strong absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-black/[0.08] p-3.5 shadow-xl dark:border-white/[0.1]"
+                            className="ws-surface absolute inset-x-0 top-full z-40 mt-2 bg-white/95 p-3.5 shadow-lg sm:inset-x-auto sm:right-0 sm:w-72 dark:bg-[#202020]/95"
                           >
                             <div className="space-y-3">
                               <div className="space-y-1">
                                 <label
                                   htmlFor="planner-filter-course"
-                                  className="text-[11px] font-semibold text-slate-600 dark:text-white/60"
+                                  className="text-[11.5px] font-medium text-[#787774] dark:text-[#8f8e8a]"
                                 >
                                   Asignatura
                                 </label>
@@ -1237,7 +1260,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                                   onChange={(e) =>
                                     setFilters((curr) => ({ ...curr, courseId: e.target.value }))
                                   }
-                                  className="flex h-8 w-full rounded-lg border border-black/[0.08] bg-white/75 px-2.5 text-[12px] text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:border-white/10 dark:bg-white/[0.06] dark:text-white"
+                                  className={selectClass}
                                 >
                                   <option value="">Todas las asignaturas</option>
                                   {courses.map((course) => (
@@ -1249,36 +1272,44 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                               </div>
 
                               <div className="space-y-1">
-                                <span className="text-[11px] font-semibold text-slate-600 dark:text-white/60">
+                                <span className="text-[11.5px] font-medium text-[#787774] dark:text-[#8f8e8a]">
                                   Origen de eventos
                                 </span>
                                 <div
                                   role="group"
                                   aria-label="Origen de eventos"
-                                  className="grid grid-cols-3 gap-1 rounded-lg border border-black/[0.06] bg-black/[0.03] p-0.5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+                                  className="grid grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
                                 >
                                   {SOURCE_OPTIONS.map((option) => (
                                     <button
                                       key={option.id}
                                       type="button"
+                                      data-touch-compact=""
                                       aria-pressed={filters.source === option.id}
                                       onClick={() =>
                                         setFilters((curr) => ({ ...curr, source: option.id }))
                                       }
                                       className={cn(
-                                        "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+                                        "rounded-[5px] px-2 py-1 text-[11.5px] font-medium transition-colors",
                                         filters.source === option.id
-                                          ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
-                                          : "text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white",
+                                          ? "bg-white text-[#1f1f1d] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28] dark:text-[#eeeeec]"
+                                          : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
                                       )}
                                     >
                                       {option.label}
                                     </button>
                                   ))}
                                 </div>
+                                {filters.source !== "all" && (
+                                  <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
+                                    {filters.source === "personal"
+                                      ? "Solo elementos propios (sin eventos de Aulas)."
+                                      : "Solo eventos procedentes de Aulas."}
+                                  </p>
+                                )}
                               </div>
 
-                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 text-[12px] text-slate-700 dark:text-white/80">
+                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-1 py-1 text-[12px] text-[#1f1f1d] dark:text-[#eeeeec]">
                                 <span>Ocultar fines de semana</span>
                                 <input
                                   type="checkbox"
@@ -1289,11 +1320,11 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                                       hideWeekends: e.target.checked,
                                     }))
                                   }
-                                  className="h-4 w-4 rounded accent-[#0066FF]"
+                                  className="h-4 w-4 rounded accent-primary"
                                 />
                               </label>
 
-                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1 text-[12px] text-slate-700 dark:text-white/80">
+                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-1 py-1 text-[12px] text-[#1f1f1d] dark:text-[#eeeeec]">
                                 <span>Mostrar clases del horario</span>
                                 <input
                                   type="checkbox"
@@ -1304,7 +1335,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                                       showClasses: e.target.checked,
                                     }))
                                   }
-                                  className="h-4 w-4 rounded accent-[#0066FF]"
+                                  className="h-4 w-4 rounded accent-primary"
                                 />
                               </label>
 
@@ -1313,8 +1344,9 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  data-touch-compact=""
                                   onClick={() => setFilters(DEFAULT_PLANNER_FILTERS)}
-                                  className="h-7 w-full justify-center text-[11.5px]"
+                                  className="h-7 w-full justify-center rounded-[7px] text-[11.5px]"
                                 >
                                   <RotateCcw className="h-3 w-3" />
                                   Limpiar filtros
@@ -1328,14 +1360,18 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
                     <Button
                       type="button"
-                      variant={agendaOpen ? "secondary" : "outline"}
+                      variant="outline"
                       size="sm"
+                      data-touch-compact=""
                       onClick={() => setAgendaOpen((open) => !open)}
                       aria-expanded={agendaOpen}
                       aria-controls="planner-agenda-drawer"
-                      className="h-8 rounded-lg px-2.5 text-[12px]"
+                      className={cn(
+                        "h-8 rounded-[7px] border-[var(--ws-border)] bg-transparent px-2.5 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]",
+                        agendaOpen && "bg-black/[0.05] dark:bg-white/[0.08]",
+                      )}
                     >
-                      <PanelRight className="h-3.5 w-3.5" />
+                      <PanelRight className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                       <span>Agenda</span>
                     </Button>
                   </div>
@@ -1365,6 +1401,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                         selectedDay={selectedDay}
                         todayKey={todayKey}
                         selectDay={selectDay}
+                        onOpenDay={openDayFromMonth}
                         onOpenExam={openExamDialog}
                         onOpenDetail={openDetail}
                       />
@@ -1440,38 +1477,36 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
               <section
                 data-planner-summary
-                className="app-glass-soft flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-black/[0.07] px-4 py-3 dark:border-white/[0.08]"
+                className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--ws-border)] pt-4"
               >
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary dark:bg-primary/20 dark:text-white">
-                    <CalendarDays className="h-4 w-4" />
-                  </span>
+                  <CalendarDays className="h-4 w-4 shrink-0 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                   <div>
-                    <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                    <p className="text-[13px] font-medium text-[#1f1f1d] dark:text-[#eeeeec]">
                       Resumen de la semana
                     </p>
                     {density === "detailed" && (
-                      <p className="text-[11px] text-slate-500 dark:text-white/45">{weekLabel}</p>
+                      <p className="text-[11.5px] text-[#787774] dark:text-[#8f8e8a]">{weekLabel}</p>
                     )}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-5 sm:gap-7">
                   <div className="flex items-center gap-2">
-                    <GraduationCap className="h-4 w-4 text-rose-600 dark:text-rose-300" />
+                    <GraduationCap className="h-3.5 w-3.5 text-[#c94a3f] dark:text-[#f06e63]" strokeWidth={1.75} />
                     <div>
-                      <p className="text-[10.5px] text-slate-500 dark:text-white/45">Exámenes</p>
-                      <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                      <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">Exámenes</p>
+                      <p className="font-mono text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
                         {weekExamCount}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-primary" />
+                    <FileText className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                     <div>
-                      <p className="text-[10.5px] text-slate-500 dark:text-white/45">Entregas</p>
-                      <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                      <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">Entregas</p>
+                      <p className="font-mono text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
                         {weekTasks.length}
                       </p>
                     </div>
@@ -1479,12 +1514,12 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
                   {weekOtherEventsCount > 0 && (
                     <div className="flex items-center gap-2">
-                      <CalendarDays className="h-4 w-4 text-amber-600 dark:text-amber-300" />
+                      <CalendarDays className="h-3.5 w-3.5 text-[#b57c16] dark:text-[#e6ad42]" strokeWidth={1.75} />
                       <div>
-                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                        <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
                           Otros hitos
                         </p>
-                        <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                        <p className="font-mono text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
                           {weekOtherEventsCount}
                         </p>
                       </div>
@@ -1493,12 +1528,12 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
                   {weekEstimatedMinutes > 0 && (
                     <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
+                      <Clock className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                       <div>
-                        <p className="text-[10.5px] text-slate-500 dark:text-white/45">
+                        <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
                           Tiempo estimado
                         </p>
-                        <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                        <p className="font-mono text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
                           {formatMinutes(weekEstimatedMinutes)}
                         </p>
                       </div>

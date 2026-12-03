@@ -143,17 +143,17 @@ export function PlannerQuickEventForm({
             exit={allowMotion ? { opacity: 0, y: 8, scale: 0.98 } : { opacity: 0 }}
             transition={{ duration: allowMotion ? motionDuration : 0, ease: [0.22, 1, 0.36, 1] }}
             onClick={(event) => event.stopPropagation()}
-            className="app-glass-strong w-full max-w-md rounded-2xl border border-black/[0.08] p-5 shadow-xl outline-none dark:border-white/[0.1]"
+            className="ws-surface w-full max-w-md bg-white/95 p-5 shadow-lg outline-none dark:bg-[#202020]/95"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2
                   id="planner-quick-event-title"
-                  className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white"
+                  className="text-[17px] font-semibold tracking-[-0.02em] text-[#1f1f1d] dark:text-[#eeeeec]"
                 >
                   Añadir al calendario
                 </h2>
-                <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/45">
+                <p className="mt-0.5 text-[12px] text-[#787774] dark:text-[#8f8e8a]">
                   Crea un examen, una tarea o una fecha señalada.
                 </p>
               </div>
@@ -161,26 +161,28 @@ export function PlannerQuickEventForm({
                 type="button"
                 variant="ghost"
                 size="icon"
+                data-touch-compact=""
                 onClick={onClose}
                 aria-label="Cerrar formulario de evento"
-                className="h-8 w-8 rounded-lg text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white"
+                className="h-8 w-8 rounded-[7px] text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]"
               >
                 <X className="h-4 w-4" />
               </Button>
             </div>
 
-            <div className="mt-3.5 grid grid-cols-3 gap-1 rounded-xl border border-black/[0.06] bg-slate-900/[0.04] p-1 dark:border-white/[0.08] dark:bg-white/[0.05]">
+            <div className="mt-3.5 grid grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]">
               {QUICK_EVENT_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
+                  data-touch-compact=""
                   onClick={() => setQuickType(tab.id)}
                   aria-pressed={quickType === tab.id}
                   className={cn(
-                    "rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors",
+                    "rounded-[5px] px-2 py-1.5 text-[11.5px] font-medium transition-colors",
                     quickType === tab.id
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:text-white/50 dark:hover:text-white/85",
+                      ? "bg-white text-[#1f1f1d] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28] dark:text-[#eeeeec]"
+                      : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
                   )}
                 >
                   {tab.label}
@@ -264,10 +266,21 @@ export function PlannerQuickEventForm({
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
-                <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 rounded-[7px] text-[12px]"
+                  onClick={onClose}
+                >
                   Cancelar
                 </Button>
-                <Button type="submit" size="sm" disabled={!quickTitle.trim() || quickBusy}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!quickTitle.trim() || quickBusy}
+                  className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
+                >
                   {quickBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (

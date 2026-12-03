@@ -6,10 +6,10 @@ import {
   CalendarDays,
   Check,
   Clock,
+  Flag,
   Loader2,
   MapPin,
   Pencil,
-  Sparkles,
   Trash2,
   Users,
   X,
@@ -149,7 +149,7 @@ export function PlannerEventDetailDialog({
             exit={allowMotion ? { opacity: 0, y: 8, scale: 0.98 } : { opacity: 0 }}
             transition={{ duration: allowMotion ? motionDuration : 0, ease: [0.22, 1, 0.36, 1] }}
             onClick={(event) => event.stopPropagation()}
-            className="app-glass-strong w-full max-w-md rounded-2xl border border-black/[0.08] p-5 shadow-xl outline-none dark:border-white/[0.1]"
+            className="ws-surface w-full max-w-md bg-white/95 p-5 shadow-lg outline-none dark:bg-[#202020]/95"
           >
             {item.kind === "task" && (() => {
               const { task } = item;
@@ -164,9 +164,9 @@ export function PlannerEventDetailDialog({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span
-                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10.5px] font-semibold"
+                        className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-0.5 text-[11px] font-medium"
                         style={{
-                          backgroundColor: `color-mix(in srgb, ${accent} 14%, transparent)`,
+                          backgroundColor: `color-mix(in srgb, ${accent} 12%, transparent)`,
                           color: accent,
                         }}
                       >
@@ -175,7 +175,7 @@ export function PlannerEventDetailDialog({
                       </span>
                       <h2
                         id="planner-detail-title"
-                        className="mt-2 text-[17px] font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere] dark:text-white"
+                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] [overflow-wrap:anywhere] dark:text-[#eeeeec]"
                       >
                         {task.title}
                       </h2>
@@ -185,36 +185,37 @@ export function PlannerEventDetailDialog({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      data-touch-compact=""
                       onClick={onClose}
                       aria-label="Cerrar detalle"
-                      className="h-8 w-8 shrink-0 rounded-lg"
+                      className="h-8 w-8 shrink-0 rounded-[7px]"
                     >
                       <X className="h-4 w-4" />
                     </Button>
                   </div>
 
-                  <div className="mt-3 space-y-2 rounded-xl border border-black/[0.06] bg-black/[0.02] p-3 text-[12px] text-slate-600 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-white/70">
+                  <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
                     {dateLabel && (
                       <p className="flex items-center gap-2">
-                        <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
                         <span>{longDate(dateLabel)}</span>
                       </p>
                     )}
-                    <p className="flex items-center gap-2">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <p className="flex items-center gap-2 font-mono text-[11.5px] tabular-nums">
+                      <Clock className="h-3.5 w-3.5 shrink-0 opacity-75" />
                       <span>
                         {formatDueLabel(task.due_at)} · {formatMinutes(task.estimated_minutes)}
                       </span>
                     </p>
                     {task.description && (
-                      <p className="border-t border-black/[0.05] pt-2 text-[12px] leading-relaxed text-slate-600 dark:border-white/[0.06] dark:text-white/65">
+                      <p className="border-t border-[var(--ws-border)] pt-2 text-[12px] leading-relaxed text-[#1f1f1d]/80 dark:text-[#eeeeec]/80">
                         {task.description}
                       </p>
                     )}
                   </div>
 
                   {confirmDelete ? (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
                       <p className="text-[12px] font-medium text-rose-700 dark:text-rose-200">
                         ¿Quitar esta tarea?
                       </p>
@@ -222,6 +223,7 @@ export function PlannerEventDetailDialog({
                         <Button
                           size="sm"
                           variant="destructive"
+                          className="h-8 rounded-[7px] text-[12px]"
                           disabled={busy}
                           onClick={async () => {
                             await onDeleteTask(task.id);
@@ -230,7 +232,12 @@ export function PlannerEventDetailDialog({
                         >
                           Quitar
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 rounded-[7px] text-[12px]"
+                          onClick={() => setConfirmDelete(false)}
+                        >
                           Cancelar
                         </Button>
                       </div>
@@ -241,6 +248,7 @@ export function PlannerEventDetailDialog({
                         <Button
                           type="button"
                           size="sm"
+                          className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
                           disabled={completed || busy}
                           onClick={async () => {
                             await onCompleteTask(task.id);
@@ -258,6 +266,7 @@ export function PlannerEventDetailDialog({
                           type="button"
                           size="sm"
                           variant="outline"
+                          className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
                           onClick={() => {
                             onClose();
                             onEditTask(task);
@@ -270,6 +279,7 @@ export function PlannerEventDetailDialog({
                           type="button"
                           size="sm"
                           variant="ghost"
+                          className="h-8 rounded-[7px] text-[12px]"
                           onClick={(event) => {
                             onClose();
                             askCookie({ kind: "tasks", id: task.id }, event.currentTarget);
@@ -282,9 +292,10 @@ export function PlannerEventDetailDialog({
                         type="button"
                         size="icon"
                         variant="ghost"
+                        data-touch-compact=""
                         aria-label={`Quitar ${task.title}`}
                         onClick={() => setConfirmDelete(true)}
-                        className="h-8 w-8 text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                        className="h-8 w-8 rounded-[7px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -301,13 +312,13 @@ export function PlannerEventDetailDialog({
                 <>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-                        <Sparkles className="h-3 w-3" />
+                      <span className="inline-flex items-center gap-1.5 rounded-[5px] bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                        <Flag className="h-3 w-3" />
                         Fecha importante
                       </span>
                       <h2
                         id="planner-detail-title"
-                        className="mt-2 text-[17px] font-semibold leading-snug text-slate-900 dark:text-white"
+                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] dark:text-[#eeeeec]"
                       >
                         {event.title}
                       </h2>
@@ -317,28 +328,29 @@ export function PlannerEventDetailDialog({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      data-touch-compact=""
                       onClick={onClose}
                       aria-label="Cerrar detalle"
-                      className="h-8 w-8 shrink-0 rounded-lg"
+                      className="h-8 w-8 shrink-0 rounded-[7px]"
                     >
                       <X className="h-4 w-4" />
                     </Button>
                   </div>
 
-                  <div className="mt-3 space-y-2 rounded-xl border border-black/[0.06] bg-black/[0.02] p-3 text-[12px] text-slate-600 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-white/70">
+                  <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
                     <p className="flex items-center gap-2">
-                      <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
                       <span>{longDate(event.date.slice(0, 10))}</span>
                     </p>
                     {event.notes && (
-                      <p className="border-t border-black/[0.05] pt-2 leading-relaxed dark:border-white/[0.06]">
+                      <p className="border-t border-[var(--ws-border)] pt-2 leading-relaxed text-[#1f1f1d]/80 dark:text-[#eeeeec]/80">
                         {event.notes}
                       </p>
                     )}
                   </div>
 
                   {confirmDelete ? (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
                       <p className="text-[12px] font-medium text-rose-700 dark:text-rose-200">
                         ¿Eliminar esta fecha importante?
                       </p>
@@ -346,6 +358,7 @@ export function PlannerEventDetailDialog({
                         <Button
                           size="sm"
                           variant="destructive"
+                          className="h-8 rounded-[7px] text-[12px]"
                           disabled={busy}
                           onClick={async () => {
                             await onDeleteImportantDate(event.id);
@@ -354,7 +367,12 @@ export function PlannerEventDetailDialog({
                         >
                           Eliminar
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 rounded-[7px] text-[12px]"
+                          onClick={() => setConfirmDelete(false)}
+                        >
                           Cancelar
                         </Button>
                       </div>
@@ -366,12 +384,18 @@ export function PlannerEventDetailDialog({
                         size="sm"
                         variant="ghost"
                         onClick={() => setConfirmDelete(true)}
-                        className="text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                        className="h-8 rounded-[7px] text-[12px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Eliminar
                       </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={onClose}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
+                        onClick={onClose}
+                      >
                         Cerrar
                       </Button>
                     </div>
@@ -387,13 +411,13 @@ export function PlannerEventDetailDialog({
                 <>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-[5px] bg-cyan-500/12 px-2 py-0.5 text-[11px] font-medium text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300">
                         <Users className="h-3 w-3" />
                         {event.is_exam ? "Examen de aula" : "Evento de aula"}
                       </span>
                       <h2
                         id="planner-detail-title"
-                        className="mt-2 text-[17px] font-semibold leading-snug text-slate-900 dark:text-white"
+                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] dark:text-[#eeeeec]"
                       >
                         {event.title}
                       </h2>
@@ -403,24 +427,25 @@ export function PlannerEventDetailDialog({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      data-touch-compact=""
                       onClick={onClose}
                       aria-label="Cerrar detalle"
-                      className="h-8 w-8 shrink-0 rounded-lg"
+                      className="h-8 w-8 shrink-0 rounded-[7px]"
                     >
                       <X className="h-4 w-4" />
                     </Button>
                   </div>
 
-                  <div className="mt-3 space-y-2 rounded-xl border border-black/[0.06] bg-black/[0.02] p-3 text-[12px] text-slate-600 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-white/70">
+                  <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
                     {event.class_name && (
                       <p className="flex items-center gap-2">
-                        <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <Users className="h-3.5 w-3.5 shrink-0 opacity-75" />
                         <span>{event.class_name}</span>
                       </p>
                     )}
                     {dateLabel && (
                       <p className="flex items-center gap-2">
-                        <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
                         <span>
                           {longDate(dateLabel)} · {formatEventRange(event)}
                         </span>
@@ -428,19 +453,25 @@ export function PlannerEventDetailDialog({
                     )}
                     {event.location && (
                       <p className="flex items-center gap-2">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <MapPin className="h-3.5 w-3.5 shrink-0 opacity-75" />
                         <span>{event.location}</span>
                       </p>
                     )}
                     {event.description && (
-                      <p className="border-t border-black/[0.05] pt-2 leading-relaxed dark:border-white/[0.06]">
+                      <p className="border-t border-[var(--ws-border)] pt-2 leading-relaxed text-[#1f1f1d]/80 dark:text-[#eeeeec]/80">
                         {event.description}
                       </p>
                     )}
                   </div>
 
                   <div className="mt-4 flex justify-end">
-                    <Button type="button" size="sm" variant="outline" onClick={onClose}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
+                      onClick={onClose}
+                    >
                       Cerrar
                     </Button>
                   </div>
@@ -460,9 +491,9 @@ export function PlannerEventDetailDialog({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <span
-                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10.5px] font-semibold"
+                        className="inline-flex items-center gap-1.5 rounded-[5px] px-2 py-0.5 text-[11px] font-medium"
                         style={{
-                          backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+                          backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`,
                           color,
                         }}
                       >
@@ -470,7 +501,7 @@ export function PlannerEventDetailDialog({
                       </span>
                       <h2
                         id="planner-detail-title"
-                        className="mt-2 text-[17px] font-semibold leading-snug text-slate-900 dark:text-white"
+                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] dark:text-[#eeeeec]"
                       >
                         {name}
                       </h2>
@@ -480,17 +511,18 @@ export function PlannerEventDetailDialog({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      data-touch-compact=""
                       onClick={onClose}
                       aria-label="Cerrar detalle"
-                      className="h-8 w-8 shrink-0 rounded-lg"
+                      className="h-8 w-8 shrink-0 rounded-[7px]"
                     >
                       <X className="h-4 w-4" />
                     </Button>
                   </div>
 
-                  <div className="mt-3 space-y-2 rounded-xl border border-black/[0.06] bg-black/[0.02] p-3 text-[12px] text-slate-600 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-white/70">
-                    <p className="flex items-center gap-2">
-                      <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
+                    <p className="flex items-center gap-2 font-mono text-[11.5px] tabular-nums">
+                      <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
                       <span>
                         {DAYS_LONG[entry.day_of_week] ?? "Clase"} · {timeLabel(entry.start_time)}–
                         {timeLabel(entry.end_time)}
@@ -498,14 +530,14 @@ export function PlannerEventDetailDialog({
                     </p>
                     {entry.location && (
                       <p className="flex items-center gap-2">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <MapPin className="h-3.5 w-3.5 shrink-0 opacity-75" />
                         <span>{entry.location}</span>
                       </p>
                     )}
                   </div>
 
                   {confirmDelete ? (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
                       <p className="text-[12px] font-medium text-rose-700 dark:text-rose-200">
                         ¿Eliminar esta franja del horario?
                       </p>
@@ -513,6 +545,7 @@ export function PlannerEventDetailDialog({
                         <Button
                           size="sm"
                           variant="destructive"
+                          className="h-8 rounded-[7px] text-[12px]"
                           disabled={busy}
                           onClick={async () => {
                             await onDeleteClass(entry.id);
@@ -521,7 +554,12 @@ export function PlannerEventDetailDialog({
                         >
                           Eliminar
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 rounded-[7px] text-[12px]"
+                          onClick={() => setConfirmDelete(false)}
+                        >
                           Cancelar
                         </Button>
                       </div>
@@ -532,6 +570,7 @@ export function PlannerEventDetailDialog({
                         type="button"
                         size="sm"
                         variant="outline"
+                        className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
                         onClick={() => {
                           onClose();
                           onEditClass(entry);
@@ -545,7 +584,7 @@ export function PlannerEventDetailDialog({
                         size="sm"
                         variant="ghost"
                         onClick={() => setConfirmDelete(true)}
-                        className="text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                        className="h-8 rounded-[7px] text-[12px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Quitar
