@@ -1,0 +1,360 @@
+"""Pruebas aisladas en PostgreSQL real: migracion 0034, compatibilidad y concurrencia de cuotas."""
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import httpx
+import psycopg2
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_storage_service import InMemoryS3Client
+
+from alembic import command
+from alembic.config import Config
+from app.core.config import settings
+from app.core.rate_limit import limiter
+from app.core.security import create_access_token
+from app.db.base import utcnow
+from app.db.session import get_db
+from app.main import app
+from app.models.document import Document
+from app.models.upload_session import UploadSession
+from app.models.user import User
+from app.services import quota_service, storage_service, upload_service
+
+
+def _require_pg_urls() -> tuple[str, str]:
+    raw_async = os.environ.get("ATLANTIUM_STORAGE_TEST_POSTGRES")
+    if not raw_async:
+        pytest.skip("Requiere PostgreSQL aislado y ATLANTIUM_STORAGE_TEST_POSTGRES")
+    url = make_url(raw_async)
+    assert url.drivername == "postgresql+asyncpg"
+    assert url.host in {"127.0.0.1", "::1"}
+    sync_url = os.environ.get("ATLANTIUM_STORAGE_TEST_POSTGRES_SYNC") or str(
+        url.set(drivername="postgresql+psycopg2")
+    )
+    return raw_async, sync_url
+
+
+def _alembic_config(sync_url: str) -> Config:
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", sync_url)
+    return cfg
+
+
+def test_postgres_migration_0034_preserves_legacy_rows_and_indexes(monkeypatch: pytest.MonkeyPatch):
+    _, sync_url = _require_pg_urls()
+    url = make_url(sync_url)
+    monkeypatch.setattr(settings, "database_url_sync", sync_url)
+    cfg = _alembic_config(sync_url)
+
+    # Partir exactamente desde 0033 con datos heredados reales
+    command.downgrade(cfg, "0033_gemini_timestamp_defaults")
+
+    uid = str(uuid.uuid4())
+    doc_id = str(uuid.uuid4())
+    sess_id = str(uuid.uuid4())
+
+    def _connect():
+        return psycopg2.connect(
+            host=url.host,
+            port=url.port,
+            dbname=url.database,
+            user=url.username,
+            password=url.password,
+        )
+
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO users
+            (id, email, hashed_password, full_name, username, is_verified, timezone,
+             token_version, ai_provider, created_at, updated_at)
+            VALUES (%s, %s, 'unused', 'Legacy PG', %s, false, 'UTC', 0, 'local', now(), now())""",
+            (uid, f"legacy-pg-{uid[:8]}@example.invalid", f"pg_leg_{uid[:10]}"),
+        )
+        cur.execute(
+            """INSERT INTO documents
+            (id, user_id, filename, content_type, size_bytes, storage_path, created_at, updated_at)
+            VALUES (%s, %s, 'antiguo.pdf', 'application/pdf', 2048, 'u/g/antiguo.pdf', now(), now())""",
+            (doc_id, uid),
+        )
+        cur.execute(
+            """INSERT INTO upload_sessions
+            (id, user_id, filename, content_type, size_bytes, received_bytes, chunk_size, status, storage_path, created_at, updated_at)
+            VALUES (%s, %s, 'parcial-legacy.pdf', 'application/pdf', 4096, 1024, 1024, 'pending', 'u/g/parcial-legacy.pdf', now(), now())""",
+            (sess_id, uid),
+        )
+
+    command.upgrade(cfg, "0034_storage_s3_infrastructure")
+
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT filename, storage_path, storage_backend, storage_bucket, storage_key, etag FROM documents WHERE id = %s",
+            (doc_id,),
+        )
+        assert cur.fetchone() == ("antiguo.pdf", "u/g/antiguo.pdf", "local", None, None, None)
+
+        cur.execute(
+            "SELECT filename, storage_backend, reserved_bytes, uploaded_parts::text, multipart_upload_id, idempotency_key, expires_at FROM upload_sessions WHERE id = %s",
+            (sess_id,),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        assert row[0] == "parcial-legacy.pdf"
+        assert row[1] == "local"
+        assert row[2] == 0
+        assert row[3] == "[]"
+        assert row[4] is None and row[5] is None and row[6] is None
+
+        # Multiples idempotency_key NULL permitidos por el indice parcial
+        cur.execute(
+            """INSERT INTO upload_sessions
+            (id, user_id, filename, content_type, size_bytes, received_bytes, chunk_size, status, storage_path, created_at, updated_at)
+            VALUES (%s, %s, 'otro-null.pdf', 'application/pdf', 512, 0, 1024, 'pending', 'u/g/otro-null.pdf', now(), now())""",
+            (str(uuid.uuid4()), uid),
+        )
+
+        # Clave de idempotencia no nula repetida para el mismo usuario debe fallar
+        cur.execute(
+            """INSERT INTO upload_sessions
+            (id, user_id, filename, content_type, size_bytes, received_bytes, chunk_size, status, storage_path, idempotency_key, created_at, updated_at)
+            VALUES (%s, %s, 'idem-1.pdf', 'application/pdf', 512, 0, 1024, 'pending', 'u/g/idem1.pdf', 'dup-key', now(), now())""",
+            (str(uuid.uuid4()), uid),
+        )
+        with pytest.raises(psycopg2.IntegrityError):
+            cur.execute(
+                """INSERT INTO upload_sessions
+                (id, user_id, filename, content_type, size_bytes, received_bytes, chunk_size, status, storage_path, idempotency_key, created_at, updated_at)
+                VALUES (%s, %s, 'idem-2.pdf', 'application/pdf', 512, 0, 1024, 'pending', 'u/g/idem2.pdf', 'dup-key', now(), now())""",
+                (str(uuid.uuid4()), uid),
+            )
+        conn.rollback()
+
+    # Verificar downgrade limpio a 0033 y regreso a head sin perder filas previas
+    command.downgrade(cfg, "0033_gemini_timestamp_defaults")
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT filename, storage_path FROM documents WHERE id = %s", (doc_id,))
+        assert cur.fetchone() == ("antiguo.pdf", "u/g/antiguo.pdf")
+        cur.execute("SELECT filename, size_bytes FROM upload_sessions WHERE id = %s", (sess_id,))
+        assert cur.fetchone() == ("parcial-legacy.pdf", 4096)
+
+    command.upgrade(cfg, "head")
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM users WHERE id = %s", (uid,))
+
+
+@pytest_asyncio.fixture
+async def pg_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    async_url, sync_url = _require_pg_urls()
+    monkeypatch.setattr(settings, "database_url_sync", sync_url)
+    command.upgrade(_alembic_config(sync_url), "head")
+
+    engine = create_async_engine(async_url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    created_users: list[uuid.UUID] = []
+
+    async def override_db():
+        async with sessions() as db:
+            yield db
+
+    async def create_user(prefix: str = "pg") -> tuple[uuid.UUID, dict[str, str]]:
+        async with sessions.begin() as db:
+            u = User(
+                email=f"{prefix}-{uuid.uuid4()}@example.invalid",
+                full_name="Test PG",
+                hashed_password="unused",
+            )
+            db.add(u)
+            await db.flush()
+            created_users.append(u.id)
+            return u.id, {"Authorization": f"Bearer {create_access_token(str(u.id))}"}
+
+    monkeypatch.setattr(settings, "files_dir", str(tmp_path / "files"))
+    app.dependency_overrides[get_db] = override_db
+    limiter.reset()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield client, sessions, create_user
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        async with sessions.begin() as db:
+            if created_users:
+                await db.execute(delete(User).where(User.id.in_(created_users)))
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_quota_concurrency_advisory_lock_and_legacy_sessions(
+    pg_env, monkeypatch: pytest.MonkeyPatch
+):
+    _, sessions, create_user = pg_env
+    u1_id, _ = await create_user("pg_q1")
+    u2_id, _ = await create_user("pg_q2")
+    monkeypatch.setattr(settings, "storage_backend", "local")
+
+    # Insertar sesion heredada (reserved_bytes=0, expires_at=None) de 40 bytes para u1
+    async with sessions() as db:
+        legacy_sess = UploadSession(
+            user_id=u1_id,
+            filename="legacy.pdf",
+            content_type="application/pdf",
+            size_bytes=40,
+            received_bytes=10,
+            chunk_size=1024,
+            status="pending",
+            storage_path=f"{u1_id}/general/legacy.pdf",
+            storage_backend="local",
+            reserved_bytes=0,
+            expires_at=None,
+        )
+        db.add(legacy_sess)
+        await db.commit()
+
+        snap = await quota_service.get_usage_snapshot(db, u1_id)
+        assert snap.user_reserved_bytes == 40
+
+    limits = quota_service.StorageLimits(
+        max_file_bytes=100,
+        max_user_bytes=160,  # u1 ya tiene 40 heredados -> solo caben 2 x 60 = 120
+        max_project_bytes=220,  # proyecto: 40 + 180 = 220 -> maximo 3 reservas de 60 entre ambos
+    )
+
+    async def try_reserve(uid: uuid.UUID, idx: int) -> bool:
+        async with sessions() as db:
+            try:
+                await upload_service.create_upload_session(
+                    db,
+                    user_id=uid,
+                    filename=f"conc-{uid}-{idx}.pdf",
+                    size_bytes=60,
+                    content_type="application/pdf",
+                    limits=limits,
+                )
+                return True
+            except quota_service.QuotaExceededError:
+                return False
+            except IntegrityError:
+                return False
+
+    # Concurrencia de u1 contra su cuota de usuario (4 intentos de 60B con 40B ya reservados)
+    u1_results = await asyncio.gather(*(try_reserve(u1_id, i) for i in range(4)))
+    assert u1_results.count(True) == 2
+    assert u1_results.count(False) == 2
+
+    # Concurrencia de u2 contra cuota global del proyecto (40 + 120 = 160 usados -> solo cabe 1 x 60)
+    u2_results = await asyncio.gather(*(try_reserve(u2_id, i) for i in range(3)))
+    assert u2_results.count(True) == 1
+    assert u2_results.count(False) == 2
+
+    async with sessions() as db:
+        snap = await quota_service.get_usage_snapshot(db, u1_id)
+        assert snap.user_total_bytes == 160
+        assert snap.project_total_bytes == 220
+
+        # Completar una sesion de u1 -> pasa de reserva a Document sin doble conteo
+        sess_to_complete = (
+            await db.execute(
+                select(UploadSession).where(
+                    UploadSession.user_id == u1_id,
+                    UploadSession.reserved_bytes == 60,
+                )
+            )
+        ).scalars().first()
+        assert sess_to_complete is not None
+        await upload_service.append_local_or_s3_chunk(
+            db, sess_to_complete, index=0, data=b"p" * 60
+        )
+        doc, created = await upload_service.complete_upload_session(db, sess_to_complete)
+        assert created is True
+        assert doc.size_bytes == 60
+
+        snap_after = await quota_service.get_usage_snapshot(db, u1_id)
+        assert snap_after.user_committed_bytes == 60
+        assert snap_after.user_reserved_bytes == 100  # 40 legacy + 60 otra sesion
+        assert snap_after.user_total_bytes == 160
+        assert snap_after.project_total_bytes == 220
+
+
+@pytest.mark.asyncio
+async def test_postgres_refresh_failure_and_concurrent_purge(
+    pg_env, monkeypatch: pytest.MonkeyPatch
+):
+    client, sessions, create_user = pg_env
+    uid, headers = await create_user("pg_refresh")
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "atlantium-pg")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://neon.example")
+    monkeypatch.setattr(settings, "aws_access_key_id", "nak_dummy")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "nsk_dummy")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    orig_override = app.dependency_overrides[get_db]
+    failed_once = False
+
+    async def broken_refresh_db():
+        nonlocal failed_once
+        async for db in orig_override():
+            orig_refresh = db.refresh
+
+            async def _refresh(instance, *args, _orig=orig_refresh, **kwargs):
+                nonlocal failed_once
+                if isinstance(instance, Document) and not failed_once:
+                    failed_once = True
+                    raise RuntimeError("Fallo post-commit en PostgreSQL")
+                return await _orig(instance, *args, **kwargs)
+
+            db.refresh = _refresh  # type: ignore[method-assign]
+            yield db
+
+    app.dependency_overrides[get_db] = broken_refresh_db
+    try:
+        with pytest.raises(RuntimeError, match="Fallo post-commit en PostgreSQL"):
+            await client.post(
+                "/api/v1/files",
+                headers=headers,
+                files={"file": ("pg-ok.txt", b"bytes-en-s3", "text/plain")},
+            )
+    finally:
+        app.dependency_overrides[get_db] = orig_override
+
+    assert failed_once is True
+    assert len(fake.objects) == 1
+    async with sessions() as db:
+        doc_count = await db.scalar(
+            select(func.count()).select_from(Document).where(Document.user_id == uid)
+        )
+        assert doc_count == 1
+
+    # Purge concurrente con FOR UPDATE SKIP LOCKED en PostgreSQL
+    async with sessions() as db:
+        s_exp = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="pg-expired.pdf",
+            size_bytes=200,
+            content_type="application/pdf",
+        )
+        s_exp.expires_at = utcnow() - timedelta(minutes=2)
+        await db.commit()
+
+    async with sessions() as db1, sessions() as db2:
+        r1, r2 = await asyncio.gather(
+            upload_service.purge_stale_sessions(db1),
+            upload_service.purge_stale_sessions(db2),
+        )
+        assert r1 + r2 == 1
+        assert fake.multiparts == {}

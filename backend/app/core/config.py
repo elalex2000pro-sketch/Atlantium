@@ -102,19 +102,36 @@ class Settings(BaseSettings):
     ai_openrouter_base_url: str = "https://openrouter.ai/api/v1"
     ai_openrouter_model: str = "openai/gpt-4o-mini"
 
-    # --- Almacenamiento de archivos (documentos por asignatura) ---
+    # --- Almacenamiento de archivos (local por defecto; S3 de Neon opcional) ---
+    storage_backend: str = "local"  # local | s3
     files_dir: str = "/data/files"
-    # Limite por archivo en MB. 20480 MB = 20 GB. Los archivos grandes se suben
-    # por trozos (UPLOAD_CHUNK_MB) y la subida se puede reanudar si se corta.
-    max_upload_mb: int = 20480
+    # Limites configurables de almacenamiento (100 MB/archivo, 200 MB/usuario, 4 GB/proyecto).
+    max_upload_mb: int = Field(default=100, gt=0)
+    storage_max_user_mb: int = Field(default=200, gt=0)
+    storage_max_project_mb: int = Field(default=4096, gt=0)
     # Tamano de cada trozo de subida en MB. 25 MB funciona bien detras de
     # proxys inversos (Caddy, Render, Cloudflare) sin cortar peticiones.
-    upload_chunk_mb: int = 25
+    upload_chunk_mb: int = Field(default=25, gt=0)
     # Horas que se conserva una subida a medias antes de limpiarla.
-    upload_session_ttl_hours: int = 48
+    upload_session_ttl_hours: int = Field(default=48, gt=0)
     allowed_upload_extensions: str = (
         "pdf,epub,doc,docx,ppt,pptx,xls,xlsx,txt,md,csv,png,jpg,jpeg,gif"
     )
+
+    # --- Neon Object Storage (S3 compatible via boto3) ---
+    aws_endpoint_url_s3: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region: str = ""
+    s3_bucket: str = ""
+    # Tamano maximo por archivo en modo S3 (independiente de MAX_UPLOAD_MB heredado para modo local).
+    s3_max_upload_mb: int = Field(default=100, gt=0)
+    # Tamano de parte para streaming multipart interno (>= 5 MB segun especificacion S3).
+    s3_multipart_part_mb: int = Field(default=8, ge=5)
+    s3_connect_timeout_seconds: int = Field(default=10, gt=0)
+    s3_read_timeout_seconds: int = Field(default=60, gt=0)
+    s3_max_pool_connections: int = Field(default=20, gt=0)
+    s3_presign_ttl_seconds: int = Field(default=300, gt=0)
 
     # --- Biblioteca de libros completos ---
     # Limite del archivo original que se procesa como libro (los libros normales
@@ -141,6 +158,14 @@ class Settings(BaseSettings):
         allowed = {"development", "staging", "production", "test"}
         if v not in allowed:
             raise ValueError(f"environment debe ser uno de {allowed}")
+        return v
+
+    @field_validator("storage_backend")
+    @classmethod
+    def _validate_storage_backend(cls, v: str) -> str:
+        v = (v or "local").strip().lower()
+        if v not in {"local", "s3"}:
+            raise ValueError("STORAGE_BACKEND debe ser 'local' o 's3'")
         return v
 
     @field_validator("ai_default_provider")

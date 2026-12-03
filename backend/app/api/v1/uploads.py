@@ -1,17 +1,14 @@
 """Subidas por trozos: crear sesion, enviar trozos, completar y abortar.
 
-Pensado para archivos grandes (hasta MAX_UPLOAD_MB; por defecto 20 GB): el
-navegador divide el archivo en trozos de `chunk_size` bytes y los envia en
-peticiones cortas. Si una peticion se corta a medias, la subida se reanuda
-desde el ultimo trozo confirmado (`received_bytes`), asi que un archivo de
-20 GB no depende de una unica peticion larga que el proxy pueda cortar.
+Soporta tanto almacenamiento local (`.part`) como Neon Object Storage S3
+mediante sesiones multipart persistentes en PostgreSQL, reanudacion,
+idempotencia y cuotas configurables.
 """
 from __future__ import annotations
 
-import os
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
@@ -24,8 +21,14 @@ from app.models.shared_class import ClassMembership
 from app.models.upload_session import UploadSession
 from app.schemas.file import DocumentRead
 from app.schemas.upload import ChunkRead, UploadCreate, UploadRead
-from app.services import class_service, upload_service
+from app.services import class_service, quota_service, upload_service
 from app.services.realtime import notify
+from app.services.storage_service import (
+    StorageBackendUnavailableError,
+    StorageError,
+    StorageNotFoundError,
+    StorageSizeLimitError,
+)
 
 logger = get_logger(__name__)
 
@@ -34,9 +37,12 @@ router = APIRouter(prefix="/files/uploads", tags=["files"])
 
 @router.post("", response_model=UploadRead, status_code=status.HTTP_201_CREATED)
 async def create_upload(
-    payload: UploadCreate, current_user: CurrentUser, db: DbSession
+    payload: UploadCreate,
+    current_user: CurrentUser,
+    db: DbSession,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> UploadSession:
-    """Crea una sesion de subida y devuelve el tamano de trozo a usar."""
+    """Crea una sesion de subida (o devuelve la existente si Idempotency-Key coincide)."""
     await upload_service.purge_stale_sessions(db)
 
     original = normalize_filename(payload.filename)
@@ -46,12 +52,6 @@ async def create_upload(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Extension no permitida. Permitidas: {allowed}",
-        )
-
-    if payload.size_bytes > upload_service.max_upload_bytes():
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"El archivo supera el limite de {settings.max_upload_mb} MB",
         )
 
     if payload.course_id is not None:
@@ -78,30 +78,38 @@ async def create_upload(
                 detail="No eres miembro de esta clase",
             )
 
-    document_id = uuid.uuid4()
-    storage_path = upload_service.build_storage_path(
-        current_user.id,
-        payload.course_id,
-        payload.class_id,
-        document_id,
-        extension,
-    )
-    session = UploadSession(
-        user_id=current_user.id,
-        course_id=payload.course_id,
-        class_id=payload.class_id,
-        filename=original,
-        content_type=payload.content_type or "application/octet-stream",
-        size_bytes=payload.size_bytes,
-        received_bytes=0,
-        chunk_size=upload_service.chunk_size_bytes(),
-        status="pending",
-        storage_path=storage_path,
-    )
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-    return session
+    try:
+        return await upload_service.create_upload_session(
+            db,
+            user_id=current_user.id,
+            filename=original,
+            size_bytes=payload.size_bytes,
+            content_type=payload.content_type or "application/octet-stream",
+            course_id=payload.course_id,
+            class_id=payload.class_id,
+            idempotency_key=idempotency_key,
+        )
+    except quota_service.QuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=exc.detail,
+        ) from exc
+    except upload_service.IdempotencyConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except StorageBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except StorageError as exc:
+        logger.error("No se pudo iniciar la sesion de subida: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="No se pudo iniciar la subida",
+        ) from exc
 
 
 @router.get("/{upload_id}", response_model=UploadRead)
@@ -109,7 +117,14 @@ async def upload_status(
     upload_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> UploadSession:
     """Estado actual de una subida (para reanudarla desde el ultimo trozo)."""
-    return await _get_own_session(db, current_user.id, upload_id)
+    session = await _get_own_session(db, current_user.id, upload_id)
+    try:
+        return await upload_service.reconcile_upload_session(db, session)
+    except StorageBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
 
 
 @router.put("/{upload_id}/chunk", response_model=ChunkRead)
@@ -120,78 +135,59 @@ async def upload_chunk(
     current_user: CurrentUser,
     db: DbSession,
 ) -> ChunkRead:
-    """Recibe un trozo del archivo (cuerpo binario) y lo agrega al .part."""
+    """Recibe un trozo del archivo por streaming y lo persiste sin bloquear."""
     session = await _get_own_session(db, current_user.id, upload_id)
-    if session.status != "pending":
+    try:
+        updated = await upload_service.append_local_or_s3_chunk(
+            db,
+            session,
+            index=index,
+            data=request.stream(),
+        )
+    except upload_service.UploadStateError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="La subida ya no esta activa",
-        )
-
-    chunk_size = session.chunk_size
-    expected_offset = session.received_bytes
-    expected_index = expected_offset // chunk_size
-    if index != expected_index:
-        # Reintento duplicado o trozo fuera de orden: el cliente se reajusta.
+            detail=str(exc),
+        ) from exc
+    except upload_service.ChunkOrderError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "message": "Indice de trozo fuera de orden",
-                "expected_index": expected_index,
-                "received_bytes": expected_offset,
+                "expected_index": exc.expected_index,
+                "received_bytes": exc.received_bytes,
             },
-        )
-
-    expected_len = min(chunk_size, session.size_bytes - expected_offset)
-    path = upload_service.part_path(session)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    if not os.path.exists(path):
-        with open(path, "wb"):
-            pass
-
-    written = 0
-    try:
-        with open(path, "r+b") as handle:
-            # Se escribe en la posicion esperada: si un intento anterior quedo a
-            # medias, este lo sobreescribe sin corromper el archivo.
-            handle.seek(expected_offset)
-            async for data in request.stream():
-                written += len(data)
-                if (
-                    written > expected_len
-                    or expected_offset + written > upload_service.max_upload_bytes()
-                ):
-                    raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        detail="El trozo supera el tamano permitido",
-                    )
-                handle.write(data)
-    except HTTPException:
-        raise
-    except OSError as exc:
+        ) from exc
+    except upload_service.IncompleteChunkError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": "Trozo incompleto; reintenta el mismo indice",
+                "expected_bytes": exc.expected_bytes,
+                "received_bytes": exc.received_bytes,
+            },
+        ) from exc
+    except StorageSizeLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="El trozo supera el tamano permitido",
+        ) from exc
+    except StorageBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except (OSError, StorageError) as exc:
         logger.error("No se pudo escribir el trozo de %s: %s", upload_id, exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="No se pudo escribir el archivo",
         ) from exc
 
-    if written != expected_len:
-        # Conexion cortada a mitad de trozo: no confirmamos bytes.
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "message": "Trozo incompleto; reintenta el mismo indice",
-                "expected_bytes": expected_len,
-                "received_bytes": expected_offset,
-            },
-        )
-
-    session.received_bytes = expected_offset + written
-    await db.commit()
     return ChunkRead(
-        received_bytes=session.received_bytes,
-        next_index=expected_index + 1,
-        chunk_size=chunk_size,
+        received_bytes=updated.received_bytes,
+        next_index=index + 1,
+        chunk_size=updated.chunk_size,
     )
 
 
@@ -203,77 +199,54 @@ async def upload_chunk(
 async def complete_upload(
     upload_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> Document:
-    """Cierra la subida: renombra el .part y crea el Document definitivo."""
+    """Cierra la subida de forma idempotente y crea el Document definitivo."""
     session = await _get_own_session(db, current_user.id, upload_id)
-
-    # Idempotente: si ya se completo, devuelve el documento creado.
-    if session.status == "completed" and session.document_id is not None:
-        document = await db.get(Document, session.document_id)
-        if document is not None:
-            return document
-
-    if session.received_bytes != session.size_bytes:
+    try:
+        document, newly_created = await upload_service.complete_upload_session(db, session)
+    except upload_service.IncompleteUploadError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "message": "Faltan trozos por subir",
-                "received_bytes": session.received_bytes,
-                "size_bytes": session.size_bytes,
+                "received_bytes": exc.received_bytes,
+                "size_bytes": exc.size_bytes,
             },
-        )
-
-    part = upload_service.part_path(session)
-    final = upload_service.final_path(session)
-    try:
-        if os.path.exists(part):
-            with open(part, "r+b") as handle:
-                # Recorta cualquier resto de intentos fallidos y asegura en disco.
-                handle.truncate(session.size_bytes)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.makedirs(os.path.dirname(final), exist_ok=True)
-            os.replace(part, final)
-        elif not os.path.exists(final):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="La subida no tiene datos en disco",
-            )
-    except HTTPException:
-        raise
-    except OSError as exc:
+        ) from exc
+    except upload_service.UploadStateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except StorageNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La subida no tiene datos en el almacenamiento",
+        ) from exc
+    except StorageBackendUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except (OSError, StorageError) as exc:
         logger.error("No se pudo finalizar la subida %s: %s", upload_id, exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="No se pudo finalizar la subida",
         ) from exc
 
-    document = Document(
-        user_id=current_user.id,
-        course_id=session.course_id,
-        class_id=session.class_id,
-        filename=session.filename,
-        content_type=session.content_type or "application/octet-stream",
-        size_bytes=session.size_bytes,
-        storage_path=session.storage_path,
-    )
-    db.add(document)
-    session.status = "completed"
-    await db.flush()
-    session.document_id = document.id
-    await db.commit()
-    await db.refresh(document)
-
-    logger.info(
-        "Subida completada: %s (%d bytes) para %s",
-        document.filename,
-        document.size_bytes,
-        current_user.email,
-    )
-    notify(current_user.id, "files", {"action": "created", "id": str(document.id)})
-    if session.class_id is not None:
-        await class_service.notify_class(
-            db, session.class_id, "file", id=str(document.id)
+    if newly_created:
+        logger.info(
+            "Subida completada: %s (%d bytes, %s) para %s",
+            document.filename,
+            document.size_bytes,
+            document.storage_backend,
+            current_user.email,
         )
+        notify(current_user.id, "files", {"action": "created", "id": str(document.id)})
+        if session.class_id is not None:
+            await class_service.notify_class(
+                db, session.class_id, "file", id=str(document.id)
+            )
     return document
 
 
@@ -281,12 +254,9 @@ async def complete_upload(
 async def abort_upload(
     upload_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> None:
-    """Cancela una subida y borra los datos temporales."""
+    """Cancela una subida, borra los datos temporales y libera la reserva."""
     session = await _get_own_session(db, current_user.id, upload_id)
-    if session.status == "pending":
-        upload_service.remove_file_quietly(upload_service.part_path(session))
-    await db.delete(session)
-    await db.commit()
+    await upload_service.abort_upload_session(db, session)
 
 
 async def _get_own_session(

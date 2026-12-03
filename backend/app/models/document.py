@@ -36,9 +36,15 @@ class Document(UUIDPkMixin, TimestampMixin, Base):
     content_type: Mapped[str] = mapped_column(String(200), default="application/octet-stream")
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    storage_backend: Mapped[str] = mapped_column(
+        String(16), default="local", server_default="local", nullable=False
+    )
+    storage_bucket: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    storage_key: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    etag: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    user: Mapped["User"] = relationship(back_populates="documents")
-    course: Mapped["Course | None"] = relationship(back_populates="documents")
+    user: Mapped[User] = relationship(back_populates="documents")
+    course: Mapped[Course | None] = relationship(back_populates="documents")
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<Document {self.filename!r} {self.size_bytes}B>"
