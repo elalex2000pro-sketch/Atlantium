@@ -39,6 +39,7 @@ import {
   Settings2,
   Sparkles,
   Trash2,
+  Undo2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -93,6 +94,7 @@ const READER_TOOLBAR_KEY = "atlantium:reader-toolbar";
 const READER_TOOLS = {
   select: { label: "Seleccionar texto", icon: MousePointer2 },
   highlight: { label: "Subrayar texto", icon: Highlighter },
+  undo: { label: "Deshacer subrayado", icon: Undo2 },
   bookmark: { label: "Marcapáginas", icon: Bookmark },
   notes: { label: "Notas", icon: NotebookPen },
   width: { label: "Ajustar al ancho", icon: MoveHorizontal },
@@ -101,6 +103,20 @@ const READER_TOOLS = {
 } satisfies Record<string, { label: string; icon: LucideIcon }>;
 type ReaderTool = keyof typeof READER_TOOLS;
 const DEFAULT_READER_TOOLS = Object.keys(READER_TOOLS) as ReaderTool[];
+
+type HighlightSession = {
+  bookId: string;
+  marks: ReaderHighlight[];
+  undoIds: string[];
+};
+
+type HighlightDrag = {
+  pointerId: number;
+  page: number;
+  pageBox: DOMRect;
+  startX: number;
+  startY: number;
+};
 
 type ReaderToolbarOptions = {
   order: ReaderTool[];
@@ -143,6 +159,19 @@ function clamp(value: number, max: number): number {
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, value));
+}
+
+function getRegionRect(drag: HighlightDrag, clientX: number, clientY: number): ReaderHighlightRect | null {
+  const box = drag.pageBox;
+  if (box.width < 2 || box.height < 2) return null;
+  const x = clamp01((Math.min(clientX, drag.startX) - box.left) / box.width);
+  const y = clamp01((Math.min(clientY, drag.startY) - box.top) / box.height);
+  return {
+    x,
+    y,
+    w: Math.min(Math.abs(clientX - drag.startX) / box.width, 1 - x),
+    h: Math.min(Math.abs(clientY - drag.startY) / box.height, 1 - y),
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -596,7 +625,10 @@ export default function BookReaderView() {
   const [bookmarks, setBookmarks] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
   const [highlightMode, setHighlightMode] = useState(false);
-  const [highlights, setHighlights] = useState<ReaderHighlight[]>([]);
+  const [highlightSession, setHighlightSession] = useState<HighlightSession | null>(null);
+  const highlightSessionRef = useRef<HighlightSession | null>(null);
+  const [dragDraft, setDragDraft] = useState<{ page: number; rect: ReaderHighlightRect } | null>(null);
+  const dragRef = useRef<HighlightDrag | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
@@ -690,7 +722,11 @@ export default function BookReaderView() {
     setBookmarks([]);
     setNotes("");
     setHighlightMode(false);
-    setHighlights(loadHighlights(bookId));
+    const session = { bookId, marks: loadHighlights(bookId), undoIds: [] };
+    highlightSessionRef.current = session;
+    setHighlightSession(session);
+    dragRef.current = null;
+    setDragDraft(null);
     setOutline([]);
     setSearchInput("");
     setSearchQuery("");
@@ -865,13 +901,14 @@ export default function BookReaderView() {
 
   const highlightsByPage = useMemo(() => {
     const map = new Map<number, ReaderHighlight[]>();
-    for (const mark of highlights) {
+    if (highlightSession?.bookId !== bookId) return map;
+    for (const mark of highlightSession.marks) {
       const list = map.get(mark.page);
       if (list) list.push(mark);
       else map.set(mark.page, [mark]);
     }
     return map;
-  }, [highlights]);
+  }, [bookId, highlightSession]);
 
   // Publica el alto real de la barra para que los saltos de página dejen la
   // primera línea justo debajo y no escondida detrás del cristal.
@@ -893,18 +930,65 @@ export default function BookReaderView() {
     // sin estas dependencias el efecto se quedaba con las referencias vacías.
   }, [book?.id, file]);
 
-  const captureHighlight = useCallback(() => {
-    if (!highlightMode) return;
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+  const commitHighlights = useCallback((session: HighlightSession) => {
+    // Esta referencia ya contiene el último cambio aunque React agrupe eventos.
+    highlightSessionRef.current = session;
+    saveHighlights(session.bookId, session.marks);
+    setHighlightSession(session);
+  }, []);
+
+  const addHighlight = useCallback((page: number, rects: ReaderHighlightRect[]) => {
+    const session = highlightSessionRef.current;
+    if (!session || session.bookId !== bookId) return;
+    const mark: ReaderHighlight = {
+      id:
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      page,
+      rects,
+      createdAt: Date.now(),
+    };
+    commitHighlights({ bookId, marks: [...session.marks, mark], undoIds: [...session.undoIds, mark.id] });
+  }, [bookId, commitHighlights]);
+
+  const undoHighlight = useCallback(() => {
+    const session = highlightSessionRef.current;
+    if (!session || session.bookId !== bookId) return false;
+    const id = session.undoIds.at(-1);
+    if (id === undefined) return false;
+    commitHighlights({
+      bookId,
+      marks: session.marks.filter((mark) => mark.id !== id),
+      undoIds: session.undoIds.slice(0, -1),
+    });
+    return true;
+  }, [bookId, commitHighlights]);
+
+  useEffect(() => {
+    const onUndoKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) ||
+        event.altKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
+      if (!readerRef.current || document.querySelector("[data-cookie-ai-dialog][aria-modal=true]")) return;
+      if (event.composedPath().some((target) => target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"], [role="searchbox"]')))) return;
+      if (undoHighlight()) event.preventDefault();
+    };
+    window.addEventListener("keydown", onUndoKey);
+    return () => window.removeEventListener("keydown", onUndoKey);
+  }, [undoHighlight]);
+
+  const captureHighlight = useCallback((selection: Selection, expectedPage: number) => {
+    if (!selection.toString().trim()) return;
     const range = selection.getRangeAt(0);
     const node = range.commonAncestorContainer;
     const element = node instanceof Element ? node : node.parentElement;
-    const shell = element?.closest<HTMLElement>(".pdf-page-shell");
+    const textLayer = element?.closest(".textLayer");
+    const shell = textLayer?.closest<HTMLElement>(".pdf-page-shell");
     const pageBox = shell?.querySelector<HTMLElement>(".react-pdf__Page");
     if (!shell || !pageBox) return;
     const page = Number(shell.dataset.page);
-    if (!Number.isFinite(page) || page < 1) return;
+    if (page !== expectedPage) return;
     const box = pageBox.getBoundingClientRect();
     if (box.width < 2 || box.height < 2) return;
 
@@ -927,40 +1011,15 @@ export default function BookReaderView() {
       );
     if (rects.length === 0) return;
 
-    const mark: ReaderHighlight = {
-      id:
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      page,
-      rects,
-      createdAt: Date.now(),
-    };
-
-    setHighlights((current) => {
-      const next = [...current, mark];
-      saveHighlights(bookId, next);
-      return next;
-    });
+    addHighlight(page, rects);
     selection.removeAllRanges();
-  }, [bookId, highlightMode]);
+  }, [addHighlight]);
 
   // Subrayado por zona: los PDFs escaneados no tienen capa de texto, así que
   // en modo subrayar también se puede arrastrar un rectángulo sobre la imagen.
-  const [dragDraft, setDragDraft] = useState<{
-    page: number;
-    rect: ReaderHighlightRect;
-  } | null>(null);
-  const dragRef = useRef<{
-    page: number;
-    pageBox: DOMRect;
-    startX: number;
-    startY: number;
-  } | null>(null);
-
   const beginRegionHighlight = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
-      if (!highlightMode || event.button !== 0) return;
+      if (!highlightMode || event.button !== 0 || !event.isPrimary) return;
       const target = event.target as HTMLElement | null;
       const shell = target?.closest<HTMLElement>(".pdf-page-shell");
       const pageBox = shell?.querySelector<HTMLElement>(".react-pdf__Page");
@@ -968,6 +1027,7 @@ export default function BookReaderView() {
       const page = Number(shell.dataset.page);
       if (!Number.isFinite(page) || page < 1) return;
       dragRef.current = {
+        pointerId: event.pointerId,
         page,
         pageBox: pageBox.getBoundingClientRect(),
         startX: event.clientX,
@@ -985,60 +1045,39 @@ export default function BookReaderView() {
   const updateRegionHighlight = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
-      if (!drag) return;
-      const box = drag.pageBox;
-      if (box.width < 2 || box.height < 2) return;
-      const left = Math.min(event.clientX, drag.startX);
-      const top = Math.min(event.clientY, drag.startY);
-      const width = Math.abs(event.clientX - drag.startX);
-      const height = Math.abs(event.clientY - drag.startY);
-      const x = clamp01((left - box.left) / box.width);
-      const y = clamp01((top - box.top) / box.height);
-      setDragDraft({
-        page: drag.page,
-        rect: {
-          x,
-          y,
-          w: Math.min(width / box.width, 1 - x),
-          h: Math.min(height / box.height, 1 - y),
-        },
-      });
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const rect = getRegionRect(drag, event.clientX, event.clientY);
+      if (rect) setDragDraft({ page: drag.page, rect });
     },
     [],
   );
 
-  const finishRegionHighlight = useCallback(() => {
-    const drag = dragRef.current;
-    const draft = dragDraft;
+  const cancelRegionHighlight = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
     dragRef.current = null;
     setDragDraft(null);
-    if (!drag) return;
+    const selection = window.getSelection();
+    if (selection?.anchorNode && event.currentTarget.contains(selection.anchorNode)) selection.removeAllRanges();
+  }, []);
+
+  const finishRegionHighlight = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragDraft(null);
+    if (!highlightMode) return;
 
     // Si el PDF sí tiene texto y hay selección, manda el subrayado de texto.
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
-      captureHighlight();
+      captureHighlight(selection, drag.page);
       return;
     }
 
     // Un clic suelto o un temblor del ratón no crean una marca.
-    if (!draft || draft.rect.w < 0.01 || draft.rect.h < 0.006) return;
-
-    const mark: ReaderHighlight = {
-      id:
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      page: drag.page,
-      rects: [draft.rect],
-      createdAt: Date.now(),
-    };
-    setHighlights((current) => {
-      const next = [...current, mark];
-      saveHighlights(bookId, next);
-      return next;
-    });
-  }, [bookId, captureHighlight, dragDraft]);
+    const rect = getRegionRect(drag, event.clientX, event.clientY);
+    if (rect && rect.w >= 0.01 && rect.h >= 0.006) addHighlight(drag.page, [rect]);
+  }, [addHighlight, captureHighlight, highlightMode]);
 
   const customTextRenderer = useCallback(
     (textItem: { str: string }) => highlightText(textItem.str, searchQuery),
@@ -1426,10 +1465,17 @@ export default function BookReaderView() {
     { id: "search", label: "Buscar", icon: Search },
   ];
 
-  const actions: Record<ReaderTool, { run: () => void; pressed?: boolean; label?: string; title?: string }> = {
+  const actions: Record<ReaderTool, {
+    run: () => void; pressed?: boolean; disabled?: boolean; label?: string; title?: string; shortcuts?: string;
+  }> = {
     select: { run: () => setHighlightMode(false), pressed: !highlightMode },
     highlight: { run: () => setHighlightMode(true), pressed: highlightMode,
       title: "Selecciona texto o arrastra sobre la página para subrayar" },
+    undo: {
+      run: undoHighlight,
+      disabled: highlightSession?.bookId !== bookId || highlightSession.undoIds.length === 0,
+      shortcuts: "Control+Z Meta+Z",
+    },
     bookmark: { run: toggleBookmark, pressed: isBookmarked,
       label: isBookmarked ? "Quitar marcapáginas" : "Guardar marcapáginas" },
     notes: { run: () => showSidebar("notes"), pressed: sidebarOpen && sidebarTab === "notes" },
@@ -1602,7 +1648,8 @@ export default function BookReaderView() {
                 const ActualIcon = id === "bookmark" && isBookmarked ? BookmarkCheck : Icon;
                 return (
                   <button type="button" key={id} data-reader-tool={id} className="pdf-reader-button"
-                    onClick={action.run} aria-pressed={action.pressed}
+                    onClick={action.run} aria-pressed={action.pressed} disabled={action.disabled}
+                    aria-keyshortcuts={action.shortcuts}
                     aria-label={action.label ?? label} title={action.title ?? action.label ?? label}>
                     <ActualIcon aria-hidden />
                   </button>
@@ -1900,7 +1947,8 @@ export default function BookReaderView() {
           onPointerDown={beginRegionHighlight}
           onPointerMove={updateRegionHighlight}
           onPointerUp={finishRegionHighlight}
-          onPointerCancel={finishRegionHighlight}
+          onPointerCancel={cancelRegionHighlight}
+          onLostPointerCapture={cancelRegionHighlight}
           className={cn(
             "pdf-reader-pages",
             highlightMode && "cursor-text",
