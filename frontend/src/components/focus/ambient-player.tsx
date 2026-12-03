@@ -186,11 +186,11 @@ function AmbientPlayerView({
     <div className={cn("space-y-3", !compact && "pt-3")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.07] bg-black/[0.03] text-slate-700 dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/75">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground">
             <active.icon className="h-4 w-4" strokeWidth={1.8} />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[12px] font-medium text-slate-700 dark:text-white/75">
+            <p className="truncate text-[12px] font-medium text-foreground">
               {playing ? `Sonando · ${active.label}` : "Elige un sonido para concentrarte"}
             </p>
           </div>
@@ -200,14 +200,14 @@ function AmbientPlayerView({
           size="sm"
           variant={playing ? "secondary" : "default"}
           onClick={() => void toggle()}
-          className="h-8 rounded-lg px-3 text-[11.5px]"
+          className="h-9 rounded-[7px] px-3 text-[12px]"
         >
           {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           {playing ? "Pausar audio" : "Reproducir"}
         </Button>
       </div>
 
-      <div className={cn("grid gap-1.5", compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4")}>
+      <div className="grid grid-cols-2 gap-1 border-y border-foreground/10 py-1">
         {AMBIENT_PRESETS.map((item) => {
           const Icon = item.icon;
           const selected = item.id === preset;
@@ -218,17 +218,17 @@ function AmbientPlayerView({
               onClick={() => void choose(item.id)}
               aria-pressed={selected}
               className={cn(
-                "flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+                "ws-row flex min-h-11 items-center gap-2 px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 selected
-                  ? "border-primary/40 bg-primary/[0.08] text-slate-900 dark:border-primary/45 dark:bg-primary/15 dark:text-white"
-                  : "border-black/[0.07] bg-white/55 text-slate-600 hover:bg-white/85 hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/55 dark:hover:bg-white/[0.07] dark:hover:text-white/85",
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
               <span className="min-w-0">
-                <span className="block truncate text-[11px] font-medium">{item.label}</span>
+                <span className="block truncate text-[12px] font-medium">{item.label}</span>
                 {!compact ? (
-                  <span className="block truncate text-[9.5px] opacity-65">{item.hint}</span>
+                  <span className="block text-[11px] text-muted-foreground">{item.hint}</span>
                 ) : null}
               </span>
             </button>
@@ -237,7 +237,7 @@ function AmbientPlayerView({
       </div>
 
       <div className="flex items-center gap-2">
-        <VolumeX className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-white/35" />
+        <VolumeX className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <input
           type="range"
           min={0}
@@ -248,8 +248,8 @@ function AmbientPlayerView({
           aria-label="Volumen del ambiente"
           className="h-1 flex-1 cursor-pointer accent-primary"
         />
-        <Volume2 className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-white/35" />
-        <span className="w-8 text-right text-[10.5px] tabular-nums text-slate-500 dark:text-white/45">
+        <Volume2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="w-8 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
           {Math.round(volume * 100)}%
         </span>
       </div>
