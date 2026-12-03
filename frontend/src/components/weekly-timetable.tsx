@@ -244,33 +244,35 @@ export function WeeklyTimetable({
         role="region"
         aria-label="Horario semanal"
         tabIndex={0}
-        className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/20"
+        className="ws-surface overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="min-w-[640px]">
           {/* Cabecera de días */}
           <div
-            className="sticky top-0 z-20 grid border-b border-separator bg-card"
+            className="sticky top-0 z-20 grid border-b border-[var(--ws-border)] bg-[var(--ws-surface)]"
             style={{ gridTemplateColumns: `52px repeat(${visibleDays.length}, minmax(0, 1fr))` }}
           >
-            <div className="sticky left-0 z-30 border-r border-separator bg-card" aria-hidden />
+            <div className="sticky left-0 z-30 border-r border-[var(--ws-border)] bg-[var(--ws-surface)]" aria-hidden />
             {visibleDays.map((day) => (
               <div
                 key={day}
                 className={cn(
-                  "border-r border-separator px-2 py-2.5 text-center last:border-r-0",
+                  "border-r border-[var(--ws-border)] px-2 py-2.5 text-center last:border-r-0",
                   day === today && "bg-primary/[0.04]",
                 )}
               >
                 <span
                   className={cn(
-                    "block text-[11px] font-semibold uppercase tracking-[0.06em]",
-                    day === today ? "text-[#ff3b30]" : "text-muted-foreground",
+                    "block text-[12px] font-medium",
+                    day === today
+                      ? "font-semibold text-primary"
+                      : "text-[#787774] dark:text-[#8f8e8a]",
                   )}
                 >
                   {DAY_SHORT[day]}
                 </span>
                 {day === today && (
-                  <span className="mx-auto mt-1 block h-1 w-1 rounded-full bg-[#ff3b30]" />
+                  <span className="mx-auto mt-1 block h-1 w-1 rounded-full bg-primary" />
                 )}
                 <span className="sr-only">{DAY_LONG[day]}</span>
               </div>
@@ -284,7 +286,7 @@ export function WeeklyTimetable({
           >
             {/* Columna de horas (fija al desplazar en horizontal) */}
             <div
-              className="relative sticky left-0 z-10 border-r border-separator bg-card"
+              className="relative sticky left-0 z-10 border-r border-[var(--ws-border)] bg-[var(--ws-surface)]"
               style={{ height: range.height }}
               aria-hidden
             >
@@ -294,7 +296,7 @@ export function WeeklyTimetable({
                 return (
                   <span
                     key={hour}
-                    className="tabular absolute right-0 block pr-2 text-[10.5px] font-normal text-muted-foreground/85"
+                    className="tabular absolute right-0 block pr-2 font-mono text-[10.5px] font-normal tabular-nums text-[#787774] dark:text-[#8f8e8a]"
                     style={{
                       top: (hour - range.start) * MINUTE_HEIGHT,
                       transform: isFirst
@@ -316,14 +318,14 @@ export function WeeklyTimetable({
               <div
                 key={day}
                 className={cn(
-                  "relative border-r border-separator last:border-r-0",
-                  day === today ? "bg-primary/[0.035]" : "bg-card",
+                  "relative border-r border-[var(--ws-border)] last:border-r-0",
+                  day === today ? "bg-primary/[0.03]" : "bg-transparent",
                 )}
                 style={{
                   height: range.height,
                   backgroundImage:
-                    "repeating-linear-gradient(to bottom, hsl(var(--border) / 0.55) 0 1px, transparent 1px " +
-                    `${(60 * MINUTE_HEIGHT) / 2}px), repeating-linear-gradient(to bottom, hsl(var(--border) / 0.95) 0 1px, transparent 1px ${60 * MINUTE_HEIGHT}px)`,
+                    "repeating-linear-gradient(to bottom, hsl(var(--border) / 0.45) 0 1px, transparent 1px " +
+                    `${(60 * MINUTE_HEIGHT) / 2}px), repeating-linear-gradient(to bottom, hsl(var(--border) / 0.85) 0 1px, transparent 1px ${60 * MINUTE_HEIGHT}px)`,
                 }}
               >
                 {blocks.map((block) => {
@@ -344,7 +346,7 @@ export function WeeklyTimetable({
                         block.breakEntry && "border-dashed border-white/25",
                         onSelect && "cursor-pointer",
                         selectedId === block.entry.id &&
-                          "z-10 ring-2 ring-white/90 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.65)]",
+                          "z-10 ring-2 ring-primary/80 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.45)]",
                       )}
                       style={{
                         top,
@@ -356,14 +358,13 @@ export function WeeklyTimetable({
                       }}
                       title={`${block.name} · ${formatTime(block.start)}-${formatTime(block.end)}`}
                     >
-                      <span className="tabular block text-[10px] font-medium opacity-80">
+                      <span className="tabular block font-mono text-[10px] font-medium tabular-nums opacity-80">
                         {formatTime(block.start)}–{formatTime(block.end)}
                       </span>
                       <span
                         className={cn(
                           "block font-semibold leading-tight",
                           compact ? "text-[11px]" : "text-[12px]",
-                          block.breakEntry && "uppercase tracking-[0.06em]",
                         )}
                       >
                         {block.name}

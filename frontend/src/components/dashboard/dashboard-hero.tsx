@@ -94,7 +94,41 @@ export function DashboardHero({
           </div>
 
           <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground sm:text-[30px]">
-            {isDetailed ? `${greeting}, ${name}.` : greeting}
+            <span
+              className="relative inline-block pb-[3px] text-[31px] font-normal leading-[1.06] tracking-[-0.005em] sm:text-[36px]"
+              style={{ fontFamily: '"Caveat Brush", cursive' }}
+            >
+              {greeting}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 220 14"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute -bottom-[1px] left-[-1%] h-[9px] w-[102%] text-[#f5d547]/75 dark:text-[#f5db68]/45"
+              >
+                <path
+                  d="M2 9.5C38 5.2 92 4.1 146 6.4C178 7.8 199 6.6 218 4.4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M12 11.4C64 8.1 132 7.8 206 9.6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  opacity="0.7"
+                />
+              </svg>
+            </span>
+            {isDetailed ? (
+              <>
+                {", "}
+                <span className="italic">{name}</span>.
+              </>
+            ) : null}
           </h1>
         </div>
 

@@ -66,87 +66,95 @@ export function PlannerHeader({
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-4 sm:gap-6">
-          <div className="min-w-0">
-            <h1 className="text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[30px]">
-              Planificador
-            </h1>
-            {density === "detailed" && (
-              <p className="mt-1 text-[12px] text-slate-500 dark:text-white/45">
-                {todayLabel}
-              </p>
-            )}
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Secciones del planificador"
-            className="inline-flex items-center rounded-xl border border-black/[0.07] bg-white/55 p-1 backdrop-blur-md dark:border-white/[0.08] dark:bg-white/[0.04]"
-          >
-            {SECTIONS.map((section, index) => {
-              const Icon = section.icon;
-              const selected = activeSection === section.id;
-              return (
-                <button
-                  key={section.id}
-                  id={`planner-tab-${section.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-controls={`planner-panel-${section.id}`}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => onSectionChange(section.id)}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
-                  className={cn(
-                    "relative isolate flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                    selected
-                      ? "text-primary dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-white/55 dark:hover:text-white/85",
-                  )}
-                >
-                  {selected &&
-                    (allowNavMotion ? (
-                      <motion.span
-                        layoutId="planner-section-tab"
-                        aria-hidden
-                        transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
-                        className="absolute inset-0 -z-10 rounded-lg bg-primary/[0.12] shadow-sm ring-1 ring-primary/15 dark:bg-white/[0.12] dark:ring-white/15"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden
-                        className="absolute inset-0 -z-10 rounded-lg bg-primary/[0.12] shadow-sm ring-1 ring-primary/15 dark:bg-white/[0.12] dark:ring-white/15"
-                      />
-                    ))}
-                  <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} />
-                  <span>{section.label}</span>
-                </button>
-              );
-            })}
-          </div>
+      <header className="border-b border-black/[0.06] pb-5 dark:border-white/[0.07]">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
+          <span className="-ml-1.5 inline-flex items-center rounded-[5px] px-1.5 py-0.5 font-medium">
+            {todayLabel}
+          </span>
+          {density === "detailed" && monthPendingExamCount > 0 ? (
+            <>
+              <span aria-hidden="true" className="opacity-40">·</span>
+              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-rose-600 dark:text-rose-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                {monthPendingExamCount === 1
+                  ? "1 examen sin nota"
+                  : `${monthPendingExamCount} exámenes sin nota`}
+              </span>
+            </>
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {density === "detailed" && monthPendingExamCount > 0 && (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/20 bg-rose-500/[0.08] px-2.5 text-[11.5px] font-medium text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300">
-              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-              {monthPendingExamCount === 1
-                ? "1 examen sin nota"
-                : `${monthPendingExamCount} exámenes sin nota`}
-            </span>
-          )}
-          <Button
-            size="sm"
-            onClick={(event) => toggleQuickAdd(event.currentTarget)}
-            aria-expanded={quickAddOpen}
-            aria-controls="planner-quick-event"
-            aria-label={quickAddOpen ? "Cerrar formulario de evento" : "Añadir evento al calendario"}
-            className="h-8 rounded-lg px-3 text-[12.5px]"
-          >
-            {quickAddOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {quickAddOpen ? "Cerrar formulario" : "Nuevo evento"}
-          </Button>
+        <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-5">
+            <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground sm:text-[30px]">
+              Planificador
+            </h1>
+
+            <div
+              role="tablist"
+              aria-label="Secciones del planificador"
+              className="inline-flex items-center rounded-[7px] bg-black/[0.04] p-0.5 dark:bg-white/[0.06]"
+            >
+              {SECTIONS.map((section, index) => {
+                const Icon = section.icon;
+                const selected = activeSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    id={`planner-tab-${section.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`planner-panel-${section.id}`}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => onSectionChange(section.id)}
+                    onKeyDown={(event) => handleTabKeyDown(event, index)}
+                    className={cn(
+                      "relative isolate flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected
+                        ? "text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {selected &&
+                      (allowNavMotion ? (
+                        <motion.span
+                          layoutId="planner-section-tab"
+                          aria-hidden
+                          transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
+                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden
+                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
+                        />
+                      ))}
+                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>{section.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={(event) => toggleQuickAdd(event.currentTarget)}
+              aria-expanded={quickAddOpen}
+              aria-controls="planner-quick-event"
+              aria-label={quickAddOpen ? "Cerrar formulario de evento" : "Añadir evento al calendario"}
+              className="inline-flex h-8 touch-manipulation items-center gap-1.5 rounded-[7px] bg-[#1f1f1d] px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-[#333330] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-[#eeeeec] dark:text-[#191919] dark:hover:bg-white"
+            >
+              {quickAddOpen ? (
+                <X className="h-3.5 w-3.5" strokeWidth={1.85} />
+              ) : (
+                <Plus className="h-3.5 w-3.5" strokeWidth={1.85} />
+              )}
+              {quickAddOpen ? "Cerrar formulario" : "Nuevo evento"}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -155,27 +163,27 @@ export function PlannerHeader({
           role="status"
           aria-live="polite"
           className={cn(
-            "mt-3 flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12.5px]",
+            "mt-4 flex items-start gap-2 rounded-[8px] border px-3.5 py-2.5 text-[12.5px] leading-5",
             notice.tone === "error"
-              ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/20 dark:text-rose-200"
+              ? "border-rose-500/20 bg-rose-500/[0.08] text-rose-700 dark:border-rose-400/20 dark:text-rose-200"
               : notice.tone === "success"
-                ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/20 dark:text-emerald-300"
-                : "border-black/[0.07] bg-white/60 text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-white/70",
+                ? "border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-700 dark:border-emerald-400/20 dark:text-emerald-300"
+                : "border-black/[0.07] bg-black/[0.025] text-foreground/80 dark:border-white/[0.08] dark:bg-white/[0.04]",
           )}
         >
           {notice.tone === "error" ? (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} />
           ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} />
           )}
           <span className="min-w-0 flex-1">{notice.text}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="rounded-lg p-0.5 opacity-60 transition-opacity hover:opacity-100"
+            className="rounded-[5px] px-1 opacity-60 transition-opacity hover:opacity-100"
             aria-label="Cerrar aviso"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" strokeWidth={1.8} />
           </button>
         </div>
       )}
