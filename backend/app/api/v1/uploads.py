@@ -120,6 +120,8 @@ async def upload_status(
     session = await _get_own_session(db, current_user.id, upload_id)
     try:
         return await upload_service.reconcile_upload_session(db, session)
+    except upload_service.UploadStateError as exc:
+        raise HTTPException(404, "Subida no encontrada") from exc
     except StorageBackendUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -212,6 +214,8 @@ async def complete_upload(
                 "size_bytes": exc.size_bytes,
             },
         ) from exc
+    except upload_service.UploadPermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     except upload_service.UploadStateError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

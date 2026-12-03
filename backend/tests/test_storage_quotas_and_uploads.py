@@ -438,8 +438,8 @@ def test_single_request_post_files_s3_and_quota_cleanup(
     monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
     monkeypatch.setattr(
         quota_service,
-        "get_storage_limits",
-        lambda: quota_service.StorageLimits(
+        "get_storage_limits_for_backend",
+        lambda _backend: quota_service.StorageLimits(
             max_file_bytes=100,
             max_user_bytes=120,
             max_project_bytes=500,
@@ -667,7 +667,7 @@ async def test_expired_session_rejected_and_partial_complete_failure_cleaned(
         assert fake.multiparts == {}
         assert fake.objects == {}
 
-    # 2) Fallo de commit en BD despues de complete_multipart_upload -> limpia objeto S3 y libera reserva
+    # 2) Un fallo al publicar conserva el objeto para reintentar o cancelar.
     async with sessions() as db:
         s2 = await upload_service.create_upload_session(
             db,
@@ -690,7 +690,6 @@ async def test_expired_session_rejected_and_partial_complete_failure_cleaned(
 
         db.commit = _flaky_commit  # type: ignore[method-assign]
 
-        # El primer commit (status='completing') funciona; el segundo (crear Document) falla
         orig_flush = db.flush
 
         async def _arm_commit_failure(*args, **kwargs):
@@ -707,12 +706,14 @@ async def test_expired_session_rejected_and_partial_complete_failure_cleaned(
         db.commit = orig_commit  # type: ignore[method-assign]
         db.flush = orig_flush  # type: ignore[method-assign]
 
-        assert fake.objects == {}
+        assert len(fake.objects) == 1
         assert fake.multiparts == {}
         s2_db = await db.get(UploadSession, s2_id)
         assert s2_db is not None
-        assert s2_db.status == "aborted"
-        assert s2_db.reserved_bytes == 0
+        assert s2_db.status == "pending"
+        assert s2_db.reserved_bytes == 600
+        await upload_service.abort_upload_session(db, s2_db)
+        assert fake.objects == {}
         snap = await quota_service.get_usage_snapshot(db, uid)
         assert snap.user_total_bytes == 0
 

@@ -1,7 +1,6 @@
 """Endpoints del horario semanal (clases recurrentes)."""
 from __future__ import annotations
 
-import os
 import re
 import uuid
 from datetime import time
@@ -9,6 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, select
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
@@ -22,7 +22,7 @@ from app.schemas.timetable import (
     TimetableImportRequest,
     TimetableImportResult,
 )
-from app.services import ai_generate, ai_studio_service
+from app.services import ai_generate, ai_studio_service, storage_service
 from app.services.ai_errors import AiRequestRejected, log_provider_error
 from app.services.realtime import notify
 
@@ -95,12 +95,6 @@ async def import_timetable(
 
     ext = Path(document.filename).suffix.lower()
     image_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-    abs_path = os.path.join(settings.files_dir, document.storage_path)
-    if not os.path.exists(abs_path):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="El archivo ya no esta disponible"
-        )
-
     system = (
         "Eres un asistente que convierte horarios escolares en JSON. Devuelve SIEMPRE "
         '{"entries": [{"day_of_week": 0, "start_time": "08:00", "end_time": "10:00", '
@@ -113,8 +107,9 @@ async def import_timetable(
     if ext in image_exts:
         mime = document.content_type or "image/jpeg"
         try:
-            with open(abs_path, "rb") as handle:
-                image_bytes = handle.read()
+            image_bytes = await storage_service.read_document_bytes(
+                document, max_bytes=settings.ai_max_image_mb * 1024 * 1024
+            )
             data = await ai_generate.generate_json_with_image(
                 db,
                 current_user,
@@ -126,6 +121,12 @@ async def import_timetable(
             )
             raw_items = list(data.get("entries", []))
             source = "image-ai"
+        except storage_service.StorageNotFoundError as exc:
+            raise HTTPException(404, "El archivo ya no esta disponible") from exc
+        except storage_service.StorageSizeLimitError as exc:
+            raise HTTPException(413, f"La imagen supera el limite de {settings.ai_max_image_mb} MB") from exc
+        except storage_service.StorageBackendUnavailableError as exc:
+            raise HTTPException(503, "Almacenamiento no disponible") from exc
         except AiRequestRejected:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -139,7 +140,9 @@ async def import_timetable(
             ) from exc
     else:
         try:
-            text = ai_studio_service.extract_text(document)
+            text = await run_in_threadpool(ai_studio_service.extract_text, document)
+        except ai_studio_service.MissingDocumentError as exc:
+            raise HTTPException(404, "El archivo ya no esta disponible") from exc
         except Exception as exc:  # noqa: BLE001 - archivo corrupto o formato raro
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

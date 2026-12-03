@@ -23,8 +23,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from weakref import WeakValueDictionary
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, select, text, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -37,7 +38,7 @@ from app.models.user import User
 
 _MB = 1024 * 1024
 _PROJECT_QUOTA_ADVISORY_LOCK_KEY = 748_291_038_471
-_sqlite_quota_lock = asyncio.Lock()
+_sqlite_quota_locks: WeakValueDictionary = WeakValueDictionary()
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,20 +106,20 @@ def _dialect_name(db: AsyncSession) -> str:
 
 
 @asynccontextmanager
-async def quota_lock(db: AsyncSession, user_id: uuid.UUID) -> AsyncIterator[None]:
+async def quota_lock(db: AsyncSession, user_id: uuid.UUID | None) -> AsyncIterator[None]:
     """Serializa verificacion y reserva de cuota en la transaccion actual."""
     if _dialect_name(db) == "postgresql":
         await db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
             {"key": _PROJECT_QUOTA_ADVISORY_LOCK_KEY},
         )
-        await db.execute(
-            select(User.id).where(User.id == user_id).with_for_update()
-        )
+        if user_id is not None:
+            await db.execute(select(User.id).where(User.id == user_id).with_for_update())
         yield
         return
 
-    async with _sqlite_quota_lock:
+    loop = asyncio.get_running_loop()
+    async with _sqlite_quota_locks.setdefault(loop, asyncio.Lock()):
         yield
 
 
@@ -137,6 +138,43 @@ def _effective_reserved_expr():
     )
 
 
+def _committed_objects():
+    def columns(model, owner, path, size):
+        bucket = case(
+            (model.storage_backend == "s3", func.coalesce(model.storage_bucket, settings.s3_bucket)),
+            else_="",
+        )
+        return (
+            owner.label("owner"),
+            model.storage_backend.label("backend"),
+            bucket.label("bucket"),
+            func.replace(func.trim(path), chr(92), "/").label("key"),
+            size.label("size"),
+        )
+
+    docs = select(*columns(
+        Document, Document.user_id, func.coalesce(Document.storage_key, Document.storage_path),
+        Document.size_bytes,
+    ))
+    chat = select(*columns(
+        ChatMessage, ChatMessage.sender_id, ChatMessage.attachment_path, ChatMessage.attachment_size,
+    )).where(ChatMessage.attachment_path.is_not(None))
+    work = select(*columns(
+        ClassWorkFile, ClassAssignmentCompletion.user_id, ClassWorkFile.storage_path, ClassWorkFile.size,
+    )).join(ClassAssignmentCompletion, ClassWorkFile.work_id == ClassAssignmentCompletion.id)
+    return union_all(docs, chat, work).cte("committed_storage")
+
+
+def _sum_distinct_objects(objects, user_id: uuid.UUID | None = None):
+    grouped = select(func.max(objects.c.size).label("size")).group_by(
+        objects.c.backend, objects.c.bucket, objects.c.key
+    )
+    if user_id is not None:
+        grouped = grouped.where(objects.c.owner == user_id)
+    unique_objects = grouped.subquery()
+    return select(func.coalesce(func.sum(unique_objects.c.size), 0)).scalar_subquery()
+
+
 async def get_usage_snapshot(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -146,92 +184,18 @@ async def get_usage_snapshot(
     """Devuelve uso confirmado y reservado para usuario y proyecto sin doble conteo."""
     ref_now = now or utcnow()
 
-    user_docs = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(Document.size_bytes), 0)).where(
-                    Document.user_id == user_id
-                )
-            )
-        ).scalar_one()
+    objects = _committed_objects()
+    reserved = select(func.coalesce(func.sum(_effective_reserved_expr()), 0)).where(
+        *_active_session_filter(ref_now)
     )
-    user_chat = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(ChatMessage.attachment_size), 0)).where(
-                    ChatMessage.sender_id == user_id,
-                    ChatMessage.attachment_path.is_not(None),
-                    ChatMessage.attachment_size.is_not(None),
-                )
-            )
-        ).scalar_one()
-    )
-    user_classwork = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(ClassWorkFile.size), 0))
-                .select_from(ClassWorkFile)
-                .join(
-                    ClassAssignmentCompletion,
-                    ClassWorkFile.work_id == ClassAssignmentCompletion.id,
-                )
-                .where(ClassAssignmentCompletion.user_id == user_id)
-            )
-        ).scalar_one()
-    )
-
-    project_docs = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(Document.size_bytes), 0))
-            )
-        ).scalar_one()
-    )
-    project_chat = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(ChatMessage.attachment_size), 0)).where(
-                    ChatMessage.attachment_path.is_not(None),
-                    ChatMessage.attachment_size.is_not(None),
-                )
-            )
-        ).scalar_one()
-    )
-    project_classwork = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(ClassWorkFile.size), 0))
-            )
-        ).scalar_one()
-    )
-
-    reserved_expr = _effective_reserved_expr()
-    user_reserved = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(reserved_expr), 0)).where(
-                    UploadSession.user_id == user_id,
-                    *_active_session_filter(ref_now),
-                )
-            )
-        ).scalar_one()
-    )
-    project_reserved = int(
-        (
-            await db.execute(
-                select(func.coalesce(func.sum(reserved_expr), 0)).where(
-                    *_active_session_filter(ref_now),
-                )
-            )
-        ).scalar_one()
-    )
-
-    return UsageSnapshot(
-        user_committed_bytes=user_docs + user_chat + user_classwork,
-        user_reserved_bytes=user_reserved,
-        project_committed_bytes=project_docs + project_chat + project_classwork,
-        project_reserved_bytes=project_reserved,
-    )
+    # One statement gives a consistent READ COMMITTED snapshot across all tables.
+    usage = (await db.execute(select(
+        _sum_distinct_objects(objects, user_id),
+        reserved.where(UploadSession.user_id == user_id).scalar_subquery(),
+        _sum_distinct_objects(objects),
+        reserved.scalar_subquery(),
+    ))).one()
+    return UsageSnapshot(*(int(value) for value in usage))
 
 
 def validate_quota(

@@ -6,12 +6,11 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.api import storage
 from app.api.deps import CurrentUser, DbSession
-from app.core.config import settings
 from app.models.classwork import (
     ClassAssignment,
     ClassAssignmentAttachment,
@@ -23,7 +22,7 @@ from app.models.classwork import (
 from app.models.document import Document
 from app.models.shared_class import ClassMembership
 from app.models.user import User
-from app.services import class_service
+from app.services import class_service, object_lifecycle, storage_service
 
 router = APIRouter(prefix="/classes/{class_id}", tags=["classwork"])
 
@@ -60,14 +59,13 @@ class CommentInput(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
-async def member(db, cid, uid):
-    row = (
-        await db.execute(
-            select(ClassMembership).where(
-                ClassMembership.class_id == cid, ClassMembership.user_id == uid
-            )
-        )
-    ).scalar_one_or_none()
+async def member(db, cid, uid, *, lock: bool = False):
+    stmt = select(ClassMembership).where(
+        ClassMembership.class_id == cid, ClassMembership.user_id == uid
+    )
+    if lock:
+        stmt = stmt.with_for_update(read=True, key_share=True)
+    row = (await db.execute(stmt)).scalar_one_or_none()
 
     if row is None:
         raise HTTPException(403, "No eres miembro de esta clase")
@@ -359,11 +357,16 @@ async def delete_assignment(
 
     await db.delete(task)
     await db.commit()
+    await object_lifecycle.retry_cleanup(db)
     await changed(db, class_id)
 
 
 async def my_work(db, aid, uid):
-    await db.execute(select(ClassAssignment).where(ClassAssignment.id == aid).with_for_update())
+    assignment = await db.scalar(
+        select(ClassAssignment.id).where(ClassAssignment.id == aid).with_for_update()
+    )
+    if assignment is None:
+        raise HTTPException(404, "Recurso no encontrado")
 
     work = (
         await db.execute(
@@ -423,23 +426,23 @@ async def upload_work(
     if name.rsplit(".", 1)[-1].lower() not in _ALLOWED_ATTACHMENTS:
         raise HTTPException(400, "Formato no permitido")
 
-    data = await file.read(25 * 1024 * 1024 + 1)
-
-    if not data or len(data) > 25 * 1024 * 1024:
+    size = await storage.upload_size(file)
+    max_bytes = 25 * 1024 * 1024
+    if not size or size > max_bytes:
         raise HTTPException(413, "Archivo vacío o mayor de 25 MB")
 
-    work = await my_work(db, assignment_id, current_user.id)
-
-    relative = "classwork/" + uuid.uuid4().hex
-
-    target = Path(settings.files_dir) / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
-
-    record = ClassWorkFile(work_id=work.id, name=name, size=len(data), storage_path=relative)
-    db.add(record)
-
-    await db.commit()
+    async with storage.store_upload(
+        db, current_user.id, f"classwork/{uuid.uuid4().hex}", file,
+        content_type="application/octet-stream", size=size, max_bytes=max_bytes,
+    ) as stored:
+        await member(db, class_id, current_user.id, lock=True)
+        work = await my_work(db, assignment_id, current_user.id)
+        record = ClassWorkFile(
+            work_id=work.id, name=name, size=stored.size_bytes, storage_path=stored.key,
+            storage_backend=stored.backend, storage_bucket=stored.bucket,
+        )
+        db.add(record)
+        await db.flush()
     await changed(db, class_id)
 
     return {"id": str(record.id)}
@@ -467,8 +470,8 @@ async def download_work(
     ):
         raise HTTPException(404, "Archivo no encontrado")
 
-    return FileResponse(
-        Path(settings.files_dir) / record.storage_path,
+    return await storage.download(
+        storage_service.attachment_location(record, record.storage_path),
         filename=record.name,
         media_type="application/octet-stream",
     )

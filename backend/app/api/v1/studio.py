@@ -3,22 +3,25 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import uuid
 from urllib.parse import quote
 
 from docx import Document as DocxDocument
 from docx.shared import Pt, RGBColor
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import delete, select
+from sqlalchemy import or_, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.models.ai_output import AiOutput
+from app.models.assistant_message import AssistantMessage
+from app.models.book import Book
+from app.models.classwork import ClassAssignmentAttachment
 from app.models.document import Document
+from app.models.notebook import NotebookSource
 from app.schemas.studio import AiOutputRead, StudioGenerateRequest
-from app.services import ai_studio_service
+from app.services import ai_studio_service, object_lifecycle, quota_service, storage_service
 from app.services.ai_errors import AiRequestRejected, GeminiResponseError, log_provider_error
 from app.services.realtime import notify
 
@@ -40,6 +43,13 @@ async def generate(
         ) from None
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except quota_service.QuotaExceededError as exc:
+        raise HTTPException(413, exc.detail) from exc
+    except storage_service.StorageBackendUnavailableError as exc:
+        raise HTTPException(503, "Almacenamiento no disponible") from exc
+    except (OSError, storage_service.StorageError) as exc:
+        logger.warning("No se pudo guardar la salida de IA (%s)", type(exc).__name__)
+        raise HTTPException(502, "No se pudo guardar la salida de IA") from exc
     except AiRequestRejected:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -77,28 +87,33 @@ async def delete_output(
     if output is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Salida no encontrada")
 
-    if output.output_document_id is not None:
-        doc_result = await db.execute(
-            select(Document).where(
-                Document.id == output.output_document_id,
-                Document.user_id == current_user.id,
-            )
+    document = await db.scalar(
+        select(Document).where(
+            Document.id == output.output_document_id, Document.user_id == current_user.id
+        ).with_for_update()
+    ) if output.output_document_id is not None else None
+    if document is not None and document.class_id is None:
+        references = (
+            select(Book.id).where(Book.document_id == document.id),
+            select(NotebookSource.id).where(NotebookSource.document_id == document.id),
+            select(AssistantMessage.id).where(AssistantMessage.document_id == document.id),
+            select(ClassAssignmentAttachment.id).where(
+                ClassAssignmentAttachment.document_id == document.id
+            ),
+            select(AiOutput.id).where(
+                AiOutput.id != output.id,
+                (AiOutput.source_document_id == document.id)
+                | (AiOutput.output_document_id == document.id),
+            ),
         )
-        doc = doc_result.scalar_one_or_none()
-        if doc is not None:
-            abs_path = os.path.join(settings.files_dir, doc.storage_path)
-            await db.delete(doc)
-            await db.execute(
-                delete(AiOutput).where(AiOutput.id == output_id)
-            )
-            await db.commit()
-            _safe_remove(abs_path)
-            notify(current_user.id, "studio", {"action": "deleted", "id": str(output_id)})
-            return
+        if not await db.scalar(select(or_(*(query.exists() for query in references)))):
+            await db.delete(document)
 
+    user_id = current_user.id
     await db.delete(output)
     await db.commit()
-    notify(current_user.id, "studio", {"action": "deleted", "id": str(output_id)})
+    await object_lifecycle.retry_cleanup(db)
+    notify(user_id, "studio", {"action": "deleted", "id": str(output_id)})
 
 
 @router.get("/outputs/{output_id}/word")
@@ -181,11 +196,3 @@ async def _get_owned_document(
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no encontrado")
     return document
-
-
-def _safe_remove(path: str) -> None:
-    try:
-        if os.path.exists(path):
-            os.remove(path)
-    except OSError as exc:  # pragma: no cover
-        log_provider_error(logger, None, exc)

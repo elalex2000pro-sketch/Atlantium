@@ -87,6 +87,10 @@ class ClassWorkFile(UUIDPkMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(300))
     storage_path: Mapped[str] = mapped_column(String(1000))
+    storage_backend: Mapped[str] = mapped_column(
+        String(16), default="local", server_default="local", nullable=False
+    )
+    storage_bucket: Mapped[str | None] = mapped_column(String(255))
     size: Mapped[int] = mapped_column(Integer)
 
 
