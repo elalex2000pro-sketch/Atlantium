@@ -1,6 +1,6 @@
 {
   "name": "academic-autopilot-desktop",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "description": "App de escritorio de Atlantium",
   "author": "Atlantium",
@@ -88,7 +88,7 @@
       {
         "provider": "github",
         "owner": "elalex2000pro-sketch",
-        "repo": "academic-autopilot2.0",
+        "repo": "Atlantium-Releases",
         "releaseType": "release"
       }
     ],

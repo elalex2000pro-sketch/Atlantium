@@ -104,6 +104,9 @@ jobs:
 
   publish:
     name: Prepare draft only
+    # Temporalmente write para publicar el borrador de la versión puente en el
+    # canal antiguo mientras el repositorio principal siga público; después puede
+    # volver a contents: read y retirarse el paso del canal antiguo.
     permissions:
       contents: write
     needs: [windows, macos]
@@ -119,15 +122,44 @@ jobs:
           node-version: 22
       - name: Generate manifest from actual installer
         run: node scripts/release/metadata.cjs release-assets
-      - name: Create draft for final owner approval
+      - name: Verify allowed release assets only
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/release/check.cjs --assets release-assets "$RELEASE_TAG"
+      - name: Create draft in public releases repository
+        env:
+          GH_TOKEN: ${{ secrets.ATLANTIUM_RELEASES_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASES_REPO: elalex2000pro-sketch/Atlantium-Releases
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Falta el secreto ATLANTIUM_RELEASES_TOKEN con permiso Contents (Read and write) limitado a $RELEASES_REPO."
+            exit 1
+          fi
+          VERSION=$(node scripts/release/check.cjs "$RELEASE_TAG")
+          TARGET_BRANCH=$(gh repo view "$RELEASES_REPO" --json defaultBranchRef --jq '.defaultBranchRef.name')
+          TARGET_BRANCH="${TARGET_BRANCH:-main}"
+          gh release create "$RELEASE_TAG" \
+            release-assets/* \
+            --repo "$RELEASES_REPO" \
+            --target "$TARGET_BRANCH" \
+            --title "Atlantium v$VERSION" \
+            --notes-file "docs/releases/$VERSION.md" \
+            --draft
+      - name: Create temporary legacy bridge draft while source repo is public
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          IS_PRIVATE=$(gh api "repos/${{ github.repository }}" --jq '.private')
+          if [ "$IS_PRIVATE" = "true" ]; then
+            echo "Repositorio principal privado: se omite el borrador en el canal antiguo."
+            exit 0
+          fi
           VERSION=$(node scripts/release/check.cjs "$RELEASE_TAG")
           gh release create "$RELEASE_TAG" \
             release-assets/* \
             --verify-tag \
-            --title "Academic Autopilot v$VERSION" \
+            --title "Atlantium v$VERSION" \
             --notes-file "docs/releases/$VERSION.md" \
             --draft

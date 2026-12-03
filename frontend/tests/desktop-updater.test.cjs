@@ -30,7 +30,7 @@ async function checkMetadata(payload,desktop=false,currentVersion='1.3.46',reque
   });
   return (await client.checkForUpdates()).update;
 }
-const asset={name:'Academic-Autopilot-Setup.exe',size:12345,browser_download_url:'https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/download/v1.4.0/Academic-Autopilot-Setup.exe'};
+const asset={name:'Academic-Autopilot-Setup.exe',size:12345,browser_download_url:'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/download/v1.4.0/Academic-Autopilot-Setup.exe'};
 const publishedManifest=require('./fixtures/version-1.4.0.json');
 test('el manifiesto publicado ofrece 1.4.0 a 1.3.46 con sus datos definitivos',async()=>{
   const update=await checkMetadata(publishedManifest);
@@ -48,7 +48,10 @@ test('escritorio consulta GitHub y no el manifiesto web',async()=>{
   assert.equal(update.version,'1.4.0'); // la versión instalada procede de Electron: 1.3.46
   assert.equal(update.channel,'desktop');
   assert.equal(requests.length,1);
-  assert.match(requests[0],/^https:\/\/api\.github\.com\/repos\/elalex2000pro-sketch\/academic-autopilot2\.0\/releases/);
+  assert.match(requests[0],/^https:\/\/api\.github\.com\/repos\/elalex2000pro-sketch\/Atlantium-Releases\/releases/);
+  assert.equal(versions.UPDATE_REPO,'elalex2000pro-sketch/Atlantium-Releases');
+  assert.equal(versions.DESKTOP_DOWNLOAD_URL,'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe');
+  assert.equal(versions.GITHUB_LATEST_RELEASE_URL,'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest');
 });
 test('ignora borradores y preliminares incluso si falta su bandera',async()=>{
   for(const release of [{tag_name:'v1.4.0',draft:true},{tag_name:'v1.4.0',prerelease:true},{tag_name:'v1.4.0-beta.1'}])assert.equal(await checkMetadata([{...release,assets:[asset]}],true),null);
@@ -122,6 +125,11 @@ test('la validación no modifica ni persiste el estado recibido de Electron', ()
 
 test('el manifiesto web actual respeta el estado del lanzamiento y la version instalada',async()=>{
   const manifest=require('../public/version.json');
+  assert.equal(manifest.releaseUrl,`https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v${manifest.version}`);
+  const installButton=fs.readFileSync(path.join(__dirname,'../src/components/install-app-button.tsx'),'utf8');
+  assert.doesNotMatch(installButton,/academic-autopilot2\.0/);
+  assert.match(installButton,/DESKTOP_DOWNLOAD_URL/);
+  assert.match(installButton,/GITHUB_LATEST_RELEASE_URL/);
   if(manifest.enabled===false){
     assert.equal(await checkMetadata(manifest,false,'0.0.0'),null);
     return;

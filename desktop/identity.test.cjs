@@ -28,9 +28,11 @@ test('el perfil legado se fija antes del actualizador, nombre y sesiones', () =>
   assert.match(source, /const PARTITION = "persist:academic-autopilot"/);
   assert.match(source, /partition: PARTITION/);
   assert.match(source, /setAppUserModelId\("com\.academicautopilot\.desktop\.iconfix1"\)/);
+  assert.match(source, /process\.env\.AUTOPILOT_APP_URL \|\| "https:\/\/academicautopilot\.vercel\.app"/);
+  assert.match(source, /TRUSTED_ORIGINS = new Set\(\[APP_ORIGIN, "https:\/\/academicautopilot\.vercel\.app", "https:\/\/atlantium\.vercel\.app"\]\)/);
 });
 
-test('la marca cambia sin cambiar identidad, instaladores o feed', () => {
+test('el feed público cambia a Atlantium-Releases sin cambiar identidad ni instaladores', () => {
   assert.equal(config.name, 'academic-autopilot-desktop');
   assert.equal(config.version, require('../frontend/package.json').version);
   assert.equal(config.build.productName, 'Atlantium');
@@ -41,5 +43,5 @@ test('la marca cambia sin cambiar identidad, instaladores o feed', () => {
   assert.equal(config.build.nsis.guid, '7D4A2C91-3B6E-4F8A-9C1D-2E5B7A9F4C60');
   assert.equal(config.build.nsis.shortcutName, 'Atlantium');
   assert.equal(config.build.nsis.deleteAppDataOnUninstall, false);
-  assert.deepEqual(config.build.publish, [{ provider: 'github', owner: 'elalex2000pro-sketch', repo: 'academic-autopilot2.0', releaseType: 'release' }]);
+  assert.deepEqual(config.build.publish, [{ provider: 'github', owner: 'elalex2000pro-sketch', repo: 'Atlantium-Releases', releaseType: 'release' }]);
 });

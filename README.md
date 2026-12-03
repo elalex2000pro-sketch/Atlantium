@@ -14,7 +14,7 @@ global de texto:
 | appId/AUMID `com.academicautopilot.desktop.iconfix1` y GUID NSIS `7D4A2C91-3B6E-4F8A-9C1D-2E5B7A9F4C60` | Mantener la identidad de instalación y actualización. |
 | `Academic Autopilot 1310` (executableName) | Conservar el ejecutable y el nombre de carpeta calculado por NSIS. No es el nombre comercial. |
 | `Academic-Autopilot-Setup.exe` y `Academic-Autopilot-${version}-mac.${ext}` | Mantener enlaces de descarga y compatibilidad con los manifiestos de actualización. |
-| Feed GitHub: owner `elalex2000pro-sketch`, repo `academic-autopilot2.0` | Las instalaciones existentes usan esa dirección, que redirige al repositorio actual `Atlantium`. Conservar también los nombres `latest.yml` y `latest-mac.yml`. |
+| Feed GitHub nuevo: owner `elalex2000pro-sketch`, repo `Atlantium-Releases` | Destino público independiente de instaladores, blockmaps, `latest.yml`, `latest-mac.yml` y `version.json`. Las instalaciones previas (hasta `1.6.0`) apuntan aún a `academic-autopilot2.0` (`Atlantium`) y migran al recibir la versión puente `1.7.1`. |
 | `AcademicAutopilotDesktop/<version>`, puente `autopilotDesktop`, nombres de IndexedDB y claves locales `autopilot`/`academic-autopilot` | Son contratos internos, no texto de marca; cambiarlos requiere un plan de compatibilidad. |
 | `https://academicautopilot.vercel.app` | Sigue siendo la URL de arranque de instalaciones de escritorio existentes. |
 
