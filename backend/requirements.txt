@@ -24,6 +24,7 @@ cryptography==44.0.0
 
 # HTTP / integraciones
 httpx==0.27.2
+boto3==1.44.18
 google-api-python-client==2.149.0
 google-auth==2.36.0
 google-auth-oauthlib==1.2.1
