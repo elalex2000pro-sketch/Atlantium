@@ -54,6 +54,7 @@ import { clearOpenBook, publishOpenBook } from "@/lib/book-context";
 import {
   getBook,
   getBookFile,
+  markBookOpened,
   progressPercent,
   updateBook,
   type LocalBook,
@@ -1130,6 +1131,13 @@ export default function BookReaderView() {
       setPdfDocument(pdf);
       setNumPages(pdf.numPages);
       setError(null);
+      // Apertura correcta: se registra aunque no se cambie de página y se
+      // serializa con el guardado de lectura.
+      if (bookRef.current) {
+        saveQueueRef.current = saveQueueRef.current.then(() =>
+          markBookOpened(bookId).catch(() => undefined),
+        );
+      }
       const initial = clamp(bookRef.current?.lastPage ?? 1, pdf.numPages);
       lastObservedPageRef.current = initial;
       setReaderPage(initial);
@@ -1145,7 +1153,7 @@ export default function BookReaderView() {
           ?.scrollIntoView({ behavior: "auto", block: "start" });
       }, 250);
     },
-    [setReaderPage],
+    [bookId, setReaderPage],
   );
 
   const toggleBookmark = useCallback(() => {

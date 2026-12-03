@@ -23,6 +23,7 @@ import { TaskList } from "@/components/task-list";
 import { useRealtime } from "@/components/realtime-provider";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { api } from "@/lib/api";
+import type { ContinueReadingBook } from "@/lib/local-library";
 import { examDateKey, formatExamDate } from "@/lib/exams";
 import {
   GRADE_CHANGE_EVENT,
@@ -36,7 +37,6 @@ import {
 } from "@/lib/interface-preferences";
 import { cn } from "@/lib/utils";
 import type {
-  Book,
   Course,
   DailyAgenda,
   FocusStats,
@@ -85,7 +85,9 @@ export default function DashboardPage() {
   const [plan, setPlan] = useState<OptimizedPlan | null>(null);
   const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
   const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
-  const [books, setBooks] = useState<Book[]>([]);
+  // Continuar leyendo sale de la biblioteca local (IndexedDB), no de /books.
+  const [continueBook, setContinueBook] = useState<ContinueReadingBook | null>(null);
+  const [hasLocalBooks, setHasLocalBooks] = useState(false);
   const [courses, setCourses] = useState<Course[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(null);
@@ -169,7 +171,6 @@ export default function DashboardPage() {
     // tiempo ocioso para que el plan de hoy y la agenda ganen la carrera.
     const runDeferred = () => {
       void Promise.allSettled([
-        api.books().then(setBooks).catch(() => setBooks([])),
         api.focusStats().then(setFocusStats),
         refreshTasks({ silent: true }).catch(() => undefined),
         refreshGradeData().catch(() => undefined),
@@ -191,6 +192,37 @@ export default function DashboardPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Lectura local: se consulta al montar y al volver a la pestaña/ventana, sin
+  // polling. Un fallo de IndexedDB deja el acceso genérico a Biblioteca.
+  useEffect(() => {
+    let cancelled = false;
+    const refreshContinue = () => {
+      import("@/lib/local-library")
+        .then((library) => library.getContinueReading())
+        .then((result) => {
+          if (cancelled) return;
+          setContinueBook(result.book);
+          setHasLocalBooks(result.hasBooks);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setContinueBook(null);
+          setHasLocalBooks(false);
+        });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshContinue();
+    };
+    refreshContinue();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", refreshContinue);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", refreshContinue);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setTick((tick) => tick + 1), 30000);
@@ -259,15 +291,6 @@ export default function DashboardPage() {
   const hour = now.getHours();
   const greeting =
     hour < 6 ? "Buenas noches" : hour < 13 ? "Buenos días" : hour < 20 ? "Buenas tardes" : "Buenas noches";
-
-  const continueBook =
-    books
-      .filter((book) => book.status === "ready" && book.last_opened_at)
-      .sort((a, b) => {
-        const aTime = a.last_opened_at ? Date.parse(a.last_opened_at) : 0;
-        const bTime = b.last_opened_at ? Date.parse(b.last_opened_at) : 0;
-        return bTime - aTime;
-      })[0] ?? null;
 
   const todayKey = localDateKey();
   const activeDayKey =
@@ -745,7 +768,7 @@ export default function DashboardPage() {
                   >
                     <span
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-white"
-                      style={{ backgroundColor: continueBook.cover_color || "#2383e2" }}
+                      style={{ backgroundColor: "#2383e2" }}
                     >
                       <BookOpen className="h-4 w-4" strokeWidth={1.7} />
                     </span>
@@ -754,9 +777,8 @@ export default function DashboardPage() {
                         {continueBook.title}
                       </p>
                       <p className="truncate text-[12px] text-muted-foreground">
-                        {continueBook.current_section_title ||
-                          `Sección ${continueBook.current_section_index + 1}`}{" "}
-                        · <span className="tabular-nums">{Math.round(continueBook.progress_percent)}%</span>
+                        Página {continueBook.lastPage}{" "}
+                        · <span className="tabular-nums">{continueBook.percent}%</span>
                       </p>
                     </div>
                     <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
@@ -771,11 +793,11 @@ export default function DashboardPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] font-medium text-foreground">
-                        {books.length > 0 ? "Continuar leyendo" : "Biblioteca"}
+                        {hasLocalBooks ? "Continuar leyendo" : "Biblioteca"}
                       </p>
                       {isDetailed ? (
                         <p className="truncate text-[12px] text-muted-foreground">
-                          {books.length > 0
+                          {hasLocalBooks
                             ? "Retoma tus lecturas en curso"
                             : "Libros y manuales en PDF, EPUB o DOCX"}
                         </p>

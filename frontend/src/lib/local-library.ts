@@ -1,5 +1,4 @@
 import localforage from "localforage";
-import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import {
@@ -8,9 +7,14 @@ import {
   type LibraryCategoryId,
 } from "@/lib/library-categories";
 
-// El worker se sirve desde /public para que la lectura funcione sin CDN ni
-// conexión. La versión debe coincidir con la de pdfjs-dist instalada.
-pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+// pdf.js se carga bajo demanda (solo al importar) para que el Dashboard pueda
+// leer metadatos de la biblioteca sin incorporarlo a su arranque. El worker se
+// sirve desde /public para funcionar sin CDN ni conexión.
+async function loadPdfjs() {
+  const pdfjs = await import("pdfjs-dist");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  return pdfjs;
+}
 
 export interface LocalBook {
   id: string;
@@ -22,6 +26,8 @@ export interface LocalBook {
   cover: string;
   addedAt: number;
   updatedAt: number;
+  /** Última apertura correcta del PDF. Ausente en libros nunca abiertos o antiguos. */
+  lastOpenedAt?: number;
   lastPage: number;
   zoom: number;
   notes: string;
@@ -119,6 +125,7 @@ export async function importPdf(
   if (storedFile.size === 0) {
     throw new Error("El PDF está vacío o no se pudo leer.");
   }
+  const pdfjs = await loadPdfjs();
   const loadingTask = pdfjs.getDocument({ data: data.slice() });
   const pdf = await loadingTask.promise;
 
@@ -213,4 +220,57 @@ export async function updateBookCategory(
 
 export async function deleteBook(id: string): Promise<void> {
   await Promise.all([booksStore.removeItem(id), filesStore.removeItem(id)]);
+}
+
+/**
+ * Registra la última apertura correcta sin tocar `updatedAt` (que refleja
+ * importación o edición, no lectura). No crea fichas si el libro ya no existe.
+ */
+export async function markBookOpened(id: string): Promise<void> {
+  const current = await getBook(id);
+  if (!current) return;
+  await booksStore.setItem(id, { ...current, lastOpenedAt: Date.now() });
+}
+
+export interface ContinueReadingBook {
+  id: string;
+  title: string;
+  lastPage: number;
+  pages: number;
+  percent: number;
+}
+
+/**
+ * Último libro realmente leído cuyo archivo sigue disponible. Los libros sin
+ * `lastOpenedAt` nunca se consideran leídos. `hasBooks` permite distinguir
+ * biblioteca vacía de biblioteca sin lecturas.
+ */
+export async function getContinueReading(): Promise<{
+  book: ContinueReadingBook | null;
+  hasBooks: boolean;
+}> {
+  const opened: LocalBook[] = [];
+  let hasBooks = false;
+  await booksStore.iterate<LocalBook, void>((value) => {
+    if (!value) return;
+    hasBooks = true;
+    if (typeof value.lastOpenedAt === "number" && value.lastOpenedAt > 0) {
+      opened.push(value);
+    }
+  });
+  if (opened.length === 0) return { book: null, hasBooks };
+  opened.sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0));
+  const fileKeys = new Set(await filesStore.keys());
+  const found = opened.find((item) => fileKeys.has(item.id));
+  if (!found) return { book: null, hasBooks };
+  return {
+    hasBooks,
+    book: {
+      id: found.id,
+      title: found.title,
+      lastPage: found.lastPage,
+      pages: found.pages,
+      percent: progressPercent(found),
+    },
+  };
 }
