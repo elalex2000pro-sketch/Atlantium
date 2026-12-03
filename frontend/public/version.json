@@ -1,7 +1,7 @@
 {
   "version": "1.7.1",
-  "publishedAt": null,
-  "sizeBytes": null,
+"publishedAt": "2026-12-03T12:11:03Z",
+"sizeBytes": 112773851,
   "notes": [
     "Cookie, tu mascota y asistente, estrena un panel más limpio, te saluda por tu nombre, sube de nivel y puede equipar cosméticos.",
     "La barra lateral se adapta y se puede personalizar, y el Panel y el Planificador estrenan un diseño más claro.",
@@ -12,5 +12,5 @@
     "El instalador de Windows no está firmado y puede mostrar un aviso de seguridad; el instalador para Mac todavía no se ha probado."
   ],
   "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.7.1",
-  "enabled": false
+  "enabled": true
 }
