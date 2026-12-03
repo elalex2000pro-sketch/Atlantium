@@ -6,7 +6,7 @@ import { ArrowUpRight, Pause, Play, RotateCcw, Timer } from "lucide-react";
 
 import { useFocusTimer } from "@/components/focus/focus-timer-provider";
 import { DASHBOARD_ITEM } from "@/lib/dashboard";
-import { formatTimerMinutes } from "@/lib/focus-timer";
+import { DURATIONS } from "@/lib/focus-timer";
 import { cn } from "@/lib/utils";
 
 function formatClock(seconds: number): string {
@@ -28,19 +28,13 @@ export function DashboardFocusTimer({
 }) {
   const {
     mode,
-    duration: total,
-    durations,
-    modeMinutes,
     secondsLeft,
     running,
-    paused,
     ready,
     finishing,
     completed,
     sessionsDone,
     notice,
-    canRetry,
-    retry,
     toggle,
     reset,
     changeMode,
@@ -48,18 +42,19 @@ export function DashboardFocusTimer({
 
   const isDetailed = density === "detailed";
   const disabled = !ready || finishing;
+  const total = DURATIONS[mode];
   const progress = Math.max(0, Math.min(100, Math.round(((total - secondsLeft) / total) * 100)));
   const timerNotice =
     notice ??
     (completed
       ? mode === "focus"
-        ? `Sesión completada. Descansa ${formatTimerMinutes(durations.break)}.`
+        ? "Sesión completada. Descansa 5 minutos."
         : "Descanso terminado."
       : null);
 
   const actionLabel = running
     ? "Pausar"
-    : paused
+    : secondsLeft > 0 && secondsLeft < total
       ? "Continuar"
       : "Empezar";
 
@@ -133,7 +128,7 @@ export function DashboardFocusTimer({
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {modeMinutes.focus}
+                  {DURATIONS.focus / 60}
                 </button>
                 <button
                   type="button"
@@ -148,7 +143,7 @@ export function DashboardFocusTimer({
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {modeMinutes.break}
+                  {DURATIONS.break / 60}
                 </button>
               </div>
               {isDetailed && sessionsDone > 0 ? (
@@ -192,14 +187,9 @@ export function DashboardFocusTimer({
       </div>
 
       {timerNotice ? (
-        <p role="status" className={cn("mt-2.5 text-[12px] font-medium", notice ? "text-amber-800 dark:text-amber-200" : "text-emerald-700 dark:text-emerald-300")}>
+        <p className="mt-2.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
           {timerNotice}
         </p>
-      ) : null}
-      {canRetry ? (
-        <button type="button" onClick={retry} className="mt-1 self-start text-[11px] font-medium text-primary underline">
-          Reintentar guardado
-        </button>
       ) : null}
     </motion.section>
   );

@@ -96,7 +96,6 @@ const TITLES = [
 export interface GamificationState {
   xp: number;
   awardedTasks: string[];
-  awardedFocusSessions?: string[];
   equippedBadge: string | null;
   equippedTheme: string | null;
 }
@@ -287,9 +286,6 @@ export function getGamification(userId: string): GamificationState {
       awardedTasks: Array.isArray(parsed.awardedTasks)
         ? parsed.awardedTasks.filter((value): value is string => typeof value === "string")
         : [],
-      awardedFocusSessions: Array.isArray(parsed.awardedFocusSessions)
-        ? parsed.awardedFocusSessions.filter((value): value is string => typeof value === "string")
-        : undefined,
       equippedBadge:
         typeof parsed.equippedBadge === "string" ? parsed.equippedBadge : null,
       equippedTheme:
@@ -357,27 +353,15 @@ export function awardXp(
   userId: string,
   amount: number,
   reason: string,
-  focusSessionId?: string,
 ): LevelInfo | null {
   if (!userId || amount <= 0) return null;
 
   const state = getGamification(userId);
-  if (focusSessionId && state.awardedFocusSessions?.includes(focusSessionId)) return null;
   const before = getLevelInfo(state.xp);
   const nextXp = state.xp + Math.round(amount);
   const after = getLevelInfo(nextXp);
 
-  if (focusSessionId) {
-    // The timer holds its account lock. Store XP and its receipt together so
-    // recovering a save after a tab closes cannot award XP twice.
-    window.localStorage.setItem(storageKey(userId), JSON.stringify({
-      ...state,
-      xp: nextXp,
-      awardedFocusSessions: [...(state.awardedFocusSessions ?? []), focusSessionId],
-    }));
-  } else {
-    writeGamification(userId, { ...state, xp: nextXp });
-  }
+  writeGamification(userId, { ...state, xp: nextXp });
 
   if (typeof window !== "undefined") {
     const unlocked = getUnlockedRewards(after.level).filter(
@@ -430,6 +414,6 @@ export function awardTaskXp(userId: string, taskId: string): boolean {
   return true;
 }
 
-export function awardFocusXp(userId: string, sessionId: string): void {
-  awardXp(userId, FOCUS_XP, "Sesión de enfoque completada", sessionId);
+export function awardFocusXp(userId: string): void {
+  awardXp(userId, FOCUS_XP, "Sesión de enfoque completada");
 }

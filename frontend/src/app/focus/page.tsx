@@ -31,7 +31,7 @@ import { usePreferences } from "@/components/preferences-provider";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
-import { MAX_MINUTES, type TimerMode } from "@/lib/focus-timer";
+import { DURATIONS, type TimerMode } from "@/lib/focus-timer";
 import { awardTaskXp } from "@/lib/gamification";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { ensureSystemNotificationPermission } from "@/lib/system-notifications";
@@ -132,23 +132,16 @@ export default function FocusPage() {
 
   const {
     mode,
-    duration: totalDuration,
-    durations,
-    modeMinutes,
     secondsLeft,
     running,
-    paused,
     ready,
     finishing,
     completed,
     sessionsDone,
     notice: timerNotice,
-    canRetry,
-    retry,
     toggle,
     reset,
     changeMode,
-    changeDurations,
   } = useFocusTimer();
 
   const isDetailed = density === "detailed";
@@ -339,6 +332,7 @@ export default function FocusPage() {
     [load, user],
   );
 
+  const totalDuration = DURATIONS[mode];
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
   const clockLabel = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
@@ -347,7 +341,9 @@ export default function FocusPage() {
   const ringCircumference = 2 * Math.PI * ringRadius;
   const actionLabel = running
     ? "Pausar"
-    : paused ? "Continuar" : "Empezar";
+    : secondsLeft === totalDuration || secondsLeft === 0
+      ? "Empezar"
+      : "Continuar";
   const statusLabel = completed
     ? mode === "focus"
       ? "Sesión completada"
@@ -356,7 +352,7 @@ export default function FocusPage() {
       ? mode === "focus"
         ? "Estudio"
         : "Descanso"
-      : secondsLeft === 0 ? "Tiempo agotado" : "En pausa";
+      : "En pausa";
   const controlsDisabled = !ready || finishing;
 
   const maxDay = useMemo(
@@ -365,16 +361,6 @@ export default function FocusPage() {
   );
   const weekMetric = formatDurationCompact(stats?.week_minutes ?? 0);
   const activeNotice = timerNotice ?? notice;
-  const timerFeedback = activeNotice || canRetry ? (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-[13px] text-amber-800 dark:text-amber-200">
-      {activeNotice ? <p role="status">{activeNotice}</p> : null}
-      {canRetry ? (
-        <button type="button" onClick={retry} className="font-medium underline">
-          Reintentar guardado
-        </button>
-      ) : null}
-    </div>
-  ) : null;
 
   const modeSwitcher = (
     <div
@@ -384,8 +370,8 @@ export default function FocusPage() {
     >
       {(
         [
-          { id: "focus" as TimerMode, label: "Enfoque", icon: Brain },
-          { id: "break" as TimerMode, label: "Descanso", icon: Coffee },
+          { id: "focus" as TimerMode, label: "Enfoque 25 min", icon: Brain },
+          { id: "break" as TimerMode, label: "Descanso 5 min", icon: Coffee },
         ] as const
       ).map(({ id, label, icon: Icon }) => {
         const active = mode === id;
@@ -411,46 +397,11 @@ export default function FocusPage() {
               />
             ) : null}
             <Icon className="relative z-10 h-3.5 w-3.5" strokeWidth={1.8} />
-            <span className="relative z-10">{label} {modeMinutes[id]} min</span>
+            <span className="relative z-10">{label}</span>
           </button>
         );
       })}
     </div>
-  );
-
-  const durationControls = (
-    <form
-      key={`${durations.focus}:${durations.break}`}
-      className="mt-2 flex flex-wrap items-end gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        changeDurations({ focus: Number(values.get("focus")), break: Number(values.get("break")) });
-      }}
-    >
-      {([
-        { mode: "focus", label: "Concentración (min)" },
-        { mode: "break", label: "Descanso (min)" },
-      ] as const).map(({ mode, label }) => (
-        <label key={mode} className="flex flex-col gap-1 text-[12px] font-medium text-slate-600 dark:text-white/65">
-          {label}
-          <input
-            type="number"
-            name={mode}
-            defaultValue={durations[mode]}
-            min={1}
-            max={MAX_MINUTES[mode]}
-            step={1}
-            required
-            disabled={!ready}
-            className="h-8 w-20 rounded-lg border border-black/10 bg-white/70 px-2 tabular-nums text-slate-900 dark:border-white/10 dark:bg-white/[0.07] dark:text-white"
-          />
-        </label>
-      ))}
-      <Button type="submit" variant="outline" size="sm" disabled={!ready} className="h-8 rounded-lg px-2.5 text-[12px]">
-        Guardar duraciones
-      </Button>
-    </form>
   );
 
   const densitySwitcher = (
@@ -661,7 +612,6 @@ export default function FocusPage() {
                       Temporizador
                     </p>
                     <div className="flex flex-wrap">{modeSwitcher}</div>
-                    {durationControls}
                   </div>
 
                   <div className="flex items-center justify-between gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
@@ -728,7 +678,11 @@ export default function FocusPage() {
             </button>
           ) : null}
 
-          {timerFeedback ? <div className="mt-5">{timerFeedback}</div> : null}
+          {activeNotice ? (
+            <p className="mt-5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-center text-[12.5px] text-amber-800 dark:text-amber-200">
+              {activeNotice}
+            </p>
+          ) : null}
         </div>
       </section>
     );
@@ -812,7 +766,11 @@ export default function FocusPage() {
         </div>
       </header>
 
-      {timerFeedback}
+      {activeNotice ? (
+        <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-[13px] text-amber-800 dark:text-amber-200">
+          {activeNotice}
+        </p>
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] lg:items-start">
         <section
@@ -842,11 +800,6 @@ export default function FocusPage() {
           </AnimatePresence>
 
           {renderMainControls(true)}
-
-          <details className="mt-4 self-center text-[12px] text-slate-600 dark:text-white/65">
-            <summary className="cursor-pointer">Duraciones</summary>
-            {durationControls}
-          </details>
 
           {isDetailed && sessionsDone > 0 ? (
             <p className="mt-4 text-center text-[12px] text-slate-500 dark:text-white/45">

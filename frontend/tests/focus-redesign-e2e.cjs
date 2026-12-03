@@ -92,7 +92,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       }, { token, user });
 
       const page = await context.newPage();
-      await page.clock.install();
       page.on('pageerror', err => pageErrors.push(err.message));
 
       await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
@@ -102,31 +101,11 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       const timerKey = `autopilot:focus:timer:v1:${user.id}`;
       const prefsKey = `autopilot:focus:prefs:v1:${user.id}`;
 
-      await main.getByText('Duraciones', { exact: true }).click();
-      const focusMinutes = main.getByRole('spinbutton', { name: 'Concentración (min)' });
-      const breakMinutes = main.getByRole('spinbutton', { name: 'Descanso (min)' });
-      const saveDurations = main.getByRole('button', { name: 'Guardar duraciones', exact: true });
-      await focusMinutes.fill('121');
-      await breakMinutes.fill('60');
-      await saveDurations.click();
-      assert.equal(await focusMinutes.evaluate(input => input.validity.rangeOverflow), true);
-      await main.getByText('25:00', { exact: true }).waitFor();
-      await focusMinutes.fill('120');
-      await breakMinutes.fill('5.5');
-      await saveDurations.click();
-      assert.equal(await breakMinutes.evaluate(input => input.validity.stepMismatch), true);
-      await breakMinutes.fill('60');
-      await saveDurations.click();
-      await main.getByText('120:00', { exact: true }).waitFor();
-
-      // Iniciar temporizador con la duración configurada
+      // Iniciar temporizador
       await main.getByRole('button', { name: 'Empezar', exact: true }).click();
       await main.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
       const startedSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
       assert.equal(startedSnapshot.status, 'running');
-      assert.equal(startedSnapshot.duration, 120 * 60);
-      await page.clock.setSystemTime(startedSnapshot.endsAt - 90 * 60_000);
-      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
       // Abrir ambiente y reproducir audio
       const ambientToggle = main.getByRole('button', { name: /Ambiente de estudio/i });
@@ -162,24 +141,10 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       const optionsBtn = main.getByRole('button', { name: 'Opciones de enfoque', exact: true });
       await optionsBtn.focus();
       await page.keyboard.press('Enter');
-      const options = page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' });
-      await options.waitFor();
+      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).waitFor();
       await main.getByRole('button', { name: 'Pausar audio', exact: true }).waitFor();
       audio = await page.evaluate(() => window.__audioStats);
       assert.equal(audio.created, 1);
-
-      await options.getByRole('spinbutton', { name: 'Concentración (min)' }).fill('3');
-      await options.getByRole('spinbutton', { name: 'Descanso (min)' }).fill('4');
-      await options.getByRole('button', { name: 'Guardar duraciones' }).click();
-      await options.getByRole('button', { name: 'Descanso 4 min' }).waitFor();
-      await options.getByRole('button', { name: 'Enfoque 120 min' }).waitFor();
-      const updatedSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
-      assert.equal(updatedSnapshot.id, startedSnapshot.id);
-      assert.equal(updatedSnapshot.endsAt, startedSnapshot.endsAt);
-      assert.equal(updatedSnapshot.duration, startedSnapshot.duration);
-      const remainingRatio = await main.locator('svg circle[stroke-dashoffset]').evaluate(circle =>
-        Number(circle.getAttribute('stroke-dashoffset')) / Number(circle.getAttribute('stroke-dasharray')));
-      assert.ok(remainingRatio > 0.74 && remainingRatio <= 0.75, 'El anillo usa los 120 minutos de la sesión iniciada');
 
       await page.keyboard.press('Escape');
       await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).waitFor({ state: 'detached' });
@@ -194,12 +159,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       const globalPrefs = await page.evaluate(() => JSON.parse(localStorage.getItem('academic-autopilot-preferences')));
       assert.equal(globalPrefs.density, 'essential');
 
-      await page.keyboard.press('Escape');
-      await options.waitFor({ state: 'detached' });
-      await main.getByRole('button', { name: 'Pausar', exact: true }).click();
-      await main.getByRole('button', { name: 'Continuar', exact: true }).waitFor();
-      const paused = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
-
       // Inyectar una clave density antigua en prefs locales: debe ignorarse al recargar
       await page.evaluate(k => {
         const current = JSON.parse(localStorage.getItem(k) || '{}');
@@ -207,15 +166,11 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       }, prefsKey);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await main.locator('[data-focus-view="immersive"][data-focus-density="essential"]').waitFor();
-      await main.getByRole('button', { name: 'Continuar', exact: true }).waitFor();
-      assert.deepEqual(await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey), paused);
       assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false);
 
       // Salir de Inmersivo a Habitual
       await main.getByRole('button', { name: 'Salir del modo inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="habitual"][data-focus-density="essential"]').waitFor();
-      await main.getByRole('button', { name: 'Reiniciar temporizador' }).click();
-      await main.getByText('03:00', { exact: true }).waitFor();
 
       // Coherencia con Ajustes: Ajustes refleja Esencial, cambia a Detallada y Enfoque lo hereda
       await page.locator('a[href="/settings"]:visible').first().click();
