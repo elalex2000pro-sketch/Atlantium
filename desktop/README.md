@@ -56,7 +56,7 @@ El resultado es `desktop/dist/Academic-Autopilot-Setup.exe` (NSIS, Windows x64).
 archivo es fijo para que funcione la URL estable de descarga:
 
 ```text
-https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/latest/download/Academic-Autopilot-Setup.exe
+https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe
 ```
 
 En macOS (x64):
@@ -69,23 +69,24 @@ npm run dist:mac
 El resultado es `desktop/dist/Academic-Autopilot-<versión>-mac.dmg` y el `.zip` que usa el
 actualizador.
 
-`desktop/dist/` no se sube al repositorio. El instalador se adjunta a una release de GitHub.
+`desktop/dist/` no se sube al repositorio. El instalador se adjunta a una release en el
+repositorio público `elalex2000pro-sketch/Atlantium-Releases`.
 
 ## Publicar una versión
 
-1. Actualiza `version` en `frontend/package.json`, `desktop/package.json` y
-   `frontend/public/version.json` con la misma versión y las notas.
-2. Publica desde una rama de release:
-
-   ```bash
-   git switch -c release/v1.1.1
-   git push origin release/v1.1.1
-   ```
-
-   El workflow `.github/workflows/release-desktop.yml` compila Windows y macOS en GitHub Actions,
-   crea el tag `v1.1.1` y publica la release con `Academic-Autopilot-Setup.exe`, el `.dmg`,
-   `latest.yml` y `latest-mac.yml`. También se puede seguir publicando con un tag `v*` manual.
-3. Comprueba la URL `releases/latest/download/Academic-Autopilot-Setup.exe` y la release.
+1. Asegúrate de tener configurado el secreto `ATLANTIUM_RELEASES_TOKEN` en el repositorio
+   principal (ver [`docs/proceso-lanzamiento.md`](../docs/proceso-lanzamiento.md)).
+2. Actualiza `version` en `frontend/package.json`, `frontend/package-lock.json`,
+   `desktop/package.json`, `desktop/package-lock.json` y `frontend/public/version.json` con la
+   misma versión, y prepara `docs/releases/X.Y.Z.md`.
+3. Tras fusionar a `main` con CI y Vercel en verde, crea y sube el tag `vX.Y.Z` en `Atlantium`.
+   El workflow `.github/workflows/release-desktop.yml` compila Windows y macOS en GitHub Actions y
+   crea un **borrador** en `elalex2000pro-sketch/Atlantium-Releases` únicamente con los
+   instaladores, blockmaps, `latest.yml`, `latest-mac.yml` y `version.json`, sin etiquetar código
+   privado en el repositorio público. Mientras el repositorio principal siga público, también crea
+   un borrador temporal en `Atlantium` para distribuir la versión puente a instalaciones previas.
+4. Revisa el borrador y pruébalo antes de publicarlo manualmente; después comprueba
+   `https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe`.
 
 El instalador no está firmado digitalmente. Windows puede mostrar SmartScreen con "Editor
 desconocido"; es necesario indicar al usuario que pulse **Más información → Ejecutar de todas

@@ -17,7 +17,11 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { WEB_APP_VERSION } from "@/lib/app-update";
+import {
+  DESKTOP_DOWNLOAD_URL,
+  GITHUB_LATEST_RELEASE_URL,
+  WEB_APP_VERSION,
+} from "@/lib/app-update";
 import {
   clearLocalAppData,
   getLocalCacheStats,
@@ -46,10 +50,8 @@ interface InstallAppButtonProps {
 
 type DevicePlatform = "windows" | "mac" | "ios" | "android" | "other";
 
-const WINDOWS_INSTALLER_URL =
-  "https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/latest/download/Academic-Autopilot-Setup.exe";
-const DESKTOP_RELEASE_URL =
-  "https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/latest";
+const WINDOWS_INSTALLER_URL = DESKTOP_DOWNLOAD_URL;
+const DESKTOP_RELEASE_URL = GITHUB_LATEST_RELEASE_URL;
 const INSTALLER_SIZE = "107 MB";
 
 const EMPTY_STATS: LocalCacheStats = {

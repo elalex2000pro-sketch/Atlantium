@@ -1,16 +1,16 @@
 {
-  "version": "1.7.0",
+  "version": "1.7.1",
   "publishedAt": null,
   "sizeBytes": null,
   "notes": [
-    "Cookie, tu mascota, tiene cara, parpadea y te saluda al abrir la app. Después se queda abajo a la derecha.",
-    "Al pulsar a Cookie, salta y abre un panel flotante con bordes redondeados, listo para que escribas. Con movimiento reducido, el panel se abre sin salto.",
-    "El panel te saluda por tu nombre y te sugiere preguntas. También puedes pulsar «Preguntar a Cookie» en las tareas del Planificador y en los documentos compatibles de Archivos. Tú revisas qué se comparte antes de enviar.",
-    "Cookie sube de nivel con la experiencia que ya tienes. Puedes desbloquear y equiparle gafas, auriculares, un gorro de graduación, una bufanda y una corona.",
-    "Se actualizó el modelo de Gemini que se usa por defecto. Si un modelo ya no está disponible, la app te indica que elijas otro en Ajustes.",
+    "Cookie, tu mascota y asistente, estrena un panel más limpio, te saluda por tu nombre, sube de nivel y puede equipar cosméticos.",
+    "La barra lateral se adapta y se puede personalizar, y el Panel y el Planificador estrenan un diseño más claro.",
+    "Continuar leyendo abre directamente tus libros guardados en la biblioteca local.",
+    "Mejoras en el guardado de archivos adjuntos y actualización del modelo de Gemini que se usa por defecto.",
+    "La app de escritorio prepara el nuevo canal de actualizaciones automáticas conservando tu sesión, ajustes y datos locales.",
     "Para usar un proveedor de IA en línea, configura tu propia clave en Ajustes.",
-    "El instalador de Windows no está firmado y puede mostrar un aviso de seguridad."
+    "El instalador de Windows no está firmado y puede mostrar un aviso de seguridad; el instalador para Mac todavía no se ha probado."
   ],
-  "releaseUrl": "https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/tag/v1.7.0",
+  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.7.1",
   "enabled": false
 }

@@ -11,26 +11,52 @@
 2. Ejecutar validación de versiones, tests de lanzamiento/actualizador,
    typecheck, lint, build, backend, smoke y recorridos afectados. Fusionar solo
    con CI y ambos Vercel verdes. No etiquetar un commit de la rama de trabajo.
-3. Con autorización para preparar el borrador, crear vX.Y.Z sobre main actual.
-   Solo las etiquetas activan Release Desktop. El workflow vuelve a comprobar
-   versiones/etiqueta, último CI push de ese SHA en main y los dos contextos
-   Vercel exactos. Un estado ausente, pendiente o fallido detiene el proceso.
-   Si el CI aún no terminó, esperar y reejecutar el workflow, sin mover el tag.
-4. Actions construye Windows x64/macOS x64 y crea exclusivamente una release
-   BORRADOR. No hay paso de publicación automática ni disparador release/**.
+3. Con autorización para preparar el borrador, crear vX.Y.Z sobre main actual
+   en el repositorio principal `Atlantium`. Solo las etiquetas activan Release Desktop.
+   El workflow vuelve a comprobar versiones/etiqueta, último CI push de ese SHA en
+   main y los dos contextos Vercel exactos. Un estado ausente, pendiente o fallido
+   detiene el proceso. Si el CI aún no terminó, esperar y reejecutar el workflow,
+   sin mover el tag.
+4. Actions construye Windows x64/macOS x64, valida la lista estricta de artefactos
+   (`scripts/release/check.cjs --assets`) y crea exclusivamente un BORRADOR en
+   `elalex2000pro-sketch/Atlantium-Releases` mediante `ATLANTIUM_RELEASES_TOKEN`,
+   apuntando a la rama por defecto de `Atlantium-Releases` sin `--verify-tag` ni
+   código privado. No hay paso de publicación automática ni disparador `release/**`.
+   Mientras el repositorio principal siga público, también prepara un borrador
+   temporal en `Atlantium` para distribuir la versión puente (`1.7.1`) hacia las
+   instalaciones existentes (`<= 1.6.0`).
    No sustituir assets de una release publicada. El EXE, blockmap y latest.yml
    deben corresponder al mismo build; igual con ZIP/DMG/latest-mac.yml.
-5. Revisar el borrador y probar instalar sobre una copia de 1.3.46: versión
-   igual, instalada superior y nueva disponible; descarga interrumpida,
+5. Revisar el borrador y probar instalar sobre una copia de 1.6.0 (y anteriores):
+   versión igual, instalada superior y nueva disponible; descarga interrumpida,
    reinicio, documentos con cambios, sesión y PDF locales conservados.
    El borrador no llega al actualizador estable; para probar el transporte
    hace falta un canal/servidor local aislado o equipo de pruebas dedicado.
    No publicar temporalmente para probar. No cambiar appId, GUID ni almacén.
 6. Solo después de aprobación final explícita del propietario, un operador
-   autorizado publica el borrador estable como Latest. GitHub no impone aquí
-   una revisión humana: se garantiza que el workflow solo crea borradores;
-   publicar requiere esa acción separada. Comprobar de nuevo CI/Vercel/SHA.
+   autorizado publica el borrador estable como Latest en `Atlantium-Releases` (y,
+   únicamente durante la ventana de transición mientras `Atlantium` siga público,
+   la versión puente en `Atlantium`). Comprobar de nuevo CI/Vercel/SHA.
    Mantener permisos de escritura limitados a los responsables.
+
+## Secreto mínimo para GitHub Actions (`ATLANTIUM_RELEASES_TOKEN`)
+
+Para publicar borradores en `elalex2000pro-sketch/Atlantium-Releases` desde el
+repositorio de código privado sin exponer código ni dar acceso global a la cuenta:
+
+1. En GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**,
+   crear un token nuevo con expiración acotada:
+   - **Resource owner**: `elalex2000pro-sketch`
+   - **Repository access**: **Only select repositories** → seleccionar únicamente
+     `elalex2000pro-sketch/Atlantium-Releases` (no incluir `Atlantium`).
+   - **Repository permissions**: `Contents: Read and write` (el permiso `Metadata: Read`
+     se añade automáticamente). Ningún otro permiso.
+2. En el repositorio `elalex2000pro-sketch/Atlantium` → **Settings → Secrets and variables → Actions**,
+   crear el secreto de repositorio `ATLANTIUM_RELEASES_TOKEN` con ese token (nunca
+   pegar el valor en código, chats ni commits).
+3. Tras completar la transición puente y privatizar `Atlantium`, retirar el paso
+   temporal de borrador en el canal antiguo de `.github/workflows/release-desktop.yml`
+   y reducir `permissions.contents` del job `publish` a `read`.
 7. El cuerpo Markdown sirve a GitHub Releases y a la app de escritorio. El
    workflow genera además version.json adjunto con las mismas viñetas y el
    tamaño REAL del EXE (stat), sin fecha de publicación inventada. Tras publicar,

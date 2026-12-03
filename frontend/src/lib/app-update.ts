@@ -13,7 +13,7 @@
 
 import packageInfo from "../../package.json";
 
-export const UPDATE_REPO = "elalex2000pro-sketch/academic-autopilot2.0";
+export const UPDATE_REPO = "elalex2000pro-sketch/Atlantium-Releases";
 export const GITHUB_RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_URL = `${GITHUB_RELEASES_URL}/latest`;
 export const DESKTOP_INSTALLER_NAME = "Academic-Autopilot-Setup.exe";

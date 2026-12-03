@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {checkVersions}=require('./check.cjs');
+const RELEASES_REPO='elalex2000pro-sketch/Atlantium-Releases';
 function parseNotes(markdown){
   for(const heading of ['Novedades','Correcciones','Avisos'])assert.ok(markdown.includes('## '+heading),'Falta '+heading);
   assert.ok(!markdown.includes('[PENDIENTE]'),'Completar las notas antes del lanzamiento');
@@ -10,9 +11,9 @@ function parseNotes(markdown){
 function createMetadata(version,markdown,installer,now=new Date()){
   const notes=parseNotes(markdown);
   const sizeBytes=fs.statSync(installer).size;assert.ok(sizeBytes>0,'Instalador vacío');
-  return {version,publishedAt:null,generatedAt:now.toISOString(),sizeBytes,notes,releaseUrl:`https://github.com/elalex2000pro-sketch/academic-autopilot2.0/releases/tag/v${version}`};
+  return {version,publishedAt:null,generatedAt:now.toISOString(),sizeBytes,notes,releaseUrl:`https://github.com/${RELEASES_REPO}/releases/tag/v${version}`};
 }
-module.exports={createMetadata,parseNotes};
+module.exports={RELEASES_REPO,createMetadata,parseNotes};
 if(require.main===module){
   const root=path.resolve(__dirname,'../..'),version=checkVersions(root,process.env.GITHUB_REF_NAME);
   const notes=fs.readFileSync(path.join(root,'docs/releases',version+'.md'),'utf8');
