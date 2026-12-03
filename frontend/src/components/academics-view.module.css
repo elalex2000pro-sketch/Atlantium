@@ -1,0 +1,111 @@
+.academics {
+  --academic-hairline: var(--ws-hairline-light);
+}
+
+:global(.dark) .academics {
+  --academic-hairline: var(--ws-hairline-dark);
+}
+
+.academics .card {
+  border-radius: 12px;
+}
+
+.academics .card:hover {
+  border-color: hsl(var(--foreground) / 0.18);
+}
+
+/* Scope shared form controls and the exam dialog to the academic workspace. */
+.academics :is(button:not(.card, [role="switch"]), input, select) {
+  border-radius: var(--ws-radius-control);
+}
+
+.academics :is(button, input, select):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.academics :is(input:not([type="checkbox"], [type="hidden"]), select) {
+  min-width: 0;
+  border-color: var(--academic-hairline);
+  background-color: hsl(var(--foreground) / 0.04);
+  color: hsl(var(--foreground));
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.academics :is(input, select):hover:not(:disabled) {
+  border-color: hsl(var(--foreground) / 0.18);
+}
+
+.academics :is(input, select):focus-visible {
+  box-shadow: none;
+}
+
+.academics select option {
+  background-color: hsl(var(--card));
+  color: hsl(var(--foreground));
+}
+
+.academics :is(.primary, [role="dialog"] button[type="submit"]) {
+  background-color: hsl(var(--foreground));
+  color: hsl(var(--background));
+  box-shadow: none;
+}
+
+.academics :is(.primary, [role="dialog"] button[type="submit"]):hover:not(:disabled) {
+  background-color: hsl(var(--foreground) / 0.85);
+}
+
+.academics .secondary {
+  border-color: var(--academic-hairline);
+  background-color: hsl(var(--foreground) / 0.04);
+  color: hsl(var(--foreground));
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.academics .secondary:hover:not(:disabled) {
+  background-color: hsl(var(--foreground) / 0.08);
+}
+
+.academics .icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: hsl(var(--muted-foreground));
+  transition: background-color 150ms var(--ws-ease-standard);
+}
+
+.academics .icon:hover {
+  background-color: hsl(var(--foreground) / 0.06);
+  color: hsl(var(--foreground));
+}
+
+.academics [role="dialog"] {
+  border-color: var(--academic-hairline);
+  border-radius: calc(var(--ws-radius-surface) + 4px);
+  background-color: hsl(var(--card) / 0.97);
+  box-shadow: 0 16px 48px -16px rgb(0 0 0 / 0.24);
+}
+
+:global(html[data-performance="efficiency"]) .academics [role="dialog"] {
+  background-color: hsl(var(--card));
+  box-shadow: none;
+}
+
+.academics :is(button, input, select):disabled {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:not([data-animations="reduced"], [data-performance="efficiency"])) .academics
+    :is(.primary, .secondary, .icon, [role="dialog"] button[type="submit"]):active:not(:disabled) {
+    scale: 0.98;
+  }
+}
+
+@media (max-width: 767px) {
+  .academics :is(input, select) {
+    min-height: 44px;
+  }
+}

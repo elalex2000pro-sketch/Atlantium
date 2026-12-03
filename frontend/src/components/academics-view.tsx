@@ -48,6 +48,8 @@ import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Course, Grade, GradeSummary, TimetableEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import styles from "./academics-view.module.css";
+
 type Notice = { tone: "success" | "error"; text: string };
 
 type CourseSortMode = "name" | "average_desc" | "average_asc" | "schedule" | "manual";
@@ -1100,7 +1102,7 @@ export function AcademicsView() {
       initial="hidden"
       animate="visible"
       data-academics-density={density}
-      className="mx-auto w-full space-y-5 px-4 pb-12 pt-2 sm:px-6 lg:px-8"
+      className={cn(styles.academics, "mx-auto w-full space-y-5 px-4 pb-12 pt-2 sm:px-6 lg:px-8")}
     >
       {/* Cabecera compacta */}
       <motion.header
@@ -1108,11 +1110,11 @@ export function AcademicsView() {
         className="flex flex-wrap items-center justify-between gap-3"
       >
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#0066FF]/20 bg-[#0066FF]/10 text-[#0066FF] dark:border-[#5B9BFF]/25 dark:bg-[#5B9BFF]/15 dark:text-[#7BB1FF]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-foreground/[0.04] text-muted-foreground">
             <GraduationCap className="h-[18px] w-[18px]" />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[26px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[30px]">
+            <h1 className="truncate text-[26px] font-semibold leading-[1.1] tracking-[-0.026em] text-foreground sm:text-[30px]">
               Académico
             </h1>
             {isDetailed && (
@@ -1129,7 +1131,7 @@ export function AcademicsView() {
 
         <Button
           onClick={(event) => openNewCourseModal(event.currentTarget)}
-          className="h-9 rounded-lg px-3.5 text-[13px]"
+          className={cn(styles.primary, "h-8 px-3 text-[13px]")}
         >
           <Plus className="h-4 w-4" /> Nueva asignatura
         </Button>
@@ -1139,19 +1141,19 @@ export function AcademicsView() {
       <motion.section
         variants={itemVariants}
         aria-label="Resumen académico"
-        className="app-glass overflow-hidden rounded-2xl border border-black/[0.07] dark:border-white/[0.09]"
+        className="ws-surface overflow-hidden"
       >
         <div className="grid grid-cols-1 divide-y divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]">
           <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            <p className="text-xs font-medium text-muted-foreground">
               Media global
             </p>
             <p
               className={cn(
-                "mt-1 text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
+                "mt-1 text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums",
                 stats.average === null
-                  ? "text-slate-400 dark:text-white/35"
-                  : "text-slate-900 dark:text-white",
+                  ? "text-muted-foreground"
+                  : "text-foreground",
               )}
             >
               {stats.average === null ? (
@@ -1165,10 +1167,10 @@ export function AcademicsView() {
           </div>
 
           <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            <p className="text-xs font-medium text-muted-foreground">
               Asignaturas
             </p>
-            <p className="mt-1 text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-slate-900 dark:text-white">
+            <p className="mt-1 text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums text-foreground">
               {allowEntryMotion ? (
                 <AnimatedCounter value={stats.courses} />
               ) : (
@@ -1178,16 +1180,16 @@ export function AcademicsView() {
           </div>
 
           <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            <p className="text-xs font-medium text-muted-foreground">
               Aprobadas
             </p>
             <div className="mt-1 flex items-center gap-2">
               <p
                 className={cn(
-                  "text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
+                  "text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums",
                   stats.gradedCourses === 0
-                    ? "text-slate-400 dark:text-white/35"
-                    : "text-slate-900 dark:text-white",
+                    ? "text-muted-foreground"
+                    : "text-foreground",
                 )}
               >
                 {stats.gradedCourses === 0
@@ -1247,7 +1249,7 @@ export function AcademicsView() {
               <select
                 value={sortMode}
                 onChange={(event) => setSortMode(event.target.value as CourseSortMode)}
-                className="h-9 w-full rounded-lg border border-black/[0.08] bg-white/75 pl-8 pr-3 text-[12.5px] font-medium text-slate-700 backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-150 focus-visible:border-[#0066FF] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/20 dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:focus-visible:bg-white/[0.09]"
+                className="h-9 w-full cursor-pointer border pl-8 pr-3 text-[12.5px] font-medium"
                 aria-label="Ordenar asignaturas"
               >
                 {COURSE_SORT_OPTIONS.map((option) => (
@@ -1264,7 +1266,7 @@ export function AcademicsView() {
               size="sm"
               aria-pressed={sortMode === "manual"}
               onClick={() => setSortMode((current) => (current === "manual" ? "name" : "manual"))}
-              className="h-9 rounded-lg px-3 text-[12.5px]"
+              className={cn(sortMode === "manual" ? styles.primary : styles.secondary, "h-9 px-3 text-[12.5px]")}
             >
               <GripVertical className="h-3.5 w-3.5" />
               Orden manual
@@ -1298,14 +1300,14 @@ export function AcademicsView() {
               <div
                 key={item}
                 className={cn(
-                  "animate-pulse rounded-2xl border border-black/[0.06] bg-white/50 dark:border-white/[0.07] dark:bg-white/[0.03]",
+                  "animate-pulse rounded-xl border border-black/[0.06] bg-white/50 dark:border-white/[0.07] dark:bg-white/[0.03]",
                   isDetailed ? "h-40" : "h-28",
                 )}
               />
             ))}
           </div>
         ) : visibleCourses.length === 0 ? (
-          <div className="app-glass flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/[0.12] px-6 py-12 text-center dark:border-white/[0.12]">
+          <div className="ws-surface flex flex-col items-center justify-center border-dashed px-6 py-12 text-center">
             <GraduationCap className="h-8 w-8 text-slate-300 dark:text-white/25" />
             <p className="mt-3 text-[14px] font-semibold text-slate-800 dark:text-white/85">
               No hay asignaturas que mostrar
@@ -1346,7 +1348,7 @@ export function AcademicsView() {
                   onDrop={(event) => handleDrop(event, course.id)}
                   onDragEnd={handleDragEnd}
                   className={cn(
-                    "relative flex h-full flex-col rounded-2xl transition-[opacity,transform] duration-150",
+                    "relative flex h-full flex-col rounded-xl transition-[opacity,transform] duration-150",
                     draggingCourseId === course.id && "opacity-45",
                     dragOverCourseId === course.id && "scale-[0.985]",
                   )}
@@ -1364,7 +1366,7 @@ export function AcademicsView() {
                           disabled={index === 0}
                           aria-label={`Mover ${course.name} hacia arriba`}
                           title="Mover hacia arriba"
-                          className="flex h-6 w-6 items-center justify-center rounded-md border border-black/[0.08] bg-white/75 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/60 dark:hover:bg-white/[0.12] dark:hover:text-white"
+                          className={cn(styles.secondary, "flex h-6 w-6 items-center justify-center border disabled:cursor-not-allowed max-md:h-11 max-md:w-11")}
                         >
                           <ArrowUp className="h-3 w-3" />
                         </button>
@@ -1375,7 +1377,7 @@ export function AcademicsView() {
                           disabled={index === visibleCourses.length - 1}
                           aria-label={`Mover ${course.name} hacia abajo`}
                           title="Mover hacia abajo"
-                          className="flex h-6 w-6 items-center justify-center rounded-md border border-black/[0.08] bg-white/75 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/60 dark:hover:bg-white/[0.12] dark:hover:text-white"
+                          className={cn(styles.secondary, "flex h-6 w-6 items-center justify-center border disabled:cursor-not-allowed max-md:h-11 max-md:w-11")}
                         >
                           <ArrowDown className="h-3 w-3" />
                         </button>
@@ -1387,9 +1389,9 @@ export function AcademicsView() {
                     type="button"
                     onClick={(event) => openCourseModal(course.id, event.currentTarget)}
                     className={cn(
-                      "app-glass group relative flex w-full flex-1 flex-col justify-between rounded-2xl border border-black/[0.07] p-4 text-left transition-[transform,border-color,box-shadow,background-color] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:border-white/[0.09]",
+                      styles.card,
+                      "ws-surface group relative flex w-full flex-1 flex-col justify-between p-4 text-left transition-[transform,border-color,background-color] duration-150",
                       allowPanelMotion && "hover:-translate-y-0.5",
-                      "hover:border-black/[0.14] hover:shadow-[0_10px_28px_-18px_rgba(15,23,42,0.28)] dark:hover:border-white/[0.18]",
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-3">
@@ -1478,7 +1480,7 @@ export function AcademicsView() {
 
                   {dragOverCourseId === course.id && (
                     <span
-                      className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[#0066FF]/70 dark:ring-[#5B9BFF]/70"
+                      className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-primary/70"
                       aria-hidden="true"
                     />
                   )}
@@ -1518,7 +1520,7 @@ export function AcademicsView() {
               transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
               onSubmit={createCourse}
               onClick={(event) => event.stopPropagation()}
-              className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/[0.12] dark:bg-[#0e131e]/95"
+              className="w-full max-w-lg border p-5 backdrop-blur-2xl"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1536,7 +1538,7 @@ export function AcademicsView() {
                   type="button"
                   onClick={closeNewCourseModal}
                   disabled={savingCourse}
-                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-black/[0.05] hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                  className={cn(styles.icon, "p-1.5 max-md:h-11 max-md:w-11")}
                   aria-label="Cerrar"
                 >
                   <X className="h-4 w-4" />
@@ -1591,7 +1593,7 @@ export function AcademicsView() {
                       type="color"
                       value={courseColor}
                       onChange={(event) => setCourseColor(event.target.value)}
-                      className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-black/[0.1] bg-white/75 p-1 dark:border-white/15 dark:bg-white/[0.06]"
+                      className="mt-1 h-9 w-full cursor-pointer border p-1"
                       aria-label="Color de la asignatura"
                     />
                   </label>
@@ -1653,7 +1655,7 @@ export function AcademicsView() {
                   : undefined
               }
               transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
-              className="my-4 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white/95 shadow-2xl backdrop-blur-2xl dark:border-white/[0.12] dark:bg-[#0e131e]/95"
+              className="my-4 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border backdrop-blur-2xl"
               onClick={(event) => event.stopPropagation()}
             >
               {/* Cabecera del modal */}
@@ -1707,7 +1709,7 @@ export function AcademicsView() {
                         }}
                         disabled={selectedCourseIndex <= 0}
                         aria-label="Asignatura anterior"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-white/70 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/70 dark:hover:bg-white/[0.12]"
+                        className={cn(styles.secondary, "flex h-8 w-8 items-center justify-center border max-md:h-11 max-md:w-11")}
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
@@ -1726,7 +1728,7 @@ export function AcademicsView() {
                           selectedCourseIndex >= visibleCourses.length - 1
                         }
                         aria-label="Asignatura siguiente"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-white/70 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 disabled:opacity-35 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/70 dark:hover:bg-white/[0.12]"
+                        className={cn(styles.secondary, "flex h-8 w-8 items-center justify-center border max-md:h-11 max-md:w-11")}
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -1737,7 +1739,7 @@ export function AcademicsView() {
                     ref={modalCloseRef}
                     type="button"
                     onClick={closeCourseModal}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-black/[0.06] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+                    className={cn(styles.icon, "h-8 w-8 max-md:h-11 max-md:w-11")}
                     aria-label="Cerrar asignatura"
                   >
                     <X className="h-4 w-4" />
@@ -1848,7 +1850,7 @@ export function AcademicsView() {
                           variant="secondary"
                           onClick={() => void saveTeacher()}
                           disabled={savingTeacher}
-                          className="h-8 shrink-0 rounded-lg px-3"
+                          className={cn(styles.secondary, "h-8 shrink-0 px-3")}
                         >
                           {savingTeacher ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1872,7 +1874,7 @@ export function AcademicsView() {
                       aria-controls="academic-add-grade"
                       disabled={savingGrade}
                       onClick={() => setGradeFormOpen(!showGradeForm)}
-                      className="rounded-lg"
+                      className={styles.secondary}
                     >
                       {showGradeForm ? "Plegar formulario" : "Añadir nota"}
                     </Button>
