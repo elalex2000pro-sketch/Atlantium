@@ -358,3 +358,71 @@ async def test_postgres_refresh_failure_and_concurrent_purge(
         )
         assert r1 + r2 == 1
         assert fake.multiparts == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["cancel", "commit_ack"])
+async def test_postgres_multipart_finalization_is_safe(pg_env, monkeypatch, failure):
+    _, sessions, create_user = pg_env
+    uid, _ = await create_user("pg_finish")
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "storage-test")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://objects.example.invalid")
+    monkeypatch.setattr(settings, "aws_access_key_id", "synthetic")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "synthetic")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    backend = storage_service.S3StorageBackend
+    original = backend.complete_multipart_upload
+
+    async def remote_complete(self, *args, **kwargs):
+        entered.set()
+        if failure == "cancel":
+            await release.wait()
+        return await original(self, *args, **kwargs)
+
+    monkeypatch.setattr(backend, "complete_multipart_upload", remote_complete)
+    async with sessions() as writer, sessions() as canceller:
+        upload = await upload_service.create_upload_session(
+            writer, user_id=uid, filename="race.pdf", size_bytes=5
+        )
+        upload_id, key = upload.id, upload.storage_key
+        await upload_service.append_local_or_s3_chunk(writer, upload, index=0, data=b"bytes")
+
+        if failure == "commit_ack":
+            commit = writer.commit
+
+            async def lose_ack():
+                await commit()
+                if entered.is_set():
+                    raise RuntimeError("commit acknowledgment lost")
+
+            monkeypatch.setattr(writer, "commit", lose_ack)
+            with pytest.raises(RuntimeError, match="acknowledgment lost"):
+                await upload_service.complete_upload_session(writer, upload)
+            monkeypatch.setattr(writer, "commit", commit)
+            resumed = await canceller.get(UploadSession, upload_id)
+            document, created = await upload_service.complete_upload_session(canceller, resumed)
+            assert not created
+        else:
+            stale = await canceller.get(UploadSession, upload_id)
+            completion = asyncio.create_task(upload_service.complete_upload_session(writer, upload))
+            await asyncio.wait_for(entered.wait(), 5)
+            cancellation = asyncio.create_task(upload_service.abort_upload_session(canceller, stale))
+            try:
+                done, _ = await asyncio.wait({cancellation}, timeout=0.25)
+            finally:
+                release.set()
+                results = await asyncio.gather(completion, cancellation, return_exceptions=True)
+            assert not done, results
+            document, created = results[0]
+            assert created
+            assert results[1] is None
+
+        assert document.storage_key == key
+        assert ("storage-test", key) in fake.objects
+        assert fake.multiparts == {}
