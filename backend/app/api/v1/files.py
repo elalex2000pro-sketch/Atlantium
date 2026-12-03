@@ -72,25 +72,34 @@ async def upload_file(
     course_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> Document:
     """Sube un archivo en una sola peticion mediante streaming y control de cuota."""
+    user_id = current_user.id
     if course_id is not None:
-        await _ensure_owned_course(db, current_user.id, course_id)
+        await _ensure_owned_course(db, user_id, course_id)
 
     original = normalize_filename(file.filename or "archivo")
     extension = original.rsplit(".", 1)[-1].lower() if "." in original else ""
     if extension not in settings.allowed_extensions:
+        await file.close()
         allowed = ", ".join(sorted(settings.allowed_extensions))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Extension no permitida. Permitidas: {allowed}",
         )
 
+    try:
+        backend = storage_service.get_storage_backend()
+    except StorageBackendUnavailableError as exc:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
     limits = quota_service.get_storage_limits()
     if file.size is not None:
         try:
-            async with quota_service.quota_lock(db, current_user.id):
-                await quota_service.ensure_quota_available(
-                    db, current_user.id, file.size, limits=limits
-                )
+            await quota_service.ensure_quota_available(
+                db, user_id, file.size, limits=limits
+            )
         except quota_service.QuotaExceededError as exc:
             await file.close()
             raise HTTPException(
@@ -100,17 +109,9 @@ async def upload_file(
 
     document_id = uuid.uuid4()
     storage_key = upload_service.build_storage_path(
-        current_user.id, course_id, None, document_id, extension
+        user_id, course_id, None, document_id, extension
     )
     content_type = file.content_type or "application/octet-stream"
-
-    try:
-        backend = storage_service.get_storage_backend()
-    except StorageBackendUnavailableError as exc:
-        await file.close()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
 
     async def _upload_chunks() -> AsyncIterator[bytes]:
         while chunk := await file.read(_CHUNK_SIZE):
@@ -124,9 +125,10 @@ async def upload_file(
             max_bytes=limits.max_file_bytes,
         )
     except StorageSizeLimitError as exc:
+        max_mb = max(1, limits.max_file_bytes // (1024 * 1024))
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"El archivo supera el limite de {settings.max_upload_mb} MB",
+            detail=f"El archivo supera el limite de {max_mb} MB",
         ) from exc
     except (OSError, StorageError) as exc:
         logger.error("No se pudo guardar el archivo: %s", exc)
@@ -137,14 +139,15 @@ async def upload_file(
     finally:
         await file.close()
 
+    committed = False
     try:
-        async with quota_service.quota_lock(db, current_user.id):
+        async with quota_service.quota_lock(db, user_id):
             await quota_service.ensure_quota_available(
-                db, current_user.id, stored.size_bytes, limits=limits
+                db, user_id, stored.size_bytes, limits=limits
             )
             document = Document(
                 id=document_id,
-                user_id=current_user.id,
+                user_id=user_id,
                 course_id=course_id,
                 filename=original,
                 content_type=content_type,
@@ -156,8 +159,9 @@ async def upload_file(
                 etag=stored.etag,
             )
             db.add(document)
+            await db.flush()
             await db.commit()
-            await db.refresh(document)
+            committed = True
     except quota_service.QuotaExceededError as exc:
         await db.rollback()
         await _cleanup_object_quietly(backend, stored.key)
@@ -166,11 +170,13 @@ async def upload_file(
             detail=exc.detail,
         ) from exc
     except Exception:
-        await db.rollback()
-        await _cleanup_object_quietly(backend, stored.key)
+        if not committed:
+            await db.rollback()
+            await _cleanup_object_quietly(backend, stored.key)
         raise
 
-    notify(current_user.id, "files", {"action": "created", "id": str(document.id)})
+    await db.refresh(document)
+    notify(user_id, "files", {"action": "created", "id": str(document.id)})
     return document
 
 

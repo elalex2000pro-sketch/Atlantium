@@ -83,12 +83,20 @@ class QuotaExceededError(Exception):
         self.detail = detail
 
 
-def get_storage_limits() -> StorageLimits:
+def get_storage_limits_for_backend(backend_name: str | None = None) -> StorageLimits:
+    target = (backend_name or settings.storage_backend or "local").strip().lower()
+    file_mb = settings.max_upload_mb
+    if target == "s3":
+        file_mb = min(file_mb, settings.s3_max_upload_mb)
     return StorageLimits(
-        max_file_bytes=settings.max_upload_mb * _MB,
+        max_file_bytes=file_mb * _MB,
         max_user_bytes=settings.storage_max_user_mb * _MB,
         max_project_bytes=settings.storage_max_project_mb * _MB,
     )
+
+
+def get_storage_limits() -> StorageLimits:
+    return get_storage_limits_for_backend(settings.storage_backend)
 
 
 def _dialect_name(db: AsyncSession) -> str:

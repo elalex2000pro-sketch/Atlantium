@@ -466,3 +466,302 @@ def test_single_request_post_files_s3_and_quota_cleanup(
         assert over.status_code == 413
         assert len(fake.objects) == 1
 
+
+@pytest.mark.parametrize("backend_mode", ["local", "s3"])
+def test_single_upload_refresh_failure_after_commit_preserves_object_and_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend_mode: str
+):
+    from app.db.session import get_db
+    from app.models.document import Document
+
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    monkeypatch.setattr(settings, "storage_backend", backend_mode)
+    if backend_mode == "s3":
+        monkeypatch.setattr(settings, "s3_bucket", "atlantium-bucket")
+        monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://neon.example")
+        monkeypatch.setattr(settings, "aws_access_key_id", "nak_dummy")
+        monkeypatch.setattr(settings, "aws_secret_access_key", "nsk_dummy")
+        monkeypatch.setattr(settings, "aws_region", "us-east-2")
+        monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    limiter.reset()
+    app = create_test_app(tmp_path)
+    orig_get_db = app.dependency_overrides[get_db]
+    refresh_failed = False
+
+    async def failing_refresh_get_db():
+        nonlocal refresh_failed
+        async for session in orig_get_db():
+            orig_refresh = session.refresh
+
+            async def _refresh(instance, *args, _orig=orig_refresh, **kwargs):
+                nonlocal refresh_failed
+                if isinstance(instance, Document) and not refresh_failed:
+                    refresh_failed = True
+                    raise RuntimeError("Fallo simulado de db.refresh tras commit")
+                return await _orig(instance, *args, **kwargs)
+
+            session.refresh = _refresh  # type: ignore[method-assign]
+            yield session
+
+    app.dependency_overrides[get_db] = failing_refresh_get_db
+
+    with TestClient(app, raise_server_exceptions=False) as c:
+        headers, _, _ = account(c, f"refresh_{backend_mode}")
+        res = c.post(
+            "/api/v1/files",
+            headers=headers,
+            files={"file": ("apunte.txt", b"contenido-confirmado", "text/plain")},
+        )
+        assert res.status_code == 500
+        assert refresh_failed is True
+
+        # El Document quedo confirmado en BD y el archivo NO se elimino de local ni S3
+        listed = c.get("/api/v1/files", headers=headers)
+        assert listed.status_code == 200
+        docs = listed.json()
+        assert len(docs) == 1
+        doc_id = docs[0]["id"]
+
+        dl = c.get(f"/api/v1/files/{doc_id}/download", headers=headers)
+        assert dl.status_code == 200
+        assert dl.content == b"contenido-confirmado"
+        if backend_mode == "s3":
+            assert len(fake.objects) == 1
+
+
+def test_s3_effective_limits_with_inherited_render_max_upload_mb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    # Render mantiene MAX_UPLOAD_MB=20480 en entorno heredado
+    monkeypatch.setattr(settings, "max_upload_mb", 20480)
+    monkeypatch.setattr(settings, "s3_max_upload_mb", 1)
+    monkeypatch.setattr(settings, "storage_max_user_mb", 200)
+    monkeypatch.setattr(settings, "storage_max_project_mb", 4096)
+    monkeypatch.setattr(settings, "s3_bucket", "atlantium-bucket")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://neon.example")
+    monkeypatch.setattr(settings, "aws_access_key_id", "nak_dummy")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "nsk_dummy")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    # En modo local, MAX_UPLOAD_MB=20480 sigue respetandose sin romperse
+    monkeypatch.setattr(settings, "storage_backend", "local")
+    assert quota_service.get_storage_limits().max_file_bytes == 20480 * 1024 * 1024
+
+    # En modo S3, el limite efectivo por archivo queda acotado por s3_max_upload_mb (100 MB por defecto; aqui 1 MB)
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    assert quota_service.get_storage_limits().max_file_bytes == 1 * 1024 * 1024
+
+    # Por defecto (s3_max_upload_mb=100), con MAX_UPLOAD_MB=20480 el limite S3 es 100 MB
+    monkeypatch.setattr(settings, "s3_max_upload_mb", 100)
+    assert quota_service.get_storage_limits().max_file_bytes == 100 * 1024 * 1024
+    monkeypatch.setattr(settings, "s3_max_upload_mb", 1)
+
+    limiter.reset()
+    with TestClient(create_test_app(tmp_path)) as c:
+        headers, _, _ = account(c, "render_limits")
+        over_payload = b"Z" * (1024 * 1024 + 10)
+
+        # Rechaza > 1 MB en S3 tanto en subida directa como en sesion por trozos
+        r_single = c.post(
+            "/api/v1/files",
+            headers=headers,
+            files={"file": ("grande.pdf", over_payload, "application/pdf")},
+        )
+        assert r_single.status_code == 413
+        assert "1 MB" in r_single.json()["detail"]
+        assert fake.objects == {}
+
+        r_chunked = c.post(
+            "/api/v1/files/uploads",
+            headers=headers,
+            json={"filename": "grande.pdf", "size_bytes": len(over_payload)},
+        )
+        assert r_chunked.status_code == 413
+        assert "1 MB" in r_chunked.json()["detail"]
+
+        # En modo local con MAX_UPLOAD_MB=20480 ese mismo archivo de >1 MB si se permite
+        monkeypatch.setattr(settings, "storage_backend", "local")
+        r_local = c.post(
+            "/api/v1/files",
+            headers=headers,
+            files={"file": ("local-ok.pdf", over_payload, "application/pdf")},
+        )
+        assert r_local.status_code == 201, r_local.text
+
+
+@pytest.mark.asyncio
+async def test_expired_session_rejected_and_partial_complete_failure_cleaned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from app.models.document import Document
+
+    fake = InMemoryS3Client(min_part_bytes=1024)
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+    monkeypatch.setattr(settings, "files_dir", str(tmp_path / "files"))
+    monkeypatch.setattr(settings, "storage_backend", "s3")
+    monkeypatch.setattr(settings, "s3_bucket", "atlantium-bucket")
+    monkeypatch.setattr(settings, "aws_endpoint_url_s3", "https://neon.example")
+    monkeypatch.setattr(settings, "aws_access_key_id", "nak_dummy")
+    monkeypatch.setattr(settings, "aws_secret_access_key", "nsk_dummy")
+    monkeypatch.setattr(settings, "aws_region", "us-east-2")
+    monkeypatch.setattr(upload_service, "chunk_size_bytes_for_backend", lambda _b: 1024)
+    monkeypatch.setattr(storage_service, "_s3_client_factory", lambda **_: fake)
+
+    async with sessions() as db:
+        u = User(email="partial@test.local", hashed_password="x", username="u_partial")
+        db.add(u)
+        await db.commit()
+        uid = u.id
+
+    # 1) Sesion caducada no puede subir trozos ni completarse (evita bypass de cuota)
+    async with sessions() as db:
+        expired_sess = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="caducada.pdf",
+            size_bytes=500,
+            content_type="application/pdf",
+        )
+        expired_sess.expires_at = utcnow() - timedelta(minutes=5)
+        await db.commit()
+
+        with pytest.raises(upload_service.UploadStateError):
+            await upload_service.append_local_or_s3_chunk(
+                db, expired_sess, index=0, data=b"x" * 500
+            )
+        await db.refresh(expired_sess)
+        assert expired_sess.status == "expired"
+        assert expired_sess.reserved_bytes == 0
+        assert fake.multiparts == {}
+
+        # Sesion con trozos subidos que caduca antes de /complete tampoco puede completarse
+        expired_ready = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="caducada-completa.pdf",
+            size_bytes=500,
+            content_type="application/pdf",
+        )
+        await upload_service.append_local_or_s3_chunk(
+            db, expired_ready, index=0, data=b"k" * 500
+        )
+        expired_ready.expires_at = utcnow() - timedelta(minutes=1)
+        await db.commit()
+
+        with pytest.raises(upload_service.UploadStateError):
+            await upload_service.complete_upload_session(db, expired_ready)
+        await db.refresh(expired_ready)
+        assert expired_ready.status == "expired"
+        assert expired_ready.reserved_bytes == 0
+        assert fake.multiparts == {}
+        assert fake.objects == {}
+
+    # 2) Fallo de commit en BD despues de complete_multipart_upload -> limpia objeto S3 y libera reserva
+    async with sessions() as db:
+        s2 = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="commit-fail.pdf",
+            size_bytes=600,
+            content_type="application/pdf",
+        )
+        await upload_service.append_local_or_s3_chunk(db, s2, index=0, data=b"y" * 600)
+
+        orig_commit = db.commit
+        fail_next_commit = False
+
+        async def _flaky_commit():
+            nonlocal fail_next_commit
+            if fail_next_commit:
+                fail_next_commit = False
+                raise RuntimeError("Fallo simulado de commit tras complete_multipart_upload")
+            return await orig_commit()
+
+        db.commit = _flaky_commit  # type: ignore[method-assign]
+
+        # El primer commit (status='completing') funciona; el segundo (crear Document) falla
+        orig_flush = db.flush
+
+        async def _arm_commit_failure(*args, **kwargs):
+            nonlocal fail_next_commit
+            await orig_flush(*args, **kwargs)
+            fail_next_commit = True
+
+        db.flush = _arm_commit_failure  # type: ignore[method-assign]
+
+        s2_id = s2.id
+        with pytest.raises(RuntimeError, match="Fallo simulado de commit"):
+            await upload_service.complete_upload_session(db, s2)
+
+        db.commit = orig_commit  # type: ignore[method-assign]
+        db.flush = orig_flush  # type: ignore[method-assign]
+
+        assert fake.objects == {}
+        assert fake.multiparts == {}
+        s2_db = await db.get(UploadSession, s2_id)
+        assert s2_db is not None
+        assert s2_db.status == "aborted"
+        assert s2_db.reserved_bytes == 0
+        snap = await quota_service.get_usage_snapshot(db, uid)
+        assert snap.user_total_bytes == 0
+
+    # 3) Fallo de db.refresh tras db.commit() en complete_upload_session conserva Document y objeto S3
+    async with sessions() as db:
+        s_ok = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="refresh-complete.pdf",
+            size_bytes=400,
+            content_type="application/pdf",
+        )
+        await upload_service.append_local_or_s3_chunk(db, s_ok, index=0, data=b"r" * 400)
+        orig_refresh = db.refresh
+
+        async def _fail_doc_refresh(instance, *args, **kwargs):
+            if isinstance(instance, Document):
+                raise RuntimeError("Fallo refresh tras commit en complete")
+            return await orig_refresh(instance, *args, **kwargs)
+
+        db.refresh = _fail_doc_refresh  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError, match="Fallo refresh tras commit"):
+            await upload_service.complete_upload_session(db, s_ok)
+        db.refresh = orig_refresh  # type: ignore[method-assign]
+
+        assert len(fake.objects) == 1
+        snap_ok = await quota_service.get_usage_snapshot(db, uid)
+        assert snap_ok.user_committed_bytes == 400
+        assert snap_ok.user_reserved_bytes == 0
+
+    # 4) purge_stale_sessions concurrente no lanza StaleDataError ni duplica conteo
+    async with sessions() as db:
+        s3 = await upload_service.create_upload_session(
+            db,
+            user_id=uid,
+            filename="stale-race.pdf",
+            size_bytes=300,
+            content_type="application/pdf",
+        )
+        s3.expires_at = utcnow() - timedelta(minutes=1)
+        await db.commit()
+
+    async with sessions() as db_a, sessions() as db_b:
+        c_a, c_b = await asyncio.gather(
+            upload_service.purge_stale_sessions(db_a),
+            upload_service.purge_stale_sessions(db_b),
+        )
+        assert c_a + c_b == 3
+
+    await engine.dispose()
+
+

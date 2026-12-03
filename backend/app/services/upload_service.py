@@ -6,7 +6,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,9 +68,9 @@ class IncompleteUploadError(UploadError):
         self.size_bytes = size_bytes
 
 
-def max_upload_bytes() -> int:
-    """Limite por archivo (bytes) segun configuracion."""
-    return settings.max_upload_mb * 1024 * 1024
+def max_upload_bytes(backend_name: str | None = None) -> int:
+    """Limite por archivo (bytes) efectivo segun el backend de almacenamiento."""
+    return quota_service.get_storage_limits_for_backend(backend_name).max_file_bytes
 
 
 def chunk_size_bytes() -> int:
@@ -136,6 +136,28 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
+def _is_expired(session: UploadSession, now: datetime | None = None) -> bool:
+    if session.expires_at is None:
+        return False
+    return _as_utc(session.expires_at) <= (now or utcnow())
+
+
+async def _expire_session(db: AsyncSession, session: UploadSession) -> None:
+    """Marca una sesion caducada, limpia partes temporales y libera su reserva."""
+    try:
+        old_backend = storage_service.resolve_backend_for_session(session)
+        old_loc = storage_service.session_location(session)
+        await old_backend.abort_multipart_upload(
+            old_loc.key, session.multipart_upload_id or "local"
+        )
+    except StorageError as exc:
+        logger.warning("No se pudo limpiar sesion caducada %s: %s", session.id, exc)
+    session.status = "expired"
+    session.reserved_bytes = 0
+    session.idempotency_key = None
+    await db.commit()
+
+
 async def create_upload_session(
     db: AsyncSession,
     *,
@@ -165,9 +187,7 @@ async def create_upload_session(
             ).scalar_one_or_none()
             if existing is not None:
                 is_expired_pending = (
-                    existing.status == "pending"
-                    and existing.expires_at is not None
-                    and _as_utc(existing.expires_at) <= utcnow()
+                    existing.status == "pending" and _is_expired(existing)
                 )
                 if not is_expired_pending and existing.status in (
                     "pending",
@@ -199,8 +219,9 @@ async def create_upload_session(
                 existing.idempotency_key = None
                 await db.flush()
 
+        effective_limits = limits or quota_service.get_storage_limits()
         await quota_service.ensure_quota_available(
-            db, user_id, size_bytes, limits=limits
+            db, user_id, size_bytes, limits=effective_limits
         )
 
         backend = storage_service.get_storage_backend()
@@ -297,6 +318,9 @@ async def append_local_or_s3_chunk(
     """Recibe un trozo secuencial, lo persiste en local o S3 y actualiza sesion."""
     if session.status != "pending":
         raise UploadStateError("La subida ya no esta activa")
+    if _is_expired(session):
+        await _expire_session(db, session)
+        raise UploadStateError("La subida ha caducado")
 
     chunk_size = session.chunk_size
     expected_offset = session.received_bytes
@@ -305,7 +329,11 @@ async def append_local_or_s3_chunk(
         raise ChunkOrderError(expected_index, expected_offset)
 
     expected_len = min(chunk_size, session.size_bytes - expected_offset)
-    file_limit = max_file_bytes if max_file_bytes is not None else max_upload_bytes()
+    file_limit = (
+        max_file_bytes
+        if max_file_bytes is not None
+        else max_upload_bytes(backend_name=session.storage_backend)
+    )
     if expected_offset + expected_len > file_limit:
         raise StorageSizeLimitError("El archivo supera el limite permitido")
 
@@ -372,6 +400,10 @@ async def reconcile_upload_session(
     db: AsyncSession, session: UploadSession
 ) -> UploadSession:
     """Reconcilia partes remotas de S3 con el estado persistido al reanudar."""
+    if session.status == "pending" and _is_expired(session):
+        await _expire_session(db, session)
+        return session
+
     if (
         session.status != "pending"
         or session.storage_backend != "s3"
@@ -425,6 +457,10 @@ async def complete_upload_session(
         if document is not None:
             return document, False
 
+    if session.status == "pending" and _is_expired(session):
+        await _expire_session(db, session)
+        raise UploadStateError("La subida ha caducado")
+
     claim = await db.execute(
         update(UploadSession)
         .where(
@@ -444,6 +480,10 @@ async def complete_upload_session(
         raise UploadStateError("La subida ya no esta activa")
     await db.commit()
     await db.refresh(session)
+
+    if _is_expired(session):
+        await _expire_session(db, session)
+        raise UploadStateError("La subida ha caducado")
 
     async def _revert_to_pending() -> None:
         await db.execute(
@@ -483,25 +523,60 @@ async def complete_upload_session(
         await _revert_to_pending()
         raise
 
-    document = Document(
-        user_id=session.user_id,
-        course_id=session.course_id,
-        class_id=session.class_id,
-        filename=session.filename,
-        content_type=session.content_type or "application/octet-stream",
-        size_bytes=session.size_bytes,
-        storage_path=loc.key,
-        storage_backend=stored.backend,
-        storage_bucket=stored.bucket,
-        storage_key=stored.key,
-        etag=stored.etag,
-    )
-    db.add(document)
-    await db.flush()
-    session.status = "completed"
-    session.document_id = document.id
-    session.reserved_bytes = 0
-    await db.commit()
+    session_id = session.id
+    committed = False
+    try:
+        document = Document(
+            user_id=session.user_id,
+            course_id=session.course_id,
+            class_id=session.class_id,
+            filename=session.filename,
+            content_type=session.content_type or "application/octet-stream",
+            size_bytes=session.size_bytes,
+            storage_path=loc.key,
+            storage_backend=stored.backend,
+            storage_bucket=stored.bucket,
+            storage_key=stored.key,
+            etag=stored.etag,
+        )
+        db.add(document)
+        await db.flush()
+        session.status = "completed"
+        session.document_id = document.id
+        session.reserved_bytes = 0
+        await db.commit()
+        committed = True
+    except Exception:
+        if not committed:
+            await db.rollback()
+            try:
+                await backend.delete(stored.key)
+            except Exception as cleanup_exc:  # noqa: BLE001
+                logger.warning(
+                    "No se pudo limpiar objeto %s tras fallo al confirmar subida %s: %s",
+                    stored.key,
+                    session_id,
+                    cleanup_exc,
+                )
+            try:
+                await db.execute(
+                    update(UploadSession)
+                    .where(
+                        UploadSession.id == session_id,
+                        UploadSession.status == "completing",
+                    )
+                    .values(
+                        status="aborted",
+                        reserved_bytes=0,
+                        idempotency_key=None,
+                        updated_at=utcnow(),
+                    )
+                )
+                await db.commit()
+            except Exception:  # noqa: BLE001
+                await db.rollback()
+        raise
+
     await db.refresh(document)
     await db.refresh(session)
     return document, True
@@ -510,14 +585,19 @@ async def complete_upload_session(
 async def abort_upload_session(db: AsyncSession, session: UploadSession) -> None:
     """Aborta una sesion pendiente, limpia partes remotas/locales y libera cuota."""
     if session.status in ("pending", "completing", "aborted"):
-        backend = storage_service.resolve_backend_for_session(session)
-        loc = storage_service.session_location(session)
         try:
+            backend = storage_service.resolve_backend_for_session(session)
+            loc = storage_service.session_location(session)
             await backend.abort_multipart_upload(
                 loc.key, session.multipart_upload_id or "local"
             )
         except StorageError as exc:
-            logger.warning("No se pudo abortar subida %s (%s): %s", session.id, loc.backend, exc)
+            logger.warning(
+                "No se pudo abortar subida %s (%s): %s",
+                session.id,
+                session.storage_backend,
+                exc,
+            )
     await db.delete(session)
     await db.commit()
 
@@ -526,13 +606,16 @@ async def purge_stale_sessions(db: AsyncSession) -> int:
     """Elimina sesiones caducadas/antiguas y aborta sus partes en local o S3."""
     now = utcnow()
     cutoff = now - timedelta(hours=settings.upload_session_ttl_hours)
-    result = await db.execute(
-        select(UploadSession).where(
-            (UploadSession.expires_at.is_not(None) & (UploadSession.expires_at < now))
-            | (UploadSession.expires_at.is_(None) & (UploadSession.updated_at < cutoff))
-            | ((UploadSession.status == "aborted") & (UploadSession.updated_at < cutoff))
-        )
+    stmt = select(UploadSession).where(
+        (UploadSession.expires_at.is_not(None) & (UploadSession.expires_at <= now))
+        | (UploadSession.expires_at.is_(None) & (UploadSession.updated_at < cutoff))
+        | ((UploadSession.status == "aborted") & (UploadSession.updated_at < cutoff))
     )
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+
+    result = await db.execute(stmt)
     sessions = list(result.scalars().all())
     if not sessions:
         return 0
@@ -556,8 +639,10 @@ async def purge_stale_sessions(db: AsyncSession) -> int:
                     continue
             else:
                 remove_file_quietly(part_path(session))
-        await db.delete(session)
-        removed += 1
+        del_res = await db.execute(
+            delete(UploadSession).where(UploadSession.id == session.id)
+        )
+        removed += int(del_res.rowcount or 0)
 
     await db.commit()
     if removed:

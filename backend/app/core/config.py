@@ -124,6 +124,8 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_region: str = ""
     s3_bucket: str = ""
+    # Tamano maximo por archivo en modo S3 (independiente de MAX_UPLOAD_MB heredado para modo local).
+    s3_max_upload_mb: int = Field(default=100, gt=0)
     # Tamano de parte para streaming multipart interno (>= 5 MB segun especificacion S3).
     s3_multipart_part_mb: int = Field(default=8, ge=5)
     s3_connect_timeout_seconds: int = Field(default=10, gt=0)
