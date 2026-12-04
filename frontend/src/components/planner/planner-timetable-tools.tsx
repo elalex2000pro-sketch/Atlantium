@@ -276,8 +276,8 @@ export function PlannerTimetableTools({
           {isDetailed && (
             <>
               <p className="mt-1.5 text-[12px] leading-5 text-[#787774] dark:text-[#8f8e8a]">
-                Sube una foto, PDF o Word. La IA detecta días, horas y asignaturas; sin IA se usa un
-                lector de líneas.
+                Sube un PDF con texto, Word (.docx), Excel (.xlsx) o un archivo de texto.
+                Escribe una clase por línea, por ejemplo, «Lunes 08:00-10:00 Matemáticas Aula 3».
               </p>
               <p className="mt-1 text-[11px] leading-4 text-[#787774]/80 dark:text-[#8f8e8a]/80">
                 El resultado se guarda como tu horario personalizado en este dispositivo.
@@ -287,7 +287,7 @@ export function PlannerTimetableTools({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.xlsx"
+            accept=".pdf,.docx,.txt,.md,.csv,.xlsx"
             onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
             className="mt-3 block w-full text-[11.5px] text-[#787774] file:mr-3 file:rounded-[7px] file:border file:border-[var(--ws-border)] file:bg-black/[0.04] file:px-3 file:py-1.5 file:text-[11.5px] file:font-medium file:text-[#1f1f1d] hover:file:bg-black/[0.07] dark:text-[#8f8e8a] dark:file:bg-white/[0.06] dark:file:text-[#eeeeec]"
           />

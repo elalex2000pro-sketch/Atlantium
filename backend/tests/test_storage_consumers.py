@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.session import get_db
 from app.models.document import Document
-from app.services import ai_generate, ai_studio_service, book_service, storage_service
+from app.services import ai_studio_service, book_service, storage_service
 
 
 @pytest.fixture
@@ -169,17 +169,13 @@ def test_s3_pdf_drives_notebook_timetable_and_book(client, s3, monkeypatch):
     assert "Matematicas" in client.get(fragment, headers=user).json()["fragment"]
     assert client.get(fragment, headers=outsider).status_code == 404
 
-    async def schedule(*args, **kwargs):
-        assert "Matematicas" in args[3]
-        return {"entries": [{"day_of_week": 0, "title": "Matematicas",
-                             "start_time": "08:00", "end_time": "10:00"}]}
-
-    monkeypatch.setattr(ai_generate, "generate_json", schedule)
     body = {"document_id": str(doc_id)}
     url = "/api/v1/timetable/import"
     assert client.post(url, headers=outsider, json=body).status_code == 404
     response = client.post(url, headers=user, json=body)
     assert response.status_code == 201, response.text
+    assert response.json()["source"] == "heuristic"
+    assert response.json()["entries"][0]["title"].startswith("Matematicas")
 
     s3.objects.pop(("storage-test", document.storage_key))
     assert client.post(url, headers=user, json=body).status_code == 404

@@ -11,8 +11,6 @@ from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
-from app.core.config import settings
-from app.core.logging import get_logger
 from app.models.document import Document
 from app.models.timetable_entry import TimetableEntry
 from app.schemas.timetable import (
@@ -22,12 +20,11 @@ from app.schemas.timetable import (
     TimetableImportRequest,
     TimetableImportResult,
 )
-from app.services import ai_generate, ai_studio_service, storage_service
-from app.services.ai_errors import AiRequestRejected, log_provider_error
+from app.services import document_text
 from app.services.realtime import notify
 
-logger = get_logger(__name__)
 router = APIRouter(prefix="/timetable", tags=["timetable"])
+_TIMETABLE_MAX_TEXT_CHARS = 12_000
 
 
 @router.get("", response_model=list[TimetableEntryRead])
@@ -86,92 +83,39 @@ async def delete_entry(
 async def import_timetable(
     payload: TimetableImportRequest, current_user: CurrentUser, db: DbSession
 ) -> TimetableImportResult:
-    """Importa el horario desde un PDF, Word, Excel, texto o foto con IA."""
+    """Importa el horario por reglas desde un PDF, Word, Excel o archivo de texto."""
     document = await db.get(Document, payload.document_id)
     if document is None or document.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no encontrado"
         )
 
-    ext = Path(document.filename).suffix.lower()
-    image_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-    system = (
-        "Eres un asistente que convierte horarios escolares en JSON. Devuelve SIEMPRE "
-        '{"entries": [{"day_of_week": 0, "start_time": "08:00", "end_time": "10:00", '
-        '"title": "Matematicas", "location": "Aula 3"}]}. day_of_week: 0=lunes ... '
-        "6=domingo. Usa formato de 24 horas HH:MM. No inventes clases."
-    )
-    source = "heuristic"
-    raw_items: list[dict] = []
+    if Path(document.filename).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Las imágenes no se pueden importar. Selecciona un archivo con texto.",
+        )
 
-    if ext in image_exts:
-        mime = document.content_type or "image/jpeg"
-        try:
-            image_bytes = await storage_service.read_document_bytes(
-                document, max_bytes=settings.ai_max_image_mb * 1024 * 1024
-            )
-            data = await ai_generate.generate_json_with_image(
-                db,
-                current_user,
-                system,
-                "Extrae todas las clases del horario de la foto.",
-                image_bytes,
-                mime,
-                max_tokens=2500,
-            )
-            raw_items = list(data.get("entries", []))
-            source = "image-ai"
-        except storage_service.StorageNotFoundError as exc:
-            raise HTTPException(404, "El archivo ya no esta disponible") from exc
-        except storage_service.StorageSizeLimitError as exc:
-            raise HTTPException(413, f"La imagen supera el limite de {settings.ai_max_image_mb} MB") from exc
-        except storage_service.StorageBackendUnavailableError as exc:
-            raise HTTPException(503, "Almacenamiento no disponible") from exc
-        except AiRequestRejected:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            log_provider_error(logger, current_user.ai_provider or settings.ai_default_provider, exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=(
-                    "No se pudo leer la foto. Necesitas una IA con vision (OpenAI o Gemini) "
-                    "configurada en Ajustes."
-                ),
-            ) from exc
-    else:
-        try:
-            text = await run_in_threadpool(ai_studio_service.extract_text, document)
-        except ai_studio_service.MissingDocumentError as exc:
-            raise HTTPException(404, "El archivo ya no esta disponible") from exc
-        except Exception as exc:  # noqa: BLE001 - archivo corrupto o formato raro
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"No se pudo leer el archivo: {str(exc)[:200]}",
-            ) from exc
-        if not text.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="El archivo no contiene texto legible. Prueba con una foto o un PDF con texto.",
-            )
-        try:
-            data = await ai_generate.generate_json(
-                db,
-                current_user,
-                system,
-                f"Horario:\n\n{text[:12000]}",
-                source="horario",
-                max_tokens=2500,
-                temperature=0.1,
-            )
-            raw_items = list(data.get("entries", []))
-            source = "ai"
-        except AiRequestRejected:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            log_provider_error(logger, current_user.ai_provider or settings.ai_default_provider, exc)
-            raw_items = _heuristic_schedule(text)
+    try:
+        text = await run_in_threadpool(
+            document_text.extract_text, document, max_chars=_TIMETABLE_MAX_TEXT_CHARS
+        )
+    except document_text.MissingDocumentError as exc:
+        raise HTTPException(404, "El archivo ya no esta disponible") from exc
+    except document_text.UnsupportedDocumentFormatError as exc:
+        raise HTTPException(400, f"Formato de archivo no compatible: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - archivo corrupto o formato raro
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No se pudo leer el archivo: {str(exc)[:200]}",
+        ) from exc
+    if not text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo no contiene texto legible. Prueba con un documento que contenga texto.",
+        )
 
-    entries = _normalize_entries(raw_items)
+    entries = _normalize_entries(_heuristic_schedule(text))
     if not entries:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -197,7 +141,7 @@ async def import_timetable(
     notify(current_user.id, "timetable", {"action": "imported", "count": len(created)})
     return TimetableImportResult(
         created=len(created),
-        source=source,
+        source="heuristic",
         entries=[TimetableEntryRead.model_validate(entry) for entry in created],
     )
 
