@@ -36,7 +36,6 @@ import type {
   Provider,
   Quiz,
   QuizResult,
-  ReminderSettings,
   ScheduleBlock,
   SharedClass,
   SyncLog,
@@ -721,21 +720,6 @@ export const api = {
       body: JSON.stringify({ minutes, kind, client_session_id: clientSessionId }),
       signal,
     }),
-
-  // --- Recordatorios ---
-  getReminders: () => request<ReminderSettings>("/api/v1/reminders"),
-  updateReminders: (body: {
-    enabled?: boolean;
-    reminder_hour?: number;
-    telegram_chat_id?: string | null;
-    telegram_bot_token?: string | null;
-  }) =>
-    request<ReminderSettings>("/api/v1/reminders", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
-  testReminder: () =>
-    request<{ ok: boolean; message: string }>("/api/v1/reminders/test", { method: "POST" }),
 
   // --- Importar horario y transcribir ---
   importTimetable: (documentId: string, replace = false) =>

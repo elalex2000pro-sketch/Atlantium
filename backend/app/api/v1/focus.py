@@ -12,7 +12,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.api.deps import CurrentUser, DbSession
 from app.db.base import utcnow
 from app.models.focus_session import FocusSession, FocusSessionReceipt
-from app.schemas.reminders import FocusDay, FocusSessionCreate, FocusSessionRead, FocusStats
+from app.schemas.focus import FocusDay, FocusSessionCreate, FocusSessionRead, FocusStats
 
 router = APIRouter(prefix="/focus", tags=["focus"])
 

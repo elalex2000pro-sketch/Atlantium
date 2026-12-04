@@ -58,7 +58,6 @@ const RESULTS: SettingsResult[] = [
   { tab: "integrations", id: "aiKey", label: "Clave de API", keywords: "API key credenciales Gemini", fallback: "setting-ai-provider" },
   { tab: "integrations", id: "aiModel", label: "Modelo de IA", keywords: "visión Flash Lite modelo personalizado", fallback: "setting-ai-provider" },
   { tab: "integrations", id: "aiBaseUrl", label: "URL de la API", keywords: "endpoint base servidor personalizado", fallback: "setting-ai-provider" },
-  { tab: "integrations", id: "setting-telegram", label: "Recordatorios por Telegram", keywords: "bot chat id token hora aviso" },
   { tab: "integrations", id: "setting-import-timetable", label: "Importar horario", keywords: "horario personalizado" },
   { tab: "integrations", id: "setting-availability", label: "Disponibilidad semanal", keywords: "bloque horario planificador" },
   { tab: "account", id: "setting-edit-profile", label: "Editar perfil", keywords: "nombre zona horaria" },

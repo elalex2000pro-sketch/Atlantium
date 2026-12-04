@@ -1,4 +1,7 @@
-"""Ajustes de recordatorios (Telegram y notificaciones)."""
+"""Tabla histórica de Telegram, conservada en los metadatos de Alembic.
+
+Retirar el modelo junto con la futura migración autorizada de la tabla.
+"""
 from __future__ import annotations
 
 import uuid
