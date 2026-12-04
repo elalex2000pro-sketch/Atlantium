@@ -19,6 +19,23 @@ declare global {
       ) => Promise<{ ok: boolean; useCustomTitlebar: boolean }>;
       /** Preferencia que el proceso principal aplicó al crear la ventana. */
       getWindowPreferences?: () => Promise<{ useCustomTitlebar: boolean }>;
+      /** Inicio automático con Windows e inicio minimizado. */
+      autostart?: {
+        get: () => Promise<{
+          supported: boolean;
+          openAtLogin: boolean;
+          startMinimized: boolean;
+        }>;
+        set: (payload: {
+          openAtLogin?: boolean;
+          startMinimized?: boolean;
+        }) => Promise<{
+          ok: boolean;
+          supported: boolean;
+          openAtLogin: boolean;
+          startMinimized: boolean;
+        }>;
+      };
       /** Guardar como… y abrir adjuntos con las APIs nativas del sistema. */
       files?: {
         save: (payload: {

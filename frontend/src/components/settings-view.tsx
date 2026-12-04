@@ -207,6 +207,8 @@ export function SettingsView() {
     setAutoStrikeOverdue,
     useCustomTitlebar,
     setUseCustomTitlebar,
+    desktopAutostart,
+    setDesktopAutostart,
     interfaceStyle,
     setInterfaceStyle,
     wallpaperPreset,
@@ -223,6 +225,7 @@ export function SettingsView() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [busy, setBusy] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Formulario Moodle
@@ -825,6 +828,52 @@ export function SettingsView() {
                 />
               </SettingRow>
             </SettingsCard>
+
+            {desktopAutostart.supported && (
+              <SettingsCard
+                icon={AppWindow}
+                title="Escritorio"
+                className="settings-group-flush"
+                description="Comportamiento de la aplicación al iniciar sesión en Windows."
+              >
+                <SettingRow
+                  id="setting-desktop-autostart"
+                  title="Iniciar con Windows"
+                  titleId="desktop-autostart-label"
+                  description="Abre Atlantium automáticamente al iniciar sesión en tu ordenador."
+                >
+                  <Switch
+                    checked={desktopAutostart.openAtLogin}
+                    disabled={autostartBusy}
+                    onCheckedChange={(checked) => {
+                      setAutostartBusy(true);
+                      void setDesktopAutostart({ openAtLogin: checked }).finally(() =>
+                        setAutostartBusy(false),
+                      );
+                    }}
+                    aria-labelledby="desktop-autostart-label"
+                  />
+                </SettingRow>
+                <SettingRow
+                  id="setting-desktop-start-minimized"
+                  title="Iniciar minimizado"
+                  titleId="desktop-start-minimized-label"
+                  description="Disponible cuando el inicio automático está activado. Minimiza la ventana solo al arrancar con Windows; al abrirla manualmente se mostrará normal."
+                >
+                  <Switch
+                    checked={desktopAutostart.startMinimized}
+                    disabled={autostartBusy || !desktopAutostart.openAtLogin}
+                    onCheckedChange={(checked) => {
+                      setAutostartBusy(true);
+                      void setDesktopAutostart({ startMinimized: checked }).finally(() =>
+                        setAutostartBusy(false),
+                      );
+                    }}
+                    aria-labelledby="desktop-start-minimized-label"
+                  />
+                </SettingRow>
+              </SettingsCard>
+            )}
 
             <SettingsAdvanced>
               {layoutEditing && (

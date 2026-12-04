@@ -83,7 +83,7 @@ if (!gotTheLock) {
     registerFileControls();
     registerUpdaterControls();
     configureAutoUpdater();
-    createWindow();
+    createWindow({ startMinimized: shouldStartWindowMinimized() });
     scheduleUpdateChecks();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -133,7 +133,7 @@ function createWindow(options = {}) {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
   const { useCustomTitlebar } = readWindowPreferences();
-  const { bounds, maximized = false, fullScreen = false } = options;
+  const { bounds, maximized = false, fullScreen = false, startMinimized = false } = options;
 
   const win = new BrowserWindow({
     width: bounds?.width ?? 1360,
@@ -177,9 +177,14 @@ function createWindow(options = {}) {
   win.webContents.setUserAgent(CHROME_UA);
 
   win.once("ready-to-show", () => {
+    if (SMOKE) return;
+    if (startMinimized) {
+      win.minimize();
+      return;
+    }
     if (maximized) win.maximize();
     if (fullScreen) win.setFullScreen(true);
-    if (!SMOKE) win.show();
+    win.show();
   });
 
   win.webContents.on("did-finish-load", () => {
@@ -242,6 +247,8 @@ function createWindow(options = {}) {
   return win;
 }
 
+const AUTOSTART_ARG = "--autostart";
+
 function windowPreferencesPath() {
   return path.join(app.getPath("userData"), "window-preferences.json");
 }
@@ -250,19 +257,109 @@ function readWindowPreferences() {
   try {
     const raw = fs.readFileSync(windowPreferencesPath(), "utf8");
     const parsed = JSON.parse(raw);
-    return { useCustomTitlebar: parsed.useCustomTitlebar !== false };
+    return {
+      useCustomTitlebar: parsed.useCustomTitlebar !== false,
+      openAtLogin: parsed.openAtLogin === true,
+      startMinimized: parsed.startMinimized === true,
+    };
   } catch {
-    // Primera ejecución (o archivo dañado): se conserva la ventana frameless.
-    return { useCustomTitlebar: true };
+    // Primera ejecución (o archivo dañado): se conserva la ventana frameless
+    // y el inicio automático desactivado.
+    return {
+      useCustomTitlebar: true,
+      openAtLogin: false,
+      startMinimized: false,
+    };
   }
 }
 
-function writeWindowPreferences(preferences) {
+function writeWindowPreferences(patch) {
   try {
-    fs.writeFileSync(windowPreferencesPath(), JSON.stringify(preferences, null, 2), "utf8");
+    const current = readWindowPreferences();
+    const next = { ...current, ...patch };
+    fs.writeFileSync(windowPreferencesPath(), JSON.stringify(next, null, 2), "utf8");
+    return next;
   } catch (error) {
     console.error("No se pudo guardar la preferencia de la ventana:", error);
+    return null;
   }
+}
+
+function isAutostartSupported() {
+  return process.platform === "win32";
+}
+
+function getAutostartState() {
+  const prefs = readWindowPreferences();
+  if (!isAutostartSupported()) {
+    return {
+      supported: false,
+      openAtLogin: false,
+      startMinimized: false,
+    };
+  }
+
+  let openAtLogin = prefs.openAtLogin;
+  try {
+    const loginSettings = app.getLoginItemSettings({ args: [AUTOSTART_ARG] });
+    if (typeof loginSettings?.executableWillLaunchAtLogin === "boolean") {
+      openAtLogin = loginSettings.executableWillLaunchAtLogin;
+    } else if (typeof loginSettings?.openAtLogin === "boolean") {
+      openAtLogin = loginSettings.openAtLogin;
+    }
+  } catch (error) {
+    console.warn("No se pudo leer el estado de inicio automático:", error);
+  }
+
+  return {
+    supported: true,
+    openAtLogin,
+    startMinimized: prefs.startMinimized,
+  };
+}
+
+function setAutostartState(payload) {
+  if (!isAutostartSupported()) {
+    return {
+      ok: false,
+      supported: false,
+      openAtLogin: false,
+      startMinimized: false,
+    };
+  }
+
+  const current = readWindowPreferences();
+  const nextOpenAtLogin =
+    typeof payload?.openAtLogin === "boolean" ? payload.openAtLogin : current.openAtLogin;
+  const nextStartMinimized =
+    typeof payload?.startMinimized === "boolean"
+      ? payload.startMinimized
+      : current.startMinimized;
+
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: nextOpenAtLogin,
+      args: nextOpenAtLogin ? [AUTOSTART_ARG] : [],
+    });
+  } catch (error) {
+    console.error("No se pudo actualizar el inicio automático:", error);
+    return { ok: false, ...getAutostartState() };
+  }
+
+  writeWindowPreferences({
+    openAtLogin: nextOpenAtLogin,
+    startMinimized: nextStartMinimized,
+  });
+
+  return { ok: true, ...getAutostartState() };
+}
+
+function shouldStartWindowMinimized(argv = process.argv) {
+  if (SMOKE || !isAutostartSupported()) return false;
+  const launchedAtLogin = Array.isArray(argv) && argv.includes(AUTOSTART_ARG);
+  if (!launchedAtLogin) return false;
+  const { startMinimized } = readWindowPreferences();
+  return Boolean(startMinimized);
 }
 
 /**
@@ -314,6 +411,14 @@ function registerWindowControls() {
   ipcMain.handle("window:set-frameless", (event, enabled) =>
     applyCustomTitlebar(event, enabled),
   );
+  ipcMain.handle("autostart:get", (event) => {
+    if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
+    return getAutostartState();
+  });
+  ipcMain.handle("autostart:set", (event, payload) => {
+    if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
+    return setAutostartState(payload);
+  });
 
   // Avisos nativos lanzados desde el renderer (tareas, examenes, chat).
   ipcMain.handle("notifications:show", (event, payload) => {
