@@ -83,9 +83,26 @@ function normalizeAnimationLevel(value: unknown): AnimationLevel | null {
     : null;
 }
 
+export interface DesktopAutostartState {
+  supported: boolean;
+  openAtLogin: boolean;
+  startMinimized: boolean;
+}
+
+const DEFAULT_DESKTOP_AUTOSTART: DesktopAutostartState = {
+  supported: false,
+  openAtLogin: false,
+  startMinimized: false,
+};
+
 interface PreferencesContextValue extends Preferences {
   setAutoStrikeOverdue: (value: boolean) => void;
   setUseCustomTitlebar: (value: boolean) => void;
+  desktopAutostart: DesktopAutostartState;
+  setDesktopAutostart: (patch: {
+    openAtLogin?: boolean;
+    startMinimized?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
   setAnimationLevel: (value: AnimationLevel) => void;
   setPerformanceProfile: (value: PerformanceProfile) => void;
   setGlassStyle: (value: GlassStyle) => void;
@@ -205,6 +222,8 @@ function applyTitlebarToDesktop(value: boolean) {
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [desktopAutostart, setDesktopAutostartState] =
+    useState<DesktopAutostartState>(DEFAULT_DESKTOP_AUTOSTART);
   const [showAppearanceIntro, setShowAppearanceIntro] = useState(false);
   const [systemReducedMotion, setSystemReducedMotion] = useState(false);
   const [lowResources, setLowResources] = useState(false);
@@ -284,24 +303,41 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     // marco concreto antes de que exista el renderer. Sincronizamos el estado
     // para que el interruptor y los semáforos reflejen la ventana real.
     const bridge = window.autopilotDesktop;
-    if (!bridge?.getWindowPreferences) return;
+    if (!bridge) return;
     let cancelled = false;
-    void bridge
-      .getWindowPreferences()
-      .then((desktopPreferences) => {
-        if (cancelled || typeof desktopPreferences?.useCustomTitlebar !== "boolean") return;
-        setPreferences((current) => {
-          const next = {
-            ...current,
-            useCustomTitlebar: desktopPreferences.useCustomTitlebar,
-          };
-          persistPreferences(next);
-          return next;
+    if (bridge.getWindowPreferences) {
+      void bridge
+        .getWindowPreferences()
+        .then((desktopPreferences) => {
+          if (cancelled || typeof desktopPreferences?.useCustomTitlebar !== "boolean") return;
+          setPreferences((current) => {
+            const next = {
+              ...current,
+              useCustomTitlebar: desktopPreferences.useCustomTitlebar,
+            };
+            persistPreferences(next);
+            return next;
+          });
+        })
+        .catch(() => {
+          /* Sin puente de escritorio seguimos con localStorage. */
         });
-      })
-      .catch(() => {
-        /* Sin puente de escritorio seguimos con localStorage. */
-      });
+    }
+    if (bridge.autostart?.get) {
+      void bridge.autostart
+        .get()
+        .then((state) => {
+          if (cancelled || !state) return;
+          setDesktopAutostartState({
+            supported: Boolean(state.supported),
+            openAtLogin: Boolean(state.openAtLogin),
+            startMinimized: Boolean(state.startMinimized),
+          });
+        })
+        .catch(() => {
+          /* En entornos no compatibles el ajuste permanece oculto. */
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -323,6 +359,48 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     });
     applyTitlebarToDesktop(value);
   }, []);
+
+  const setDesktopAutostart = useCallback(
+    async (patch: {
+      openAtLogin?: boolean;
+      startMinimized?: boolean;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const bridge = window.autopilotDesktop?.autostart;
+      if (!bridge?.set) {
+        return {
+          ok: false,
+          error: "La integración de escritorio no está disponible.",
+        };
+      }
+      try {
+        const next = await bridge.set(patch);
+        if (!next) {
+          return {
+            ok: false,
+            error: "No se pudo guardar la configuración de escritorio.",
+          };
+        }
+        setDesktopAutostartState({
+          supported: Boolean(next.supported),
+          openAtLogin: Boolean(next.openAtLogin),
+          startMinimized: Boolean(next.startMinimized),
+        });
+        if (!next.ok) {
+          return {
+            ok: false,
+            error: next.error || "No se pudo guardar la configuración de escritorio.",
+          };
+        }
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: "No se pudo comunicar con la aplicación de escritorio.",
+        };
+      }
+    },
+    [],
+  );
 
   const setAnimationLevel = useCallback((value: AnimationLevel) => {
     setPreferences((current) => {
@@ -400,6 +478,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       ...preferences,
       setAutoStrikeOverdue,
       setUseCustomTitlebar,
+      desktopAutostart,
+      setDesktopAutostart,
       setAnimationLevel,
       setPerformanceProfile,
       setGlassStyle,
@@ -429,6 +509,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setWallpaperPreset,
       showAppearanceIntro,
       setUseCustomTitlebar,
+      desktopAutostart,
+      setDesktopAutostart,
     ],
   );
 
