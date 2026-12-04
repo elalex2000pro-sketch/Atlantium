@@ -4,11 +4,8 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Iterable
-from pathlib import Path
 from typing import Any
 
-from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -19,110 +16,25 @@ from app.db.base import utcnow
 from app.models.ai_output import AiOutput
 from app.models.document import Document
 from app.models.user import User
-from app.services import ai_gateway, object_lifecycle, storage_service
+from app.services import ai_gateway, document_text, object_lifecycle, storage_service
 from app.services.ai_errors import (
     AiRequestRejected,
     GeminiResponseError,
     gemini_error_code,
     log_provider_error,
 )
-from app.services.document_processing import check_archive_size
+from app.services.document_text import MissingDocumentError as MissingDocumentError
 from app.services.pdf_service import build_infographic_pdf, build_mindmap_pdf, build_summary_pdf
-
-try:
-    from docx import Document as DocxDocument
-except Exception:  # pragma: no cover
-    DocxDocument = None
-
-try:
-    from openpyxl import load_workbook
-except Exception:  # pragma: no cover
-    load_workbook = None
 
 logger = get_logger(__name__)
 
 
-class MissingDocumentError(ValueError):
-    """The record exists but its contents are no longer in storage."""
-
-
 def extract_text(document: Document, *, truncate: bool = True) -> str:
-    try:
-        with storage_service.document_temp_copy(document) as path:
-            return _extract_text(path, Path(document.filename).suffix.lower(), truncate)
-    except storage_service.StorageNotFoundError as exc:
-        raise MissingDocumentError("Archivo no encontrado en almacenamiento") from exc
-    except (OSError, storage_service.StorageError) as exc:
-        raise ValueError("No se pudo leer el archivo en almacenamiento") from exc
-
-
-def _extract_text(path: Path, ext: str, truncate: bool) -> str:
-    if ext == ".pdf":
-        try:
-            with path.open("rb") as handle:
-                reader = PdfReader(handle)
-                return _collect_text((page.extract_text() or "" for page in reader.pages), truncate)
-        except Exception as exc:
-            raise ValueError("No se pudo extraer texto del PDF") from exc
-
-    if ext in (".txt", ".md", ".csv"):
-        try:
-            with path.open(encoding="utf-8", errors="replace") as handle:
-                limit = settings.ai_studio_max_chars if truncate else settings.book_max_chars
-                return _collect_text([handle.read(limit + 1)], truncate)
-        except OSError as exc:
-            raise ValueError("No se pudo leer el archivo de texto") from exc
-
-    if ext == ".docx" and DocxDocument is not None:
-        try:
-            check_archive_size(path)
-            doc = DocxDocument(str(path))
-            return _collect_text((paragraph.text for paragraph in doc.paragraphs), truncate)
-        except Exception as exc:
-            raise ValueError("No se pudo leer el archivo DOCX") from exc
-
-    if ext in (".xlsx", ".xlsm") and load_workbook is not None:
-        try:
-            check_archive_size(path)
-            with path.open("rb") as handle:
-                workbook = load_workbook(handle, read_only=True, data_only=True)
-                try:
-                    return _collect_text(_workbook_lines(workbook, truncate), truncate)
-                finally:
-                    workbook.close()
-        except Exception as exc:
-            raise ValueError("No se pudo leer el archivo de Excel") from exc
-
-    raise ValueError(f"Formato no soportado para resumen/infografia: {ext or 'desconocido'}")
-
-
-def _workbook_lines(workbook, truncate: bool) -> Iterable[str]:
-    for sheet in workbook.worksheets:
-        yield f"# Hoja: {sheet.title}"
-        for index, row in enumerate(sheet.iter_rows(values_only=True)):
-            if truncate and index > 1500:
-                yield "... (hoja truncada)"
-                break
-            cells = [str(value).strip() for value in row if value is not None and str(value).strip()]
-            if cells:
-                yield " | ".join(cells)
-
-
-def _collect_text(parts: Iterable[str], truncate: bool) -> str:
     limit = settings.ai_studio_max_chars if truncate else settings.book_max_chars
-    collected = []
-    remaining = limit
-    for part in parts:
-        if collected:
-            part = "\n" + part
-        if len(part) > remaining:
-            if not truncate:
-                raise ValueError("El archivo supera el límite de texto")
-            collected.append(part[:remaining] + "\n\n[...texto truncado...]")
-            break
-        collected.append(part)
-        remaining -= len(part)
-    return "".join(collected).strip()
+    try:
+        return document_text.extract_text(document, max_chars=limit, truncate=truncate)
+    except document_text.UnsupportedDocumentFormatError as exc:
+        raise ValueError(f"Formato no soportado para resumen/infografia: {exc}") from exc
 
 
 async def call_llm(

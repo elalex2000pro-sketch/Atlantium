@@ -1044,7 +1044,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   async function importSchedule() {
     if (!importFile) {
-      setNotice({ tone: "error", text: "Selecciona una foto, PDF o documento con tu horario." });
+      setNotice({ tone: "error", text: "Selecciona un archivo con el texto de tu horario." });
       return;
     }
     setImporting(true);
@@ -1063,9 +1063,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
       setNotice({
         tone: "success",
-        text: `${result.created} clases importadas (${
-          result.source === "heuristic" ? "lectura local" : "con IA"
-        }). ${
+        text: `${result.created} clases importadas. ${
           imported
             ? "El horario importado queda guardado en este dispositivo."
             : "No se pudo leer el horario importado; recarga cuando recuperes la conexión."

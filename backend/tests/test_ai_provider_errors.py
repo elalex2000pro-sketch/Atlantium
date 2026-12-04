@@ -129,15 +129,11 @@ def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, p
         base + "/files", headers=headers,
         files={"file": ("horario.txt", b"Lunes 08:00-10:00 Matematicas Aula 3", "text/plain")},
     )
-    photo = client.post(
-        base + "/files", headers=headers,
-        files={"file": ("horario.png", b"foto simulada", "image/png")},
-    )
     notebook = client.post(
         base + "/notebooks", headers=headers,
         json={"title": "Apuntes", "content": "Apuntes de prueba para generar material de repaso."},
     )
-    assert doc.status_code == photo.status_code == notebook.status_code == 201
+    assert doc.status_code == notebook.status_code == 201
 
     async def create_book():
         async for db in client.app.dependency_overrides[get_db]():
@@ -157,15 +153,13 @@ def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, p
     assert configured.status_code == 200, configured.text
     assert not configured.json()["configured"]
 
-    doc_id, photo_id, notebook_id = doc.json()["id"], photo.json()["id"], notebook.json()["id"]
+    doc_id, notebook_id = doc.json()["id"], notebook.json()["id"]
     cases = [
         ("/assistant/chat", {"json": {"message": "Hola"}}),
         ("/studio/generate", {"json": {"document_id": doc_id, "kind": "summary"}}),
         (f"/notebooks/{notebook_id}/chat", {"json": {"question": "Explica los apuntes"}}),
         ("/flashcards/generate", {"json": {"notebook_id": notebook_id}}),
         ("/quizzes/generate", {"json": {"notebook_id": notebook_id}}),
-        ("/timetable/import", {"json": {"document_id": doc_id}}),
-        ("/timetable/import", {"json": {"document_id": photo_id}}),
         ("/transcribe", {"files": {"file": ("clase.mp3", b"audio", "audio/mpeg")}}),
         (f"/books/{book_id}/ask", {"json": {"question": "¿Qué dice el libro?"}}),
         (f"/books/{book_id}/summary", {"json": {"scope": "book"}}),
