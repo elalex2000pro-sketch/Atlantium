@@ -14,7 +14,6 @@ import {
   Plus,
   RotateCcw,
   Shuffle,
-  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -671,11 +670,7 @@ function DecksView({
     notify(null);
     try {
       const result = await api.generateFlashcards(generateNotebook);
-      notify(
-        `${result.created} tarjetas creadas${
-          result.source === "heuristic" ? " (modo local, sin IA)" : " con IA"
-        }.`,
-      );
+      notify(result.created === 1 ? "Tarjeta creada." : `${result.created} tarjetas creadas.`);
       await reload(true);
     } catch (error) {
       notify(errorMessage(error));
@@ -1167,11 +1162,11 @@ function DecksView({
           )}
         >
           <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900 dark:text-white/95">
-            <Sparkles className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Generar desde un cuaderno
+            <Layers className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Generar desde un cuaderno
           </h2>
           {isDetailed && (
             <p className="mt-1 text-[12px] leading-5 text-slate-500 dark:text-white/50">
-              La IA crea las tarjetas; si no hay modelo configurado, se extraen del texto del cuaderno.
+              Las tarjetas se extraen de los apuntes guardados. Escribe conceptos con su definición o listas con encabezados.
             </p>
           )}
           <div className="mt-3 flex gap-2">
@@ -1189,7 +1184,7 @@ function DecksView({
               ))}
             </select>
             <Button onClick={() => void generate()} disabled={busy || !generateNotebook} className="shrink-0">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
               Generar
             </Button>
           </div>
@@ -1365,13 +1360,13 @@ function ExamsTab({
             </select>
           </label>
           <Button onClick={() => void generate()} disabled={busy || !notebookId}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GraduationCap className="h-4 w-4" />}
             Crear examen
           </Button>
         </div>
         {isDetailed && (
           <p className="mt-2 text-[12px] text-slate-500 dark:text-white/50">
-            Preguntas tipo test con cuatro opciones y explicación de cada respuesta.
+            Para crear preguntas tipo test, añade al menos cuatro conceptos con respuestas distintas a los apuntes guardados.
           </p>
         )}
       </section>

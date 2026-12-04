@@ -1,4 +1,4 @@
-"""Flashcards con repaso espaciado y examenes generados por IA."""
+"""Tarjetas con repaso espaciado y exámenes a partir de apuntes."""
 from __future__ import annotations
 
 import json
@@ -9,8 +9,6 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
-from app.core.config import settings
-from app.core.logging import get_logger
 from app.db.base import utcnow
 from app.models.flashcard import Flashcard
 from app.models.notebook import Notebook
@@ -29,22 +27,8 @@ from app.schemas.learning import (
     QuizResult,
     QuizSubmit,
 )
-from app.services import ai_generate
-from app.services.ai_errors import AiRequestRejected, log_provider_error
 
-logger = get_logger(__name__)
 router = APIRouter(tags=["learning"])
-
-_FLASHCARD_SYSTEM = (
-    "Eres un profesor que crea flashcards de estudio en espanol. "
-    "Devuelve SIEMPRE un JSON valido: {\"flashcards\": [{\"front\": \"pregunta corta\", "
-    "\"back\": \"respuesta clara\"}]}. Crea entre 8 y 20 tarjetas, sin repetir ideas."
-)
-_QUIZ_SYSTEM = (
-    "Eres un profesor que crea examenes tipo test en espanol. Devuelve SIEMPRE un JSON valido: "
-    "{\"title\": \"...\", \"questions\": [{\"question\": \"...\", \"options\": [\"a\", \"b\", \"c\", \"d\"], "
-    "\"answer\": 0, \"explanation\": \"...\"}]}. Crea entre 5 y 10 preguntas con 4 opciones y una sola correcta."
-)
 
 
 # ---------------------------------------------------------------------------
@@ -144,42 +128,13 @@ async def generate_flashcards(
 ) -> FlashcardsGenerated:
     notebook = await _get_owned_notebook(payload.notebook_id, current_user.id, db)
     content = (notebook.content or "").strip()
-    if len(content) < 20:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El cuaderno necesita mas contenido para generar tarjetas.",
-        )
-
-    source = "ai"
-    pairs: list[tuple[str, str]] = []
-    try:
-        data = await ai_generate.generate_json(
-            db,
-            current_user,
-            _FLASHCARD_SYSTEM,
-            f"Cuaderno: {notebook.title}\n\n{content[:8000]}",
-            source="repaso",
-        )
-        for item in data.get("flashcards", []):
-            front = str(item.get("front", "")).strip()
-            back = str(item.get("back", "")).strip()
-            if front and back:
-                pairs.append((front[:2000], back[:4000]))
-    except AiRequestRejected:
-        raise
-    except Exception as exc:  # noqa: BLE001 - siempre hay plan B
-        log_provider_error(logger, current_user.ai_provider or settings.ai_default_provider, exc)
-        source = "heuristic"
-
-    if not pairs:
-        pairs = _heuristic_pairs(content)
+    pairs = _heuristic_pairs(content)
     if not pairs:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No se pudieron extraer ideas del cuaderno. Anade texto con conceptos o listas.",
+            detail="No hay suficientes apuntes para crear tarjetas. Añade conceptos con sus definiciones o listas con un encabezado.",
         )
 
-    pairs = pairs[:30]
     cards: list[Flashcard] = []
     for front, back in pairs:
         card = Flashcard(
@@ -187,14 +142,14 @@ async def generate_flashcards(
             notebook_id=notebook.id,
             front=front,
             back=back,
-            source=source,
+            source="heuristic",
         )
         db.add(card)
         cards.append(card)
     await db.commit()
     for card in cards:
         await db.refresh(card)
-    return FlashcardsGenerated(created=len(cards), source=source, flashcards=cards)
+    return FlashcardsGenerated(created=len(cards), source="heuristic", flashcards=cards)
 
 
 @router.post("/flashcards/{card_id}/review", response_model=FlashcardReviewResult)
@@ -256,58 +211,19 @@ async def generate_quiz(
 ) -> QuizRead:
     notebook = await _get_owned_notebook(payload.notebook_id, current_user.id, db)
     content = (notebook.content or "").strip()
-    if len(content) < 20:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El cuaderno necesita mas contenido para crear un examen.",
-        )
-
-    title = f"Examen: {notebook.title}"
-    source = "ai"
-    questions: list[dict] = []
-    try:
-        data = await ai_generate.generate_json(
-            db,
-            current_user,
-            _QUIZ_SYSTEM,
-            f"Cuaderno: {notebook.title}\n\n{content[:8000]}",
-            source="repaso",
-            max_tokens=2000,
-        )
-        title = str(data.get("title") or title)[:300]
-        for item in data.get("questions", []):
-            question = str(item.get("question", "")).strip()
-            options = [str(option).strip() for option in item.get("options", []) if str(option).strip()]
-            answer = int(item.get("answer", 0))
-            if question and len(options) >= 2 and 0 <= answer < len(options):
-                questions.append(
-                    {
-                        "question": question,
-                        "options": options[:4],
-                        "answer": answer,
-                        "explanation": str(item.get("explanation", "")).strip(),
-                    }
-                )
-    except AiRequestRejected:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        log_provider_error(logger, current_user.ai_provider or settings.ai_default_provider, exc)
-        source = "heuristic"
-
-    if not questions:
-        questions = _heuristic_questions(content)
+    questions = _heuristic_questions(content)
     if not questions:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No hay suficiente contenido para generar preguntas.",
+            detail="No hay suficientes apuntes para crear un examen. Añade al menos cuatro conceptos con respuestas distintas.",
         )
 
     quiz = Quiz(
         user_id=current_user.id,
         notebook_id=notebook.id,
-        title=title,
+        title=f"Examen: {notebook.title}"[:300],
         questions=json.dumps(questions, ensure_ascii=False),
-        source=source,
+        source="heuristic",
         total=len(questions),
     )
     db.add(quiz)
@@ -379,15 +295,22 @@ def _quiz_read(quiz: Quiz) -> QuizRead:
 
 
 def _heuristic_pairs(content: str) -> list[tuple[str, str]]:
-    """Extrae tarjetas de encabezados con vinetas o lineas 'concepto: definicion'."""
+    """Extrae tarjetas de encabezados con viñetas o líneas «concepto: definición»."""
+    if len(content) < 20:
+        return []
+
     pairs: list[tuple[str, str]] = []
     heading: str | None = None
     bullets: list[str] = []
 
+    def add_pair(front: str, back: str) -> None:
+        if any(char.isalnum() for char in front) and any(char.isalnum() for char in back):
+            pairs.append((front, back))
+
     def flush() -> None:
         nonlocal heading, bullets
-        if heading and bullets:
-            pairs.append((f"¿Que es {heading}?", "; ".join(bullets[:5])))
+        if heading and any(char.isalnum() for char in heading) and bullets:
+            add_pair(f"¿Qué es {heading}?", "; ".join(bullets[:5]))
         heading, bullets = None, []
 
     for raw in content.splitlines():
@@ -400,24 +323,26 @@ def _heuristic_pairs(content: str) -> list[tuple[str, str]]:
             continue
         if line.startswith(("- ", "* ", "+ ")):
             item = line[2:].strip()
-            if heading:
+            if heading and any(char.isalnum() for char in item):
                 bullets.append(item)
             elif ":" in item:
                 left, right = item.split(":", 1)
                 if left.strip() and right.strip():
-                    pairs.append((left.strip(), right.strip()))
+                    add_pair(left.strip(), right.strip())
             continue
         if ":" in line and len(line) < 300:
             left, right = line.split(":", 1)
             if 2 <= len(left.strip()) <= 90 and right.strip():
-                pairs.append((left.strip(), right.strip()))
+                add_pair(left.strip(), right.strip())
     flush()
 
     if not pairs:
         for line in content.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
             text = line.strip(" -#\t")
             if len(text) >= 15 and not text.endswith(":"):
-                pairs.append((f"¿Que recuerdas de «{text[:50]}»?", text[:500]))
+                add_pair(f"¿Qué recuerdas de «{text[:50]}»?", text[:500])
             if len(pairs) >= 12:
                 break
     return pairs[:30]
@@ -425,22 +350,23 @@ def _heuristic_pairs(content: str) -> list[tuple[str, str]]:
 
 def _heuristic_questions(content: str) -> list[dict]:
     pairs = [pair for pair in _heuristic_pairs(content) if len(pair[0]) <= 120]
-    if len(pairs) < 2:
+    # Una opción por respuesta, aunque los apuntes repitan la definición.
+    answers = {}
+    for _, back in pairs:
+        answers.setdefault(back.casefold(), back)
+    if len(answers) < 4:
         return []
 
     questions: list[dict] = []
-    answers = [pair[1] for pair in pairs]
     for index, (front, back) in enumerate(pairs[:8]):
-        distractors = [answer for answer in answers if answer != back][:3]
-        if len(distractors) < 3:
-            continue
+        distractors = [answer for key, answer in answers.items() if key != back.casefold()][:3]
         options = [back, *distractors]
         # Rotacion determinista para que la correcta no quede siempre primera.
         shift = index % len(options)
         options = options[shift:] + options[:shift]
         questions.append(
             {
-                "question": front if front.endswith("?") else f"¿Que se relaciona con «{front}»?",
+                "question": front if front.endswith("?") else f"¿Qué se relaciona con «{front}»?",
                 "options": options,
                 "answer": options.index(back),
                 "explanation": f"Respuesta correcta: {back}",

@@ -158,8 +158,6 @@ def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, p
         ("/assistant/chat", {"json": {"message": "Hola"}}),
         ("/studio/generate", {"json": {"document_id": doc_id, "kind": "summary"}}),
         (f"/notebooks/{notebook_id}/chat", {"json": {"question": "Explica los apuntes"}}),
-        ("/flashcards/generate", {"json": {"notebook_id": notebook_id}}),
-        ("/quizzes/generate", {"json": {"notebook_id": notebook_id}}),
         ("/transcribe", {"files": {"file": ("clase.mp3", b"audio", "audio/mpeg")}}),
         (f"/books/{book_id}/ask", {"json": {"question": "¿Qué dice el libro?"}}),
         (f"/books/{book_id}/summary", {"json": {"scope": "book"}}),
