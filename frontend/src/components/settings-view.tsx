@@ -48,7 +48,6 @@ import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
 import { GeminiCredentials } from "@/components/settings/gemini-credentials";
-import { CookieCustomization } from "@/components/cookie-progress";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
@@ -74,7 +73,6 @@ import {
   ensureSystemNotificationPermission,
   showSystemNotification,
 } from "@/lib/system-notifications";
-import { openAiDrawer } from "@/lib/ai-drawer";
 import { cn } from "@/lib/utils";
 import type {
   AssistantStatus,
@@ -748,13 +746,6 @@ export function SettingsView() {
             </SettingsCard>
 
             <AppearancePreferences />
-            {user && (
-              <SettingsCard icon={Palette} title="Personalización de Cookie" id="setting-cookie-appearance"
-                description="Equipa los accesorios que has desbloqueado." collapsible>
-                <CookieCustomization userId={user.id} />
-              </SettingsCard>
-            )}
-
             <SettingsCard icon={LayoutDashboard} title="Navegación" className="settings-group-flush">
               <SettingRow
                 id="setting-sidebar-side" title="Lado de la barra" description="Coloca la navegación a la izquierda o a la derecha.">

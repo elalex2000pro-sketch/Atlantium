@@ -27,7 +27,7 @@ export function PendingActionCard({
         Confirmar acción
       </p>
       <p className="mt-1 text-[12px] leading-5 text-[color:var(--studio-ink-secondary,hsl(var(--muted-foreground)))]">
-        Cookie solicita permiso para ejecutar{" "}
+        IA Studio solicita permiso para ejecutar{" "}
         <code className="rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px]">
           {pending.tool}
         </code>

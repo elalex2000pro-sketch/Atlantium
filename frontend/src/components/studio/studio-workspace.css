@@ -493,7 +493,7 @@ html[data-density="essential"] .studio-welcome {
   color: var(--studio-ink);
 }
 
-/* Burbujas (con fallback seguro para QuickAiPanel fuera de .studio-workspace) */
+/* Burbujas */
 .studio-bubble-row {
   display: flex;
   width: 100%;
@@ -540,10 +540,6 @@ html[data-density="essential"] .studio-welcome {
   border-top: 1px solid var(--studio-edge);
   background: var(--studio-control);
   padding: 12px 16px;
-}
-
-.studio-composer-dock-gutter {
-  padding-right: max(16px, var(--cookie-gutter, 0px));
 }
 
 .studio-composer-box {
@@ -714,7 +710,7 @@ html[data-density="essential"] .studio-welcome {
   }
 }
 
-/* Adaptación móvil <= 767px (390px sin desbordamiento y despejando Cookie) */
+/* Adaptación móvil <= 767px (390px sin desbordamiento) */
 @media (max-width: 767px) {
   .studio-shell {
     height: calc(100dvh - var(--mobile-header-height, 113px) - var(--mobile-nav-offset, 84px));
@@ -742,9 +738,6 @@ html[data-density="essential"] .studio-welcome {
   }
   .studio-composer-box {
     padding: 8px 8px 6px;
-  }
-  .studio-composer-dock-gutter {
-    padding-right: max(76px, var(--cookie-gutter, 0px));
   }
   .studio-composer-hint {
     display: none;

@@ -3,8 +3,7 @@
  * collapsible History & Sources panels, auto-expanding composer, state
  * preservation (no duplicate requests, lost draft/attachments/replies or
  * auto-confirmation when toggling panels/modes/density), legacy audio/document
- * routes, embedded global assistant drawer, mobile 390px layout & Cookie
- * clearance, and keyboard Tab trap + Escape focus return.
+ * routes, embedded global assistant drawer, mobile 390px layout, keyboard Tab trap + Escape focus return.
  */
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
@@ -87,7 +86,6 @@ async function verifyStudioRedesign(browser, options = {}) {
       localStorage.setItem('autopilot_user', JSON.stringify(user));
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       localStorage.setItem('academic-autopilot-theme-v18', 'light');
-      sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
     }, { token, user });
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -174,12 +172,12 @@ async function verifyStudioRedesign(browser, options = {}) {
     await page.goto(WEB + '/studio');
     await page.locator('[data-studio-welcome]').waitFor({ timeout: 30000 });
 
-    // 1. Sober workspace: no aurora/canvas slop, no legacy suggestion cards, integrated Cookie, 6 academic modes
+    // 1. Sober workspace: no aurora/canvas slop, no legacy suggestion cards, 6 academic modes
     assert.equal(await page.locator('.studio-canvas, .studio-aurora').count(), 0, 'Aurora canvas must be removed');
     assert.equal(await page.getByText('¿Qué tareas tengo esta semana?').count(), 0, 'Legacy suggestions must be removed');
     assert.equal(await page.getByText('Chat Tutor SMR').count(), 0, 'Hardcoded SMR label must be removed');
     assert.equal(await page.getByRole('button', { name: 'Nuevo chat', exact: true }).count(), 0, 'Misleading Nuevo chat button must be replaced');
-    await page.locator('[data-studio-welcome] [data-cookie-orb]').waitFor();
+    await page.locator('[data-studio-welcome]').getByRole('heading', { name: 'IA Studio' }).waitFor();
 
     const modesGroup = page.locator('[data-studio-academic-modes]');
     for (const label of ACADEMIC_MODE_LABELS) {
@@ -347,7 +345,7 @@ async function verifyStudioRedesign(browser, options = {}) {
     await embeddedDialog.getByRole('button', { name: 'Cerrar IA Studio', exact: true }).click();
     await embeddedDialog.waitFor({ state: 'hidden' });
 
-    // 9. Mobile 390x844: zero overflow, Cookie clearance, overlay Tab trap + Escape focus return
+    // 9. Mobile 390x844: zero overflow, composer, overlay Tab trap + Escape focus return
     const mobile = await createSession({ width: 390, height: 844 });
     mobileCtx = mobile.context;
     const mp = mobile.page;
@@ -355,6 +353,8 @@ async function verifyStudioRedesign(browser, options = {}) {
     await mp.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: mobileHistory }));
     await mp.goto(WEB + '/studio');
     await mp.locator('[data-studio-welcome]').waitFor({ timeout: 30000 });
+    assert.equal(await mp.locator('[data-cookie-orb]').count(), 0);
+    assert.equal(await mp.getByRole('button', { name: /Cookie/ }).count(), 0);
 
     const overflow = await mp.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -362,17 +362,12 @@ async function verifyStudioRedesign(browser, options = {}) {
     assert.ok(overflow <= 1, `Mobile 390px horizontal overflow: ${overflow}px`);
 
     const send = mp.getByRole('button', { name: 'Enviar mensaje', exact: true });
-    const cookie = mp.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA', exact: true });
     await send.waitFor();
-    await cookie.waitFor();
     const sendBox = await send.boundingBox();
-    const cookieBox = await cookie.boundingBox();
-    const brandBox = await mp.locator('header').getByText('Atlantium', { exact: true }).boundingBox();
     const modeBox = await mp.locator('[data-studio-mode-trigger]').boundingBox();
     const micBox = await mp.getByRole('button', { name: 'Dictar mensaje', exact: true }).boundingBox();
-    assert.ok(sendBox && cookieBox && brandBox && modeBox && micBox);
-    assert.equal(boxesOverlap(brandBox, cookieBox), false, 'Cookie must not overlap the brand');
-    assert.equal(boxesOverlap(sendBox, cookieBox), false, 'Send and Cookie must not overlap on 390px');
+    assert.ok(sendBox && modeBox && micBox);
+    assert.equal(boxesOverlap(sendBox, micBox), false, 'Send must not overlap microphone button on 390px');
     assert.equal(boxesOverlap(modeBox, micBox), false, 'Mode selector must not overlap microphone button on 390px');
 
     const mobileMessage = 'Resume la respiración celular';
@@ -394,20 +389,6 @@ async function verifyStudioRedesign(browser, options = {}) {
     ]);
     assert.equal(submission.postDataJSON().message, mobileMessage);
     await mp.getByText(mobileReply, { exact: true }).waitFor();
-
-    const cookieDialog = mp.getByRole('dialog', { name: 'Panel de IA' });
-    await cookie.click();
-    await cookieDialog.waitFor();
-    assert.equal(await cookieDialog.getAttribute('aria-modal'), 'true');
-    await mp.waitForFunction(() => Boolean(document.activeElement?.closest('[data-cookie-ai-dialog]')));
-    await mp.keyboard.press('Escape');
-    await cookieDialog.waitFor({ state: 'hidden' });
-    assert.equal(await cookie.evaluate(button => button === document.activeElement), true, 'Cookie must regain focus');
-    await mp.keyboard.press('Enter');
-    await cookieDialog.waitFor();
-    await mp.keyboard.press('Escape');
-    await cookieDialog.waitFor({ state: 'hidden' });
-    assert.equal(await cookie.evaluate(button => button === document.activeElement), true, 'Cookie must regain keyboard focus');
 
     // Open Sources overlay, test Tab trap and Escape focus return
     await mp.locator('[data-studio-sources-toggle]').click();
@@ -435,14 +416,14 @@ async function verifyStudioRedesign(browser, options = {}) {
       result: 'passed',
       checks: [
         'sober workspace without aurora or suggestion cards',
-        '6 approved academic modes + Cookie integration',
+        '6 approved academic modes',
         'collapsible History and Sources panels',
         'auto-expanding composer with max-height cap',
         'panel/mode/density toggles preserve draft/attachments/replies without duplicate requests or auto-confirm',
         'academic mode context payload sent cleanly',
         'legacy ?mode=audio and ?mode=document routes preserved',
         'embedded global assistant drawer verified',
-        'mobile 390px Cookie clearance + overlay Tab trap + Escape focus return',
+        'mobile 390px composer + overlay Tab trap + Escape focus return',
       ],
     };
   } finally {

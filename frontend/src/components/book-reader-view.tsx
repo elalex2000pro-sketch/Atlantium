@@ -50,7 +50,7 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
-import { openAiDrawer, openQuickAiDrawer } from "@/lib/ai-drawer";
+import { openAiDrawer } from "@/lib/ai-drawer";
 import { clearOpenBook, publishOpenBook } from "@/lib/book-context";
 import {
   getBook,
@@ -660,6 +660,7 @@ export default function BookReaderView() {
   const pendingPatchRef = useRef<Partial<LocalBook>>({});
   const searchTokenRef = useRef<SearchToken>({ cancelled: true });
   const initialPageRef = useRef(1);
+  const pageRestoreTimerRef = useRef<number | null>(null);
   const scrollReadyRef = useRef(false);
   // Ancla de lectura: guarda la página y su posición vertical antes de un
   // cambio de zoom/ancho para restaurarla cuando el navegador reflowe el PDF.
@@ -796,17 +797,24 @@ export default function BookReaderView() {
     void flushSave();
   }, [flushSave]);
 
+  const cancelPageRestore = useCallback(() => {
+    if (pageRestoreTimerRef.current === null) return;
+    window.clearTimeout(pageRestoreTimerRef.current);
+    pageRestoreTimerRef.current = null;
+  }, []);
+
   useEffect(() => {
     closingRef.current = false;
     return () => {
       closingRef.current = true;
+      cancelPageRestore();
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
       saveCurrentPage();
     };
-  }, [saveCurrentPage]);
+  }, [cancelPageRestore, saveCurrentPage]);
 
   const attachContent = useCallback((element: HTMLDivElement | null) => {
     setContentElement(element);
@@ -969,7 +977,7 @@ export default function BookReaderView() {
     const onUndoKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) ||
         event.altKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
-      if (!readerRef.current || document.querySelector("[data-cookie-ai-dialog][aria-modal=true]")) return;
+      if (!readerRef.current || document.querySelector("[data-studio-drawer]")) return;
       if (event.composedPath().some((target) => target instanceof HTMLElement &&
         (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"], [role="searchbox"]')))) return;
       if (undoHighlight()) event.preventDefault();
@@ -1152,6 +1160,8 @@ export default function BookReaderView() {
 
   const goToPage = useCallback(
     (value: number, behavior: ScrollBehavior = "auto") => {
+      // Un salto explícito tiene prioridad sobre la restauración al abrir el PDF.
+      cancelPageRestore();
       const next = clamp(value, totalPages);
       zoomAnchorRef.current = null;
       lastObservedPageRef.current = next;
@@ -1162,7 +1172,7 @@ export default function BookReaderView() {
         element.scrollIntoView({ behavior, block: "start" });
       }
     },
-    [persist, setReaderPage, totalPages],
+    [cancelPageRestore, persist, setReaderPage, totalPages],
   );
 
   const handleLoadSuccess = useCallback(
@@ -1177,7 +1187,7 @@ export default function BookReaderView() {
           markBookOpened(bookId).catch(() => undefined),
         );
       }
-      const initial = clamp(bookRef.current?.lastPage ?? 1, pdf.numPages);
+      const initial = clamp(currentPageRef.current, pdf.numPages);
       lastObservedPageRef.current = initial;
       setReaderPage(initial);
       setPageDraft(String(initial));
@@ -1186,13 +1196,15 @@ export default function BookReaderView() {
         .then((nodes) => setOutline(nodes))
         .catch(() => setOutline([]))
         .finally(() => setOutlineLoading(false));
-      window.setTimeout(() => {
+      cancelPageRestore();
+      pageRestoreTimerRef.current = window.setTimeout(() => {
+        pageRestoreTimerRef.current = null;
         pageRefs.current
           .get(initial)
           ?.scrollIntoView({ behavior: "auto", block: "start" });
       }, 250);
     },
-    [bookId, setReaderPage],
+    [bookId, cancelPageRestore, setReaderPage],
   );
 
   const toggleBookmark = useCallback(() => {
@@ -1383,7 +1395,7 @@ export default function BookReaderView() {
     const openSearch = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       const reader = readerRef.current;
-      if (!reader || document.querySelector("[data-cookie-ai-dialog][aria-modal=true]")) return;
+      if (!reader || document.querySelector("[data-studio-drawer]")) return;
       event.preventDefault();
       showSidebar("search");
     };
@@ -1545,10 +1557,6 @@ export default function BookReaderView() {
             {book.author && book.author !== "Autor desconocido" && <span>{book.author}</span>}
           </div>
           <ThemeCycleButton className="pdf-reader-button" />
-          <button type="button" onClick={openQuickAiDrawer} className="pdf-reader-button pdf-reader-quick"
-            aria-label="Abrir panel de IA" aria-haspopup="dialog" title="Abrir Cookie">
-            <Sparkles aria-hidden />
-          </button>
           <div className="pdf-reader-window">
             <WindowControls compact />
           </div>

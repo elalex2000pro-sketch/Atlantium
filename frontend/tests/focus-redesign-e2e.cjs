@@ -88,7 +88,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();
@@ -260,7 +259,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
 
         let fsEl = null;
         window.__fsCalls = { request: 0, exit: 0, shouldReject: false };
@@ -371,7 +369,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
         Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false });
         Object.defineProperty(Element.prototype, 'requestFullscreen', { configurable: true, value: undefined });
       }, { token, user });
@@ -434,7 +431,6 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
               performanceProfile: performance,
               animationLevel: 'fluid',
             }));
-            sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
             localStorage.setItem(
               `autopilot:focus:prefs:v1:${user.id}`,
               JSON.stringify({ view: 'habitual', density: 'detailed' }),

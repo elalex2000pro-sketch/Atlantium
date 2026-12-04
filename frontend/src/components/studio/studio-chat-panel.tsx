@@ -4,7 +4,6 @@ import { useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { BookOpen, FileText, Loader2, X } from "lucide-react";
 
-import { CookieOrb } from "@/components/cookie-button";
 import { ChatComposer } from "@/components/studio/chat-composer";
 import { MessageBubble, TypingBubble } from "@/components/studio/message-bubble";
 import { PendingActionCard } from "@/components/studio/pending-action-card";
@@ -55,9 +54,6 @@ type Props = {
   academicMode: AcademicModeId;
   onSelectAcademicMode: (mode: AcademicModeId) => void;
   onOpenTool: (mode: StudioMode) => void;
-  reduceMotion: boolean;
-  cookieOutfit: readonly string[];
-  aiState: "idle" | "thinking" | "responding";
   sendBlocked: boolean;
   sendBlockedMessage: string | null;
 };
@@ -91,9 +87,6 @@ export function StudioChatPanel({
   academicMode,
   onSelectAcademicMode,
   onOpenTool,
-  reduceMotion,
-  cookieOutfit,
-  aiState,
   sendBlocked,
   sendBlockedMessage,
 }: Props) {
@@ -212,30 +205,17 @@ export function StudioChatPanel({
         ) : isWelcome ? (
           <div className="studio-welcome" data-studio-welcome>
             <div className="flex flex-col items-center text-center">
-              <CookieOrb
-                reduceMotion={reduceMotion}
-                outfit={cookieOutfit}
-                expression={
-                  aiState === "thinking"
-                    ? "thinking"
-                    : aiState === "responding"
-                      ? "happy"
-                      : "neutral"
-                }
-                idle={!reduceMotion}
-                size="floating"
-              />
-              <h2 className="mt-4 text-[24px] font-semibold tracking-[-0.025em] text-[color:var(--studio-ink)] sm:text-[28px]">
-                Hola, soy Cookie
+              <h2 className="text-[24px] font-semibold tracking-[-0.025em] text-[color:var(--studio-ink)] sm:text-[28px]">
+                IA Studio
               </h2>
               <p className="studio-detail-only mt-1 max-w-md text-[13.5px] leading-5 text-[color:var(--studio-ink-muted)]">
-                Tu tutor de IA en Atlantium. Pregunta sobre tus clases, adjunta apuntes o elige un modo de estudio
+                Pregunta sobre tus clases, adjunta apuntes o elige un modo de estudio.
               </p>
             </div>
 
             {centerWelcomeComposer && (
               <div
-                className="w-full max-md:pr-[max(76px,var(--cookie-gutter,0px))]"
+                className="w-full"
                 data-studio-welcome-composer
               >
                 {contextStrip}
@@ -298,14 +278,10 @@ export function StudioChatPanel({
               <MessageBubble
                 key={message.id}
                 message={message}
-                reduceMotion={reduceMotion}
-                cookieOutfit={cookieOutfit}
               />
             ))}
             {sendingChat && (
               <TypingBubble
-                reduceMotion={reduceMotion}
-                cookieOutfit={cookieOutfit}
               />
             )}
             {pending && (
@@ -320,12 +296,7 @@ export function StudioChatPanel({
       </div>
 
       {!centerWelcomeComposer && (
-        <div
-          className={cn(
-            "studio-composer-dock",
-            !embedded && "studio-composer-dock-gutter",
-          )}
-        >
+        <div className="studio-composer-dock">
           <div className="mx-auto w-full max-w-[740px]">
             {contextStrip}
             {composerElement}

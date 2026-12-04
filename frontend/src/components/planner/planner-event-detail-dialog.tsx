@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { askCookie } from "@/lib/ai-drawer";
 import {
   DAYS_LONG,
   PRIORITY_COLOR,
@@ -274,18 +273,6 @@ export function PlannerEventDetailDialog({
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Editar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 rounded-[7px] text-[12px]"
-                          onClick={(event) => {
-                            onClose();
-                            askCookie({ kind: "tasks", id: task.id }, event.currentTarget);
-                          }}
-                        >
-                          Preguntar a Cookie
                         </Button>
                       </div>
                       <Button

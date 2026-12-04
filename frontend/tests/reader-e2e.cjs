@@ -62,7 +62,6 @@ async function setup(page, web, token, user) {
     if (!localStorage.getItem('academic-autopilot-theme-v18')) {
       localStorage.setItem('academic-autopilot-theme-v18', 'light');
     }
-    sessionStorage.setItem('atlantium:cookie-welcome:' + user.id, '1');
   }, { token, user });
   await page.goto(web + '/library');
 }
@@ -120,52 +119,62 @@ async function waitForInk(page) {
   ).data));
 }
 
-async function verifyCookie(page, shotDir) {
-  const payloads = [];
-  let sends = 0;
-  await page.route('**/api/v1/assistant/status', (route) => route.fulfill({ json: {
+async function verifyReaderStudio(page) {
+  await goToPage(page, 2);
+  await page.waitForFunction(() => {
+    const currentPage = document.querySelector('.pdf-reader-pages [data-page="2"]');
+    const nextPage = document.querySelector('.pdf-reader-pages [data-page="3"]');
+    const readingLine = window.innerHeight * 0.35;
+    return currentPage?.getBoundingClientRect().top <= readingLine &&
+      nextPage?.getBoundingClientRect().top > readingLine;
+  });
+  const assistant = page.getByRole('button', { name: 'Preguntar a la IA sobre esta página' });
+  await page.route('**/api/v1/assistant/status', route => route.fulfill({ json: {
     enabled: true, configured: true, provider: 'local', model: 'prueba', has_api_key: false,
   } }));
-  await page.route('**/api/v1/assistant/panel/preview', (route) => {
-    const payload = route.request().postDataJSON();
-    payloads.push(payload);
+  const reply = 'Resumen del PDF de prueba.';
+  const history = [];
+  await page.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: history }));
+  await page.route('**/api/v1/assistant/chat', route => {
+    const createdAt = new Date().toISOString();
+    history.push({
+      id: 'reader-assistant', role: 'assistant', content: reply, source: 'local',
+      created_at: createdAt, document_id: null,
+    });
     return route.fulfill({ json: {
-      provider: 'local', model: 'prueba', approval: 'prueba-local', characters: 34, image_bytes: 0,
-      sections: { document: [{ role: 'user', content: payload.context.page_text }] },
+      reply, source: 'local', created_at: createdAt, document_id: null, pending_action: null,
     } });
   });
-  await page.route('**/api/v1/assistant/panel/chat', (route) => {
-    sends += 1;
-    return route.abort();
-  });
-  const launcher = page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
-  await launcher.click();
-  const panel = page.getByRole('dialog', { name: 'Panel de IA' });
-  await panel.getByRole('heading', { name: 'Cookie' }).waitFor();
-  assert.equal(await panel.getAttribute('aria-modal'), null, 'Cookie acoplada a la derecha');
-  await panel.locator('summary').filter({ hasText: /^Contexto$/ }).click();
-  const usePdf = panel.getByRole('checkbox', { name: 'Documento o PDF abierto' });
-  assert.equal(await usePdf.isChecked(), false, 'El PDF se autoriza explícitamente');
-  await page.getByRole('button', { name: 'Página siguiente' }).click();
-  await waitForPage(page, 2);
-  await usePdf.check();
-  const chooser = panel.getByRole('combobox', { name: 'Elegir documento o PDF' });
-  assert.match(await chooser.locator('option[value="open-pdf"]').innerText(), /pág\. 2/);
-  await chooser.selectOption('open-pdf');
-  await panel.getByRole('textbox', { name: 'Mensaje para la IA' }).fill('Resume el fragmento');
-  assert.equal(await panel.getByRole('button', { name: 'Enviar mensaje' }).isDisabled(), true);
-  assert.deepEqual(payloads, []);
-  await panel.getByRole('button', { name: 'Revisar envío' }).click();
-  await panel.getByText('Revisando…').waitFor({ state: 'hidden' });
-  assert.equal(payloads.length, 1);
-  assert.match(payloads[0].context.page_label, /2/);
-  assert.match(payloads[0].context.page_text, /Membranas celulares/);
-  assert.equal(sends, 0);
-  if (shotDir) await page.screenshot({ path: path.join(shotDir, 'lector-1920-cookie.png') });
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  assert.ok(await launcher.evaluate((element) => document.activeElement === element));
-  await assertSameDocument(page);
+  try {
+    await assistant.click();
+    const studio = page.getByRole('dialog', { name: 'IA Studio' });
+    const contextOn = studio.getByRole('button', { name: 'Contexto ON', exact: true });
+    const contextOff = studio.getByRole('button', { name: 'Contexto OFF', exact: true });
+    await contextOn.waitFor();
+    await studio.getByText('Manual de biologia · pág. 2 de 240', { exact: true }).waitFor();
+    assert.equal(await studio.getAttribute('aria-modal'), 'true');
+    await contextOn.click();
+    assert.equal(await contextOff.getAttribute('aria-pressed'), 'false');
+    await contextOff.click();
+    await studio.getByLabel('Mensaje para la IA').fill('Resume el fragmento');
+    const [submission] = await Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/assistant/chat'),
+      studio.getByRole('button', { name: 'Enviar mensaje', exact: true }).click(),
+    ]);
+    const payload = submission.postDataJSON();
+    assert.match(payload.page_context_label, /págs\. 2-\d+/);
+    assert.match(payload.page_context, /\[Página 2\]/);
+    assert.match(payload.page_context, /Membranas celulares/);
+    await studio.getByText(reply, { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await studio.waitFor({ state: 'hidden' });
+    assert.ok(await assistant.evaluate(element => document.activeElement === element));
+    await assertSameDocument(page);
+  } finally {
+    await page.unroute('**/api/v1/assistant/messages?*');
+    await page.unroute('**/api/v1/assistant/chat');
+    await page.unroute('**/api/v1/assistant/status');
+  }
 }
 
 async function verifyReader(browser, { WEB, request, output }) {
@@ -384,6 +393,7 @@ async function verifyReader(browser, { WEB, request, output }) {
     assert.equal(await undoButton(page).count(), 0);
     await settings.click();
     await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Preguntar a la IA sobre esta página', exact: true }).check();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-reader-tool="undo"] + [data-reader-tool]').getAttribute('data-reader-tool'), 'width');
     assert.equal(await undoButton(page).isDisabled(), true, 'Volver al libro inicia una sesión de deshacer nueva');
@@ -401,7 +411,7 @@ async function verifyReader(browser, { WEB, request, output }) {
     assert.equal(await reader(page).locator('[data-page]').count(), 240);
     assert.ok(await reader(page).locator('canvas').count() < 12, 'Las páginas distantes siguen diferidas');
     await viewerHandles(page);
-    await verifyCookie(page, shotDir);
+    await verifyReaderStudio(page);
     await page.keyboard.press('Control+f');
     const largeSearch = sidebar(page).getByRole('textbox', { name: 'Buscar texto en el PDF' });
     await largeSearch.fill('Halora');
@@ -457,11 +467,12 @@ async function verifyReader(browser, { WEB, request, output }) {
         await sidebar(page).getByRole('button', { name: 'Ir a la página 2', exact: true }).click();
         await sidebar(page).waitFor({ state: 'hidden' });
         await waitForPage(page, 2);
-        await page.getByRole('button', { name: 'Abrir panel de IA' }).click();
-        const panel = page.getByRole('dialog', { name: 'Panel de IA' });
-        await panel.getByRole('heading', { name: 'Cookie' }).waitFor();
+        const assistant = page.getByRole('button', { name: 'Preguntar a la IA sobre esta página' });
+        await assistant.click();
+        const panel = page.getByRole('dialog', { name: 'IA Studio' });
+        await panel.waitFor();
         assert.equal(await panel.getAttribute('aria-modal'), 'true');
-        await panel.getByRole('button', { name: 'Cerrar panel de IA' }).click();
+        await panel.getByRole('button', { name: 'Cerrar IA Studio' }).click();
         await panel.waitFor({ state: 'hidden' });
       } else {
         await page.getByRole('button', { name: /Tema claro\. Cambiar tema/ }).click();

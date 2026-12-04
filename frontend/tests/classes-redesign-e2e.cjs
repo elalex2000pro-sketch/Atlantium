@@ -54,7 +54,6 @@ async function createAuthedContext(browser, { token, user, viewport, density = '
           }),
         );
       }
-      sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
     },
     { token, user, density },
   );

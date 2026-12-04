@@ -104,7 +104,6 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
             }),
           );
         }
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();
@@ -397,7 +396,6 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
             animationLevel: 'reduced',
           }),
         );
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();
@@ -456,7 +454,6 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
             animationLevel: 'standard',
           }),
         );
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();
