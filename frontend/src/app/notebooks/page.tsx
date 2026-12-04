@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AudioLines,
   BookOpen,
   Check,
   ChevronDown,
@@ -585,11 +584,9 @@ export default function NotebooksPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Link href="/studio?mode=audio">
-            <Button variant="ghost" size="sm">
-              <AudioLines className="h-4 w-4" /> Audio
-            </Button>
-          </Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/files#materiales-anteriores">Materiales anteriores</Link>
+          </Button>
           <Button variant="ghost" size="sm" onClick={downloadExcel} disabled={notebooks.length === 0}>
             <FileSpreadsheet className="h-4 w-4" /> Excel
           </Button>
@@ -611,7 +608,7 @@ export default function NotebooksPage() {
           <NotebookPen className="mx-auto h-10 w-10 text-indigo-400" />
           <h2 className="mt-3 text-lg font-semibold">Todavía no tienes cuadernos</h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Crea tu primer cuaderno para organizar apuntes, pegar resúmenes de IA Studio o
+            Crea tu primer cuaderno para organizar apuntes, guardar resúmenes o
             preparar un examen.
           </p>
           <Button className="mt-4" onClick={() => setShowTemplates(true)}>

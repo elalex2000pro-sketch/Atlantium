@@ -1,7 +1,7 @@
 "use client";
 
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -14,18 +14,25 @@ import {
   Upload,
 } from "lucide-react";
 
+import { HistoricalMaterials } from "@/components/files/historical-materials";
+import { PendingStudioRecovery } from "@/components/files/pending-studio-recovery";
+import { useAuth } from "@/components/auth-provider";
 import { AddToNotebookButton } from "@/components/add-to-notebook";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useRealtime } from "@/components/realtime-provider";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, tokenStore } from "@/lib/api";
+import { currentStudioUserKey } from "@/lib/studio-pending";
 import { normalizeFilename } from "@/lib/filename";
 import { uploadFileInChunks, type UploadProgress } from "@/lib/upload";
 import type { Course, DocumentFile } from "@/lib/types";
 
 const ACCEPT =
   ".pdf,.epub,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif";
+
+const getSessionUserId = () => currentStudioUserKey(tokenStore.get());
+const getServerSessionUserId = () => null;
 
 const BOOK_EXTENSIONS = new Set(["pdf", "epub", "docx", "txt", "md"]);
 
@@ -49,6 +56,9 @@ function formatBytes(bytes: number): string {
 
 export default function FilesPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const sessionUserId = useSyncExternalStore(tokenStore.subscribe, getSessionUserId, getServerSessionUserId);
+  const archiveUserId = user?.id === sessionUserId ? sessionUserId : null;
   const [courses, setCourses] = useState<Course[]>([]);
   const [files, setFiles] = useState<DocumentFile[]>([]);
   const [selected, setSelected] = useState<string | null>(null); // null = General
@@ -173,6 +183,8 @@ export default function FilesPage() {
           añadir cualquier archivo como fuente de un cuaderno o convertirlo en libro.
         </p>
       </header>
+      {archiveUserId && <PendingStudioRecovery key={archiveUserId} userId={archiveUserId} />}
+      {archiveUserId && <HistoricalMaterials key={archiveUserId} userId={archiveUserId} />}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">

@@ -37,7 +37,6 @@ import {
   Plus,
   Search,
   Settings2,
-  Sparkles,
   Trash2,
   Undo2,
   X,
@@ -50,8 +49,6 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
-import { openAiDrawer } from "@/lib/ai-drawer";
-import { clearOpenBook, publishOpenBook } from "@/lib/book-context";
 import {
   getBook,
   getBookFile,
@@ -99,7 +96,6 @@ const READER_TOOLS = {
   notes: { label: "Notas", icon: NotebookPen },
   width: { label: "Ajustar al ancho", icon: MoveHorizontal },
   height: { label: "Ajustar al alto", icon: MoveVertical },
-  studio: { label: "Preguntar a la IA sobre esta página", icon: Sparkles },
 } satisfies Record<string, { label: string; icon: LucideIcon }>;
 type ReaderTool = keyof typeof READER_TOOLS;
 const DEFAULT_READER_TOOLS = Object.keys(READER_TOOLS) as ReaderTool[];
@@ -893,20 +889,6 @@ export default function BookReaderView() {
   const pageHeight = fitMode === "height" ? availableHeight : undefined;
   const placeholderHeight = pageHeight ?? Math.round((pageWidth ?? availableWidth) * PAGE_ASPECT);
 
-  // IA Studio consume este contexto para leer la página o el capítulo abierto.
-  useEffect(() => {
-    if (!book) return;
-    publishOpenBook({
-      bookId: book.id,
-      title: book.title,
-      author: book.author,
-      page: pageNumber,
-      pages: totalPages,
-    });
-  }, [book, pageNumber, totalPages]);
-
-  useEffect(() => () => clearOpenBook(bookId), [bookId]);
-
   const highlightsByPage = useMemo(() => {
     const map = new Map<number, ReaderHighlight[]>();
     if (highlightSession?.bookId !== bookId) return map;
@@ -977,7 +959,7 @@ export default function BookReaderView() {
     const onUndoKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) ||
         event.altKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
-      if (!readerRef.current || document.querySelector("[data-studio-drawer]")) return;
+      if (!readerRef.current) return;
       if (event.composedPath().some((target) => target instanceof HTMLElement &&
         (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"], [role="searchbox"]')))) return;
       if (undoHighlight()) event.preventDefault();
@@ -1395,7 +1377,7 @@ export default function BookReaderView() {
     const openSearch = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       const reader = readerRef.current;
-      if (!reader || document.querySelector("[data-studio-drawer]")) return;
+      if (!reader) return;
       event.preventDefault();
       showSidebar("search");
     };
@@ -1493,7 +1475,6 @@ export default function BookReaderView() {
     notes: { run: () => showSidebar("notes"), pressed: sidebarOpen && sidebarTab === "notes" },
     width: { run: () => chooseFit("width"), pressed: fitMode === "width" },
     height: { run: () => chooseFit("height"), pressed: fitMode === "height" },
-    studio: { run: openAiDrawer },
   };
   const submitPageDraft = () => {
     const next = Number(pageDraft);

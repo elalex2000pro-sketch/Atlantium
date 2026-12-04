@@ -8,7 +8,8 @@
       "feat/decouple-review-ai": false,
       "feat/decouple-gamification-cookie": false,
       "feat/desktop-autostart": false,
-      "feat/remove-cookie": false
+      "feat/remove-cookie": false,
+      "feat/remove-ai-studio": false
     }
   },
   "cleanUrls": true,

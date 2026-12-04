@@ -119,8 +119,9 @@ async function waitForInk(page) {
   ).data));
 }
 
-async function verifyReaderStudio(page) {
+async function verifyExplicitPageJump(page) {
   await goToPage(page, 2);
+  await page.evaluate(() => window.releaseReaderTimers());
   await page.waitForFunction(() => {
     const currentPage = document.querySelector('.pdf-reader-pages [data-page="2"]');
     const nextPage = document.querySelector('.pdf-reader-pages [data-page="3"]');
@@ -128,53 +129,8 @@ async function verifyReaderStudio(page) {
     return currentPage?.getBoundingClientRect().top <= readingLine &&
       nextPage?.getBoundingClientRect().top > readingLine;
   });
-  const assistant = page.getByRole('button', { name: 'Preguntar a la IA sobre esta página' });
-  await page.route('**/api/v1/assistant/status', route => route.fulfill({ json: {
-    enabled: true, configured: true, provider: 'local', model: 'prueba', has_api_key: false,
-  } }));
-  const reply = 'Resumen del PDF de prueba.';
-  const history = [];
-  await page.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: history }));
-  await page.route('**/api/v1/assistant/chat', route => {
-    const createdAt = new Date().toISOString();
-    history.push({
-      id: 'reader-assistant', role: 'assistant', content: reply, source: 'local',
-      created_at: createdAt, document_id: null,
-    });
-    return route.fulfill({ json: {
-      reply, source: 'local', created_at: createdAt, document_id: null, pending_action: null,
-    } });
-  });
-  try {
-    await assistant.click();
-    const studio = page.getByRole('dialog', { name: 'IA Studio' });
-    const contextOn = studio.getByRole('button', { name: 'Contexto ON', exact: true });
-    const contextOff = studio.getByRole('button', { name: 'Contexto OFF', exact: true });
-    await contextOn.waitFor();
-    await studio.getByText('Manual de biologia · pág. 2 de 240', { exact: true }).waitFor();
-    assert.equal(await studio.getAttribute('aria-modal'), 'true');
-    await contextOn.click();
-    assert.equal(await contextOff.getAttribute('aria-pressed'), 'false');
-    await contextOff.click();
-    await studio.getByLabel('Mensaje para la IA').fill('Resume el fragmento');
-    const [submission] = await Promise.all([
-      page.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/assistant/chat'),
-      studio.getByRole('button', { name: 'Enviar mensaje', exact: true }).click(),
-    ]);
-    const payload = submission.postDataJSON();
-    assert.match(payload.page_context_label, /págs\. 2-\d+/);
-    assert.match(payload.page_context, /\[Página 2\]/);
-    assert.match(payload.page_context, /Membranas celulares/);
-    await studio.getByText(reply, { exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await studio.waitFor({ state: 'hidden' });
-    assert.ok(await assistant.evaluate(element => document.activeElement === element));
-    await assertSameDocument(page);
-  } finally {
-    await page.unroute('**/api/v1/assistant/messages?*');
-    await page.unroute('**/api/v1/assistant/chat');
-    await page.unroute('**/api/v1/assistant/status');
-  }
+  assert.equal(await page.locator('[data-reader-tool="studio"]').count(), 0);
+  await assertSameDocument(page);
 }
 
 async function verifyReader(browser, { WEB, request, output }) {
@@ -362,7 +318,6 @@ async function verifyReader(browser, { WEB, request, output }) {
     const moveUndo = page.getByRole('button', { name: 'Subir «Deshacer subrayado»' });
     await moveUndo.click();
     await moveUndo.click();
-    await moveUndo.click();
     await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).uncheck();
     assert.equal(await undoButton(page).count(), 0);
     await page.getByRole('checkbox', { name: 'Ajustar al alto', exact: true }).uncheck();
@@ -393,7 +348,7 @@ async function verifyReader(browser, { WEB, request, output }) {
     assert.equal(await undoButton(page).count(), 0);
     await settings.click();
     await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).check();
-    await page.getByRole('checkbox', { name: 'Preguntar a la IA sobre esta página', exact: true }).check();
+    assert.equal(await page.getByRole('checkbox', { name: 'Preguntar a la IA sobre esta página', exact: true }).count(), 0);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-reader-tool="undo"] + [data-reader-tool]').getAttribute('data-reader-tool'), 'width');
     assert.equal(await undoButton(page).isDisabled(), true, 'Volver al libro inicia una sesión de deshacer nueva');
@@ -406,12 +361,39 @@ async function verifyReader(browser, { WEB, request, output }) {
     assert.equal(await marks.count(), 2);
     assert.deepEqual(await readMarks(page), beforeLeaving);
 
+    // Hold deferred restoration until the user has explicitly jumped to page 2.
+    await page.addInitScript((href) => {
+      if (location.pathname !== href || !sessionStorage.getItem('test-hold-restoration')) return;
+      sessionStorage.removeItem('test-hold-restoration');
+      const set = window.setTimeout.bind(window);
+      const clear = window.clearTimeout.bind(window);
+      const held = new Map();
+      window.setTimeout = (callback, delay, ...args) => {
+        if (typeof callback !== 'function' || delay !== 250) return set(callback, delay, ...args);
+        const id = set(() => held.delete(id), 30000);
+        held.set(id, () => callback(...args));
+        return id;
+      };
+      window.clearTimeout = (id) => {
+        held.delete(id);
+        clear(id);
+      };
+      window.releaseReaderTimers = () => {
+        window.setTimeout = set;
+        window.clearTimeout = clear;
+        for (const [id, callback] of held) {
+          clear(id);
+          callback();
+        }
+      };
+    }, largeHref);
+    await page.evaluate(() => sessionStorage.setItem('test-hold-restoration', '1'));
     await page.goto(WEB + largeHref);
     await waitForInk(page);
     assert.equal(await reader(page).locator('[data-page]').count(), 240);
     assert.ok(await reader(page).locator('canvas').count() < 12, 'Las páginas distantes siguen diferidas');
     await viewerHandles(page);
-    await verifyReaderStudio(page);
+    await verifyExplicitPageJump(page);
     await page.keyboard.press('Control+f');
     const largeSearch = sidebar(page).getByRole('textbox', { name: 'Buscar texto en el PDF' });
     await largeSearch.fill('Halora');
@@ -467,13 +449,7 @@ async function verifyReader(browser, { WEB, request, output }) {
         await sidebar(page).getByRole('button', { name: 'Ir a la página 2', exact: true }).click();
         await sidebar(page).waitFor({ state: 'hidden' });
         await waitForPage(page, 2);
-        const assistant = page.getByRole('button', { name: 'Preguntar a la IA sobre esta página' });
-        await assistant.click();
-        const panel = page.getByRole('dialog', { name: 'IA Studio' });
-        await panel.waitFor();
-        assert.equal(await panel.getAttribute('aria-modal'), 'true');
-        await panel.getByRole('button', { name: 'Cerrar IA Studio' }).click();
-        await panel.waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('[data-reader-tool="studio"]').count(), 0);
       } else {
         await page.getByRole('button', { name: /Tema claro\. Cambiar tema/ }).click();
         await page.locator('html.dark').waitFor({ state: 'attached' });
