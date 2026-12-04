@@ -293,6 +293,12 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const nbDialog = ownerPage.getByRole('dialog', { name: 'Tema 1 · Revolución Industrial' });
     await nbDialog.waitFor();
     await nbDialog.locator('textarea').first().fill('Causas económicas, demográficas y tecnológicas.');
+    await nbDialog.getByRole('button', { name: 'Historial del cuaderno' }).click();
+    const history = ownerPage.getByRole('dialog', { name: 'Historial del cuaderno' });
+    await history.getByText('Todavía no hay mensajes guardados.').waitFor();
+    assert.equal(await history.locator('form, textarea').count(), 0);
+    await history.getByRole('button', { name: 'Cerrar historial' }).click();
+    assert.equal(await nbDialog.locator('textarea').first().inputValue(), 'Causas económicas, demográficas y tecnológicas.');
     await nbDialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
     await nbDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
 

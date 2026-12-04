@@ -38,7 +38,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: "integrations",
     label: "Integraciones y herramientas",
-    description: "Plataformas, IA y avisos",
+    description: "Plataformas y herramientas",
     icon: PlugZap,
   },
   {

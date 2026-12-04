@@ -10,7 +10,6 @@ import {
   GraduationCap,
   Settings,
   Sparkles,
-  Wand2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -51,21 +50,6 @@ const STEPS: OnboardingStep[] = [
     glow: "bg-[#FF9500]",
   },
   {
-    id: "studio",
-    eyebrow: "Estudia con ayuda",
-    title: "IA Studio",
-    description:
-      "Pregunta, resume y transcribe sin salir de la app. Tu material de estudio se convierte en respuestas claras.",
-    bullets: [
-      "Chat tutor para dudas y para organizar tus tareas.",
-      "Transcribe una clase y genera un resumen al momento.",
-      "Analiza apuntes y crea mapas mentales o infografías.",
-    ],
-    icon: Wand2,
-    accent: "from-[#BF5AF2] to-[#7B2FE0]",
-    glow: "bg-[#BF5AF2]",
-  },
-  {
     id: "academics",
     eyebrow: "Controla tus notas",
     title: "Académico",
@@ -88,7 +72,6 @@ const STEPS: OnboardingStep[] = [
       "Conecta tus herramientas y elige cómo quieres trabajar. Atlantium se adapta a tu forma de estudiar.",
     bullets: [
       "Conecta Moodle o Google Classroom para importar tareas.",
-      "Elige tu motor de IA y activa los recordatorios.",
       "Ajusta el tema, las animaciones y el rendimiento.",
     ],
     icon: Settings,

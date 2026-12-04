@@ -2,13 +2,10 @@
 import type {
   AiOutput,
   AssistantMessage,
-  AssistantStatus,
   Book,
-  BookAnswer,
   BookDetail,
   BookMessage,
   BookSection,
-  BookSummary,
   ChatResponse,
   ClassAssignment,
   ClassDetail,
@@ -27,7 +24,6 @@ import type {
   ImportantDate,
   Integration,
   Notebook,
-  NotebookChatResponse,
   NotebookChatMessage,
   NotebookSource,
   OptimizedPlan,
@@ -250,17 +246,6 @@ function extractErrorMessage(status: number, data: unknown): string {
   return `Error ${status}`;
 }
 
-export interface GeminiCredentialsResponse {
-  credentials: { id: string; label: string; active: boolean }[];
-  primary_present: boolean;
-  primary_active: boolean;
-}
-
-interface GeminiCredentialInput {
-  label: string;
-  api_key?: string;
-}
-
 export const api = {
   // --- Auth ---
   register: (body: {
@@ -454,42 +439,6 @@ export const api = {
     request<void>(`/api/v1/schedule/blocks/${id}`, { method: "DELETE" }),
 
   // --- Asistente de IA ---
-  assistantStatus: () => request<AssistantStatus>("/api/v1/assistant/status"),
-  getAiProfile: () => request<AssistantStatus>("/api/v1/assistant/profile"),
-  deleteAiKey: (provider: string) =>
-    request<AssistantStatus>(`/api/v1/assistant/profile/keys/${encodeURIComponent(provider)}`, {
-      method: "DELETE",
-    }),
-  checkGeminiConnection: () =>
-    request<{ model: string; input_token_limit: number | null; output_token_limit: number | null }>(
-      "/api/v1/assistant/profile/gemini-check", { method: "POST" },
-    ),
-  getGeminiCredentials: () =>
-    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys"),
-  createGeminiCredential: (body: GeminiCredentialInput) =>
-    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys", {
-      method: "POST", body: JSON.stringify(body),
-    }),
-  selectGeminiCredential: (id: string | null) =>
-    request<GeminiCredentialsResponse>("/api/v1/assistant/profile/gemini-keys/active", {
-      method: "PUT", body: JSON.stringify({ id }),
-    }),
-  editGeminiCredential: (id: string, body: GeminiCredentialInput) =>
-    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, {
-      method: "PATCH", body: JSON.stringify(body),
-    }),
-  removeGeminiCredential: (id: string) =>
-    request<GeminiCredentialsResponse>(`/api/v1/assistant/profile/gemini-keys/${id}`, { method: "DELETE" }),
-  updateAiProfile: (body: {
-    provider: string;
-    api_key?: string | null;
-    model?: string | null;
-    base_url?: string | null;
-  }) =>
-    request<AssistantStatus>("/api/v1/assistant/profile", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
   confirmAction: (proposalId: string, approve: boolean) =>
     request<ChatResponse>("/api/v1/assistant/confirm", {
       method: "POST",
@@ -562,10 +511,6 @@ export const api = {
   },
 
   // --- Cuadernos de notas ---
-  notebookChat: (id: string, body: { question: string; source_ids: string[]; turn_id?: string }) =>
-    request<NotebookChatResponse>(`/api/v1/notebooks/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),
-  saveNotebookMessageNote: (id: string, messageId: string) =>
-    request<Notebook>(`/api/v1/notebooks/${id}/messages/${messageId}/note`, { method: "POST" }),
   notebookMessages: (id: string) => request<NotebookChatMessage[]>(`/api/v1/notebooks/${id}/messages`),
   notebook: (id: string) => request<Notebook>(`/api/v1/notebooks/${id}`),
   notebooks: () => request<Notebook[]>("/api/v1/notebooks"),
@@ -859,20 +804,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  askBook: (id: string, body: { question: string; section_index?: number | null }) =>
-    request<BookAnswer>(`/api/v1/books/${id}/ask`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   bookMessages: (id: string) => request<BookMessage[]>(`/api/v1/books/${id}/messages`),
-  clearBookMessages: (id: string) =>
-    request<void>(`/api/v1/books/${id}/messages`, { method: "DELETE" }),
-  bookSummary: (id: string, body: { scope: "current" | "book"; section_index?: number | null }) =>
-    request<BookSummary>(`/api/v1/books/${id}/summary`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-
   // --- Materiales históricos ---
   studioOutputs: () => request<AiOutput[]>("/api/v1/studio/outputs", { cache: "no-store" }),
 };

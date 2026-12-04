@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Cloud,
-  Cpu,
   Database,
   ExternalLink,
   GraduationCap,
@@ -47,7 +46,6 @@ import { SettingsSearch, type SettingsResult } from "@/components/settings/setti
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
-import { GeminiCredentials } from "@/components/settings/gemini-credentials";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import "@/components/settings/settings.css";
@@ -61,7 +59,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
-import { GEMINI_MODEL_OPTIONS, GEMINI_RETIRED_NOTE } from "@/lib/ai-models";
 import {
   resetAllLayouts,
   setLayoutEditing,
@@ -75,7 +72,6 @@ import {
 } from "@/lib/system-notifications";
 import { cn } from "@/lib/utils";
 import type {
-  AssistantStatus,
   Integration,
   ScheduleBlock,
   SyncLog,
@@ -92,15 +88,6 @@ const SYNC_STATUS_LABEL: Record<SyncLog["status"], string> = {
   success: "Correcta",
   partial: "Parcial",
   error: "Error",
-};
-
-const AI_PROVIDER_LABEL: Record<string, string> = {
-  local: "Local (Ollama)",
-  gemini: "Gemini",
-  openai: "ChatGPT",
-  claude: "Claude",
-  openrouter: "OpenRouter",
-  custom: "Otra IA",
 };
 
 function integrationDetails(integration: Integration): string {
@@ -136,59 +123,6 @@ function syncBadgeVariant(status: SyncLog["status"]): "success" | "warning" | "d
   if (status === "partial") return "warning";
   return "destructive";
 }
-
-// Ayuda contextual de cada proveedor de IA (etiqueta y pista de la clave).
-const AI_PROVIDER_INFO: Record<string, { keyLabel: string; keyHelp: string }> = {
-  local: {
-    keyLabel: "",
-    keyHelp: "",
-  },
-  gemini: {
-    keyLabel: "Clave de API de Google AI Studio",
-    keyHelp: "Tu clave se guarda cifrada.",
-  },
-  openai: {
-    keyLabel: "Clave de API de OpenAI (ChatGPT)",
-    keyHelp: "Créala en platform.openai.com → API keys. Se guarda cifrada.",
-  },
-  claude: {
-    keyLabel: "Clave de API de Anthropic (Claude)",
-    keyHelp: "Créala en console.anthropic.com → API keys. Se guarda cifrada.",
-  },
-  openrouter: {
-    keyLabel: "Clave de API de OpenRouter",
-    keyHelp:
-      "Una sola clave con acceso a casi todas las IAs (GPT, Claude, Gemini, Llama...): openrouter.ai/keys.",
-  },
-  custom: {
-    keyLabel: "Clave de API (si tu servicio la pide)",
-    keyHelp: "Para cualquier API compatible con la de OpenAI (LM Studio, vLLM, tu servidor...).",
-  },
-};
-
-// Modelos listos para elegir en Ajustes. El valor es el ID exacto que espera
-// cada API; «Otro modelo» permite escribir cualquiera más reciente.
-const AI_MODEL_PRESETS: Record<string, { value: string; label: string }[]> = {
-  gemini: GEMINI_MODEL_OPTIONS.map(({ value, label }) => ({ value, label })),
-  openai: [
-    { value: "gpt-4o-mini", label: "GPT-4o mini · rápido y económico" },
-    { value: "gpt-4o", label: "GPT-4o · el más capaz" },
-    { value: "gpt-4.1-mini", label: "GPT-4.1 mini" },
-    { value: "gpt-4.1", label: "GPT-4.1" },
-  ],
-  claude: [
-    { value: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku · rápido" },
-    { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5 · equilibrado" },
-    { value: "claude-3-7-sonnet-latest", label: "Claude 3.7 Sonnet" },
-  ],
-  openrouter: [
-    { value: "openai/gpt-4o-mini", label: "GPT-4o mini (OpenAI)" },
-    { value: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash (Google)" },
-    { value: "anthropic/claude-3.5-sonnet", label: "Claude 3.5 Sonnet (Anthropic)" },
-    { value: "meta-llama/llama-3.3-70b-instruct", label: "Llama 3.3 70B (Meta)" },
-  ],
-  custom: [],
-};
 
 export function SettingsView() {
   const searchParams = useSearchParams();
@@ -242,15 +176,6 @@ export function SettingsView() {
   const [end, setEnd] = useState("20:30");
   const [label, setLabel] = useState("Tarde de estudio");
 
-  // Proveedor de IA
-  const [aiProfile, setAiProfile] = useState<AssistantStatus | null>(null);
-  const [aiProvider, setAiProvider] = useState<string>("local");
-  const [aiKey, setAiKey] = useState("");
-  const [aiModel, setAiModel] = useState("");
-  const [aiModelCustom, setAiModelCustom] = useState(false);
-  const [aiBaseUrl, setAiBaseUrl] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
-
   // Sincronización y cuenta
   const [syncLogs, setSyncLogs] = useState<SyncLog[]>([]);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -266,14 +191,12 @@ export function SettingsView() {
   } | null>(null);
 
   const loadData = useCallback(async () => {
-    const [ints, sbs, prof] = await Promise.all([
+    const [ints, sbs] = await Promise.all([
       api.integrations(),
       api.scheduleBlocks(),
-      api.getAiProfile(),
     ]);
     setIntegrations(ints);
     setBlocks(sbs);
-    setAiProfile(prof);
   }, []);
 
   const refreshSync = useCallback(async () => {
@@ -287,24 +210,6 @@ export function SettingsView() {
       );
     }
   }, []);
-
-  const savedAiProvider = aiProfile?.provider;
-  const savedAiModel = aiProfile?.model ?? "";
-  const savedCustomUrl = aiProfile?.custom_base_url ??
-    (savedAiProvider === "custom" ? aiProfile?.base_url ?? "" : "");
-  const aiKeySaved =
-    aiProfile?.providers_with_key?.includes(aiProvider) ??
-    (aiProfile?.provider === aiProvider && aiProfile.has_api_key);
-
-  // Borrar una clave no cambia el proveedor seleccionado en el formulario.
-  useEffect(() => {
-    if (!savedAiProvider) return;
-    const presets = AI_MODEL_PRESETS[savedAiProvider] ?? [];
-    setAiProvider(savedAiProvider);
-    setAiModel(savedAiModel);
-    setAiModelCustom(Boolean(savedAiModel) && !presets.some((option) => option.value === savedAiModel));
-    setAiBaseUrl(savedCustomUrl);
-  }, [savedAiProvider, savedAiModel, savedCustomUrl]);
 
   // Mantiene el formulario sincronizado con la pregunta guardada en el perfil.
   useEffect(() => {
@@ -467,61 +372,6 @@ export function SettingsView() {
   async function removeBlock(id: string) {
     await api.deleteBlock(id);
     await loadData();
-  }
-
-  async function saveAiProfile(event: React.FormEvent) {
-    event.preventDefault();
-    setAiBusy(true);
-    setNotice(null);
-    try {
-      const updated = await api.updateAiProfile({
-        provider: aiProvider,
-        api_key: aiKey.trim() ? aiKey.trim() : null,
-        model: aiModel.trim(),
-        base_url: aiProvider === "custom" ? aiBaseUrl.trim() : undefined,
-      });
-      setAiProfile(updated);
-      setAiKey("");
-      setNotice(
-        `IA Studio configurado con ${AI_PROVIDER_LABEL[updated.provider] ?? updated.provider}`,
-      );
-    } catch (e) {
-      setNotice(e instanceof ApiError ? e.message : "Error al guardar la IA");
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
-  async function checkGeminiConnection() {
-    setAiBusy(true);
-    setNotice(null);
-    try {
-      const result = await api.checkGeminiConnection();
-      const limits = result.input_token_limit && result.output_token_limit
-        ? ` Límites por petición del modelo: ${result.input_token_limit} tokens de entrada y ${result.output_token_limit} de salida.`
-        : "";
-      setNotice(`Gemini permite consultar ${result.model}.${limits}`);
-    } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : "No se pudo comprobar Gemini.");
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
-  async function removeAiKey() {
-    const label = AI_PROVIDER_LABEL[aiProvider] ?? aiProvider;
-    if (!window.confirm(`¿Borrar la clave guardada de ${label}?`)) return;
-    setAiBusy(true);
-    setNotice(null);
-    try {
-      setAiProfile(await api.deleteAiKey(aiProvider));
-      setAiKey("");
-      setNotice(`Clave de ${label} borrada.`);
-    } catch (error) {
-      setNotice(error instanceof ApiError ? error.message : "No se pudo borrar la clave de IA");
-    } finally {
-      setAiBusy(false);
-    }
   }
 
   async function runSync() {
@@ -1070,201 +920,6 @@ export function SettingsView() {
                   )}
                 </CompactIntegrationCard>
             </SettingsCard>
-
-            <SettingsCard
-              icon={Cpu}
-              title="Motor de IA Studio"
-              id="setting-ai"
-              collapsible
-              description="Elige con qué IA responde el chat, la visión y las herramientas."
-              action={
-                <Badge variant={aiProfile?.configured ? "success" : "outline"}>
-                  {aiProfile?.configured ? "Configurado" : "Sin configurar"}
-                </Badge>
-              }
-            >
-              <p className="text-[11.5px] leading-4 text-slate-500 dark:text-white/40">
-                Gemini, ChatGPT, Claude, OpenRouter o cualquier API compatible. Tu clave se guarda
-                cifrada y solo se usa para las peticiones de IA Studio.
-              </p>
-
-              <form onSubmit={saveAiProfile} className="mt-3 space-y-3">
-                <div className="space-y-1.5">
-                  <p id="setting-ai-provider" tabIndex={-1} className="settings-row-title">Proveedor</p>
-                  <div className="grid grid-cols-2 gap-1.5 md:grid-cols-3">
-                    {(["local", "gemini", "openai", "claude", "openrouter", "custom"] as const).map(
-                      (value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          disabled={aiBusy}
-                          onClick={() => {
-                            if (value !== aiProvider) setAiKey("");
-                            setAiProvider(value);
-                            if (value === savedAiProvider) {
-                              const presets = AI_MODEL_PRESETS[value] ?? [];
-                              setAiModel(savedAiModel);
-                              setAiModelCustom(Boolean(savedAiModel) &&
-                                !presets.some((option) => option.value === savedAiModel));
-                            } else if (value !== aiProvider) {
-                              setAiModel("");
-                              setAiModelCustom(false);
-                            }
-                          }}
-                          className={cn(
-                            "rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium transition-colors",
-                            aiProvider === value
-                              ? "border-[#0066FF]/35 bg-[#0066FF]/10 text-[#0066FF] dark:border-[#8ab9ff]/25 dark:bg-[#8ab9ff]/10 dark:text-[#8ab9ff]"
-                              : "border-slate-300/45 bg-slate-100/50 text-slate-500 hover:bg-slate-200/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/45 dark:hover:bg-white/[0.05]",
-                          )}
-                        >
-                          {AI_PROVIDER_LABEL[value]}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-
-                {aiProvider !== "local" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="aiKey" className="text-[10.5px]">
-                      {AI_PROVIDER_INFO[aiProvider]?.keyLabel}
-                    </Label>
-                    <Input
-                      id="aiKey"
-                      type="password"
-                      placeholder={
-                        aiKeySaved
-                          ? "••••••••  (guardada)"
-                          : "Pega aquí tu clave"
-                      }
-                      value={aiKey}
-                      onChange={(event) => setAiKey(event.target.value)}
-                      className="h-8 text-[12px]"
-                    />
-                    {aiKeySaved && (
-                      <Button type="button" size="sm" variant="outline" disabled={aiBusy} onClick={removeAiKey}>
-                        Borrar clave
-                      </Button>
-                    )}
-                    <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                      {AI_PROVIDER_INFO[aiProvider]?.keyHelp}
-                    </p>
-                  </div>
-                )}
-
-                {aiProvider === "custom" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="aiBaseUrl" className="text-[10.5px]">
-                      URL base (endpoint compatible con OpenAI)
-                    </Label>
-                    <Input
-                      id="aiBaseUrl"
-                      placeholder="https://mi-servidor.com/v1"
-                      value={aiBaseUrl}
-                      onChange={(event) => setAiBaseUrl(event.target.value)}
-                      className="h-8 text-[12px]"
-                    />
-                  </div>
-                )}
-
-                {aiProvider !== "local" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="aiModel" className="text-[10.5px]">
-                      Modelo
-                    </Label>
-                    <select
-                      id="aiModel"
-                      className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
-                      value={aiModelCustom ? "__custom__" : aiModel}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "__custom__") {
-                          setAiModelCustom(true);
-                          return;
-                        }
-                        setAiModelCustom(false);
-                        setAiModel(value);
-                      }}
-                    >
-                      <option value="" className="bg-background">
-                        Recomendado (el del proveedor)
-                      </option>
-                      {(AI_MODEL_PRESETS[aiProvider] ?? []).map((option) => (
-                        <option key={option.value} value={option.value} className="bg-background">
-                          {option.label}
-                        </option>
-                      ))}
-                      <option value="__custom__" className="bg-background">
-                        Otro modelo (escribir el ID)…
-                      </option>
-                    </select>
-                    {aiModelCustom && (
-                      <Input
-                        aria-label="ID del modelo"
-                        placeholder="p. ej. gemini-3.8-flash"
-                        value={aiModel}
-                        onChange={(event) => setAiModel(event.target.value)}
-                        className="h-8 text-[12px]"
-                      />
-                    )}
-                    <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                      Se usa para el chat, la visión y las herramientas. Elige «Otro modelo» para
-                      escribir el ID exacto de uno más reciente. Para fotos y PDFs escaneados hace
-                      falta un modelo con visión.
-                    </p>
-                    {aiProvider === "gemini" && (
-                      <p className="text-[10px] leading-4 text-amber-600 dark:text-amber-300/80">
-                        {GEMINI_RETIRED_NOTE}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {aiProvider === "local" && (
-                  <p className="rounded-lg border border-slate-300/45 bg-slate-100/50 px-2.5 py-1.5 text-[10.5px] leading-4 text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/35">
-                    Ollama se instala en tu propio ordenador (gratis y sin claves). En la versión web
-                    alojada no está disponible: usa Gemini, ChatGPT, Claude u OpenRouter.
-                  </p>
-                )}
-
-                {aiProfile && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-300/45 bg-slate-100/50 px-2.5 py-1.5 text-[10.5px] leading-4 text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/35">
-                    <span>
-                      Modelo: <strong className="text-slate-700 dark:text-white/70">{aiProfile.model}</strong>
-                    </span>
-                    <span aria-hidden>·</span>
-                    <span>
-                      Visión:{" "}
-                      <strong className="text-slate-700 dark:text-white/70">{aiProfile.vision_model}</strong>
-                    </span>
-                    <Badge variant={aiProfile.configured ? "success" : "warning"}>
-                      {aiProfile.configured ? "Listo" : "Sin configurar"}
-                    </Badge>
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={aiBusy || (aiModelCustom && !aiModel.trim())}
-                  className="h-8 px-3 text-[11.5px]"
-                >
-                  {aiBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Guardar motor IA
-                </Button>
-                {savedAiProvider === "gemini" && aiProvider === "gemini" && aiKeySaved && (
-                  <Button type="button" variant="outline" size="sm" disabled={aiBusy}
-                    onClick={() => void checkGeminiConnection()}>
-                    Probar conexión de Gemini
-                  </Button>
-                )}
-              </form>
-            </SettingsCard>
-
-            <GeminiCredentials onChange={() => void api.getAiProfile().then(setAiProfile).catch(() => {
-              setNotice("No se pudo actualizar el estado del proveedor de IA.");
-            })} />
 
             <SettingsAdvanced>
               <SettingsCard icon={CalendarRange} title="Importar horario" id="setting-import-timetable">
