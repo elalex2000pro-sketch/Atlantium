@@ -85,7 +85,6 @@ async function verifyDashboard(browser, { WEB, request, output }) {
           'autopilot:gamification:' + user.id,
           JSON.stringify({ xp: 420, awardedTasks: [], equippedBadge: null, equippedTheme: null }),
         );
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user, savedOldLayout });
 
       const page = await context.newPage();
@@ -281,7 +280,6 @@ async function verifyDashboard(browser, { WEB, request, output }) {
           'autopilot:gamification:' + user.id,
           JSON.stringify({ xp: 420, awardedTasks: [], equippedBadge: null, equippedTheme: null }),
         );
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user, savedOldLayout, theme: cfg.theme, density: cfg.density });
 
       const page = await context.newPage();
@@ -425,7 +423,6 @@ async function verifyDashboard(browser, { WEB, request, output }) {
           'autopilot:gamification:' + user.id,
           JSON.stringify({ xp: 420, awardedTasks: [], equippedBadge: null, equippedTheme: null }),
         );
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user, savedOldLayout, prefs: cfg.prefs });
 
       const page = await context.newPage();

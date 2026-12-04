@@ -7,7 +7,8 @@
       "feat/decouple-timetable-ai": false,
       "feat/decouple-review-ai": false,
       "feat/decouple-gamification-cookie": false,
-      "feat/desktop-autostart": false
+      "feat/desktop-autostart": false,
+      "feat/remove-cookie": false
     }
   },
   "cleanUrls": true,

@@ -4,7 +4,6 @@ import { memo, useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, FileText, X } from "lucide-react";
 
-import { CookieOrb } from "@/components/cookie-button";
 import { GEMINI_MODEL_UNAVAILABLE } from "@/lib/ai-models";
 import { attachmentCaption } from "@/lib/studio";
 import type { AssistantMessage, ChatAttachment } from "@/lib/types";
@@ -17,48 +16,17 @@ function timeLabel(value: string): string {
 }
 
 function sourceLabel(source: string | null): string | null {
-  if (source === "ai") return "Cookie";
+  if (source === "ai") return "IA";
   if (source === "heuristic" || source === "local") return "Modo local";
   if (source === "studio") return "Generador";
   if (source === "imported") return "Importado";
   return null;
 }
 
-function CookieMiniAvatar({
-  reduceMotion = false,
-  outfit,
-  expression = "neutral",
-}: {
-  reduceMotion?: boolean;
-  outfit?: readonly string[];
-  expression?: "neutral" | "happy" | "thinking" | "surprised";
-}) {
-  return (
-    <span
-      className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center overflow-visible"
-      aria-hidden="true"
-    >
-      <span className="scale-[0.64] transform-gpu">
-        <CookieOrb
-          reduceMotion={reduceMotion}
-          outfit={outfit}
-          expression={expression}
-          idle={false}
-          size="header"
-        />
-      </span>
-    </span>
-  );
-}
-
 function MessageBubbleComponent({
   message,
-  reduceMotion = false,
-  cookieOutfit,
 }: {
   message: AssistantMessage;
-  reduceMotion?: boolean;
-  cookieOutfit?: readonly string[];
 }) {
   const isUser = message.role === "user";
   const label = sourceLabel(message.source);
@@ -95,19 +63,11 @@ function MessageBubbleComponent({
           isUser && "studio-bubble-row-user",
         )}
       >
-        {!isUser && (
-          <CookieMiniAvatar
-            reduceMotion={reduceMotion}
-            outfit={cookieOutfit}
-            expression={message.source === "error" ? "surprised" : "neutral"}
-          />
-        )}
-
         <div className={cn("min-w-0 max-w-full", !isUser && "flex-1")}>
           {!isUser && (
             <div className="mb-1 flex items-center gap-2 text-[11.5px] text-muted-foreground">
               <span className="font-medium text-foreground">
-                {label === "Modo local" ? "Cookie · Modo local" : "Cookie"}
+                {label === "Modo local" ? "IA · Modo local" : "IA"}
               </span>
               <span className="tabular-nums">{timeLabel(message.created_at)}</span>
             </div>
@@ -247,20 +207,11 @@ export const MessageBubble = memo(MessageBubbleComponent);
 
 export function TypingBubble({
   label = "Pensando…",
-  reduceMotion = false,
-  cookieOutfit,
 }: {
   label?: string;
-  reduceMotion?: boolean;
-  cookieOutfit?: readonly string[];
 }) {
   return (
     <div className="studio-bubble-row items-center">
-      <CookieMiniAvatar
-        reduceMotion={reduceMotion}
-        outfit={cookieOutfit}
-        expression="thinking"
-      />
       <div className="studio-bubble flex items-center gap-2 py-2.5">
         <span className="flex items-center gap-1" aria-hidden="true">
           {[0, 1, 2].map((dot) => (

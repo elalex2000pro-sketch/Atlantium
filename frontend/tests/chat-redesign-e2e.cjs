@@ -1,7 +1,7 @@
 /* Two-account Chat redesign E2E regression test (Fase 2.10).
  * Verifies real-time messaging, attachments, forwarding, conversation switch,
  * pagination, auto-expanding composer, collapsible info panel, density/panel
- * state preservation, mobile 390px layout (Cookie clearance + hidden header
+ * state preservation, mobile 390px layout (composer + hidden header
  * actions via info panel), and keyboard navigation / Escape closing.
  */
 const { chromium } = require('playwright-core');
@@ -92,7 +92,6 @@ async function verifyChatRedesign(browser, options = {}) {
       localStorage.setItem('autopilot_user', JSON.stringify(user));
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       localStorage.setItem('academic-autopilot-theme-v18', 'light');
-      sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
     }, acc);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -199,7 +198,7 @@ async function verifyChatRedesign(browser, options = {}) {
     await a.page.locator('.chat-messages[aria-busy="false"]').waitFor();
     await a.page.locator('.chat-messages').getByText('Hola en tiempo real', { exact: true }).waitFor();
 
-    // 9. Mobile 390x844: Cookie clearance, hidden secondary header actions, info panel access & keyboard trap
+    // 9. Mobile 390x844: composer, hidden secondary header actions, info panel access & keyboard trap
     const mobileSession = await session(alice, { width: 390, height: 844 });
     mobileCtx = mobileSession.context;
     const mp = mobileSession.page;
@@ -216,15 +215,10 @@ async function verifyChatRedesign(browser, options = {}) {
     // Secondary header actions must be hidden on mobile
     assert.equal(await mp.locator('.chat-thread-header .chat-header-secondary').first().isVisible(), false);
 
-    // Cookie launcher must not overlap Send button or textarea
-    const cookieBtn = mp.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
-    await cookieBtn.waitFor();
-    const cookieBox = await cookieBtn.boundingBox();
     const sendBox = await mp.locator('.chat-send').boundingBox();
     const textareaBox = await mp.locator('.chat-textarea').boundingBox();
-    assert.ok(cookieBox && sendBox && textareaBox);
-    assert.equal(boxesOverlap(cookieBox, sendBox), false, 'Cookie must not overlap Send button on 390px');
-    assert.equal(boxesOverlap(cookieBox, textareaBox), false, 'Cookie must not overlap textarea on 390px');
+    assert.ok(sendBox && textareaBox);
+    assert.equal(boxesOverlap(sendBox, textareaBox), false, 'Send must not overlap the textarea on 390px');
 
     if (output) {
       await mp.screenshot({ path: path.join(output, 'chat-mobile-390-thread.png') });
@@ -288,7 +282,7 @@ async function verifyChatRedesign(browser, options = {}) {
         'panel toggle & density switch preserve draft/attachment/messages',
         'pagination loads older messages',
         'forward message & conversation switch',
-        'mobile 390px Cookie clearance + info panel actions',
+        'mobile 390px composer + info panel actions',
         'keyboard Tab trap on overlay + Escape focus return',
       ],
     };

@@ -8,13 +8,11 @@ import { StudioHeader } from "@/components/studio/studio-header";
 import { StudioHistoryPanel } from "@/components/studio/studio-history-panel";
 import { StudioSourcesPanel } from "@/components/studio/studio-sources-panel";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
 import { getOpenBook, subscribeOpenBook, type OpenBookContext } from "@/lib/book-context";
-import { getEquippedCookieRewards, subscribeCookieOutfit } from "@/lib/cookie-rewards";
 import { MAX_ATTACHMENTS, MAX_PDF_PAGES, isSupportedAttachment, prepareAttachmentFile } from "@/lib/pdf-to-images";
 import type { AiOutput, AssistantMessage, AssistantStatus, ChatAttachment, DocumentFile, PendingAction } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -77,13 +75,8 @@ export function IAStudio({
   const [isWideDesktop, setIsWideDesktop] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const { user } = useAuth();
   const { animationLevel, systemReducedMotion } = usePreferences();
   const reduceMotion = animationLevel === "reduced" || Boolean(systemReducedMotion);
-  const studioUserId = user?.id ?? "";
-  const readOutfit = useCallback(() => getEquippedCookieRewards(studioUserId).join(","), [studioUserId]);
-  const outfitKey = useSyncExternalStore(subscribeCookieOutfit, readOutfit, () => "");
-  const cookieOutfit = useMemo(() => (outfitKey ? outfitKey.split(",") : []), [outfitKey]);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [docMessages, setDocMessages] = useState<AssistantMessage[]>([]);
   const [files, setFiles] = useState<DocumentFile[]>([]);
@@ -1496,9 +1489,6 @@ export function IAStudio({
               academicMode={academicMode}
               onSelectAcademicMode={setAcademicMode}
               onOpenTool={changeMode}
-              reduceMotion={reduceMotion}
-              cookieOutfit={cookieOutfit}
-              aiState={aiState}
               sendBlocked={sendBlocked}
               sendBlockedMessage={sendBlockedMessage}
             />
@@ -1571,9 +1561,6 @@ export function IAStudio({
               attachFiles={attachFiles}
               removeAttachment={removeAttachment}
               attachingMode={attachingMode}
-              embedded={embedded}
-              reduceMotion={reduceMotion}
-              cookieOutfit={cookieOutfit}
               sendBlocked={sendBlocked}
               sendBlockedMessage={sendBlockedMessage}
             />

@@ -184,7 +184,6 @@ async function main() {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       },
       { token, user },
     );
@@ -676,7 +675,6 @@ async function main() {
                 animationLevel: 'standard',
               }),
             );
-            sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
           },
           { token: shotToken, user: shotUser, theme: cfg.theme },
         );

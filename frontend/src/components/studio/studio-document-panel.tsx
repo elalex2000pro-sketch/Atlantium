@@ -64,9 +64,6 @@ type Props = {
   ) => Promise<void>;
   removeAttachment: (target: "chat" | "document", index: number) => void;
   attachingMode: "chat" | "document" | null;
-  embedded?: boolean;
-  reduceMotion?: boolean;
-  cookieOutfit?: readonly string[];
   sendBlocked?: boolean;
   sendBlockedMessage?: string | null;
 };
@@ -104,9 +101,6 @@ export function StudioDocumentPanel({
   attachFiles,
   removeAttachment,
   attachingMode,
-  embedded = false,
-  reduceMotion = false,
-  cookieOutfit,
   sendBlocked = false,
   sendBlockedMessage = null,
 }: Props) {
@@ -345,15 +339,11 @@ export function StudioDocumentPanel({
                   <MessageBubble
                     key={message.id}
                     message={message}
-                    reduceMotion={reduceMotion}
-                    cookieOutfit={cookieOutfit}
                   />
                 ))}
                 {sendingDocument && (
                   <TypingBubble
                     label="Leyendo el documento…"
-                    reduceMotion={reduceMotion}
-                    cookieOutfit={cookieOutfit}
                   />
                 )}
                 {pending && (
@@ -368,12 +358,7 @@ export function StudioDocumentPanel({
           </div>
         </div>
 
-        <div
-          className={cn(
-            "studio-composer-dock",
-            !embedded && "studio-composer-dock-gutter",
-          )}
-        >
+        <div className="studio-composer-dock">
           <div className="mx-auto w-full max-w-[740px]">
             <ChatComposer
               value={docInput}

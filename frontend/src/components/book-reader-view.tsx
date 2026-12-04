@@ -50,7 +50,7 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
-import { openAiDrawer, openQuickAiDrawer } from "@/lib/ai-drawer";
+import { openAiDrawer } from "@/lib/ai-drawer";
 import { clearOpenBook, publishOpenBook } from "@/lib/book-context";
 import {
   getBook,
@@ -969,7 +969,7 @@ export default function BookReaderView() {
     const onUndoKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) ||
         event.altKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
-      if (!readerRef.current || document.querySelector("[data-cookie-ai-dialog][aria-modal=true]")) return;
+      if (!readerRef.current || document.querySelector("[data-studio-drawer]")) return;
       if (event.composedPath().some((target) => target instanceof HTMLElement &&
         (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"], [role="searchbox"]')))) return;
       if (undoHighlight()) event.preventDefault();
@@ -1383,7 +1383,7 @@ export default function BookReaderView() {
     const openSearch = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       const reader = readerRef.current;
-      if (!reader || document.querySelector("[data-cookie-ai-dialog][aria-modal=true]")) return;
+      if (!reader || document.querySelector("[data-studio-drawer]")) return;
       event.preventDefault();
       showSidebar("search");
     };
@@ -1545,10 +1545,6 @@ export default function BookReaderView() {
             {book.author && book.author !== "Autor desconocido" && <span>{book.author}</span>}
           </div>
           <ThemeCycleButton className="pdf-reader-button" />
-          <button type="button" onClick={openQuickAiDrawer} className="pdf-reader-button pdf-reader-quick"
-            aria-label="Abrir panel de IA" aria-haspopup="dialog" title="Abrir Cookie">
-            <Sparkles aria-hidden />
-          </button>
           <div className="pdf-reader-window">
             <WindowControls compact />
           </div>

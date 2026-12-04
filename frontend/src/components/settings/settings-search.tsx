@@ -38,7 +38,6 @@ const RESULTS: SettingsResult[] = [
   { tab: "performance", id: "setting-motion-background", label: "Reducir efectos en segundo plano" },
   { tab: "performance", id: "setting-battery-saver", label: "Ahorro de batería", fallback: "setting-performance" },
   { tab: "performance", id: "setting-diagnostics", label: "Diagnóstico de rendimiento", keywords: "FPS frecuencia" },
-  { tab: "general", id: "setting-cookie-appearance", label: "Personalización de Cookie", keywords: "recompensas gafas accesorios" },
   { tab: "general", id: "setting-theme", label: "Tema", keywords: "claro oscuro sistema" },
   { tab: "general", id: "setting-interface", label: "Estilo de interfaz", keywords: "estilo visual cristal sólido fondo" },
   { tab: "general", id: "setting-glass", label: "Estilo de cristal", keywords: "Liquid Glass Pure Glass", fallback: "setting-interface" },

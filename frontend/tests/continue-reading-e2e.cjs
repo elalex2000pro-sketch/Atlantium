@@ -64,7 +64,6 @@ async function verifyContinueReading(browser, { WEB, request }) {
     localStorage.setItem('autopilot_token', token);
     localStorage.setItem('autopilot_user', JSON.stringify(user));
     localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-    sessionStorage.setItem('atlantium:cookie-welcome:' + user.id, '1');
   }, { token, user });
 
   const bookLink = (id) => page.locator(`a[href="/library/${id}"]`);

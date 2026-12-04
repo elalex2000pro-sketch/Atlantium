@@ -1,6 +1,5 @@
 "use client";
 
-import { askCookie } from "@/lib/ai-drawer";
 
 import type * as React from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -225,14 +224,6 @@ export function PlannerTasksPanel({
                         {PRIORITY_LABEL[task.priority] ?? task.priority}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      onClick={(event) => askCookie({ kind: "tasks", id: task.id }, event.currentTarget)}
-                      className="mt-1 inline-flex min-h-7 items-center rounded-[5px] text-[12px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      Preguntar a Cookie
-                    </button>
                   </div>
 
                   <button

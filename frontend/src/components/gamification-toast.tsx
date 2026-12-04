@@ -1,37 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sparkles, Trophy } from "lucide-react";
 
 import { XP_EVENT, type XpEventDetail } from "@/lib/gamification";
 
-export interface LevelUpToastExtras {
-  message?: ReactNode;
-  actions?: ReactNode;
-  onShow?: () => () => void;
-}
-
 interface XpToast extends XpEventDetail {
   id: number;
-  extras?: LevelUpToastExtras;
 }
 
 /** Aviso flotante cuando se gana EXP o se sube de nivel. */
-export function GamificationToast({ userId, reduceMotion, panelOpen = false, panelSlot = null, getLevelUpExtras }: {
+export function GamificationToast({ userId, reduceMotion, panelOpen = false }: {
   userId: string;
   reduceMotion: boolean;
   panelOpen?: boolean;
-  panelSlot?: HTMLDivElement | null;
-  getLevelUpExtras?: (detail: XpEventDetail) => LevelUpToastExtras | undefined;
 }) {
   const [toast, setToast] = useState<XpToast | null>(null);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const lastLevelNotice = useRef<{ userId: string; level: number } | null>(null);
-  const hasActions = Boolean(toast?.extras?.actions);
-  const inPanel = panelSlot !== null && hasActions;
 
   useEffect(() => {
     const onXp = (event: Event) => {
@@ -42,31 +28,19 @@ export function GamificationToast({ userId, reduceMotion, panelOpen = false, pan
         if (detail.level <= Math.max(detail.previousLevel, lastLevel)) return;
         lastLevelNotice.current = { userId, level: detail.level };
       }
-      setHovered(false);
-      setFocused(false);
-      const extras = detail.leveledUp ? getLevelUpExtras?.(detail) : undefined;
-      setToast({ ...detail, id: Date.now(), extras });
+      setToast({ ...detail, id: Date.now() });
     };
     window.addEventListener(XP_EVENT, onXp);
     return () => window.removeEventListener(XP_EVENT, onXp);
-  }, [getLevelUpExtras, userId]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!reduceMotion) return toast?.extras?.onShow?.();
-  }, [toast, reduceMotion]);
-
-  useEffect(() => {
-    if (!toast || (hasActions && (hovered || focused))) return;
-    const timeout = window.setTimeout(() => setToast(null), hasActions ? 12_000 : 3800);
+    if (!toast) return;
+    const timeout = window.setTimeout(() => setToast(null), 3800);
     return () => window.clearTimeout(timeout);
-  }, [toast, hasActions, hovered, focused]);
+  }, [toast]);
 
-  useEffect(() => {
-    setHovered(false);
-    setFocused(false);
-  }, [inPanel]);
-
-  const notification = (
+  return (
     <AnimatePresence>
       {toast ? (
         <motion.div
@@ -75,15 +49,9 @@ export function GamificationToast({ userId, reduceMotion, panelOpen = false, pan
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.97 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 28 }}
-          className={inPanel
-            ? "px-3 pt-3"
-            : panelOpen && toast.leveledUp
-              ? "pointer-events-none fixed left-4 top-[max(1rem,env(safe-area-inset-top))] z-[100] w-[min(92vw,360px)] md:bottom-6 md:left-6 md:top-auto"
-              : "fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] left-1/2 z-[90] w-[min(92vw,360px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0"}
-          onPointerEnter={() => { if (hasActions) setHovered(true); }}
-          onPointerLeave={() => setHovered(false)}
-          onFocus={() => setFocused(true)}
-          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
+          className={panelOpen && toast.leveledUp
+            ? "pointer-events-none fixed left-4 top-[max(1rem,env(safe-area-inset-top))] z-[100] w-[min(92vw,360px)] md:bottom-6 md:left-6 md:top-auto"
+            : "fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] left-1/2 z-[90] w-[min(92vw,360px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0"}
         >
           <div className="app-glass-strong rounded-2xl border border-white/40 px-3.5 py-3 shadow-[0_24px_60px_-28px_rgba(18,24,38,0.6)] dark:border-white/10">
             <div role="status" className="flex items-center gap-3">
@@ -113,7 +81,6 @@ export function GamificationToast({ userId, reduceMotion, panelOpen = false, pan
                       : toast.title
                     : `${toast.reason} · ${toast.info.xp} EXP`}
                 </p>
-                {toast.extras?.message}
               </div>
               {!toast.leveledUp ? (
                 <span className="shrink-0 text-[10px] font-semibold tabular-nums text-[#0066FF] dark:text-[#8ab9ff]">
@@ -121,11 +88,9 @@ export function GamificationToast({ userId, reduceMotion, panelOpen = false, pan
                 </span>
               ) : null}
             </div>
-            {toast.extras?.actions}
           </div>
         </motion.div>
       ) : null}
     </AnimatePresence>
   );
-  return inPanel ? createPortal(notification, panelSlot) : notification;
 }

@@ -209,7 +209,6 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
             }),
           );
         }
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user, savedOldLayout });
 
       const page = await context.newPage();
@@ -472,7 +471,6 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
             }),
           );
         }
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();

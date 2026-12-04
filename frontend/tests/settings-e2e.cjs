@@ -40,7 +40,6 @@ async function verifySettings(browser, { WEB, request, output }) {
         localStorage.setItem('autopilot_token', token);
         localStorage.setItem('autopilot_user', JSON.stringify(user));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-        sessionStorage.setItem(`atlantium:cookie-welcome:${user.id}`, '1');
       }, { token, user });
 
       const page = await context.newPage();
@@ -69,9 +68,11 @@ async function verifySettings(browser, { WEB, request, output }) {
       }
 
       await heading('General y apariencia').waitFor();
+      assert.equal(await page.locator('.cookie-launcher, [data-cookie-welcome]').count(), 0);
+      assert.equal(await page.getByRole('button', { name: /Cookie/ }).count(), 0);
+      assert.equal(await page.locator('[data-mobile-nav]').isVisible(), viewport.width === 390);
       assert.equal(await tabs.count(), 1);
       assert.equal(await page.getByRole('tab').count(), 4);
-      await page.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' }).waitFor();
 
       await theme('Claro').click();
       await tab('Rendimiento y animaciones').click();
@@ -159,9 +160,11 @@ async function verifySettings(browser, { WEB, request, output }) {
       await preview.waitFor({ state: 'hidden' });
       assert.equal(await previewButton.evaluate(element => element === document.activeElement), true);
 
-      await findSetting("personalización de Cookie", "setting-cookie-appearance");
-      await panel.getByText("Recompensas", { exact: true }).click();
-      await panel.getByRole("list", { name: "Recompensas de Cookie" }).getByText("Gafas").waitFor();
+      await search.fill('Cookie');
+      await search.press('Enter');
+      await page.getByText('No se encontraron ajustes', { exact: false }).waitFor();
+      assert.equal(await panel.locator('#setting-cookie-appearance').count(), 0);
+      await search.press('Escape');
       await findSetting("densidad de interfaz", "setting-density");
       await panel.getByRole("button", { name: "Esencial", exact: true }).click();
       await page.locator('html[data-density="essential"]').waitFor();

@@ -1,5 +1,4 @@
-.pdf-reader,
-.pdf-reader-cookie-dock {
+.pdf-reader {
   --reader-top-row: 45px;
   --reader-controls-row: 47px;
   --reader-progress-row: 2px;
@@ -280,8 +279,7 @@
   flex: none;
 }
 
-.pdf-reader-window:not(:has([role="group"])),
-.pdf-reader-quick {
+.pdf-reader-window:not(:has([role="group"])) {
   display: none;
 }
 
@@ -454,32 +452,6 @@
   background-clip: padding-box;
 }
 
-@media (min-width: 1280px) {
-  .app-shell[data-reader-cookie-open],
-  .pdf-reader-cookie-dock {
-    --reader-cookie-width: 360px;
-  }
-
-  .app-shell[data-reader-cookie-open] .pdf-reader-workspace {
-    padding-inline-end: var(--reader-cookie-width);
-  }
-
-  .pdf-reader-cookie-dock {
-    pointer-events: none;
-    padding-top: calc(var(--reader-top-row) + var(--reader-controls-row) + var(--reader-progress-row) + env(safe-area-inset-top, 0px));
-  }
-
-  .pdf-reader-cookie-dock .pdf-reader-cookie-panel {
-    pointer-events: auto;
-    width: var(--reader-cookie-width);
-    height: 100%;
-    border-inline-start: 1px solid hsl(var(--border));
-    background: hsl(var(--background));
-    backdrop-filter: none;
-    box-shadow: none;
-  }
-}
-
 @media (max-width: 1023px) {
   .pdf-reader-sidebar-overlay {
     position: fixed;
@@ -544,10 +516,6 @@
   .pdf-reader-title span,
   .pdf-reader-search span {
     display: none;
-  }
-
-  .pdf-reader-quick {
-    display: inline-flex;
   }
 }
 
