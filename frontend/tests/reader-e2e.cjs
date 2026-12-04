@@ -120,16 +120,31 @@ async function waitForInk(page) {
 }
 
 async function verifyReaderStudio(page) {
-  await page.getByRole('button', { name: 'Página siguiente' }).click();
-  await waitForPage(page, 2);
+  await goToPage(page, 2);
+  await page.waitForFunction(() => {
+    const currentPage = document.querySelector('.pdf-reader-pages [data-page="2"]');
+    const nextPage = document.querySelector('.pdf-reader-pages [data-page="3"]');
+    const readingLine = window.innerHeight * 0.35;
+    return currentPage?.getBoundingClientRect().top <= readingLine &&
+      nextPage?.getBoundingClientRect().top > readingLine;
+  });
   const assistant = page.getByRole('button', { name: 'Preguntar a la IA sobre esta página' });
   await page.route('**/api/v1/assistant/status', route => route.fulfill({ json: {
     enabled: true, configured: true, provider: 'local', model: 'prueba', has_api_key: false,
   } }));
-  await page.route('**/api/v1/assistant/chat', route => route.fulfill({ json: {
-    reply: 'Resumen del PDF de prueba.', source: 'heuristic', created_at: new Date().toISOString(),
-    document_id: null, pending_action: null,
-  } }));
+  const reply = 'Resumen del PDF de prueba.';
+  const history = [];
+  await page.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: history }));
+  await page.route('**/api/v1/assistant/chat', route => {
+    const createdAt = new Date().toISOString();
+    history.push({
+      id: 'reader-assistant', role: 'assistant', content: reply, source: 'local',
+      created_at: createdAt, document_id: null,
+    });
+    return route.fulfill({ json: {
+      reply, source: 'local', created_at: createdAt, document_id: null, pending_action: null,
+    } });
+  });
   try {
     await assistant.click();
     const studio = page.getByRole('dialog', { name: 'IA Studio' });
@@ -149,12 +164,13 @@ async function verifyReaderStudio(page) {
     assert.match(payload.page_context_label, /págs\. 2-\d+/);
     assert.match(payload.page_context, /\[Página 2\]/);
     assert.match(payload.page_context, /Membranas celulares/);
-    await studio.getByText('Resumen del PDF de prueba.', { exact: true }).waitFor();
+    await studio.getByText(reply, { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await studio.waitFor({ state: 'hidden' });
     assert.ok(await assistant.evaluate(element => document.activeElement === element));
     await assertSameDocument(page);
   } finally {
+    await page.unroute('**/api/v1/assistant/messages?*');
     await page.unroute('**/api/v1/assistant/chat');
     await page.unroute('**/api/v1/assistant/status');
   }
@@ -376,6 +392,7 @@ async function verifyReader(browser, { WEB, request, output }) {
     assert.equal(await undoButton(page).count(), 0);
     await settings.click();
     await page.getByRole('checkbox', { name: 'Deshacer subrayado', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Preguntar a la IA sobre esta página', exact: true }).check();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('[data-reader-tool="undo"] + [data-reader-tool]').getAttribute('data-reader-tool'), 'width');
     assert.equal(await undoButton(page).isDisabled(), true, 'Volver al libro inicia una sesión de deshacer nueva');
