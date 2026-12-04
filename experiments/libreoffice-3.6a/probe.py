@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -89,12 +90,16 @@ class Win32Slot:
         self.window = c.c_void_p(parent).value
         self.peer = None
         self.visible = False
+        self.stop_focus = threading.Event()
         self.user32 = c.WinDLL("user32", use_last_error=True)
         hwnd, uint, boolean = wintypes.HWND, wintypes.UINT, wintypes.BOOL
         signatures = {
             "SetThreadDpiAwarenessContext": (wintypes.HANDLE, [wintypes.HANDLE]),
             "GetWindowThreadProcessId": (wintypes.DWORD, [hwnd, c.POINTER(wintypes.DWORD)]),
             "GetAncestor": (hwnd, [hwnd, uint]),
+            "GetForegroundWindow": (hwnd, []),
+            "IsWindowEnabled": (boolean, [hwnd]),
+            "IsWindowVisible": (boolean, [hwnd]),
             "GetDpiForWindow": (uint, [hwnd]),
             "GetClientRect": (boolean, [hwnd, c.POINTER(wintypes.RECT)]),
             "GetWindowRect": (boolean, [hwnd, c.POINTER(wintypes.RECT)]),
@@ -123,6 +128,36 @@ class Win32Slot:
             raise c.WinError(c.get_last_error())
         print(f"PID auxiliar UNO {os.getpid()} · PID LibreOffice {pid.value}", flush=True)
         self.peer = peer
+        self.focus_thread = threading.Thread(target=self.watch_focus, args=(pid.value,), daemon=True)
+        self.focus_thread.start()
+
+    def watch_focus(self, office_pid):
+        previous = None
+        while not self.stop_focus.wait(0.05):
+            foreground = self.user32.GetForegroundWindow()
+            if not foreground:
+                # Windows puede pasar por un instante sin ventana activa al cerrar un diálogo.
+                continue
+            if previous and foreground == self.window and self.visible:
+                dialog, owner = previous
+                if (owner == office_pid and not self.user32.IsWindowVisible(dialog)
+                        and self.user32.IsWindowEnabled(self.handle)
+                        and self.user32.IsWindowVisible(self.handle)
+                        and self.user32.GetForegroundWindow() == self.window):
+                    try:
+                        self.peer.setFocus()
+                        print("Foco devuelto al editor tras el diálogo Win32", flush=True)
+                    except UnoException as error:
+                        print(f"No se pudo devolver el foco al editor: {error}", file=sys.stderr, flush=True)
+            if not previous or previous[0] != foreground:
+                pid = wintypes.DWORD()
+                self.user32.GetWindowThreadProcessId(foreground, c.byref(pid))
+                previous = foreground, pid.value
+
+    def close(self):
+        self.stop_focus.set()
+        if self.peer:
+            self.focus_thread.join(timeout=1)
 
     def show(self, bounds):
         if self.user32.GetAncestor(self.handle, 1) != self.window:
@@ -395,8 +430,7 @@ def run(program, output, module, parent):
             if exit_code:
                 raise RuntimeError(f"LibreOffice terminó con código {exit_code}.")
     finally:
-        if not WINDOWS:
-            slot.close()
+        slot.close()
 
 
 if __name__ == "__main__":

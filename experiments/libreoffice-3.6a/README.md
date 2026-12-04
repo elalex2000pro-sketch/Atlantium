@@ -4,7 +4,7 @@
 
 **Windows 11.** La sonda pasa el HWND de Electron como `hyper` a `Toolkit.createSystemChild` con `SYSTEM_WIN32`. LibreOffice crea la ventana hija durante la llamada y el auxiliar comprueba su padre real con `GetAncestor`. UNO inicializa el `XFrame` y reutiliza las pruebas de documentos sintéticos. `SetWindowPos` coloca el HWND dentro del área de contenido y permite comparar su geometría y DPI con la ventana de Electron. Se evita `SetParent`, que entre procesos puede reiniciar el modo DPI. [Electron](https://www.electronjs.org/docs/latest/api/browser-window#wingetnativewindowhandle) · [XSystemChildFactory](https://api.libreoffice.org/docs/idl/ref/interfacecom_1_1sun_1_1star_1_1awt_1_1XSystemChildFactory.html) · [Implementación Win32](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/vcl/win/app/salinst.cxx#L687-L691) · [SetParent](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent)
 
-**Estado de 3.6A.2.** El entorno de esta ejecución es Linux. Falta una sesión interactiva en Windows 11 para comprobar la instalación, la ventana embebida y su comportamiento. La viabilidad de Win32 sigue abierta.
+**Fase 3.6A.3.** En Windows, al volver a Electron tras cerrar un diálogo del proceso de LibreOffice de la sonda, el puente devuelve el foco al editor visible. Un auxiliar elimina el perfil de Electron de esa ejecución tras la salida del proceso y verifica la identidad del directorio antes de borrarlo. Los documentos sintéticos se conservan en su carpeta de evidencias.
 
 **macOS.** Aqua devuelve `nullptr` al crear la ventana hija. **Web.** El WASM documentado cubre Writer. LibreOfficeKit aporta edición por teselas. OfficeBean depende de Java/AWT. [Aqua](https://github.com/LibreOffice/core/blob/861effc5289d539f15c4c18d1ba8579ffd78728b/vcl/osx/salinst.cxx#L786-L789) · [WASM](https://github.com/LibreOffice/core/blob/master/static/README.wasm.md) · [LOKit](https://docs.libreoffice.org/libreofficekit.html) · [Ejemplos SDK](https://api.libreoffice.org/examples/DevelopersGuide/examples.html)
 
@@ -71,15 +71,18 @@ En una tercera terminal, inicia Writer. La consola indica los PID, el DPI, los H
 
 1. Confirma la cadena `HWND` y el mensaje de guardado y reapertura de Writer. Guarda la versión de LibreOffice desde **Ayuda → Acerca de LibreOffice**.
 2. Escribe, selecciona texto con el ratón, prueba `Ctrl+Z`, transfiere el foco entre Writer y la barra lateral, y comprueba que la rueda funciona en ambos. Abre un menú y un diálogo de apertura y cancelación. Usa solo archivos de la carpeta de evidencias.
-3. Edita el documento sintético, guarda con `Ctrl+S` y reábrelo para confirmar el cambio. Prueba también el cierre con cambios pendientes y la opción de volver al editor.
+3. Edita el documento sintético, guarda con el atajo que muestra Archivo → Guardar (por ejemplo, `Ctrl+G` en español) y reábrelo para confirmar el cambio. Prueba también el cierre con cambios pendientes y la opción de volver al editor.
 4. Comprueba Office → Documentos → Office, minimizado, restauración y maximizado. Prueba `F11` desde la barra lateral. Repite con 100 %, 125 % y 150 % de escala, y mueve la ventana entre monitores si tienen escalas distintas. Contrasta los límites y DPI de la consola con lo que se ve.
 5. Si Writer supera las pruebas, repite el lanzamiento con `calc`, `impress`, `draw`, `base` y `math`. Cierra la ventana anterior antes de iniciar el siguiente módulo.
 
-Para medir consumo, toma una muestra aproximadamente cada cinco segundos durante un minuto en reposo y otro minuto mientras editas. Sustituye los PID por los números de la consola. La muestra incluye los procesos auxiliares de Electron y LibreOffice. `CPU` son segundos acumulados. Calcula el incremento entre muestras y el máximo de `WorkingSet64` por proceso. Anota cierres, bloqueos y fallos de foco o dibujo durante diez ciclos de navegación y cambio de tamaño.
+Para comprobar la versión estable en paralelo a la instalada, verifica la firma del MSI oficial y usa la extracción administrativa de Windows Installer (`msiexec /a`) en una carpeta de pruebas. Apunta `LO_PROGRAM` al directorio `program` extraído y confirma la detección antes de lanzar Writer.
+
+Para medir consumo y estabilidad, toma muestras cada cinco segundos durante 30 minutos. Sustituye los PID por los números de la consola. La muestra incluye Electron, LibreOffice y sus auxiliares. `CPU` son segundos acumulados. Calcula el incremento entre muestras y el máximo de `WorkingSet64` por proceso. Anota los intervalos de reposo y actividad, cierres, bloqueos y fallos de foco o dibujo durante la edición, navegación y cambios de tamaño.
 
 ```powershell
 $probeRoots = @('PID_ELECTRON', 'PID_UNO', 'PID_LIBREOFFICE') | ForEach-Object { [int]$_ }
-1..12 | ForEach-Object {
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+0..360 | ForEach-Object {
     $snapshot = Get-CimInstance Win32_Process
     $processIds = @($probeRoots)
     $parents = $processIds
@@ -87,7 +90,9 @@ $probeRoots = @('PID_ELECTRON', 'PID_UNO', 'PID_LIBREOFFICE') | ForEach-Object {
         $parents = @($snapshot | Where-Object { $_.ParentProcessId -in $parents -and $_.ProcessId -notin $processIds } | Select-Object -ExpandProperty ProcessId)
         $processIds += $parents
     }
-    Get-Process -Id $processIds -ErrorAction SilentlyContinue | Select-Object @{n='Hora';e={ Get-Date -Format o }}, Id, ProcessName, CPU, WorkingSet64, PrivateMemorySize64
-    Start-Sleep -Seconds 5
+    Get-Process -Id $processIds -ErrorAction SilentlyContinue | Select-Object @{n='Hora';e={ Get-Date -Format o }}, Id, ProcessName, CPU, WorkingSet64, PrivateMemorySize64, Responding
+    if ($_ -lt 360) {
+        Start-Sleep -Milliseconds ([int][Math]::Max(0, ($_ + 1) * 5000 - $clock.ElapsedMilliseconds))
+    }
 } | Export-Csv -NoTypeInformation (Join-Path ([System.IO.Path]::GetTempPath()) ('atlantium-lo-' + [guid]::NewGuid() + '.csv'))
 ```

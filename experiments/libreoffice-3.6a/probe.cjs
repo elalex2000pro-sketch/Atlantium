@@ -3,7 +3,7 @@
 const { app, BrowserWindow, Menu, dialog } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
-const { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } = require("node:fs");
+const { existsSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { isAbsolute, join } = require("node:path");
 const { createInterface } = require("node:readline");
@@ -80,6 +80,38 @@ let closing = false;
 let timer;
 let lastCommand = "";
 let updating = false;
+
+function startProfileCleanup() {
+  const { dev, ino } = lstatSync(profile, { bigint: true });
+  // Electron mantiene archivos abiertos durante el evento quit en Windows.
+  const cleanup = spawn(process.execPath, ["-e", `
+    const { lstatSync, rmSync } = require("node:fs");
+    const [directory, dev, ino] = process.argv.slice(1);
+    process.stdin.resume();
+    process.stdin.once("end", () => {
+      try {
+        const entry = lstatSync(directory, { bigint: true, throwIfNoEntry: false });
+        if (!entry) return;
+        if (!entry.isDirectory() || String(entry.dev) !== dev || String(entry.ino) !== ino) {
+          throw new Error("el directorio ya no corresponde al perfil temporal de la sonda");
+        }
+        rmSync(directory, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });
+      } catch (error) {
+        console.error("Perfil temporal pendiente de limpiar:", directory, error.message);
+        process.exitCode = 1;
+      }
+    });
+  `, profile, String(dev), String(ino)], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    detached: true,
+    windowsHide: true,
+    stdio: ["pipe", "ignore", "inherit"],
+  });
+  cleanup.on("error", error => console.error("No se pudo iniciar la limpieza:", profile, error.message));
+  cleanup.stdin.on("error", () => {});
+  cleanup.stdin.unref();
+  cleanup.unref();
+}
 
 function send(command) {
   if (worker?.stdin.writable) worker.stdin.write(JSON.stringify(command) + "\n");
@@ -266,14 +298,15 @@ function setup() {
     office = { program, python: join(program, "python"), args: [], env: process.env };
     app.commandLine.appendSwitch("ozone-platform", "x11");
   }
-  profile = mkdtempSync(join(tmpdir(), "atlantium-electron-3.6a-"));
+  profile = mkdtempSync(join(realpathSync(tmpdir()), "atlantium-electron-3.6a-"));
+  if (windows) startProfileCleanup();
   app.setPath("userData", profile);
   app.setPath("sessionData", profile);
   if (!detectOnly) output = mkdtempSync(join(tmpdir(), "atlantium-lo-evidencia-"));
 }
 
 app.on("quit", () => {
-  if (!profile) return;
+  if (!profile || windows) return;
   try {
     rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   } catch (error) {
