@@ -660,6 +660,7 @@ export default function BookReaderView() {
   const pendingPatchRef = useRef<Partial<LocalBook>>({});
   const searchTokenRef = useRef<SearchToken>({ cancelled: true });
   const initialPageRef = useRef(1);
+  const pageRestoreTimerRef = useRef<number | null>(null);
   const scrollReadyRef = useRef(false);
   // Ancla de lectura: guarda la página y su posición vertical antes de un
   // cambio de zoom/ancho para restaurarla cuando el navegador reflowe el PDF.
@@ -796,17 +797,24 @@ export default function BookReaderView() {
     void flushSave();
   }, [flushSave]);
 
+  const cancelPageRestore = useCallback(() => {
+    if (pageRestoreTimerRef.current === null) return;
+    window.clearTimeout(pageRestoreTimerRef.current);
+    pageRestoreTimerRef.current = null;
+  }, []);
+
   useEffect(() => {
     closingRef.current = false;
     return () => {
       closingRef.current = true;
+      cancelPageRestore();
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
       saveCurrentPage();
     };
-  }, [saveCurrentPage]);
+  }, [cancelPageRestore, saveCurrentPage]);
 
   const attachContent = useCallback((element: HTMLDivElement | null) => {
     setContentElement(element);
@@ -1152,6 +1160,8 @@ export default function BookReaderView() {
 
   const goToPage = useCallback(
     (value: number, behavior: ScrollBehavior = "auto") => {
+      // Un salto explícito tiene prioridad sobre la restauración al abrir el PDF.
+      cancelPageRestore();
       const next = clamp(value, totalPages);
       zoomAnchorRef.current = null;
       lastObservedPageRef.current = next;
@@ -1162,7 +1172,7 @@ export default function BookReaderView() {
         element.scrollIntoView({ behavior, block: "start" });
       }
     },
-    [persist, setReaderPage, totalPages],
+    [cancelPageRestore, persist, setReaderPage, totalPages],
   );
 
   const handleLoadSuccess = useCallback(
@@ -1177,7 +1187,7 @@ export default function BookReaderView() {
           markBookOpened(bookId).catch(() => undefined),
         );
       }
-      const initial = clamp(bookRef.current?.lastPage ?? 1, pdf.numPages);
+      const initial = clamp(currentPageRef.current, pdf.numPages);
       lastObservedPageRef.current = initial;
       setReaderPage(initial);
       setPageDraft(String(initial));
@@ -1186,13 +1196,15 @@ export default function BookReaderView() {
         .then((nodes) => setOutline(nodes))
         .catch(() => setOutline([]))
         .finally(() => setOutlineLoading(false));
-      window.setTimeout(() => {
+      cancelPageRestore();
+      pageRestoreTimerRef.current = window.setTimeout(() => {
+        pageRestoreTimerRef.current = null;
         pageRefs.current
           .get(initial)
           ?.scrollIntoView({ behavior: "auto", block: "start" });
       }, 250);
     },
-    [bookId, setReaderPage],
+    [bookId, cancelPageRestore, setReaderPage],
   );
 
   const toggleBookmark = useCallback(() => {

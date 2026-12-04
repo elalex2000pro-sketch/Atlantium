@@ -151,6 +151,7 @@ async function verifyReaderStudio(page) {
     const contextOn = studio.getByRole('button', { name: 'Contexto ON', exact: true });
     const contextOff = studio.getByRole('button', { name: 'Contexto OFF', exact: true });
     await contextOn.waitFor();
+    await studio.getByText('Manual de biologia · pág. 2 de 240', { exact: true }).waitFor();
     assert.equal(await studio.getAttribute('aria-modal'), 'true');
     await contextOn.click();
     assert.equal(await contextOff.getAttribute('aria-pressed'), 'false');
