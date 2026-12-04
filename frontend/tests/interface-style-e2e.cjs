@@ -40,12 +40,13 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     assert.equal(await style('Sólido').getAttribute('aria-pressed'), 'true');
     const sidebar = page.getByRole('complementary', { name: 'Barra lateral' });
     assert.equal(await sidebar.evaluate((element) => getComputedStyle(element).backdropFilter), 'none');
-    const studio = sidebar.getByRole('link', { name: 'IA Studio', exact: true });
-    await studio.waitFor();
-    assert.equal(await studio.getAttribute('href'), '/studio');
+    const library = sidebar.getByRole('link', { name: 'Biblioteca', exact: true });
+    await library.waitFor();
+    assert.equal(await library.getAttribute('href'), '/library');
+    assert.equal(await sidebar.locator('a[href="/studio"]').count(), 0);
     await sidebar.getByRole('button', { name: 'Ocultar nombres de la barra' }).click();
     await sidebar.getByRole('button', { name: 'Mostrar nombres de la barra' }).waitFor();
-    assert.equal(await studio.getAttribute('href'), '/studio');
+    assert.equal(await library.getAttribute('href'), '/library');
 
     await style('Fondo').click();
     const wallpaper = page.getByRole('combobox', { name: 'Fondo de pantalla', exact: true });
@@ -80,8 +81,9 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await page.setViewportSize({ width: 390, height: 844 });
     const navigation = page.locator('[data-mobile-nav]');
     await navigation.waitFor();
-    await page.locator('header').getByRole('link', { name: 'IA Studio', exact: true }).click();
-    await page.waitForURL((url) => url.pathname === '/studio');
+    assert.equal(await page.locator('header a[href="/studio"]').count(), 0);
+    await page.locator('header').getByRole('link', { name: 'Biblioteca', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === '/library');
     assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(27, 27, 31)');
     await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'dark'));
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });

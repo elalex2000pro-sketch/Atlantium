@@ -94,7 +94,7 @@ async function main() {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
-      const routes = [['home', '/'], ['planner', '/planner'], ['academics', '/academics'], ['settings', '/settings'], ['chat', '/chat'], ['classes', '/classes/' + fixture.group.id], ['documents', '/documents'], ['office', '/office/' + fixture.office.id], ['library', '/library'], ['studio', '/studio']];
+      const routes = [['home', '/'], ['planner', '/planner'], ['academics', '/academics'], ['settings', '/settings'], ['chat', '/chat'], ['classes', '/classes/' + fixture.group.id], ['documents', '/documents'], ['office', '/office/' + fixture.office.id], ['library', '/library'], ['files', '/files']];
       for (const [name, route] of routes) {
         if (selectorsOnly && (name !== 'home' || !aurora)) continue;
         if (process.env.R1_QUICK && name !== 'home') continue;

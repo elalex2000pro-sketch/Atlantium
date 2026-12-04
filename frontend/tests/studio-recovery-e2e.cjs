@@ -1,4 +1,4 @@
-/* E2E de recuperación en IA Studio (ATL-108 bloque 2).
+/* Materiales históricos y recuperación contra la API SQLite aislada.
  * Se ejecuta contra servidores aislados (chat_test_server + Next.js dev/start).
  */
 const { chromium } = require('playwright-core');
@@ -8,6 +8,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
+const { randomUUID } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const JSZip = require('jszip');
 
 const API = process.env.SMOKE_API || 'http://127.0.0.1:8000';
 const WEB = process.env.SMOKE_WEB || 'http://localhost:3000';
@@ -70,7 +73,7 @@ async function main() {
 
   const python =
     process.env.SMOKE_PYTHON ||
-    'C:\\Users\\elale\\Downloads\\academic_autopilot\\atl-076-ai-contrast\\.venv\\Scripts\\python.exe';
+    (process.platform === 'win32' ? path.join(ROOT, '.venv311', 'Scripts', 'python.exe') : 'python3');
   const apiServer = start(
     python,
     ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port],
@@ -99,239 +102,204 @@ async function main() {
   });
 
   try {
-    const aliceReg = await request('/auth/register', null, 'POST', {
-      email: `alice-${Date.now()}@example.com`,
-      password: 'RecoveryUser123',
-      full_name: 'Alice Recovery',
-    });
-    const aliceToken = aliceReg.access_token;
-    const alice = await request('/auth/me', aliceToken);
+    assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test');
 
-    const bobReg = await request('/auth/register', null, 'POST', {
-      email: `bob-${Date.now()}@example.com`,
-      password: 'RecoveryUser123',
-      full_name: 'Bob Recovery',
-    });
-    const bobToken = bobReg.access_token;
-    const bob = await request('/auth/me', bobToken);
-
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
-
-    await page.addInitScript(({ token, user }) => {
-      if (!window.localStorage.getItem('autopilot_token')) {
-        window.localStorage.setItem('autopilot_token', token);
-        window.localStorage.setItem('autopilot_user', JSON.stringify(user));
-        window.localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-      }
-    }, { token: aliceToken, user: alice });
-
-    // 1. Simular respuesta perdida tras el commit en POST /assistant/chat.
-    let chatPostCount = 0;
-    let operationGetCount = 0;
-    let dropNextChatResponse = true;
-
-    await page.route('**/api/v1/assistant/chat', async (route) => {
-      chatPostCount += 1;
-      if (dropNextChatResponse) {
-        dropNextChatResponse = false;
-        await route.fetch();
-        await route.abort('failed');
-        return;
-      }
-      await route.continue();
-    });
-
-    await page.route('**/api/v1/assistant/operations/*', async (route) => {
-      operationGetCount += 1;
-      await route.continue();
-    });
-
-    await page.goto(WEB + '/studio');
-    const input = page.getByPlaceholder('Pregunta lo que necesites…');
-    await input.waitFor({ state: 'visible', timeout: 30000 });
-    await input.fill('Crea la tarea Repasar tema 1');
-    await input.press('Enter');
-
-    await page.getByText('Reintentar el mismo envío').waitFor({ state: 'visible', timeout: 15000 });
-    assert.equal(chatPostCount, 1);
-
-    // Verificar que localStorage solo guarda identificadores y metadatos mínimos aislados por usuario.
-    const storedRaw = await page.evaluate((uid) => {
-      return window.localStorage.getItem(`atlantium_studio_pending_op:${uid}`);
-    }, alice.id);
-    assert.ok(storedRaw, 'Debe persistir el identificador de operación pendiente');
-    const stored = JSON.parse(storedRaw);
-    assert.equal(stored.kind, 'chat');
-    assert.equal(stored.mode, 'chat');
-    assert.ok(stored.requestId);
-    assert.equal('token' in stored, false);
-    assert.equal('message' in stored, false);
-    assert.equal('attachments' in stored, false);
-    assert.equal('api_key' in stored, false);
-
-    // 2. Recargar Studio: debe recuperar la respuesta vía GET sin reejecutar POST /chat.
-    await page.reload();
-    await page.getByText('Se ha recuperado el resultado del último envío.').waitFor({ state: 'visible', timeout: 20000 });
-    assert.equal(chatPostCount, 1, 'No debe reejecutar POST /assistant/chat tras recargar');
-    assert.ok(operationGetCount >= 1, 'Debe consultar el estado autenticado de solo lectura');
-
-    // Verificar que la clave persistida se limpió tras completar la recuperación.
-    const clearedAfterRecover = await page.evaluate((uid) => {
-      return window.localStorage.getItem(`atlantium_studio_pending_op:${uid}`);
-    }, alice.id);
-    assert.equal(clearedAfterRecover, null);
-
-    // 3. Cambio de vista (desmontar Studio y volver a entrar) recuperando una operación pendiente.
-    dropNextChatResponse = true;
-    await input.fill('Crea la tarea Repasar tema 2');
-    await input.press('Enter');
-    await page.getByText('Reintentar el mismo envío').waitFor({ state: 'visible', timeout: 15000 });
-    const countBeforeNav = chatPostCount;
-
-    await page.goto(WEB + '/');
-    await page.waitForTimeout(500);
-    await page.goto(WEB + '/studio');
-    await page.getByText('Se ha recuperado el resultado del último envío.').waitFor({ state: 'visible', timeout: 20000 });
-    assert.equal(chatPostCount, countBeforeNav, 'No debe reejecutar POST /chat al volver a Studio');
-
-    // 4. Diferenciar nuevo envío intencionado tras un error reintentable (simulado 500 sin llegar al backend).
-    await page.unroute('**/api/v1/assistant/chat');
-    let failFirstWith500 = true;
-    const seenRequestIds = [];
-    await page.route('**/api/v1/assistant/chat', async (route) => {
-      const body = route.request().postDataJSON();
-      seenRequestIds.push(body.request_id);
-      if (failFirstWith500) {
-        failFirstWith500 = false;
-        await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'Error temporal' }) });
-        return;
-      }
-      await route.continue();
-    });
-
-    await input.fill('Primer intento fallido');
-    await input.press('Enter');
-    await page.getByText('Reintentar el mismo envío').waitFor({ state: 'visible', timeout: 15000 });
-
-    await input.fill('Nuevo envío intencionado');
-    await input.press('Enter');
-    await page.waitForTimeout(1000);
-    assert.equal(seenRequestIds.length, 2);
-    assert.notEqual(seenRequestIds[0], seenRequestIds[1], 'Un nuevo envío intencionado debe usar un request_id distinto');
-
-    // 5. Recuperación de confirmación pendiente y respuesta perdida tras confirmar.
-    const proposalId = '22222222-2222-4222-8222-222222222222';
-    let proposalStage = 'pending';
-    let confirmPostCount = 0;
-    await page.unroute('**/api/v1/assistant/chat');
-    await page.unroute('**/api/v1/assistant/operations/*');
-    await page.route(`**/api/v1/assistant/proposals/${proposalId}*`, async (route) => {
-      if (proposalStage === 'pending') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            status: 'pending',
-            pending_action: { proposal_id: proposalId, tool: 'delete_task', args: { elemento: 'Tarea prueba' } },
-            decision: null,
-            response: null,
-          }),
-        });
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          status: 'decided',
-          pending_action: null,
-          decision: true,
-          response: {
-            reply: 'Listo. He eliminado: Tarea prueba.',
-            source: 'ai',
-            created_at: new Date().toISOString(),
-            document_id: null,
-            pending_action: null,
-          },
-        }),
+    async function register(name) {
+      const session = await request('/auth/register', null, 'POST', {
+        email: name.toLowerCase().replaceAll(' ', '-') + '-' + randomUUID() + '@example.com',
+        password: 'RecoveryUser123',
+        full_name: name,
       });
+      return { token: session.access_token, user: await request('/auth/me', session.access_token) };
+    }
+
+    const alice = await register('Alice Archive');
+    const bob = await register('Bob Archive');
+    const upload = new FormData();
+    upload.set('file', new Blob(['%PDF-1.4\n%%EOF\n'], { type: 'application/pdf' }), 'historico.pdf');
+    const pdfResponse = await fetch(API + '/api/v1/files', {
+      method: 'POST', body: upload, headers: { Authorization: 'Bearer ' + alice.token },
+    });
+    assert.equal(pdfResponse.status, 201);
+    const pdf = await pdfResponse.json();
+
+    const task = await request('/tasks', alice.token, 'POST', { title: 'Tarea sintética pendiente' });
+    const expiredTask = await request('/tasks', alice.token, 'POST', { title: 'Tarea sintética caducada' });
+    const rejectedTask = await request('/tasks', alice.token, 'POST', { title: 'Tarea sintética rechazada' });
+    const hex = (id) => id.replaceAll('-', '');
+    const sqlDate = (time) => new Date(time).toISOString().replace('T', ' ').replace('Z', '');
+    const now = Date.now();
+    const db = new DatabaseSync(path.join(output, 'database', 'chat.sqlite'));
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
+    const insertMaterial = db.prepare(
+      'INSERT INTO ai_outputs (id,user_id,output_document_id,kind,title,content,source,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    );
+    insertMaterial.run(hex(randomUUID()), hex(alice.user.id), hex(pdf.id), 'summary',
+      'Resumen con PDF', 'Lectura académica desde el archivo.', 'heuristic', sqlDate(now), sqlDate(now));
+    const mapId = randomUUID();
+    insertMaterial.run(hex(mapId), hex(alice.user.id), null, 'mindmap',
+      'Mapa sin PDF', JSON.stringify({ center: 'Concepto principal', branches: [{ title: 'Detalle', children: ['Idea recuperada'] }] }),
+      'heuristic', sqlDate(now), sqlDate(now));
+
+    function seedProposal(target, time) {
+      const replyId = hex(randomUUID());
+      const requestId = randomUUID();
+      const proposalId = randomUUID();
+      db.prepare('INSERT INTO assistant_messages (id,user_id,role,content,source,attachments,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)')
+        .run(replyId, hex(alice.user.id), 'assistant', 'Propuesta académica histórica', 'ai', '[]', sqlDate(time), sqlDate(time));
+      db.prepare('INSERT INTO assistant_operations (user_id,request_id,fingerprint,started_at,state,effects,reply_id,proposal_id,tool,target_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(hex(alice.user.id), hex(requestId), 'a'.repeat(64), sqlDate(time), 'completed', '[]', replyId, hex(proposalId), 'delete_task', hex(target.id));
+      return { requestId, proposalId };
+    }
+    const pending = seedProposal(task, now);
+    const expired = seedProposal(expiredTask, now - 21 * 60 * 1000);
+    const rejected = seedProposal(rejectedTask, now);
+    db.close();
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.addInitScript(({ token, user }) => {
+      if (!localStorage.getItem('autopilot_token')) {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+      }
+    }, alice);
+    let writes = 0;
+    let operationReads = 0;
+    let lostResponse = true;
+    await page.route('**/api/v1/assistant/operations/*', async (route) => {
+      operationReads++;
+      await route.continue();
+    });
+    await page.route('**/api/v1/assistant/chat', async (route) => {
+      throw new Error('La recuperación no debe reenviar el chat: ' + route.request().method());
     });
     await page.route('**/api/v1/assistant/confirm', async (route) => {
-      confirmPostCount += 1;
-      proposalStage = 'decided';
-      await route.abort('failed');
-    });
-
-    await page.evaluate(({ aliceId, pid }) => {
-      window.localStorage.setItem(
-        `atlantium_studio_pending_op:${aliceId}`,
-        JSON.stringify({
-          kind: 'confirm',
-          proposalId: pid,
-          approve: null,
-          mode: 'chat',
-          documentId: null,
-          tool: 'delete_task',
-          elementLabel: 'Tarea prueba',
-          startedAt: Date.now(),
-        }),
-      );
-    }, { aliceId: alice.id, pid: proposalId });
-
-    await page.reload();
-    await page.getByText('Confirmar acción').waitFor({ state: 'visible', timeout: 20000 });
-    await page.getByRole('button', { name: 'Sí, adelante' }).click();
-    await page.waitForTimeout(500);
-    assert.equal(confirmPostCount, 1);
-
-    // Recargar tras perder la respuesta de confirmación: recupera la decisión sin reejecutar POST /confirm.
-    await page.reload();
-    await page.getByText('Se ha recuperado el resultado de tu confirmación.').waitFor({ state: 'visible', timeout: 20000 });
-    assert.equal(confirmPostCount, 1, 'No debe reejecutar POST /assistant/confirm tras recargar');
-
-    // 6. Aislamiento entre cuentas: dejar una operación pendiente de Alice y entrar como Bob.
-    const fakeAliceOp = {
-      kind: 'chat',
-      requestId: '11111111-1111-4111-8111-111111111111',
-      mode: 'chat',
-      documentId: null,
-      startedAt: Date.now(),
-    };
-    let bobQueriedAliceOp = false;
-    await page.route('**/api/v1/assistant/operations/*', async (route) => {
-      if (route.request().url().includes(fakeAliceOp.requestId)) {
-        bobQueriedAliceOp = true;
+      writes++;
+      if (lostResponse) {
+        lostResponse = false;
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        await route.abort();
+      } else {
+        await route.continue();
       }
-      await route.continue();
     });
 
-    await page.evaluate(({ aliceId, op, token, user }) => {
-      window.localStorage.setItem(`atlantium_studio_pending_op:${aliceId}`, JSON.stringify(op));
-      window.localStorage.setItem('autopilot_token', token);
-      window.localStorage.setItem('autopilot_user', JSON.stringify(user));
-    }, { aliceId: alice.id, op: fakeAliceOp, token: bobToken, user: bob });
+    await page.goto(WEB + '/files#materiales-anteriores');
+    await page.getByText('Resumen con PDF', { exact: false }).click();
+    await page.getByText('Lectura académica desde el archivo.').waitFor();
+    const summary = page.locator('details').filter({ has: page.locator('summary').getByText('Resumen con PDF', { exact: false }) }).last();
+    const [downloadPdf] = await Promise.all([
+      page.waitForEvent('download'), summary.getByRole('button', { name: 'Descargar PDF' }).click(),
+    ]);
+    assert.match(await fs.readFile(await downloadPdf.path(), 'utf8'), /^%PDF/);
 
-    await page.goto(WEB + '/studio');
-    await page.getByPlaceholder('Pregunta lo que necesites…').waitFor({ state: 'visible', timeout: 20000 });
-    assert.equal(bobQueriedAliceOp, false, 'Bob no debe consultar ni ver operaciones pendientes de Alice');
+    await page.getByText('Mapa sin PDF', { exact: false }).click();
+    await page.getByText('Idea recuperada', { exact: false }).waitFor();
+    const map = page.locator('details').filter({ has: page.locator('summary').getByText('Mapa sin PDF', { exact: false }) }).last();
+    assert.equal(await map.getByRole('button', { name: 'Descargar PDF' }).count(), 0);
+    const [word] = await Promise.all([
+      page.waitForEvent('download'), map.getByRole('button', { name: 'Exportar a Word' }).click(),
+    ]);
+    const docx = await JSZip.loadAsync(await fs.readFile(await word.path()));
+    assert.match(await docx.file('word/document.xml').async('string'), /Idea recuperada/);
+    const [json] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('button', { name: 'Exportar historial JSON' }).click(),
+    ]);
+    assert.ok(JSON.parse(await fs.readFile(await json.path(), 'utf8')).messages.some(
+      (message) => message.content === 'Propuesta académica histórica',
+    ));
 
-    const aliceStillIntact = await page.evaluate((aliceId) => {
-      return window.localStorage.getItem(`atlantium_studio_pending_op:${aliceId}`);
-    }, alice.id);
-    assert.ok(aliceStillIntact, 'La operación pendiente de Alice sigue aislada en su clave');
+    await page.route('**/api/v1/files/' + pdf.id + '/download', (route) => route.fulfill({ status: 503 }));
+    await summary.getByRole('button', { name: 'Descargar PDF' }).click();
+    await page.getByText('El PDF no está disponible o no se pudo descargar.').waitFor();
+    await page.route('**/api/v1/studio/outputs', (route) => route.fulfill({ status: 503 }));
+    await page.reload();
+    await page.getByText('No se pudieron cargar los materiales anteriores.').waitFor();
+    await page.unroute('**/api/v1/studio/outputs');
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await page.getByText('Mapa sin PDF', { exact: false }).waitFor();
 
-    console.log('PASS studio-recovery-e2e: reload, unmount, lost response, new send, account isolation');
+    const key = 'atlantium_studio_pending_op:' + alice.user.id;
+    const storeOperation = (operation) => page.evaluate(([key, op]) => {
+      localStorage.setItem(key, JSON.stringify(op));
+    }, [key, { mode: 'chat', documentId: null, startedAt: Date.now(), ...operation }]);
+    await storeOperation({ kind: 'chat', requestId: pending.requestId });
+    const operationPath = '**/api/v1/assistant/operations/' + pending.requestId;
+    const routeMissing = (route) => route.fulfill({ status: 404, json: { detail: 'Not Found' } });
+    await page.route(operationPath, routeMissing);
+    await page.reload();
+    await page.getByText('No se pudo comprobar el resultado.', { exact: false }).waitFor();
+    assert.ok(await page.evaluate((key) => localStorage.getItem(key), key));
+    await page.unroute(operationPath, routeMissing);
+    await page.getByRole('button', { name: 'Consultar estado' }).click();
+    await page.getByText('Eliminar tarea · Tarea sintética pendiente').waitFor();
+    assert.equal(writes, 0);
+    await page.getByRole('button', { name: 'Confirmar borrado' }).click();
+    await page.getByText('No se pudo comprobar el resultado.', { exact: false }).waitFor();
+    assert.equal(writes, 1);
+    await page.reload();
+    await page.getByText('Listo. He eliminado: Tarea sintética pendiente.').waitFor();
+    assert.equal(writes, 1);
+
+    await storeOperation({ kind: 'confirm', proposalId: expired.proposalId, approve: null, tool: 'delete_task' });
+    await page.reload();
+    await page.getByText('La operación ha caducado o ya no está disponible.').waitFor();
+    assert.equal(writes, 1);
+
+    await storeOperation({ kind: 'confirm', proposalId: rejected.proposalId, approve: null, tool: 'delete_task' });
+    await page.reload();
+    await page.getByRole('button', { name: 'Rechazar propuesta' }).click();
+    await page.getByText('De acuerdo, no he realizado ningún cambio.').waitFor();
+    assert.equal(writes, 2);
+    const tasks = await request('/tasks', alice.token);
+    assert.ok(!tasks.some((item) => item.id === task.id));
+    assert.ok(tasks.some((item) => item.id === expiredTask.id));
+    assert.ok(tasks.some((item) => item.id === rejectedTask.id));
+
+    await storeOperation({ kind: 'chat', requestId: pending.requestId });
+    const previousReads = operationReads;
+    const otherTab = await context.newPage();
+    await otherTab.goto(WEB + '/login');
+    await otherTab.evaluate(({ token, user }) => {
+      localStorage.setItem('autopilot_token', token);
+      localStorage.setItem('autopilot_user', JSON.stringify(user));
+    }, bob);
+    await page.getByText('Mapa sin PDF', { exact: false }).waitFor({ state: 'detached' });
+    await otherTab.close();
+    await page.reload();
+    await page.getByText('Todavía no hay materiales anteriores.').waitFor();
+    assert.equal(operationReads, previousReads);
+    assert.ok(await page.evaluate((key) => localStorage.getItem(key), key));
+    assert.equal((await fetch(API + '/api/v1/studio/outputs/' + mapId + '/word', {
+      headers: { Authorization: 'Bearer ' + bob.token },
+    })).status, 404);
+
+    await page.addInitScript(() => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key.startsWith('atlantium_studio_pending_op:')) throw new DOMException('Storage unavailable', 'SecurityError');
+        return get.call(this, key);
+      };
+    });
+    await page.reload();
+    await page.getByText('No se pudo leer el registro de operaciones de este navegador.').waitFor();
+    assert.equal(writes, 2);
+    console.log('PASS materiales históricos, PDF/Word/JSON, aislamiento, errores, caducidad y recuperación sin reenvíos');
   } finally {
     await browser.close();
-    for (const s of servers) {
-      try { s.child.kill(); } catch {}
-    }
+    for (const { child } of servers) child.kill();
     await fs.rm(output, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
+main().catch((error) => {
+  for (const server of servers) {
+    if (server.log) console.error(server.log.replace(/([?&]token=)[^\s"'<>]+/g, "$1[REDACTED]"));
+    server.child.kill();
+  }
+  console.error(error);
+  process.exitCode = 1;
 });

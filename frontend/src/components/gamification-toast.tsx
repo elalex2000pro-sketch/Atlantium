@@ -11,10 +11,9 @@ interface XpToast extends XpEventDetail {
 }
 
 /** Aviso flotante cuando se gana EXP o se sube de nivel. */
-export function GamificationToast({ userId, reduceMotion, panelOpen = false }: {
+export function GamificationToast({ userId, reduceMotion }: {
   userId: string;
   reduceMotion: boolean;
-  panelOpen?: boolean;
 }) {
   const [toast, setToast] = useState<XpToast | null>(null);
   const lastLevelNotice = useRef<{ userId: string; level: number } | null>(null);
@@ -49,9 +48,7 @@ export function GamificationToast({ userId, reduceMotion, panelOpen = false }: {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.97 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 28 }}
-          className={panelOpen && toast.leveledUp
-            ? "pointer-events-none fixed left-4 top-[max(1rem,env(safe-area-inset-top))] z-[100] w-[min(92vw,360px)] md:bottom-6 md:left-6 md:top-auto"
-            : "fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] left-1/2 z-[90] w-[min(92vw,360px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0"}
+          className="fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] left-1/2 z-[90] w-[min(92vw,360px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0"
         >
           <div className="app-glass-strong rounded-2xl border border-white/40 px-3.5 py-3 shadow-[0_24px_60px_-28px_rgba(18,24,38,0.6)] dark:border-white/10">
             <div role="status" className="flex items-center gap-3">

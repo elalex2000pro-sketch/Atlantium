@@ -71,7 +71,7 @@ async function main() {
   }
   assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test', 'Never run against production');
   const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], ...(channel === 'chromium' ? {} : { channel }) });
+  browser = await chromium.launch({ headless: true, ...(channel === 'chromium' ? {} : { channel }) });
   const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await guest.goto(WEB + '/login');
   const guestCookie = guest.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
@@ -94,7 +94,7 @@ async function main() {
   }
   if (process.argv.includes('--reader-only')) {
     await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-    console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas, IA Studio y PDF de 240 páginas');
+    console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');
     return;
   }
   if (process.argv.includes('--documents-only')) {
@@ -117,11 +117,6 @@ async function main() {
     console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
     return;
   }
-  if (process.argv.includes('--studio-redesign-only')) {
-    await require('./studio-redesign-e2e.cjs').verifyStudioRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-    console.log('PASS IA Studio: paneles plegables, 6 modos, compositor expandible, sin duplicados ni autoconfirmación, drawer embebido y móvil 390px');
-    return;
-  }
   await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
   console.log('PASS appearance: onboarding, selector and persistence');
   if (process.argv.includes('--appearance-only')) return;
@@ -139,7 +134,9 @@ async function main() {
   const user = await request('/auth/me', token);
   const group = await request('/classes', token, 'POST', { name: 'Clase de humo' });
   const office = await request('/office/documents', token, 'POST', { title: 'Documento de humo', content: '<h1>Documento de humo</h1><p>Contenido persistente.</p>' });
-  await request('/notebooks', token, 'POST', { title: 'Cuaderno de humo' });
+  await request('/notebooks', token, 'POST', {
+    title: 'Clase transcrita de humo', content: '# Clase transcrita de humo\n\nTranscripción guardada de prueba.',
+  });
   if (process.argv.includes('--deliveries-only')) {
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
       await require('./task-delivery-e2e.cjs').verifyTaskDeliveries(browser, { API, WEB, output, viewport });
@@ -169,7 +166,7 @@ async function main() {
   await require('./library-e2e.cjs').verifyLibrary(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
   await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas, IA Studio y PDF de 240 páginas');
+  console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');
   await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
   console.log('PASS Documents: delayed canvas creation, one board per click');
   await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
@@ -180,14 +177,12 @@ async function main() {
   console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
   await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
-  await require('./studio-redesign-e2e.cjs').verifyStudioRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS IA Studio: paneles plegables, 6 modos, compositor expandible, sin duplicados ni autoconfirmación, drawer embebido y móvil 390px');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }
   const reports = [];
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
-    const context = await browser.newContext({ viewport, serviceWorkers: 'block', permissions: ['microphone'], reducedMotion: 'no-preference' });
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'no-preference' });
     await context.addInitScript(({ token, user }) => { localStorage.setItem('autopilot_token', token); localStorage.setItem('autopilot_user', JSON.stringify(user)); localStorage.setItem('hasCompletedOnboarding_v1', 'true'); }, { token, user });
     const page = await context.newPage(); const errors = []; let current = 'startup';
     function watchErrors(view) {
@@ -196,7 +191,7 @@ async function main() {
     }
     watchErrors(page);
     async function assertView(view, route, expected = route) {
-      await view.waitForURL(url => url.pathname + url.search === expected, { timeout: 30000 });
+      await view.waitForURL(url => url.pathname + url.search + url.hash === expected, { timeout: 30000 });
       await view.waitForFunction(() => {
         const main = document.querySelector('.pdf-reader') || document.querySelector('main');
         if (!main) return false; const text = main.textContent.trim(); const box = main.getBoundingClientRect();
@@ -218,12 +213,12 @@ async function main() {
       await assertNoFallback(page, route);
       assert.equal(await page.locator('[data-cookie-orb], [data-cookie-welcome], .cookie-launcher').count(), 0);
       assert.equal(await page.getByRole('button', { name: /Cookie/ }).count(), 0);
+      assert.equal(await page.locator('a[href="/studio"], [data-studio-drawer]').count(), 0);
       assert.deepEqual(errors.slice(before), [], route + ': browser errors');
       reports.push({ viewport: viewport.width, route, ok: true }); console.log(`PASS ${viewport.width} ${route}`);
     }
     try {
-      if (!process.argv.includes('--studio-only')) {
-      for (const route of ['/', '/planner', '/calendar', '/schedule', '/academics', '/classes', `/classes/${group.id}`, '/chat', '/review', '/notebooks', '/documents', '/office', `/office/${office.id}`, '/focus', '/settings', '/files', '/studio', '/studio?mode=audio', '/studio?mode=document', '/library']) await visit(route);
+      for (const route of ['/', '/planner', '/calendar', '/schedule', '/academics', '/classes', `/classes/${group.id}`, '/chat', '/review', '/notebooks', '/documents', '/office', `/office/${office.id}`, '/focus', '/settings', '/files', '/library']) await visit(route);
       await visit('/documents');
       await page.getByRole('button', { name: 'Nuevo', exact: true }).click();
       const documentsDialog = page.getByRole('dialog', { name: '¿Qué quieres crear?' });
@@ -251,78 +246,32 @@ async function main() {
       assert.ok(response && response.ok(), `${reader}: HTTP ${response?.status()}`);
       await assertView(directReader, reader);
       await directReader.locator('.pdf-reader canvas').first().waitFor({ timeout: 30000 });
-      assert.ok(await directReader.getByRole('button', { name: 'Preguntar a la IA sobre esta página' }).isVisible());
+      assert.equal(await directReader.getByRole('button', { name: 'Preguntar a la IA sobre esta página' }).count(), 0);
       await assertNoFallback(directReader, reader);
       assert.deepEqual(errors.slice(beforeReader), [], reader + ': browser errors');
       reports.push({ viewport: viewport.width, route: reader, ok: true, linked: true, direct: true });
       console.log(`PASS ${viewport.width} ${reader} (link and direct)`);
-      for (const [route, target] of [['/assistant', '/studio?mode=chat'], ['/transcribe', '/studio?mode=audio'], ['/subjects', '/academics'], ['/exams', '/academics']]) await visit(route, target);
-      }
-      // Persist the model through the real test API; simulate provider replies only.
-      await request('/assistant/profile', token, 'PUT', { provider: 'gemini', model: 'gemini-2.5-flash' });
-      await visit('/studio');
-      const model = page.getByLabel('Modelo de Gemini');
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
-      await model.selectOption('gemini-3.1-pro-preview');
-      await page.getByText('Modelo de IA actualizado:', { exact: false }).waitFor();
-      await page.reload();
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.1-pro-preview');
-      let providerReplied = false;
-      const requestIds = [];
-      const reply = 'Este modelo ya no está disponible. Elige otro en Ajustes';
-      await page.route('**/api/v1/assistant/messages?*', route => route.fulfill({ json: providerReplied ? [{ id: 'mock-provider-error', role: 'assistant', content: reply, source: 'error', created_at: new Date().toISOString(), document_id: null }] : [] }));
-      await page.route('**/api/v1/assistant/chat', route => {
-        requestIds.push(route.request().postDataJSON().request_id);
-        if (requestIds.length === 1) {
-          return route.fulfill({ status: 200, contentType: 'application/json', body: '{"reply":' });
+      for (const [route, target] of [
+        ['/studio', '/files#materiales-anteriores'],
+        ['/studio?mode=document', '/files#materiales-anteriores'],
+        ['/assistant', '/files#materiales-anteriores'],
+        ['/studio?mode=audio', '/notebooks'],
+        ['/transcribe', '/notebooks'],
+        ['/subjects', '/academics'],
+        ['/exams', '/academics'],
+      ]) {
+        await visit(route, target);
+        if (target.startsWith('/files#')) {
+          await page.getByText('Todavía no hay materiales anteriores.').waitFor();
         }
-        providerReplied = true;
-        return route.fulfill({ json: { reply, source: 'error', created_at: new Date().toISOString(), document_id: null, pending_action: null } });
-      });
-      await page.getByLabel('Mensaje para la IA').fill('Consulta de prueba');
-      await page.getByRole('button', { name: 'Enviar mensaje', exact: true }).click();
-      await page.getByRole('button', { name: 'Reintentar el mismo envío' }).click();
-      await page.getByText(reply, { exact: true }).waitFor();
-      assert.match(requestIds[0], /^[0-9a-f-]{36}$/);
-      assert.equal(requestIds[1], requestIds[0]);
-      await page.getByLabel('Mensaje para la IA').fill('Consulta de prueba');
-      await page.getByRole('button', { name: 'Enviar mensaje', exact: true }).click();
-      await until(() => requestIds.length === 3, 'Nuevo envío intencionado');
-      assert.notEqual(requestIds[2], requestIds[0]);
-      assert.equal(await page.getByRole('link', { name: 'Elegir otro modelo en Ajustes' }).getAttribute('href'), '/settings?tab=integrations');
-      await page.getByRole('button', { name: 'Modelo por defecto', exact: true }).click();
-      await page.waitForFunction(() => document.querySelector('select[aria-label="Modelo de Gemini"]')?.value === 'gemini-3.8-flash');
-      await page.unroute('**/api/v1/assistant/chat');
-      await page.unroute('**/api/v1/assistant/messages?*');
-      await request('/assistant/profile', token, 'PUT', { provider: 'local', model: '' });
-      console.log(`PASS ${viewport.width} Gemini model persistence, error and default recovery`);
-      await visit('/studio?mode=audio');
-      let recordedBytes = 0;
-      await page.route('**/api/v1/transcribe', route => {
-        recordedBytes = route.request().postDataBuffer()?.length || 0;
-        return route.fulfill({ json: { text: 'Transcripción de la grabación de prueba.', filename: 'grabacion.webm' } });
-      });
-      await page.getByRole('button', { name: 'Grabar clase', exact: true }).click();
-      await page.getByText('Grabando', { exact: true }).waitFor();
-      await page.waitForTimeout(1200); // Capture a real MediaRecorder audio chunk.
-      await page.getByRole('button', { name: 'Detener y transcribir', exact: true }).click();
-      await page.getByText('Transcripción de la grabación de prueba.', { exact: true }).waitFor();
-      assert.ok(recordedBytes > 0, 'Recording must send actual bytes');
-      await page.getByRole('button', { name: 'Guardar como cuaderno', exact: true }).click();
-      await page.getByRole('button', { name: 'Guardado en Cuadernos', exact: true }).waitFor();
-      await page.unroute('**/api/v1/transcribe');
-      console.log(`PASS ${viewport.width} Studio record, stop and save notebook`);
-      await visit('/studio?mode=document');
-      await page.locator('aside input[type=file]').setInputFiles({ name: 'studio-source.pdf', mimeType: 'application/pdf', buffer: pdfFixture() });
-      await page.getByText('«studio-source.pdf» listo.', { exact: false }).waitFor();
-      await page.getByRole('button', { name: 'Resumen', exact: true }).click();
-      await page.getByText('Generado:', { exact: false }).waitFor();
-      const downloadPromise = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'PDF', exact: true }).first().click();
-      const download = await downloadPromise;
-      assert.equal(await download.failure(), null);
-      assert.ok((await fs.stat(await download.path())).size > 0);
-      console.log(`PASS ${viewport.width} Studio open source, generate and save PDF`);
+        if (target === '/notebooks') await page.getByText('Clase transcrita de humo', { exact: true }).waitFor();
+      }
+      await page.getByRole('link', { name: 'Documentos', exact: true }).filter({ visible: true }).first().click();
+      await page.waitForURL((url) => url.pathname === '/documents');
+      await visit('/notebooks');
+      await page.getByRole('link', { name: 'Materiales anteriores' }).click();
+      await page.waitForURL((url) => url.pathname === '/files' && url.hash === '#materiales-anteriores');
+      await page.getByRole('button', { name: 'Exportar historial JSON' }).waitFor();
       assert.deepEqual(errors, [], 'Late errors must also fail');
     } catch (error) {
       await page.screenshot({ path: path.join(output, `failure-${viewport.width}.png`), fullPage: true }).catch(() => {});

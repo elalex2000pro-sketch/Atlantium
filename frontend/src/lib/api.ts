@@ -9,7 +9,6 @@ import type {
   BookMessage,
   BookSection,
   BookSummary,
-  ChatAttachment,
   ChatResponse,
   ClassAssignment,
   ClassDetail,
@@ -169,7 +168,7 @@ async function request<T>(
   const method = (options.method ?? "GET").toUpperCase();
   // Los recibos y la presencia requieren datos vivos. Una respuesta guardada
   // tampoco puede confirmar que se haya enviado una mutación sin conexión.
-  const cacheable = method === "GET" && !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
+  const cacheable = method === "GET" && options.cache !== "no-store" && !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -491,34 +490,6 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  assistantMessages: (limit = 50) =>
-    request<AssistantMessage[]>(`/api/v1/assistant/messages?limit=${limit}`),
-  chat: (
-    requestId: string,
-    message: string,
-    documentId?: string | null,
-    attachments: ChatAttachment[] = [],
-    pageContext?: string | null,
-    pageContextLabel?: string | null,
-  ) =>
-    request<ChatResponse>("/api/v1/assistant/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        request_id: requestId,
-        message,
-        document_id: documentId ?? null,
-        attachments: attachments.map((attachment) => ({
-          name: attachment.name,
-          mime_type: attachment.mime_type,
-          data: attachment.data,
-          preview: attachment.preview ?? null,
-          page: attachment.page ?? null,
-          total_pages: attachment.total_pages ?? null,
-        })),
-        page_context: pageContext ?? null,
-        page_context_label: pageContextLabel ?? null,
-      }),
-    }),
   confirmAction: (proposalId: string, approve: boolean) =>
     request<ChatResponse>("/api/v1/assistant/confirm", {
       method: "POST",
@@ -526,22 +497,15 @@ export const api = {
     }),
   assistantOperation: (requestId: string, documentId?: string | null) => {
     const query = documentId ? `?document_id=${encodeURIComponent(documentId)}` : "";
-    return request<ChatResponse>(`/api/v1/assistant/operations/${encodeURIComponent(requestId)}${query}`);
+    return request<ChatResponse>(`/api/v1/assistant/operations/${encodeURIComponent(requestId)}${query}`, { cache: "no-store" });
   },
   assistantProposal: (proposalId: string, documentId?: string | null) => {
     const query = documentId ? `?document_id=${encodeURIComponent(documentId)}` : "";
     return request<import("@/lib/types").ProposalStatus>(
-      `/api/v1/assistant/proposals/${encodeURIComponent(proposalId)}${query}`,
+      `/api/v1/assistant/proposals/${encodeURIComponent(proposalId)}${query}`, { cache: "no-store" },
     );
   },
-  clearAssistant: () =>
-    request<void>("/api/v1/assistant/messages", { method: "DELETE" }),
-  assistantExport: () => request<AssistantMessage[]>("/api/v1/assistant/messages/export"),
-  assistantImport: (messages: { role: string; content: string; created_at?: string | null }[]) =>
-    request<{ imported: number }>("/api/v1/assistant/messages/import", {
-      method: "POST",
-      body: JSON.stringify({ messages }),
-    }),
+  assistantExport: () => request<AssistantMessage[]>("/api/v1/assistant/messages/export", { cache: "no-store" }),
 
   // --- Archivos (documentos por asignatura) ---
   files: async (courseId?: string, classId?: string) => {
@@ -717,14 +681,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ document_id: documentId, replace }),
     }),
-  transcribe: (file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<{ text: string; filename: string }>("/api/v1/transcribe", {
-      method: "POST",
-      body: form,
-    });
-  },
 
   // --- Subidas por trozos (archivos grandes, reanudables) ---
   createUpload: (body: {
@@ -917,15 +873,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // --- IA Studio (resumenes e infografias en PDF) ---
-  studioOutputs: () => request<AiOutput[]>("/api/v1/studio/outputs"),
-  generateStudio: (documentId: string, kind: "summary" | "infographic" | "mindmap") =>
-    request<AiOutput>("/api/v1/studio/generate", {
-      method: "POST",
-      body: JSON.stringify({ document_id: documentId, kind }),
-    }),
-  deleteStudioOutput: (id: string) =>
-    request<void>(`/api/v1/studio/outputs/${id}`, { method: "DELETE" }),
+  // --- Materiales históricos ---
+  studioOutputs: () => request<AiOutput[]>("/api/v1/studio/outputs", { cache: "no-store" }),
 };
 
 

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { useReducedMotion } from "framer-motion";
 import { Loader2, LogOut } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -22,8 +22,6 @@ import { OverdueTaskPrompt } from "@/components/overdue-task-prompt";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { Sidebar } from "@/components/navigation/sidebar";
 import { Button } from "@/components/ui/button";
-import { AI_DRAWER_EVENT } from "@/lib/ai-drawer";
-import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
   SECONDARY_NAV_ITEMS,
   isActive,
@@ -46,10 +44,6 @@ const OnboardingModal = lazy(() =>
   import("@/components/onboarding-modal").then((module) => ({
     default: module.OnboardingModal,
   })),
-);
-// El drawer de IA se descarga solo cuando se abre por primera vez.
-const IAStudio = lazy(() =>
-  import("@/components/ia-studio").then((module) => ({ default: module.IAStudio })),
 );
 const HEADER_CONTROL =
   "flex items-center justify-center rounded-[8px] transition-colors";
@@ -74,32 +68,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const reduceMotion = animationLevel === "reduced" || Boolean(prefersReducedMotion);
   const isPublic = pathname === "/login";
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
-  const aiDialog = useRef<HTMLElement>(null);
-  const wasBookReader = useRef(isBookReader);
-  const closeAi = () => setAiOpen(false);
-
-  useEffect(() => {
-    const dialog = aiDialog.current;
-    if (!aiOpen || !dialog) return;
-    const trapTab = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const items = Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]',
-      )).filter((item) => item.getClientRects().length > 0);
-      const first = items[0];
-      const last = items.at(-1);
-      if (!first || !last || (event.shiftKey
-        ? document.activeElement === first || document.activeElement === dialog
-        : document.activeElement === last)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
-    };
-    dialog.addEventListener("keydown", trapTab);
-    return () => dialog.removeEventListener("keydown", trapTab);
-  }, [aiOpen]);
-
   // Guard de rutas: sin sesión -> /login.
   useEffect(() => {
     if (!loading && !user && !isPublic) router.replace("/login");
@@ -112,38 +80,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (loading || !user || isPublic) return;
     if (!hasCompletedOnboarding()) setShowOnboarding(true);
   }, [loading, user, isPublic]);
-
-  // El drawer de IA se abre desde cualquier pantalla mediante un evento.
-  useEffect(() => {
-    const open = () => setAiOpen(true);
-    window.addEventListener(AI_DRAWER_EVENT, open);
-    return () => window.removeEventListener(AI_DRAWER_EVENT, open);
-  }, []);
-
-  useEffect(() => {
-    if (!aiOpen) return;
-    const previousFocus = document.activeElement;
-    if (!aiDialog.current?.contains(previousFocus)) {
-      aiDialog.current?.focus({ preventScroll: true });
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAiOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    const unlock = lockBodyScroll();
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      unlock();
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
-        previousFocus.focus({ preventScroll: true });
-      }
-    };
-  }, [aiOpen]);
-
-  useEffect(() => {
-    if (wasBookReader.current && !isBookReader) setAiOpen(false);
-    wasBookReader.current = isBookReader;
-  }, [isBookReader]);
 
   const finishOnboarding = useCallback(() => {
     markOnboardingCompleted();
@@ -170,7 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const name = user.full_name?.trim() || user.email.split("@")[0];
   const initials = name.slice(0, 2).toUpperCase();
 
-  // Studio y el lector de libros ocupan toda la altura disponible y ya
+  // El lector de libros y Chat ocupan toda la altura disponible y ya
   // gestionan su propia cabecera; el inset del shell les haría desbordar.
   const isOffice = pathname === "/office";
   const isDashboard = pathname === "/";
@@ -180,7 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isChat = pathname === "/chat";
   const isLibrary = pathname === "/library";
   const hasWideContent = WIDE_CONTENT_ROUTES.has(pathname) || pathname.startsWith("/classes/");
-  const isImmersive = pathname === "/studio" || isBookReader || isChat;
+  const isImmersive = isBookReader || isChat;
 
   return (
     <NotificationCenter>
@@ -349,46 +285,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {!isBookReader ? <MobileNavigationBar /> : null}
       </div>
 
-      <GamificationToast key={`gamification-toast:${user.id}`} userId={user.id} reduceMotion={reduceMotion} panelOpen={aiOpen} />
+      <GamificationToast key={`gamification-toast:${user.id}`} userId={user.id} reduceMotion={reduceMotion} />
       <GamificationThemeSync />
-
-      <AnimatePresence>
-        {aiOpen ? (
-          <motion.div
-            key="ai-drawer"
-            className="fixed inset-0 z-[95] flex justify-end bg-slate-950/35 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={closeAi}
-          >
-            <motion.aside
-              ref={aiDialog}
-              data-studio-drawer
-              role="dialog"
-              aria-modal="true"
-              aria-label="IA Studio"
-              tabIndex={-1}
-              className="flex h-dvh w-full min-w-0 max-w-[480px] flex-col overflow-hidden border-l border-white/15 bg-literal-f4f4f7/92 shadow-[shadow:var(--elevation-app-shell-4)] outline-none backdrop-blur-3xl dark:border-white/10 dark:bg-literal-0b0f18/94"
-              initial={reduceMotion ? { opacity: 0 } : { x: 64, opacity: 0 }}
-              animate={reduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : { x: 64, opacity: 0 }}
-              transition={reduceMotion ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 34 }}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <Suspense
-                fallback={
-                  <div className="flex h-full items-center justify-center gap-2 text-[12px] text-slate-500 dark:text-white/45">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Abriendo IA…
-                  </div>
-                }
-              >
-                <IAStudio embedded onClose={closeAi} />
-              </Suspense>
-            </motion.aside>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
 
       {showOnboarding ? (
         <Suspense fallback={null}>
