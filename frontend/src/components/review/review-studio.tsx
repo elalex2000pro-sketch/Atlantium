@@ -10,19 +10,8 @@ import { Button } from "@/components/ui/button";
 import type { Notebook, Quiz } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const generationPrompts = {
-  Resumen:
-    "Crea y guarda un resumen de las ideas principales de las fuentes seleccionadas.",
-  Tarjetas: "Crea tarjetas de repaso basadas en las fuentes seleccionadas.",
-  Cuestionario:
-    "Crea un cuestionario de autoevaluación basado en las fuentes seleccionadas.",
-};
-
-const generationIcons: Record<keyof typeof generationPrompts, typeof FileText> = {
-  Resumen: FileText,
-  Tarjetas: Layers,
-  Cuestionario: GraduationCap,
-};
+const summaryPrompt =
+  "Crea y guarda un resumen de las ideas principales de las fuentes seleccionadas.";
 
 export type StudyTarget = {
   tab: "decks" | "exams" | "games";
@@ -35,7 +24,9 @@ export function ReviewStudio({
   cardCount,
   quizzes,
   disabled,
+  generationDisabled,
   onGenerate,
+  onGenerateMaterial,
   onStudy,
   onCollapse,
   density = "detailed",
@@ -44,12 +35,19 @@ export function ReviewStudio({
   cardCount: number;
   quizzes: Quiz[];
   disabled: boolean;
+  generationDisabled: boolean;
   onGenerate: (question: string) => void;
+  onGenerateMaterial: (kind: "cards" | "quiz") => void;
   onStudy: (target: StudyTarget) => void;
   onCollapse?: () => void;
   density?: "essential" | "detailed";
 }) {
   const isDetailed = density === "detailed";
+  const actions = [
+    { label: "Resumen", Icon: FileText, disabled, run: () => onGenerate(summaryPrompt) },
+    { label: "Tarjetas", Icon: Layers, disabled: generationDisabled, run: () => onGenerateMaterial("cards") },
+    { label: "Cuestionario", Icon: GraduationCap, disabled: generationDisabled, run: () => onGenerateMaterial("quiz") },
+  ];
 
   return (
     <section
@@ -74,26 +72,24 @@ export function ReviewStudio({
       </div>
 
       <div className="grid gap-1.5">
-        {(
-          Object.keys(generationPrompts) as (keyof typeof generationPrompts)[]
-        ).map((label) => {
-          const Icon = generationIcons[label];
-          return (
-            <Button
-              key={label}
-              variant="secondary"
-              disabled={disabled}
-              onClick={() => onGenerate(generationPrompts[label])}
-              className={cn(
-                "justify-start gap-2.5 rounded-xl border border-black/[0.07] bg-white/75 font-medium text-slate-800 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/90 dark:hover:bg-white/[0.1]",
-                isDetailed ? "h-10 px-3 text-[13px]" : "h-9 px-2.5 text-[12.5px]",
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
-              <span>{label}</span>
-            </Button>
-          );
-        })}
+        {actions.map(({ label, Icon, disabled, run }) => (
+          <Button
+            key={label}
+            variant="secondary"
+            disabled={disabled}
+            onClick={run}
+            className={cn(
+              "justify-start gap-2.5 rounded-xl border border-black/[0.07] bg-white/75 font-medium text-slate-800 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/90 dark:hover:bg-white/[0.1]",
+              isDetailed ? "h-10 px-3 text-[13px]" : "h-9 px-2.5 text-[12.5px]",
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
+            <span>{label}</span>
+          </Button>
+        ))}
+        <p className="text-[12px] leading-5 text-slate-500 dark:text-white/50">
+          Las tarjetas y los cuestionarios se crean a partir de los apuntes guardados.
+        </p>
       </div>
 
       <div className="space-y-2 border-t border-black/[0.07] pt-3.5 dark:border-white/[0.08]">

@@ -90,6 +90,8 @@ export function ReviewWorkspace({
   const indicatorId = useId();
   const hasNotes = Boolean(notebook.content?.trim());
   const hasMaterial = hasNotes || selected.length > 0;
+  const [generating, setGenerating] = useState(false);
+  const generationDisabled = loading || Boolean(stage) || saving !== null || generating;
 
   const notebookCards = useMemo(
     () => cards.filter((card) => card.notebook_id === notebook.id),
@@ -226,6 +228,27 @@ export function ReviewWorkspace({
     }
   }
 
+  async function generateMaterial(kind: "cards" | "quiz") {
+    if (generationDisabled) return;
+    setGenerating(true);
+    setNotice("");
+    try {
+      if (kind === "cards") {
+        const { created } = await api.generateFlashcards(notebook.id);
+        await onMaterialChanged();
+        setNotice(created === 1 ? "Tarjeta creada." : `${created} tarjetas creadas.`);
+      } else {
+        const quiz = await api.generateQuiz(notebook.id);
+        setQuizzes((previous) => [quiz, ...previous]);
+        setNotice("Cuestionario creado.");
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "No se pudo crear el material.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   function viewAction(action: NotebookToolAction) {
     if (action.tool === "create_flashcards") {
       onStudy({ tab: "decks", id: notebook.id, cardIds: action.ids });
@@ -242,7 +265,7 @@ export function ReviewWorkspace({
     }
   }
 
-  const disabled = loading || Boolean(stage) || saving !== null || !hasMaterial;
+  const disabled = generationDisabled || !hasMaterial;
   const desktopColumns =
     sourcesOpen && studioOpen
       ? "lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_minmax(240px,280px)] 2xl:grid-cols-[310px_minmax(0,1fr)_310px]"
@@ -261,13 +284,13 @@ export function ReviewWorkspace({
               {!hasMaterial
                 ? "Escribe apuntes en el cuaderno o añade una fuente para empezar."
                 : hasNotes && selected.length === 0
-                  ? "El chat y Studio usarán los apuntes guardados del cuaderno."
-                  : "El chat y Studio usarán los adjuntos seleccionados."}
+                  ? "El chat y los resúmenes usarán los apuntes guardados del cuaderno."
+                  : "El chat y los resúmenes usarán los adjuntos seleccionados."}
             </p>
           )}
           {isDetailed && (
             <p className="text-slate-400 dark:text-white/40">
-              Chat y Studio necesitan un modelo de IA configurado en{" "}
+              El chat y los resúmenes necesitan un modelo de IA configurado en{" "}
               <Link
                 href="/settings"
                 className="font-medium text-slate-600 underline hover:text-slate-900 dark:text-white/65 dark:hover:text-white"
@@ -283,7 +306,7 @@ export function ReviewWorkspace({
             href="/settings"
             className="text-[12px] text-slate-500 underline hover:text-slate-900 dark:text-white/50 dark:hover:text-white"
           >
-            Ajustes de IA
+            Ajustes de IA para chat y resúmenes
           </Link>
         )}
       </div>
@@ -450,7 +473,9 @@ export function ReviewWorkspace({
                   cardCount={notebookCards.length}
                   quizzes={quizzes}
                   disabled={disabled}
+                  generationDisabled={generationDisabled}
                   onGenerate={(question) => void send(question)}
+                  onGenerateMaterial={(kind) => void generateMaterial(kind)}
                   onStudy={onStudy}
                   onCollapse={() => setStudioOpen(false)}
                   density={density}
