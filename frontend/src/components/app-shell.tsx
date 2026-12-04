@@ -6,6 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Loader2, LogOut } from "lucide-react";
 import { CookieButton, CookieOrb } from "@/components/cookie-button";
+import { useCookieLevelUpExtras } from "@/components/cookie-level-up";
 import { CookieWelcome } from "@/components/cookie-welcome";
 
 import { useAuth } from "@/components/auth-provider";
@@ -25,7 +26,7 @@ import { ThemeCycleButton } from "@/components/theme-toggle";
 import { Sidebar } from "@/components/navigation/sidebar";
 import { Button } from "@/components/ui/button";
 import { AI_DRAWER_EVENT, QUICK_AI_DRAWER_EVENT, type CookieCard } from "@/lib/ai-drawer";
-import { COOKIE_OUTFIT_EVENT, getEquippedCookieRewards, XP_EVENT } from "@/lib/gamification";
+import { getEquippedCookieRewards, subscribeCookieOutfit } from "@/lib/cookie-rewards";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
   SECONDARY_NAV_ITEMS,
@@ -108,12 +109,6 @@ function isDesktopCookieViewport() {
   return window.matchMedia(DESKTOP_COOKIE_MEDIA).matches;
 }
 
-function subscribeCookieOutfit(onChange: () => void) {
-  const events = [COOKIE_OUTFIT_EVENT, XP_EVENT, "storage"];
-  events.forEach((event) => window.addEventListener(event, onChange));
-  return () => events.forEach((event) => window.removeEventListener(event, onChange));
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAuth();
   const userId = user?.id ?? "";
@@ -135,6 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [aiMode, setAiMode] = useState<"cookie" | "quick" | "studio" | null>(null);
   const [cookieCard, setCookieCard] = useState<CookieCard | null>(null);
   const [cookieCelebrating, setCookieCelebrating] = useState(false);
+  const getCookieLevelUpExtras = useCookieLevelUpExtras(setCookieCelebrating);
   const [toastSlot, setToastSlot] = useState<HTMLDivElement | null>(null);
   const [cookieOrigin, setCookieOrigin] = useState<{ right: number; bottom: number; compact: boolean } | null>(null);
   const [cookieWelcoming, setCookieWelcoming] = useState(false);
@@ -513,7 +509,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <GamificationToast key={`gamification-toast:${user.id}`} userId={user.id} reduceMotion={reduceMotion} panelOpen={Boolean(aiMode)}
-        onCelebrate={setCookieCelebrating} outfit={cookieOutfit} panelSlot={aiMode ? toastSlot : null} />
+        getLevelUpExtras={getCookieLevelUpExtras} panelSlot={aiMode ? toastSlot : null} />
       <GamificationThemeSync />
 
       <AnimatePresence custom={quickPanelMotion} onExitComplete={() => {

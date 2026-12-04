@@ -17,6 +17,48 @@ async function expireInTabs(deadline, ...pages) {
   await Promise.all(pages.map(page => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))));
 }
 
+async function verifyGamificationNotices(browser, { WEB, request }) {
+  const { token, user } = await createFocusAccount(request);
+  const task = await request('/tasks', token, 'POST', {
+    title: 'Tarea de práctica', priority: 'urgent', estimated_minutes: 25,
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1000 }, serviceWorkers: 'block', reducedMotion: 'reduce',
+  });
+  try {
+    await context.addInitScript(({ token, user }) => {
+      localStorage.setItem('autopilot_token', token);
+      localStorage.setItem('autopilot_user', JSON.stringify(user));
+      localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+      const xpKey = `autopilot:gamification:${user.id}`;
+      if (!localStorage.getItem(xpKey)) localStorage.setItem(xpKey, JSON.stringify({ xp: 70 }));
+      localStorage.setItem(`autopilot:cookie-notified-level:${user.id}`, '2');
+    }, { token, user });
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(WEB, { waitUntil: 'domcontentloaded' });
+    await button(page.getByRole('main'), `Completar ${task.title}`).click();
+    await page.getByText('+15 EXP', { exact: true }).waitFor();
+
+    await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
+    const main = page.getByRole('main');
+    await button(main, 'Empezar').click();
+    await button(main, 'Pausar').waitFor();
+    const { id, endsAt } = await page.evaluate(userId =>
+      JSON.parse(localStorage.getItem(`autopilot:focus:timer:v1:${userId}`)), user.id);
+    await expireInTabs(endsAt, page);
+    const levelNotice = page.getByRole('status').filter({ hasText: '¡Subiste al nivel 2!' });
+    await levelNotice.getByText('Desbloqueado: Explorador', { exact: true }).waitFor();
+    assert.equal(await levelNotice.getByText('Cookie desbloqueó:', { exact: false }).count(), 0);
+    assert.deepEqual(await page.evaluate(userId =>
+      JSON.parse(localStorage.getItem(`autopilot:gamification:${userId}`)), user.id), {
+      xp: 110, awardedTasks: [task.id], awardedFocusSessions: [id], equippedBadge: null, equippedTheme: null,
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 async function verifySharedFocusTimer(browser, { WEB, request }) {
   const { token, user } = await createFocusAccount(request);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1000 }, serviceWorkers: 'block' });
@@ -92,6 +134,7 @@ async function verifySharedFocusTimer(browser, { WEB, request }) {
     await context.close();
   }
   await verifyPendingFocusSaves(browser, { WEB, request });
+  await verifyGamificationNotices(browser, { WEB, request });
 }
 
 async function verifyPendingFocusSaves(browser, { WEB, request }) {

@@ -14,7 +14,7 @@ import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
 import { getOpenBook, subscribeOpenBook, type OpenBookContext } from "@/lib/book-context";
-import { COOKIE_OUTFIT_EVENT, getEquippedCookieRewards, XP_EVENT } from "@/lib/gamification";
+import { getEquippedCookieRewards, subscribeCookieOutfit } from "@/lib/cookie-rewards";
 import { MAX_ATTACHMENTS, MAX_PDF_PAGES, isSupportedAttachment, prepareAttachmentFile } from "@/lib/pdf-to-images";
 import type { AiOutput, AssistantMessage, AssistantStatus, ChatAttachment, DocumentFile, PendingAction } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,12 +39,6 @@ import {
   type SpeechRecognitionLike,
   type StudioMode,
 } from "@/lib/studio";
-
-function subscribeCookieOutfit(onChange: () => void) {
-  const events = [COOKIE_OUTFIT_EVENT, XP_EVENT, "storage"];
-  events.forEach((event) => window.addEventListener(event, onChange));
-  return () => events.forEach((event) => window.removeEventListener(event, onChange));
-}
 
 type AssistantSend = {
   args: Parameters<typeof api.chat>;

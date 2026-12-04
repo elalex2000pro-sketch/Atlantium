@@ -5,7 +5,8 @@
       "codex/atlantium-library-3-4a": false,
       "feat/remove-telegram": false,
       "feat/decouple-timetable-ai": false,
-      "feat/decouple-review-ai": false
+      "feat/decouple-review-ai": false,
+      "feat/decouple-gamification-cookie": false
     }
   },
   "cleanUrls": true,

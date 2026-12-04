@@ -1,76 +1,65 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Sparkles, Trophy } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import {
-  claimCookieLevelNotice,
-  setCookieRewardEquipped,
-  XP_EVENT,
-  type CosmeticReward,
-  type LevelInfo,
-} from "@/lib/gamification";
+import { XP_EVENT, type XpEventDetail } from "@/lib/gamification";
 
-interface XpToast {
+export interface LevelUpToastExtras {
+  message?: ReactNode;
+  actions?: ReactNode;
+  onShow?: () => () => void;
+}
+
+interface XpToast extends XpEventDetail {
   id: number;
-  amount: number;
-  reason: string;
-  level: number;
-  title: string;
-  leveledUp: boolean;
-  info: LevelInfo;
-  unlocked?: CosmeticReward[];
-  cookieRewards?: ReturnType<typeof claimCookieLevelNotice>;
+  extras?: LevelUpToastExtras;
 }
 
 /** Aviso flotante cuando se gana EXP o se sube de nivel. */
-export function GamificationToast({ userId, reduceMotion, panelOpen, onCelebrate, outfit, panelSlot }: {
+export function GamificationToast({ userId, reduceMotion, panelOpen = false, panelSlot = null, getLevelUpExtras }: {
   userId: string;
   reduceMotion: boolean;
-  panelOpen: boolean;
-  onCelebrate: (happy: boolean) => void;
-  outfit: readonly string[];
-  panelSlot: HTMLDivElement | null;
+  panelOpen?: boolean;
+  panelSlot?: HTMLDivElement | null;
+  getLevelUpExtras?: (detail: XpEventDetail) => LevelUpToastExtras | undefined;
 }) {
   const [toast, setToast] = useState<XpToast | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const cookieRewards = toast?.cookieRewards ?? [];
-  const hasCookieRewards = cookieRewards.length > 0;
-  const inPanel = panelSlot !== null && hasCookieRewards;
+  const lastLevelNotice = useRef<{ userId: string; level: number } | null>(null);
+  const hasActions = Boolean(toast?.extras?.actions);
+  const inPanel = panelSlot !== null && hasActions;
 
   useEffect(() => {
     const onXp = (event: Event) => {
-      const detail = (event as CustomEvent<Omit<XpToast, "id"> & { userId: string; previousLevel: number }>).detail;
+      const detail = (event as CustomEvent<XpEventDetail>).detail;
       if (!detail || detail.userId !== userId) return;
-      const cookieRewards = detail.leveledUp ? claimCookieLevelNotice(userId, detail.previousLevel, detail.level) : null;
-      if (detail.leveledUp && !cookieRewards) return;
+      if (detail.leveledUp) {
+        const lastLevel = lastLevelNotice.current?.userId === userId ? lastLevelNotice.current.level : 0;
+        if (detail.level <= Math.max(detail.previousLevel, lastLevel)) return;
+        lastLevelNotice.current = { userId, level: detail.level };
+      }
       setHovered(false);
       setFocused(false);
-      setToast({ id: Date.now(), ...detail, cookieRewards });
+      const extras = detail.leveledUp ? getLevelUpExtras?.(detail) : undefined;
+      setToast({ ...detail, id: Date.now(), extras });
     };
     window.addEventListener(XP_EVENT, onXp);
     return () => window.removeEventListener(XP_EVENT, onXp);
-  }, [userId]);
+  }, [getLevelUpExtras, userId]);
 
   useEffect(() => {
-    if (!toast?.cookieRewards || reduceMotion) return;
-    onCelebrate(true);
-    const timeout = window.setTimeout(() => onCelebrate(false), 3800);
-    return () => {
-      window.clearTimeout(timeout);
-      onCelebrate(false);
-    };
-  }, [toast, reduceMotion, onCelebrate]);
+    if (!reduceMotion) return toast?.extras?.onShow?.();
+  }, [toast, reduceMotion]);
 
   useEffect(() => {
-    if (!toast || (hasCookieRewards && (hovered || focused))) return;
-    const timeout = window.setTimeout(() => setToast(null), hasCookieRewards ? 12_000 : 3800);
+    if (!toast || (hasActions && (hovered || focused))) return;
+    const timeout = window.setTimeout(() => setToast(null), hasActions ? 12_000 : 3800);
     return () => window.clearTimeout(timeout);
-  }, [toast, hasCookieRewards, hovered, focused]);
+  }, [toast, hasActions, hovered, focused]);
 
   useEffect(() => {
     setHovered(false);
@@ -91,7 +80,7 @@ export function GamificationToast({ userId, reduceMotion, panelOpen, onCelebrate
             : panelOpen && toast.leveledUp
               ? "pointer-events-none fixed left-4 top-[max(1rem,env(safe-area-inset-top))] z-[100] w-[min(92vw,360px)] md:bottom-6 md:left-6 md:top-auto"
               : "fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] left-1/2 z-[90] w-[min(92vw,360px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0"}
-          onPointerEnter={() => { if (hasCookieRewards) setHovered(true); }}
+          onPointerEnter={() => { if (hasActions) setHovered(true); }}
           onPointerLeave={() => setHovered(false)}
           onFocus={() => setFocused(true)}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
@@ -124,11 +113,7 @@ export function GamificationToast({ userId, reduceMotion, panelOpen, onCelebrate
                       : toast.title
                     : `${toast.reason} · ${toast.info.xp} EXP`}
                 </p>
-                {hasCookieRewards && (
-                  <p className="text-[10.5px] text-muted-foreground">
-                    Cookie desbloqueó: {cookieRewards.map((reward) => reward.name).join(", ")}
-                  </p>
-                )}
+                {toast.extras?.message}
               </div>
               {!toast.leveledUp ? (
                 <span className="shrink-0 text-[10px] font-semibold tabular-nums text-[#0066FF] dark:text-[#8ab9ff]">
@@ -136,20 +121,7 @@ export function GamificationToast({ userId, reduceMotion, panelOpen, onCelebrate
                 </span>
               ) : null}
             </div>
-            {hasCookieRewards && (
-              <div className="mt-2 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-                {cookieRewards.map(({ id, name }) => {
-                  const equipped = outfit.includes(id);
-                  return (
-                    <Button key={id} type="button" variant="outline" size="sm" className="transition-none"
-                      aria-label={equipped ? `Cookie lleva ${name.toLowerCase()}` : `Equipar ${name.toLowerCase()} en Cookie`} aria-disabled={equipped}
-                      onClick={() => { if (!equipped) setCookieRewardEquipped(userId, id, true); }}>
-                      {equipped ? "Equipado" : "Equipar"}{cookieRewards.length > 1 ? ` · ${name}` : ""}
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
+            {toast.extras?.actions}
           </div>
         </motion.div>
       ) : null}

@@ -2,28 +2,18 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { COOKIE_OUTFIT_EVENT, getEquippedCookieRewards, getCookieRewards, getGamification, getLevelInfo, MAX_LEVEL, setCookieRewardEquipped, XP_EVENT } from "@/lib/gamification";
-
-function subscribe(onChange: () => void) {
-  window.addEventListener(XP_EVENT, onChange);
-  window.addEventListener(COOKIE_OUTFIT_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(XP_EVENT, onChange);
-    window.removeEventListener(COOKIE_OUTFIT_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
+import { getCookieRewards, getEquippedCookieRewards, setCookieRewardEquipped, subscribeCookieOutfit } from "@/lib/cookie-rewards";
+import { getGamification, getLevelInfo, MAX_LEVEL } from "@/lib/gamification";
 
 export function CookieCustomization({ userId }: { userId: string }) {
   const readOutfit = useCallback(() => getEquippedCookieRewards(userId).join(","), [userId]);
-  const outfit = useSyncExternalStore(subscribe, readOutfit, () => "");
+  const outfit = useSyncExternalStore(subscribeCookieOutfit, readOutfit, () => "");
   return <CookieProgress userId={userId} outfit={outfit ? outfit.split(",") : []} />;
 }
 
 export function CookieProgress({ userId, outfit }: { userId: string; outfit: readonly string[] }) {
   const readXp = useCallback(() => getGamification(userId).xp, [userId]);
-  const xp = useSyncExternalStore(subscribe, readXp, () => 0);
+  const xp = useSyncExternalStore(subscribeCookieOutfit, readXp, () => 0);
   const { level, currentLevelXp, nextLevelXp, toNext } = getLevelInfo(xp);
   const atMax = level === MAX_LEVEL;
   return (
