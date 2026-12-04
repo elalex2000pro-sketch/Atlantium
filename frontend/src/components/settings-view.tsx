@@ -22,7 +22,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Send,
   ShieldCheck,
   Trash2,
   UserRound,
@@ -80,7 +79,6 @@ import { cn } from "@/lib/utils";
 import type {
   AssistantStatus,
   Integration,
-  ReminderSettings,
   ScheduleBlock,
   SyncLog,
 } from "@/lib/types";
@@ -251,14 +249,6 @@ export function SettingsView() {
   const [aiBaseUrl, setAiBaseUrl] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
 
-  // Recordatorios
-  const [reminders, setReminders] = useState<ReminderSettings | null>(null);
-  const [reminderEnabled, setReminderEnabled] = useState(false);
-  const [reminderHour, setReminderHour] = useState(19);
-  const [telegramChat, setTelegramChat] = useState("");
-  const [telegramToken, setTelegramToken] = useState("");
-  const [reminderBusy, setReminderBusy] = useState(false);
-
   // Sincronización y cuenta
   const [syncLogs, setSyncLogs] = useState<SyncLog[]>([]);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -274,16 +264,14 @@ export function SettingsView() {
   } | null>(null);
 
   const loadData = useCallback(async () => {
-    const [ints, sbs, prof, rem] = await Promise.all([
+    const [ints, sbs, prof] = await Promise.all([
       api.integrations(),
       api.scheduleBlocks(),
       api.getAiProfile(),
-      api.getReminders(),
     ]);
     setIntegrations(ints);
     setBlocks(sbs);
     setAiProfile(prof);
-    setReminders(rem);
   }, []);
 
   const refreshSync = useCallback(async () => {
@@ -297,14 +285,6 @@ export function SettingsView() {
       );
     }
   }, []);
-
-  // Sincroniza el formulario de recordatorios.
-  useEffect(() => {
-    if (!reminders) return;
-    setReminderEnabled(reminders.enabled);
-    setReminderHour(reminders.reminder_hour);
-    setTelegramChat(reminders.telegram_chat_id ?? "");
-  }, [reminders]);
 
   const savedAiProvider = aiProfile?.provider;
   const savedAiModel = aiProfile?.model ?? "";
@@ -539,40 +519,6 @@ export function SettingsView() {
       setNotice(error instanceof ApiError ? error.message : "No se pudo borrar la clave de IA");
     } finally {
       setAiBusy(false);
-    }
-  }
-
-  async function saveReminders(event: React.FormEvent) {
-    event.preventDefault();
-    setReminderBusy(true);
-    setNotice(null);
-    try {
-      const updated = await api.updateReminders({
-        enabled: reminderEnabled,
-        reminder_hour: reminderHour,
-        telegram_chat_id: telegramChat.trim(),
-        ...(telegramToken.trim() ? { telegram_bot_token: telegramToken.trim() } : {}),
-      });
-      setReminders(updated);
-      setTelegramToken("");
-      setNotice("Recordatorios guardados. Te avisaré por Telegram a la hora indicada (UTC).");
-    } catch (e) {
-      setNotice(e instanceof ApiError ? e.message : "Error al guardar los recordatorios");
-    } finally {
-      setReminderBusy(false);
-    }
-  }
-
-  async function testReminder() {
-    setReminderBusy(true);
-    setNotice(null);
-    try {
-      const result = await api.testReminder();
-      setNotice(result.message);
-    } catch (e) {
-      setNotice(e instanceof ApiError ? e.message : "Error al enviar la prueba");
-    } finally {
-      setReminderBusy(false);
     }
   }
 
@@ -1259,128 +1205,6 @@ export function SettingsView() {
             <GeminiCredentials onChange={() => void api.getAiProfile().then(setAiProfile).catch(() => {
               setNotice("No se pudo actualizar el estado del proveedor de IA.");
             })} />
-
-            <SettingsCard
-              icon={BellRing}
-              title="Recordatorios por Telegram"
-              id="setting-telegram"
-              collapsible
-              description="Un aviso diario con las tareas que vencen y los exámenes."
-              action={
-                <Badge variant={reminders?.enabled ? "success" : "outline"}>
-                  {reminders?.enabled ? "Activo" : "Inactivo"}
-                </Badge>
-              }
-            >
-              <details className="group rounded-xl border border-slate-300/45 bg-slate-200/40 p-3 text-[10.5px] leading-4 text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-white/35">
-                <summary className="cursor-pointer list-none font-semibold text-slate-700 marker:hidden [&::-webkit-details-marker]:hidden dark:text-white/65">
-                  Cómo conseguir los datos (2 minutos)
-                </summary>
-                <ol className="mt-2 list-decimal space-y-1 pl-4">
-                  <li>
-                    Abre Telegram y habla con <strong>@BotFather</strong>; envía{" "}
-                    <code className="rounded bg-slate-200/70 px-1 dark:bg-white/10">/newbot</code> y
-                    copia el token.
-                  </li>
-                  <li>Habla con tu bot nuevo y envíale cualquier mensaje.</li>
-                  <li>
-                    Abre <strong>@userinfobot</strong> y copia tu <em>chat ID</em>.
-                  </li>
-                </ol>
-              </details>
-
-              <form onSubmit={saveReminders} className="mt-3 space-y-3">
-                <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-white/70">
-                  <input
-                    type="checkbox"
-                    checked={reminderEnabled}
-                    onChange={(event) => setReminderEnabled(event.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 accent-[#0066FF]"
-                  />
-                  Activar recordatorio diario
-                </label>
-
-                <div className="grid gap-2.5 md:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="reminderHour" className="text-[10.5px]">
-                      Hora del aviso (UTC)
-                    </Label>
-                    <Input
-                      id="reminderHour"
-                      type="number"
-                      min={0}
-                      max={23}
-                      value={reminderHour}
-                      onChange={(event) => setReminderHour(Number(event.target.value))}
-                      className="h-8 text-[12px]"
-                    />
-                    <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                      En España peninsular suma 1 o 2 horas (19 UTC ≈ 21:00 en verano).
-                    </p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="telegramChat" className="text-[10.5px]">
-                      Chat ID de Telegram
-                    </Label>
-                    <Input
-                      id="telegramChat"
-                      value={telegramChat}
-                      onChange={(event) => setTelegramChat(event.target.value)}
-                      placeholder="123456789"
-                      className="h-8 text-[12px]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="telegramToken" className="text-[10.5px]">
-                    Token del bot
-                  </Label>
-                  <Input
-                    id="telegramToken"
-                    type="password"
-                    value={telegramToken}
-                    onChange={(event) => setTelegramToken(event.target.value)}
-                    placeholder={
-                      reminders?.has_token ? "••••••••  (guardado)" : "123456:ABC-DEF..."
-                    }
-                    className="h-8 text-[12px]"
-                  />
-                  <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                    Se guarda cifrado en tu cuenta. Déjalo vacío para conservar el token actual.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={reminderBusy}
-                    className="h-8 px-3 text-[11.5px]"
-                  >
-                    {reminderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Guardar recordatorios
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => void testReminder()}
-                    disabled={reminderBusy}
-                    className="h-8 px-3 text-[11.5px]"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Enviar prueba
-                  </Button>
-                  <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-[11.5px]">
-                    <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Abrir BotFather
-                    </a>
-                  </Button>
-                </div>
-              </form>
-            </SettingsCard>
 
             <SettingsAdvanced>
               <SettingsCard icon={CalendarRange} title="Importar horario" id="setting-import-timetable">

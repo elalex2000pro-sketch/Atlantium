@@ -1,4 +1,4 @@
-"""Esquemas de enfoque (Pomodoro) y recordatorios."""
+"""Esquemas de enfoque (Pomodoro)."""
 from __future__ import annotations
 
 import uuid
@@ -34,22 +34,3 @@ class FocusStats(BaseModel):
     streak_days: int
     total_sessions: int
     days: list[FocusDay]
-
-
-class ReminderRead(BaseModel):
-    enabled: bool
-    reminder_hour: int
-    telegram_chat_id: str | None
-    has_token: bool
-
-
-class ReminderUpdate(BaseModel):
-    enabled: bool | None = None
-    reminder_hour: int | None = Field(default=None, ge=0, le=23)
-    telegram_chat_id: str | None = Field(default=None, max_length=64)
-    telegram_bot_token: str | None = Field(default=None, max_length=200)
-
-
-class ReminderTestResult(BaseModel):
-    ok: bool
-    message: str

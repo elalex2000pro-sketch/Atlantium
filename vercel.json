@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "codex/atlantium-library-3-4a": false
+      "codex/atlantium-library-3-4a": false,
+      "feat/remove-telegram": false
     }
   }
 }

@@ -208,7 +208,6 @@ export function InstallAppButton({
         () => api.focusSessions(20),
         () => api.flashcardStats(),
         () => api.quizzes(),
-        () => api.getReminders(),
         () => api.assistantStatus(),
         () => api.syncStatus(),
       ];

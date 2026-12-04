@@ -7,7 +7,7 @@ Registro Maestro v1.2 §12A–D, Anexo v1.2 y fichas locales UI y Animaciones. L
 | Requisito | Implementación | Prueba y estado |
 |---|---|---|
 | Cuatro categorías, búsqueda con teclado, foco, filas, opciones avanzadas cerradas al entrar | Se mantiene el PR #66 y el índice incorpora los controles nuevos. | `settings-e2e.cjs` · verificado. |
-| Notificaciones, Motor de IA Studio y Telegram con material y bordes coherentes | Tarjetas independientes con el mismo material que sus vecinas. Los plegables dentro de una superficie avanzan sin otra capa de cristal. | `settings-e2e.cjs` · compara el fondo y el borde calculados en 8 combinaciones de tema y material, plegadas y desplegadas. |
+| Notificaciones y Motor de IA Studio con material y bordes coherentes | Tarjetas independientes con el mismo material que sus vecinas. Los plegables dentro de una superficie avanzan sin otra capa de cristal. | `settings-e2e.cjs` · compara el fondo y el borde calculados en 8 combinaciones de tema y material, plegadas y desplegadas. |
 | Cristal, Pure Glass, Sólido y Fondo, tema claro/oscuro/sistema | Se mantienen los selectores, sus reservas de contraste y el fondo que eligió el usuario. La miniatura enseña material, acento y degradado. | `settings-e2e.cjs`, `interface-style-e2e.cjs`. |
 | Preferencias y datos anteriores | Una sola clave `academic-autopilot-preferences`. Se conservan `fluid → ultra`, los perfiles manuales y las propiedades desconocidas. | `interface-style-e2e.cjs` · configuración anterior, inválida y parcial. |
 | Barra existente, nombres y lado, historial atenuado, marco transparente | Controles existentes. Retirados los accesos que volvían a activar la edición libre o restablecían el horario SMR; se conserva la salida si ya estaba activo el modo edición. | Ajustes y smoke de navegación. Sin migración ni borrado de las preferencias de distribución. |
@@ -53,7 +53,7 @@ Registro Maestro v1.2 §12A–D, Anexo v1.2 y fichas locales UI y Animaciones. L
 | 6 | Importar horarios personalizados | Acceso al importador real de Planificador. Ajustes comprueba el enlace; las rutas de horario se recorren en el smoke. |
 | 7 | Calendarios externos | Pendiente. Hace falta definir proveedores, permisos de escritura, conflictos y desconexión. |
 | 8 | Correo institucional como integración | Pendiente. La verificación de cuenta existente no conecta un buzón; hace falta definir servicios y permisos del correo. |
-| 9 | Estado de integraciones | Parcial. Estado real de Moodle, Classroom y Telegram; las dos plataformas académicas muestran fecha y resultado de su último intento cuando hay historial. Ajustes verifica la presentación de un error de sincronización. |
+| 9 | Estado de integraciones | Parcial. Estado real de Moodle y Classroom. Ambas plataformas muestran fecha y resultado de su último intento cuando hay historial. Ajustes verifica la presentación de un error de sincronización. |
 
 ## 12D · Sincronización y cuenta
 

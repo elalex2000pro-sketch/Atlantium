@@ -468,14 +468,6 @@ export interface FocusStats {
   days: FocusDay[];
 }
 
-// --- Recordatorios ---
-export interface ReminderSettings {
-  enabled: boolean;
-  reminder_hour: number;
-  telegram_chat_id: string | null;
-  has_token: boolean;
-}
-
 export interface TimetableImportResult {
   created: number;
   source: string;

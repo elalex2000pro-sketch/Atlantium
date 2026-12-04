@@ -20,6 +20,15 @@ async function verifySettings(browser, { WEB, request, output }) {
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'no-preference' });
     try {
+      const retiredRequests = [];
+      await context.route(
+        url => /^\/api\/v1\/reminders(?:\/|$)/.test(url.pathname) ||
+          ['api.telegram.org', 't.me'].includes(url.hostname),
+        route => {
+          retiredRequests.push(new URL(route.request().url()).hostname);
+          return route.abort();
+        },
+      );
       await context.addInitScript(({ token, user }) => {
         const battery = new EventTarget();
         battery.charging = true;
@@ -116,7 +125,6 @@ async function verifySettings(browser, { WEB, request, output }) {
             await checkCard("#setting-notifications");
             await tab("Integraciones y herramientas").click();
             await checkCard("#setting-ai");
-            await checkCard("#setting-telegram");
           }
         }
       }
@@ -313,8 +321,24 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole("button", { name: "Eliminar Credencial de prueba" }).click();
       await panel.getByText("Todavía no hay claves Gemini guardadas.").waitFor();
 
-      await findSetting('Telegram', 'setting-telegram');
-      await panel.getByRole('button', { name: 'Guardar recordatorios' }).waitFor();
+      await search.fill('Telegram');
+      await page.getByText('No se encontraron ajustes.').waitFor();
+      await search.press('Escape');
+      await findSetting('notificaciones', 'setting-notifications');
+      await page.evaluate(() => {
+        window.autopilotDesktop = {
+          notify({ tag }) {
+            window.lastNotificationTag = tag;
+            return { ok: true };
+          },
+        };
+      });
+      await panel.getByRole('button', { name: 'Probar aviso' }).click();
+      await page.getByText(/Aviso enviado al sistema/).waitFor();
+      assert.equal(await page.evaluate(() => {
+        delete window.autopilotDesktop;
+        return window.lastNotificationTag;
+      }), 'chat-test');
       await findSetting("importar horario", "setting-import-timetable");
       assert.equal(await panel.getByRole("link", { name: "Abrir importador de horario" }).getAttribute("href"), "/schedule");
       await findSetting('disponibilidad semanal', 'setting-availability');
@@ -354,7 +378,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         const expandedTargets = {
           general: ["notificaciones", "setting-notifications", "marco transparente", "setting-window"],
           performance: ["velocidad de animación", "setting-motion-speed", "diagnóstico de rendimiento", "setting-diagnostics"],
-          integrations: ["proveedor de IA", "setting-ai-provider", "recordatorios por Telegram", "setting-telegram"],
+          integrations: ["proveedor de IA", "setting-ai-provider", "importar horario", "setting-import-timetable"],
           account: ["recuperación de contraseña", "setting-recovery", "verificación institucional", "setting-verification"],
         };
         for (const [id] of categories) {
@@ -402,6 +426,7 @@ async function verifySettings(browser, { WEB, request, output }) {
           browser: browser.version(), viewport, scope: 'Cambio de cuatro categorías en Chrome local con servidor de pruebas', quality, efficiency,
         }, null, 2));
       }
+      assert.deepEqual(retiredRequests, []);
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
