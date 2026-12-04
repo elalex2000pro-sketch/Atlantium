@@ -303,7 +303,9 @@ function getAutostartState() {
   try {
     const loginSettings = app.getLoginItemSettings({ args: [AUTOSTART_ARG] });
     if (typeof loginSettings?.executableWillLaunchAtLogin === "boolean") {
-      openAtLogin = loginSettings.executableWillLaunchAtLogin;
+      openAtLogin =
+        loginSettings.executableWillLaunchAtLogin &&
+        loginSettings.openAtLogin !== false;
     } else if (typeof loginSettings?.openAtLogin === "boolean") {
       openAtLogin = loginSettings.openAtLogin;
     }
@@ -322,34 +324,59 @@ function setAutostartState(payload) {
   if (!isAutostartSupported()) {
     return {
       ok: false,
+      error: "El inicio automático solo es compatible con Windows.",
       supported: false,
       openAtLogin: false,
       startMinimized: false,
     };
   }
 
-  const current = readWindowPreferences();
-  const nextOpenAtLogin =
-    typeof payload?.openAtLogin === "boolean" ? payload.openAtLogin : current.openAtLogin;
-  const nextStartMinimized =
-    typeof payload?.startMinimized === "boolean"
-      ? payload.startMinimized
-      : current.startMinimized;
+  const effective = getAutostartState();
+  const hasOpenAtLogin = typeof payload?.openAtLogin === "boolean";
+  const hasStartMinimized = typeof payload?.startMinimized === "boolean";
+  const nextOpenAtLogin = hasOpenAtLogin ? payload.openAtLogin : effective.openAtLogin;
+  const nextStartMinimized = hasStartMinimized
+    ? payload.startMinimized
+    : effective.startMinimized;
 
-  try {
-    app.setLoginItemSettings({
-      openAtLogin: nextOpenAtLogin,
-      args: nextOpenAtLogin ? [AUTOSTART_ARG] : [],
-    });
-  } catch (error) {
-    console.error("No se pudo actualizar el inicio automático:", error);
-    return { ok: false, ...getAutostartState() };
+  if (hasOpenAtLogin) {
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: nextOpenAtLogin,
+        args: nextOpenAtLogin ? [AUTOSTART_ARG] : [],
+      });
+    } catch (error) {
+      console.error("No se pudo actualizar el inicio automático:", error);
+      return {
+        ok: false,
+        error: "No se pudo actualizar el inicio automático en Windows.",
+        ...getAutostartState(),
+      };
+    }
   }
 
-  writeWindowPreferences({
+  const saved = writeWindowPreferences({
     openAtLogin: nextOpenAtLogin,
     startMinimized: nextStartMinimized,
   });
+
+  if (!saved) {
+    if (hasOpenAtLogin) {
+      try {
+        app.setLoginItemSettings({
+          openAtLogin: effective.openAtLogin,
+          args: effective.openAtLogin ? [AUTOSTART_ARG] : [],
+        });
+      } catch {
+        // Mejor esfuerzo para evitar desincronización si falla el disco.
+      }
+    }
+    return {
+      ok: false,
+      error: "No se pudieron guardar las preferencias de escritorio.",
+      ...getAutostartState(),
+    };
+  }
 
   return { ok: true, ...getAutostartState() };
 }

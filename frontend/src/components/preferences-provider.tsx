@@ -99,7 +99,10 @@ interface PreferencesContextValue extends Preferences {
   setAutoStrikeOverdue: (value: boolean) => void;
   setUseCustomTitlebar: (value: boolean) => void;
   desktopAutostart: DesktopAutostartState;
-  setDesktopAutostart: (patch: { openAtLogin?: boolean; startMinimized?: boolean }) => Promise<void>;
+  setDesktopAutostart: (patch: {
+    openAtLogin?: boolean;
+    startMinimized?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
   setAnimationLevel: (value: AnimationLevel) => void;
   setPerformanceProfile: (value: PerformanceProfile) => void;
   setGlassStyle: (value: GlassStyle) => void;
@@ -358,19 +361,42 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDesktopAutostart = useCallback(
-    async (patch: { openAtLogin?: boolean; startMinimized?: boolean }) => {
+    async (patch: {
+      openAtLogin?: boolean;
+      startMinimized?: boolean;
+    }): Promise<{ ok: boolean; error?: string }> => {
       const bridge = window.autopilotDesktop?.autostart;
-      if (!bridge?.set) return;
+      if (!bridge?.set) {
+        return {
+          ok: false,
+          error: "La integración de escritorio no está disponible.",
+        };
+      }
       try {
         const next = await bridge.set(patch);
-        if (!next) return;
+        if (!next) {
+          return {
+            ok: false,
+            error: "No se pudo guardar la configuración de escritorio.",
+          };
+        }
         setDesktopAutostartState({
           supported: Boolean(next.supported),
           openAtLogin: Boolean(next.openAtLogin),
           startMinimized: Boolean(next.startMinimized),
         });
+        if (!next.ok) {
+          return {
+            ok: false,
+            error: next.error || "No se pudo guardar la configuración de escritorio.",
+          };
+        }
+        return { ok: true };
       } catch {
-        /* Si falla el IPC se conserva el estado real anterior. */
+        return {
+          ok: false,
+          error: "No se pudo comunicar con la aplicación de escritorio.",
+        };
       }
     },
     [],

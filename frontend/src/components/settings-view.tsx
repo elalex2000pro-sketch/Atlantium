@@ -226,6 +226,7 @@ export function SettingsView() {
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [busy, setBusy] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [autostartError, setAutostartError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Formulario Moodle
@@ -847,9 +848,16 @@ export function SettingsView() {
                     disabled={autostartBusy}
                     onCheckedChange={(checked) => {
                       setAutostartBusy(true);
-                      void setDesktopAutostart({ openAtLogin: checked }).finally(() =>
-                        setAutostartBusy(false),
-                      );
+                      setAutostartError(null);
+                      void setDesktopAutostart({ openAtLogin: checked })
+                        .then((res) => {
+                          if (!res.ok) {
+                            setAutostartError(
+                              res.error || "No se pudo guardar la configuración de escritorio.",
+                            );
+                          }
+                        })
+                        .finally(() => setAutostartBusy(false));
                     }}
                     aria-labelledby="desktop-autostart-label"
                   />
@@ -865,13 +873,25 @@ export function SettingsView() {
                     disabled={autostartBusy || !desktopAutostart.openAtLogin}
                     onCheckedChange={(checked) => {
                       setAutostartBusy(true);
-                      void setDesktopAutostart({ startMinimized: checked }).finally(() =>
-                        setAutostartBusy(false),
-                      );
+                      setAutostartError(null);
+                      void setDesktopAutostart({ startMinimized: checked })
+                        .then((res) => {
+                          if (!res.ok) {
+                            setAutostartError(
+                              res.error || "No se pudo guardar la configuración de escritorio.",
+                            );
+                          }
+                        })
+                        .finally(() => setAutostartBusy(false));
                     }}
                     aria-labelledby="desktop-start-minimized-label"
                   />
                 </SettingRow>
+                {autostartError && (
+                  <p role="alert" className="px-4 pb-3 text-[11px] leading-4 text-rose-500">
+                    {autostartError}
+                  </p>
+                )}
               </SettingsCard>
             )}
 

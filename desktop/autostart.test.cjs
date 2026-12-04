@@ -214,12 +214,96 @@ test("entornos no compatibles devuelven supported=false y no modifican login ite
     });
     assert.deepEqual(plain(context.setAutostartState({ openAtLogin: true, startMinimized: true })), {
       ok: false,
+      error: "El inicio automático solo es compatible con Windows.",
       supported: false,
       openAtLogin: false,
       startMinimized: false,
     });
     assert.equal(context.shouldStartWindowMinimized(["atlantium", "--autostart"]), false);
     assert.equal(loginCalls.length, 0);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("cambiar solo startMinimized no reactiva autostart si Windows lo desactivó", () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlantium-autostart-tm-"));
+  try {
+    // El usuario activó autostart antes, pero luego lo desactivó en el Administrador de tareas.
+    fs.writeFileSync(
+      path.join(userDataDir, "window-preferences.json"),
+      JSON.stringify({ useCustomTitlebar: true, openAtLogin: true, startMinimized: false }),
+      "utf8",
+    );
+    const { context, loginCalls } = createAutostartContext({
+      userDataDir,
+      initialLoginSettings: { openAtLogin: true, executableWillLaunchAtLogin: false },
+    });
+
+    const result = plain(context.setAutostartState({ startMinimized: true }));
+    assert.deepEqual(result, {
+      ok: true,
+      supported: true,
+      openAtLogin: false,
+      startMinimized: true,
+    });
+    // No se debe haber llamado a setLoginItemSettings ni reactivado autostart.
+    assert.equal(loginCalls.some((c) => c.method === "set"), false);
+    assert.equal(context.readWindowPreferences().openAtLogin, false);
+    assert.equal(context.readWindowPreferences().startMinimized, true);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("si falla la escritura en window-preferences.json, devuelve ok=false y revierte login item", () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlantium-autostart-ioerr-"));
+  try {
+    const loginCalls = [];
+    let loginState = { openAtLogin: false, executableWillLaunchAtLogin: false };
+    const failingFs = {
+      ...fs,
+      writeFileSync: () => {
+        throw new Error("EACCES: permission denied");
+      },
+    };
+    const context = vm.createContext({
+      fs: failingFs,
+      path,
+      console: { ...console, error: () => {} },
+      process: { platform: "win32", argv: ["Atlantium.exe"], versions: { chrome: "120.0.0.0" } },
+      app: {
+        getPath: () => userDataDir,
+        getLoginItemSettings: (opts) => {
+          loginCalls.push({ method: "get", opts });
+          return { ...loginState };
+        },
+        setLoginItemSettings: (opts) => {
+          loginCalls.push({ method: "set", opts });
+          loginState = {
+            openAtLogin: Boolean(opts?.openAtLogin),
+            executableWillLaunchAtLogin: Boolean(opts?.openAtLogin),
+          };
+        },
+      },
+      SMOKE: false,
+    });
+    const block = source.slice(
+      source.indexOf('const AUTOSTART_ARG = "--autostart";'),
+      source.indexOf("function applyCustomTitlebar("),
+    );
+    vm.runInContext(block, context);
+
+    const res = plain(context.setAutostartState({ openAtLogin: true, startMinimized: true }));
+    assert.equal(res.ok, false);
+    assert.equal(typeof res.error, "string");
+    assert.equal(res.openAtLogin, false);
+    assert.equal(res.startMinimized, false);
+    // Se intentó activar y luego revertir a false tras fallar el guardado.
+    assert.deepEqual(
+      loginCalls.filter((c) => c.method === "set").map((c) => c.opts.openAtLogin),
+      [true, false],
+    );
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }

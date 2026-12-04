@@ -31,6 +31,7 @@ declare global {
           startMinimized?: boolean;
         }) => Promise<{
           ok: boolean;
+          error?: string;
           supported: boolean;
           openAtLogin: boolean;
           startMinimized: boolean;
