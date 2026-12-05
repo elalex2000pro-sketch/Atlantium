@@ -114,7 +114,7 @@ async def test_postgres_confirmation_is_owned_one_use_and_atomic(postgres, monke
     assert await count_tasks(sessions, uid) == 1
     from app.api.v1 import assistant
 
-    execute_delete = assistant.ai_tools.delete_target
+    execute_delete = assistant_operations.delete_target
 
     async def lose_before_commit(*args, **kwargs):
         result = await execute_delete(*args, **kwargs)
@@ -123,7 +123,7 @@ async def test_postgres_confirmation_is_owned_one_use_and_atomic(postgres, monke
         return result
 
     with monkeypatch.context() as test:
-        test.setattr(assistant.ai_tools, "delete_target", lose_before_commit)
+        test.setattr(assistant_operations, "delete_target", lose_before_commit)
         with pytest.raises(ConnectionError):
             await client.post(CONFIRM, json=data, headers=headers)
     assert await count_tasks(sessions, uid) == 1
@@ -175,27 +175,26 @@ import uuid
 
 import app.models
 from app.db.session import AsyncSessionLocal
-from app.models.user import User
-from app.services import ai_tools, assistant_operations
+from app.models.enums import SourcePlatform
+from app.models.task import Task
+from app.services import assistant_operations
 
 committed = sys.argv[1] == "after"
-handler = ai_tools._HANDLERS["create_task"]
-
-async def interrupted_tool(*args):
-    result = await handler(*args)
-    if not committed:
-        os._exit(17)
-    return result
-
-ai_tools._HANDLERS["create_task"] = interrupted_tool
 
 async def run():
     user_id, request_id = map(uuid.UUID, json.loads(sys.stdin.read()))
     async with AsyncSessionLocal() as db:
-        user = await db.get(User, user_id)
-        await assistant_operations.reserve(db, user_id, request_id, "fixture")
+        operation, _ = await assistant_operations.reserve(db, user_id, request_id, "fixture")
         await db.commit()
-        await assistant_operations.execute(db, user, request_id, "create_task", {"title": "Interrupted task"})
+        # Simula una escritura del motor anterior junto con su registro de efectos.
+        db.add(Task(
+            user_id=user_id, source=SourcePlatform.manual,
+            external_id=str(request_id), title="Interrupted task",
+        ))
+        operation.effects = ["create_task"]
+        await db.flush()
+        if committed:
+            await db.commit()
         os._exit(17)
 
 asyncio.run(run())

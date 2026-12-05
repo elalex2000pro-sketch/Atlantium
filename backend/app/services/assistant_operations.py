@@ -20,13 +20,24 @@ from app.core.config import settings
 from app.db.base import utcnow
 from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
-from app.services import ai_tools
-from app.services.realtime import notify
+from app.models.course import Course
+from app.models.enums import TaskStatus
+from app.models.grade import Grade
+from app.models.task import Task
+from app.models.timetable_entry import TimetableEntry
 
 TURN_TTL = timedelta(minutes=15)
 PROPOSAL_TTL = timedelta(minutes=20)
 REPLAY_TTL = timedelta(days=30)
 Operation = AssistantOperation
+
+_DELETE_TARGETS = {
+    "delete_task": (Task, "title", ("tasks",)),
+    "delete_course": (Course, "name", ("courses", "tasks", "grades", "timetable")),
+    "delete_grade": (Grade, "title", ("grades",)),
+    "delete_timetable_entry": (TimetableEntry, "title", ("timetable",)),
+}
+DESTRUCTIVE = _DELETE_TARGETS.keys()
 
 
 def fingerprint(payload) -> str:
@@ -87,24 +98,29 @@ async def active(db, user_id: uuid.UUID, request_id: uuid.UUID) -> Operation:
     return operation
 
 
-async def execute(db, user, request_id: uuid.UUID, name: str, args: dict):
-    user_id = user.id
-    operation = await active(db, user_id, request_id)
-    # A failed tool must roll back its writes without invalidating the caller's
-    # authenticated user or losing previously committed steps.
-    async with db.begin_nested():
-        result, events = await ai_tools.execute_tool(db, user, name, args, commit=False)
-    if events:
-        operation.effects = [*operation.effects, name]
-    await db.commit()
-    for event in set(events):
-        notify(user_id, event, {"action": "changed", "by": "ai"})
-    return result, events
-
-
 async def owned_message(db, user_id: uuid.UUID, message_id: uuid.UUID | None):
     if message_id is None:
         return None
     return await db.scalar(
         select(AssistantMessage).where(AssistantMessage.id == message_id, AssistantMessage.user_id == user_id)
     )
+
+
+async def delete_target(db, user_id: uuid.UUID, name: str, target_id: uuid.UUID, *, confirm=False):
+    """Consulta o borra el destino guardado de una propuesta explícita."""
+    if name not in DESTRUCTIVE:
+        return None, []
+    model, label, events = _DELETE_TARGETS[name]
+    query = select(model).where(model.id == target_id, model.user_id == user_id)
+    if model is Task:
+        query = query.where(Task.status != TaskStatus.archived)
+    if confirm:
+        query = query.with_for_update()
+    target = await db.scalar(query)
+    if target is None:
+        return None, []
+    title = getattr(target, label) or "clase"
+    if confirm:
+        await db.delete(target)
+        await db.flush()
+    return title, list(events) if confirm else []

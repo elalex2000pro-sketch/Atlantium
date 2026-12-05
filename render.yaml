@@ -47,11 +47,6 @@ services:
         value: "30"
       - key: REALTIME_ENABLED
         value: "true"
-      # --- IA: Gemini (cada usuario pone su clave en Ajustes) ---
-      - key: AI_ENABLED
-        value: "true"
-      - key: AI_DEFAULT_PROVIDER
-        value: gemini
       # Render (plan free) no tiene disco persistente: los archivos subidos son
       # temporales y se pierden al redesplegar (el chat, el calendario y las
       # clases compartidas viven en la base de datos de Neon). Aun asi, la

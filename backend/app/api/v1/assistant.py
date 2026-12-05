@@ -13,7 +13,7 @@ from app.schemas.assistant import (
     PendingAction,
     ProposalStatus,
 )
-from app.services import ai_tools, assistant_operations
+from app.services import assistant_operations
 from app.services.realtime import notify
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -29,7 +29,7 @@ def _chat_response(message, document_id=None, pending=None, error_code=None) -> 
 async def _pending_action(db, user_id, operation) -> PendingAction | None:
     if operation.decision is not None or not (operation.proposal_id and operation.tool and operation.target_id):
         return None
-    label, _ = await ai_tools.delete_target(db, user_id, operation.tool, operation.target_id)
+    label, _ = await assistant_operations.delete_target(db, user_id, operation.tool, operation.target_id)
     if label is None:
         return None
     return PendingAction(proposal_id=operation.proposal_id, tool=operation.tool, args={"elemento": label})
@@ -132,9 +132,9 @@ async def confirm_action(
     reply, events = "De acuerdo, no he realizado ningún cambio.", []
     source = "ai"
     if payload.approve:
-        if operation.tool not in ai_tools.DESTRUCTIVE:
+        if operation.tool not in assistant_operations.DESTRUCTIVE:
             raise HTTPException(409, "La herramienta de la propuesta ya no está disponible.")
-        label, events = await ai_tools.delete_target(
+        label, events = await assistant_operations.delete_target(
             db, user_id, operation.tool, operation.target_id, confirm=True,
         )
         if label is None:

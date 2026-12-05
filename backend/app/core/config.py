@@ -58,50 +58,6 @@ class Settings(BaseSettings):
     max_session_minutes: int = 90
     min_session_minutes: int = 30
 
-    # --- IA Studio (compatible con la API de OpenAI; por defecto Ollama local) ---
-    ai_enabled: bool = True
-    ai_base_url: str = "http://host.docker.internal:11434/v1"
-    ai_api_key: str = ""  # Ollama no requiere clave
-    ai_model: str = "llama3.1"
-    ai_timeout_seconds: int = 60
-    ai_transcribe_model: str = "whisper-1"
-    ai_temperature: float = 0.3
-    ai_history_limit: int = 12
-
-    # Modelo con vision (para analizar fotos que sube el usuario). Debe estar
-    # descargado en Ollama, p.ej. `ollama pull llava` o `ollama pull moondream`.
-    ai_vision_model: str = "llava"
-    # Tamano maximo de imagen que se envia al modelo de vision (MB).
-    ai_max_image_mb: int = 8
-    # Limites de los adjuntos multimodales de un mismo mensaje.
-    ai_max_attachments: int = 6
-    ai_max_total_attachment_mb: int = 12
-
-    # Control de la app por parte de la IA mediante herramientas (tool calling).
-    ai_tools_enabled: bool = True
-    ai_max_tool_iterations: int = 6
-
-    # --- Proveedor hibrido: Local, Gemini, ChatGPT, Claude, OpenRouter... ---
-    # El usuario elige en Ajustes; aqui se definen los valores de cada preset.
-    # Todos los proveedores externos hablan la API compatible con OpenAI.
-    ai_default_provider: str = "local"  # local | gemini | openai | claude | openrouter | custom
-    # Endpoint compatible con OpenAI de Gemini (para tool calling + vision).
-    ai_gemini_base_url: str = (
-        "https://generativelanguage.googleapis.com/v1beta/openai/"
-    )
-    ai_gemini_model: str = "gemini-3.8-flash"
-    ai_gemini_vision_model: str = "gemini-3.8-flash"
-    # ChatGPT (OpenAI): clave en platform.openai.com -> API keys.
-    ai_openai_base_url: str = "https://api.openai.com/v1"
-    ai_openai_model: str = "gpt-4o-mini"
-    # Claude (Anthropic; usa su capa compatible con OpenAI): console.anthropic.com
-    ai_claude_base_url: str = "https://api.anthropic.com/v1"
-    ai_claude_model: str = "claude-3-5-haiku-latest"
-    # OpenRouter: una sola clave con acceso a casi todos los modelos
-    # (GPT, Claude, Gemini, Llama, Mistral...): openrouter.ai/keys
-    ai_openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    ai_openrouter_model: str = "openai/gpt-4o-mini"
-
     # --- Almacenamiento de archivos (local por defecto; S3 de Neon opcional) ---
     storage_backend: str = "local"  # local | s3
     files_dir: str = "/data/files"
@@ -142,9 +98,6 @@ class Settings(BaseSettings):
     book_max_chars: int = 20_000_000
     book_max_sections: int = 2000
 
-    # --- IA Studio (resumenes e infografias en PDF) ---
-    ai_studio_max_chars: int = 12000
-
     # --- Tiempo real (WebSocket) ---
     realtime_enabled: bool = True
 
@@ -168,14 +121,6 @@ class Settings(BaseSettings):
             raise ValueError("STORAGE_BACKEND debe ser 'local' o 's3'")
         return v
 
-    @field_validator("ai_default_provider")
-    @classmethod
-    def _validate_provider(cls, v: str) -> str:
-        v = (v or "local").strip().lower()
-        if v not in {"local", "gemini"}:
-            raise ValueError("AI_DEFAULT_PROVIDER debe ser 'local' o 'gemini'")
-        return v
-
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -187,11 +132,6 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
-
-    @property
-    def ai_configured(self) -> bool:
-        """La IA esta lista si esta habilitada y tiene base_url + modelo."""
-        return bool(self.ai_enabled and self.ai_base_url and self.ai_model)
 
     @property
     def allowed_extensions(self) -> set[str]:

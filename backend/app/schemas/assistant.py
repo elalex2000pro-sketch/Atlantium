@@ -1,13 +1,11 @@
-"""Esquemas del chat de IA Studio."""
+"""Esquemas de recuperación, confirmación y exportación del asistente."""
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
-
-AiProvider = Literal["local", "gemini", "openai", "claude", "openrouter", "custom"]
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MessageAttachment(BaseModel):
@@ -19,68 +17,6 @@ class MessageAttachment(BaseModel):
     preview: str | None = Field(default=None, max_length=400_000)
     page: int | None = Field(default=None, ge=1)
     total_pages: int | None = Field(default=None, ge=1)
-
-
-class ChatAttachment(MessageAttachment):
-    """Imagen o página de PDF renderizada que se envía al modelo."""
-
-    data: str = Field(..., min_length=1, max_length=12_000_000)
-
-
-class ChatRequest(BaseModel):
-    request_id: uuid.UUID | None = None
-    message: str = Field(default="", max_length=4000)
-    # Imagen adjunta (documento subido antes mediante /files). Opcional.
-    document_id: uuid.UUID | None = None
-    # Fotos y páginas de PDF renderizadas en el navegador (máximo 6).
-    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=6)
-    # Texto del PDF abierto en la Biblioteca. Se inyecta en el prompt del modelo
-    # como contexto, pero NUNCA se guarda en el historial visible.
-    page_context: str | None = Field(default=None, max_length=60_000)
-    page_context_label: str | None = Field(default=None, max_length=300)
-
-
-PanelContextItem = Literal["history", "tasks", "schedule", "grades", "document", "attachments"]
-
-
-class PanelHistoryMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    role: Literal["user", "assistant"]
-    content: str = Field(max_length=48_000)
-
-
-class PanelContext(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    selected: list[PanelContextItem] = Field(default_factory=list, max_length=6)
-    history: list[PanelHistoryMessage] = Field(default_factory=list, max_length=120)
-    task_id: uuid.UUID | None = None
-    document_id: uuid.UUID | None = None
-    page_text: str | None = Field(default=None, max_length=48_000)
-    page_label: str | None = Field(default=None, max_length=300)
-    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=6)
-
-
-class PanelPreviewRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    message: str = Field(min_length=1, max_length=4000)
-    provider: AiProvider
-    context: PanelContext = Field(default_factory=PanelContext)
-
-
-class PanelChatRequest(PanelPreviewRequest):
-    approval: str = Field(max_length=100)
-
-
-class PanelPreview(BaseModel):
-    provider: AiProvider
-    model: str
-    sections: dict[str, list[dict]]
-    characters: int
-    image_bytes: int
-    approval: str
 
 
 class PendingAction(BaseModel):
@@ -126,69 +62,3 @@ class ProposalStatus(BaseModel):
     pending_action: PendingAction | None = None
     decision: bool | None = None
     response: ChatResponse | None = None
-
-
-class AssistantStatus(BaseModel):
-    enabled: bool
-    configured: bool
-    model: str
-    vision_model: str
-    tools_enabled: bool
-    base_url: str
-    provider: str = "local"  # local | gemini
-    has_api_key: bool = False
-    providers_with_key: list[str] = Field(default_factory=list)
-    custom_base_url: str = ""
-
-
-class AiProfileUpdate(BaseModel):
-    """Cambio de proveedor de IA desde Ajustes."""
-
-    provider: AiProvider
-    # Clave de API del proveedor. Si no se envia, se conserva la guardada.
-    api_key: SecretStr | None = None
-    # Modelo concreto (opcional; vacio = modelo por defecto del proveedor).
-    model: str | None = Field(default=None, max_length=120)
-    # Endpoint personalizado (solo para "custom"; los presets ya lo definen).
-    base_url: str | None = Field(default=None, max_length=300)
-
-
-class AssistantImportMessage(BaseModel):
-    """Mensaje de una conversacion exportada (transportar los chats)."""
-
-    role: str = Field(..., pattern="^(user|assistant)$")
-    content: str = Field(min_length=1, max_length=8000)
-    created_at: datetime | None = None
-
-
-class AssistantImportRequest(BaseModel):
-    messages: list[AssistantImportMessage] = Field(..., min_length=1, max_length=2000)
-
-
-
-class GeminiCredentialWrite(BaseModel):
-    label: str = Field(min_length=1, max_length=80)
-    api_key: SecretStr | None = None
-
-
-class GeminiCredentialRead(BaseModel):
-    id: uuid.UUID
-    label: str
-    active: bool
-
-
-class GeminiCredentialsRead(BaseModel):
-    credentials: list[GeminiCredentialRead]
-    primary_present: bool
-    primary_active: bool
-
-
-class GeminiCredentialSelection(BaseModel):
-    # null selects the existing key stored by the original profile API.
-    id: uuid.UUID | None
-
-
-class GeminiConnectionRead(BaseModel):
-    model: str
-    input_token_limit: int | None = None
-    output_token_limit: int | None = None

@@ -1,8 +1,6 @@
 """Punto de agregacion de todos los esquemas Pydantic."""
 from app.schemas.assistant import (
     AssistantMessageRead,
-    AssistantStatus,
-    ChatRequest,
     ChatResponse,
 )
 from app.schemas.auth import (
@@ -60,12 +58,7 @@ from app.schemas.task import (
     TaskRead,
     TaskUpdate,
 )
-from app.schemas.studio import (
-    AiOutputRead,
-    StudioGenerateRequest,
-    StudioGenerateResponse,
-    StudioListResponse,
-)
+from app.schemas.studio import AiOutputRead
 from app.schemas.timetable import (
     TimetableEntryCreate,
     TimetableEntryRead,
@@ -75,8 +68,6 @@ from app.schemas.upload import ChunkRead, UploadCreate, UploadRead
 
 __all__ = [
     "AssistantMessageRead",
-    "AssistantStatus",
-    "ChatRequest",
     "ChatResponse",
     "PasswordResetRequest",
     "RecoveryQuestionRead",
@@ -130,7 +121,4 @@ __all__ = [
     "TimetableEntryRead",
     "TimetableEntryUpdate",
     "AiOutputRead",
-    "StudioGenerateRequest",
-    "StudioGenerateResponse",
-    "StudioListResponse",
 ]

@@ -15,10 +15,10 @@ from test_storage_service import InMemoryS3Client
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.session import get_db
+from app.models.ai_output import AiOutput
 from app.models.book import BookMessage
 from app.models.document import Document
-from app.models.user import User
-from app.services import ai_studio_service, book_service, storage_service
+from app.services import book_service, storage_service
 
 
 @pytest.fixture
@@ -97,15 +97,29 @@ def test_class_submission_storage_quota_and_cascade(client, s3, monkeypatch):
     assert s3.objects == {}
 
 
-def seed_studio_output(client, user_id, document_id):
-    async def generate():
-        async for db in client.app.dependency_overrides[get_db]():
-            user = await db.get(User, uuid.UUID(user_id))
-            document = await db.get(Document, uuid.UUID(document_id))
-            output = await ai_studio_service.generate(db, user, document, "summary")
-            return str(output.id), str(output.output_document_id)
+def seed_studio_output(client, headers, user_id, source_id, *, content):
+    pdf = io.BytesIO()
+    canvas = Canvas(pdf)
+    canvas.drawString(40, 740, content)
+    canvas.save()
+    uploaded = client.post("/api/v1/files", headers=headers, files={
+        "file": ("resumen-historico.pdf", pdf.getvalue(), "application/pdf"),
+    })
+    assert uploaded.status_code == 201, uploaded.text
+    document_id = uploaded.json()["id"]
 
-    return client.portal.call(generate)
+    async def insert():
+        async for db in client.app.dependency_overrides[get_db]():
+            output = AiOutput(
+                user_id=uuid.UUID(user_id), source_document_id=uuid.UUID(source_id),
+                output_document_id=uuid.UUID(document_id), kind="summary",
+                title="Resumen histórico", content=content, source="ai",
+            )
+            db.add(output)
+            await db.commit()
+            return str(output.id), document_id
+
+    return client.portal.call(insert)
 
 
 def test_historical_studio_output_can_be_exported_and_cleaned_up(client, s3, monkeypatch):
@@ -116,17 +130,17 @@ def test_historical_studio_output_can_be_exported_and_cleaned_up(client, s3, mon
     })
     assert uploaded.status_code == 201, uploaded.text
 
-    async def summarize(db, user, text, kind):
-        assert text == "Material sintetico"
-        return {"title": "Resumen de prueba", "summary": text}
-
-    monkeypatch.setattr(ai_studio_service, "call_llm", summarize)
-    output_id, document_id = seed_studio_output(client, profile["id"], uploaded.json()["id"])
+    output_id, document_id = seed_studio_output(
+        client, user, profile["id"], uploaded.json()["id"], content="Material sintetico",
+    )
     assert len(s3.objects) == 2
 
     monkeypatch.setattr(settings, "storage_backend", "local")
     outputs = "/api/v1/studio/outputs"
-    assert [row["id"] for row in client.get(outputs + "?kind=summary", headers=user).json()] == [output_id]
+    rows = client.get(outputs + "?kind=summary", headers=user).json()
+    assert [(row["id"], row["content"], row["output_document_id"]) for row in rows] == [
+        (output_id, "Material sintetico", document_id),
+    ]
     assert client.get(outputs, headers=outsider).json() == []
     assert client.get(outputs).status_code == 401
     word = f"{outputs}/{output_id}/word"
@@ -184,18 +198,16 @@ def test_s3_pdf_drives_notebook_timetable_and_book(client, s3, monkeypatch):
     assert client.get(f"/api/v1/files/{doc_id}/download", headers=user).status_code == 404
 
 
-def test_removing_studio_output_keeps_a_document_linked_to_notebook(client, s3, monkeypatch):
+def test_removing_studio_output_keeps_a_document_linked_to_notebook(client, s3):
     user, profile, _ = account(client, "referenced")
     uploaded = client.post("/api/v1/files", headers=user, files={
         "file": ("notes.txt", b"fixture", "text/plain"),
     })
     assert uploaded.status_code == 201, uploaded.text
 
-    async def summarize(*args):
-        return {"title": "Resumen", "summary": "fixture"}
-
-    monkeypatch.setattr(ai_studio_service, "call_llm", summarize)
-    output_id, generated_id = seed_studio_output(client, profile["id"], uploaded.json()["id"])
+    output_id, generated_id = seed_studio_output(
+        client, user, profile["id"], uploaded.json()["id"], content="fixture",
+    )
     notebook = client.post("/api/v1/notebooks", headers=user, json={"title": "Synthetic"})
     assert notebook.status_code == 201, notebook.text
     link = client.post(f"/api/v1/notebooks/{notebook.json()['id']}/sources", headers=user, json={

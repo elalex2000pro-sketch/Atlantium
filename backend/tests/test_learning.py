@@ -7,8 +7,7 @@ import pytest
 from app.db.session import get_db
 from app.models.user import User
 
-from app.core.config import settings
-from app.services import ai_gateway, ai_generate
+import httpx
 from test_chat_flow import account
 import test_chat_flow
 
@@ -34,8 +33,6 @@ def create_notebook(client, headers, content):
 
 @pytest.mark.parametrize("provider", [None, "gemini"])
 def test_generate_from_notes_without_ai(client, monkeypatch, provider):
-    monkeypatch.setattr(settings, "ai_api_key", "")
-    monkeypatch.setattr(settings, "ai_enabled", provider is not None)
     headers, student, _ = account(client, "student")
     if provider:
         async def seed_legacy_profile():
@@ -47,10 +44,9 @@ def test_generate_from_notes_without_ai(client, monkeypatch, provider):
         client.portal.call(seed_legacy_profile)
 
     async def unexpected_ai(*args, **kwargs):
-        pytest.fail("Repaso no debe cargar perfiles ni llamar a la IA")
+        pytest.fail("El repaso determinista no debe realizar solicitudes HTTP")
 
-    monkeypatch.setattr(ai_generate, "generate_json", unexpected_ai)
-    monkeypatch.setattr(ai_gateway, "load_profile", unexpected_ai)
+    monkeypatch.setattr(httpx.AsyncClient, "send", unexpected_ai)
 
     notebook = create_notebook(client, headers, NOTES)
     payload = {"notebook_id": notebook["id"]}

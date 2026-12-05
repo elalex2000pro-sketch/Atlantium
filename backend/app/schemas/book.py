@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,33 +79,6 @@ class BookCitation(BaseModel):
     quote: str
     page_start: int | None = None
     page_end: int | None = None
-
-
-class BookQuestion(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
-    section_index: int | None = Field(default=None, ge=0)
-
-
-class BookAnswer(BaseModel):
-    answer: str
-    citations: list[BookCitation] = []
-    source: Literal["ai", "extractive", "heuristic"] = "ai"
-    notice: str | None = None
-    created_at: datetime
-
-
-class BookSummaryRequest(BaseModel):
-    scope: Literal["current", "book"] = "current"
-    section_index: int | None = Field(default=None, ge=0)
-
-
-class BookSummary(BaseModel):
-    title: str
-    summary: str
-    key_points: list[str] = []
-    citations: list[BookCitation] = []
-    source: Literal["ai", "extractive", "heuristic"] = "ai"
-    notice: str | None = None
 
 
 class BookMessageRead(BaseModel):
