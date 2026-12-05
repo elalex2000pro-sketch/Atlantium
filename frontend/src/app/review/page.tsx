@@ -1123,7 +1123,7 @@ function DecksView({
         )}
       </section>
 
-      <section className="grid gap-3 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div
           className={cn(
             "ws-surface",
