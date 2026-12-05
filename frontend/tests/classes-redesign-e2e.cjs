@@ -24,20 +24,22 @@ async function setTheme(page, theme) {
 }
 
 async function createAuthedContext(browser, {
-  token, user, viewport, density = 'detailed', performanceProfile = 'quality', reducedMotion = 'no-preference',
+  token, user, viewport, theme = 'light', density = 'detailed',
+  performanceProfile = 'quality', reducedMotion = 'no-preference',
 }) {
   const context = await browser.newContext({
     viewport,
     serviceWorkers: 'block',
+    colorScheme: theme,
     reducedMotion,
   });
   await context.addInitScript(
-    ({ token, user, density, performanceProfile }) => {
+    ({ token, user, theme, density, performanceProfile }) => {
       localStorage.setItem('autopilot_token', token);
       localStorage.setItem('autopilot_user', JSON.stringify(user));
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       if (!localStorage.getItem('academic-autopilot-theme-v18')) {
-        localStorage.setItem('academic-autopilot-theme-v18', 'light');
+        localStorage.setItem('academic-autopilot-theme-v18', theme);
       }
       if (!localStorage.getItem('academic-autopilot-preferences')) {
         localStorage.setItem(
@@ -52,7 +54,7 @@ async function createAuthedContext(browser, {
         );
       }
     },
-    { token, user, density, performanceProfile },
+    { token, user, theme, density, performanceProfile },
   );
   return context;
 }
@@ -407,7 +409,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
         page.on('pageerror', (err) => errors.push(`${label}: ${err.message}`));
         await page.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
         await page.locator(`[data-classes-density="${density}"] [data-class-card]`).first().waitFor();
-        await setTheme(page, theme);
+        await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
         await assertNoHorizontalOverflow(page, `classes-grid-${label}`);
         if (shotDir) await page.screenshot({ path: path.join(shotDir, `classes-grid-${label}.png`) });
         await page.getByRole('button', { name: 'Vista en lista' }).click();
@@ -441,8 +443,11 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
           const panel = page.locator(`[data-class-tab="${id}"]`);
           await panel.waitFor();
           await assertNoHorizontalOverflow(page, `class-${id}-${label}`);
-          if (shotDir && id === 'news') {
-            await page.screenshot({ path: path.join(shotDir, `class-news-${label}.png`) });
+          if (shotDir && (id === 'news' || (id === 'calendar' && viewport.width === 390))) {
+            await page.screenshot({
+              path: path.join(shotDir, `class-${id}-${label}.png`),
+              animations: 'disabled',
+            });
           }
         }
       } finally {
