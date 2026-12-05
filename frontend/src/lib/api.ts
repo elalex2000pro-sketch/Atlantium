@@ -29,7 +29,9 @@ import type {
   OptimizedPlan,
   PendingAction,
   Provider,
+  ManualQuizWrite,
   Quiz,
+  QuizQuestion,
   QuizResult,
   ScheduleBlock,
   SharedClass,
@@ -601,10 +603,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ notebook_id: notebookId }),
     }),
-  submitQuiz: (id: string, answers: number[]) =>
+  createManualQuiz: (body: ManualQuizWrite) =>
+    request<Quiz>("/api/v1/quizzes", { method: "POST", body: JSON.stringify(body) }),
+  updateManualQuiz: (id: string, body: ManualQuizWrite) =>
+    request<Quiz>(`/api/v1/quizzes/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  submitQuiz: (id: string, answers: number[], expectedQuestions?: QuizQuestion[]) =>
     request<QuizResult>(`/api/v1/quizzes/${id}/submit`, {
       method: "POST",
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, expected_questions: expectedQuestions }),
     }),
   deleteQuiz: (id: string) =>
     request<void>(`/api/v1/quizzes/${id}`, { method: "DELETE" }),

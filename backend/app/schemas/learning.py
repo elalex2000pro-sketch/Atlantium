@@ -1,10 +1,20 @@
 """Esquemas de flashcards y examenes."""
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 
 class FlashcardCreate(BaseModel):
@@ -58,6 +68,63 @@ class QuizQuestion(BaseModel):
     explanation: str | None = None
 
 
+def _valid_quiz_text(value: str) -> str:
+    if "\x00" in value or any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise PydanticCustomError("quiz_text", "El texto contiene caracteres no válidos.")
+    return value
+
+
+ManualQuizOption = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+    AfterValidator(_valid_quiz_text),
+]
+
+
+class ManualQuizQuestion(QuizQuestion):
+    question: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+        AfterValidator(_valid_quiz_text),
+    ]
+    options: list[ManualQuizOption] = Field(min_length=2, max_length=4)
+    answer: int = Field(strict=True, ge=0, le=3)
+    explanation: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=4000),
+        AfterValidator(_valid_quiz_text),
+    ] | None = None
+
+
+class ManualQuizWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+        AfterValidator(_valid_quiz_text),
+    ]
+    notebook_id: uuid.UUID | None = None
+    questions: list[ManualQuizQuestion] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def check_answers_and_options(self) -> ManualQuizWrite:
+        for index, question in enumerate(self.questions, start=1):
+            if question.answer >= len(question.options):
+                raise PydanticCustomError(
+                    "quiz_answer", f"Elige una respuesta válida en la pregunta {index}.",
+                )
+            normalized = {
+                " ".join(unicodedata.normalize("NFKC", option).casefold().split())
+                for option in question.options
+            }
+            if len(normalized) != len(question.options) or "" in normalized:
+                raise PydanticCustomError(
+                    "quiz_options", f"Las opciones de la pregunta {index} deben tener texto y ser distintas.",
+                )
+        return self
+
+
 class QuizRead(BaseModel):
     id: uuid.UUID
     notebook_id: uuid.UUID | None
@@ -72,6 +139,8 @@ class QuizRead(BaseModel):
 
 class QuizSubmit(BaseModel):
     answers: list[int]
+    # Los clientes que la envían pueden detectar cambios desde que abrieron el examen.
+    expected_questions: list[QuizQuestion] | None = Field(default=None, max_length=50)
 
 
 class QuizResult(BaseModel):

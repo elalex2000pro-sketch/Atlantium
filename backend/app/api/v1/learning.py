@@ -6,7 +6,7 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.api.deps import CurrentUser, DbSession
 from app.db.base import utcnow
@@ -22,6 +22,7 @@ from app.schemas.learning import (
     FlashcardsGenerated,
     FlashcardUpdate,
     GenerateFromNotebook,
+    ManualQuizWrite,
     QuizQuestion,
     QuizRead,
     QuizResult,
@@ -232,6 +233,33 @@ async def generate_quiz(
     return _quiz_read(quiz)
 
 
+@router.post("/quizzes", response_model=QuizRead, status_code=status.HTTP_201_CREATED)
+async def create_manual_quiz(
+    payload: ManualQuizWrite, current_user: CurrentUser, db: DbSession
+) -> QuizRead:
+    if payload.notebook_id is not None:
+        await _get_owned_notebook(payload.notebook_id, current_user.id, db)
+    quiz = Quiz(user_id=current_user.id, source="manual", **_manual_quiz_values(payload))
+    db.add(quiz)
+    await db.commit()
+    await db.refresh(quiz)
+    return _quiz_read(quiz)
+
+
+@router.put("/quizzes/{quiz_id}", response_model=QuizRead)
+async def update_manual_quiz(
+    quiz_id: uuid.UUID, payload: ManualQuizWrite, current_user: CurrentUser, db: DbSession
+) -> QuizRead:
+    quiz = await _get_owned_quiz(quiz_id, current_user.id, db)
+    if quiz.source != "manual":
+        raise HTTPException(status_code=409, detail="Solo se pueden editar exámenes manuales.")
+    if quiz.completed_at is not None:
+        raise HTTPException(status_code=409, detail="Este examen ya se ha completado.")
+    if payload.notebook_id is not None:
+        await _get_owned_notebook(payload.notebook_id, current_user.id, db)
+    return _quiz_read(await _write_pending_manual_quiz(quiz, db, **_manual_quiz_values(payload)))
+
+
 @router.get("/quizzes", response_model=list[QuizRead])
 async def list_quizzes(current_user: CurrentUser, db: DbSession) -> list[QuizRead]:
     result = await db.execute(
@@ -254,16 +282,35 @@ async def submit_quiz(
 ) -> QuizResult:
     quiz = await _get_owned_quiz(quiz_id, current_user.id, db)
     questions = json.loads(quiz.questions)
+    if quiz.source == "manual":
+        if quiz.completed_at is not None:
+            raise HTTPException(status_code=409, detail="Este examen ya se ha completado.")
+        if payload.expected_questions is not None and payload.expected_questions != [
+            QuizQuestion.model_validate(item) for item in questions
+        ]:
+            raise HTTPException(
+                status_code=409, detail="Las preguntas han cambiado. Vuelve a abrir el examen.",
+            )
+        if len(payload.answers) != len(questions) or any(
+            not 0 <= answer < len(question["options"])
+            for answer, question in zip(payload.answers, questions)
+        ):
+            raise HTTPException(status_code=422, detail="Selecciona una opción válida en cada pregunta.")
     details = [
         index < len(payload.answers) and payload.answers[index] == question.get("answer")
         for index, question in enumerate(questions)
     ]
     score = sum(1 for ok in details if ok)
-    quiz.score = score
-    quiz.total = len(questions)
-    quiz.completed_at = utcnow()
-    await db.commit()
-    await db.refresh(quiz)
+    if quiz.source == "manual":
+        quiz = await _write_pending_manual_quiz(
+            quiz, db, score=score, total=len(questions), completed_at=utcnow(),
+        )
+    else:
+        quiz.score = score
+        quiz.total = len(questions)
+        quiz.completed_at = utcnow()
+        await db.commit()
+        await db.refresh(quiz)
     return QuizResult(
         quiz=_quiz_read(quiz), score=score, total=quiz.total, details=details
     )
@@ -279,6 +326,42 @@ async def delete_quiz(quiz_id: uuid.UUID, current_user: CurrentUser, db: DbSessi
 # ---------------------------------------------------------------------------
 # Utilidades
 # ---------------------------------------------------------------------------
+def _manual_quiz_values(payload: ManualQuizWrite) -> dict:
+    return {
+        "title": payload.title,
+        "notebook_id": payload.notebook_id,
+        "questions": json.dumps(
+            [question.model_dump() for question in payload.questions], ensure_ascii=False,
+        ),
+        "total": len(payload.questions),
+    }
+
+
+async def _write_pending_manual_quiz(quiz: Quiz, db: DbSession, **values) -> Quiz:
+    # La condición se evalúa al escribir, incluso si otra transacción modificó
+    # la fila después de leerla. Así la nota siempre corresponde a las preguntas.
+    result = await db.execute(
+        update(Quiz)
+        .where(
+            Quiz.id == quiz.id,
+            Quiz.user_id == quiz.user_id,
+            Quiz.source == "manual",
+            Quiz.completed_at.is_(None),
+            Quiz.questions == quiz.questions,
+        )
+        .values(**values)
+        .returning(Quiz)
+        .execution_options(populate_existing=True)
+    )
+    saved = result.scalar_one_or_none()
+    if saved is None:
+        raise HTTPException(
+            status_code=409, detail="El examen se ha editado o completado. Vuelve a abrirlo.",
+        )
+    await db.commit()
+    return saved
+
+
 def _quiz_read(quiz: Quiz) -> QuizRead:
     questions = [QuizQuestion(**item) for item in json.loads(quiz.questions)]
     return QuizRead(

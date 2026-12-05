@@ -387,6 +387,12 @@ export interface QuizQuestion {
   explanation: string | null;
 }
 
+export interface ManualQuizWrite {
+  title: string;
+  notebook_id: string | null;
+  questions: QuizQuestion[];
+}
+
 export interface Quiz {
   id: string;
   notebook_id: string | null;

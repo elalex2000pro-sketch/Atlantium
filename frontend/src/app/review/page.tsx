@@ -21,6 +21,7 @@ import {
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePreferences } from "@/components/preferences-provider";
+import { ManualQuizEditor } from "@/components/review/manual-quiz-editor";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import type { StudyTarget } from "@/components/review/review-studio";
 import { StudyGames } from "@/components/review/study-games";
@@ -1217,6 +1218,11 @@ function ExamsTab({
   const [active, setActive] = useState<Quiz | null>(null);
   const [answers, setAnswers] = useState<number[]>([]);
   const [result, setResult] = useState<QuizResult | null>(null);
+  const [editor, setEditor] = useState<{ quiz: Quiz | null } | null>(null);
+  const submitting = useRef(false);
+  const savedResult = result ?? (active?.source === "manual" && active.completed_at
+    ? { score: active.score ?? 0, total: active.total }
+    : null);
 
   useEffect(() => {
     if (!notebookId && notebooks[0]) setNotebookId(notebooks[0].id);
@@ -1269,21 +1275,26 @@ function ExamsTab({
   }
 
   async function submit() {
-    if (!active) return;
+    if (!active || savedResult || submitting.current) return;
     if (answered < active.questions.length) {
       notify("Responde todas las preguntas antes de corregir.");
       return;
     }
+    submitting.current = true;
     setBusy(true);
     try {
-      const graded = await api.submitQuiz(active.id, answers);
+      const graded = await api.submitQuiz(
+        active.id, answers, active.source === "manual" ? active.questions : undefined,
+      );
       setResult(graded);
       setActive(graded.quiz);
       notify(null);
       await load();
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) await load();
       notify(errorMessage(error));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1328,9 +1339,12 @@ function ExamsTab({
               ))}
             </select>
           </label>
-          <Button onClick={() => void generate()} disabled={busy || !notebookId}>
+          <Button variant="outline" onClick={() => void generate()} disabled={busy || !notebookId}>
             {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <GraduationCap className="h-4 w-4" />}
-            Crear examen
+            Generar desde apuntes
+          </Button>
+          <Button onClick={() => setEditor({ quiz: null })} disabled={busy}>
+            <Plus className="h-4 w-4" aria-hidden /> Crear examen
           </Button>
         </div>
         {isDetailed && (
@@ -1339,6 +1353,25 @@ function ExamsTab({
           </p>
         )}
       </section>
+
+      {editor && (
+        <ManualQuizEditor
+          quiz={editor.quiz}
+          notebooks={notebooks}
+          onDismiss={() => setEditor(null)}
+          onSaved={(saved) => {
+            setEditor(null);
+            if (active?.id === saved.id) {
+              setActive(null);
+              setResult(null);
+            }
+            setQuizzes((current) => current.some((quiz) => quiz.id === saved.id)
+              ? current.map((quiz) => quiz.id === saved.id ? saved : quiz)
+              : [saved, ...current]);
+            void load();
+          }}
+        />
+      )}
 
       {active && (
         <section
@@ -1354,7 +1387,7 @@ function ExamsTab({
               </h2>
               <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
                 {active.questions.length} preguntas
-                {result ? ` · Nota: ${result.score}/${result.total}` : ` · ${answered} respondidas`}
+                {savedResult ? ` · Nota: ${savedResult.score}/${savedResult.total}` : ` · ${answered} respondidas`}
               </p>
             </div>
             <Button
@@ -1394,7 +1427,7 @@ function ExamsTab({
                           <button
                             key={optionIndex}
                             type="button"
-                            disabled={Boolean(result)}
+                            disabled={Boolean(savedResult) || busy}
                             onClick={() => {
                               const next = [...answers];
                               next[questionIndex] = optionIndex;
@@ -1448,9 +1481,11 @@ function ExamsTab({
                 <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white/90">
                   Navegación
                 </h3>
-                <span className="text-[11.5px] font-medium tabular-nums text-slate-500 dark:text-white/50">
-                  {answered}/{active.questions.length}
-                </span>
+                {(!savedResult || result) && (
+                  <span className="text-[11.5px] font-medium tabular-nums text-slate-500 dark:text-white/50">
+                    {answered}/{active.questions.length}
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {active.questions.map((_, qIndex) => {
@@ -1483,7 +1518,7 @@ function ExamsTab({
                 })}
               </div>
 
-              {!result ? (
+              {!savedResult ? (
                 <div className="space-y-2 border-t border-black/[0.07] pt-3 dark:border-white/[0.08]">
                   <p className="text-[11.5px] text-slate-500 dark:text-white/50">
                     {answered} de {active.questions.length} respondidas
@@ -1503,10 +1538,10 @@ function ExamsTab({
                     Resultado
                   </p>
                   <p className="mt-0.5 text-[26px] font-semibold tabular-nums tracking-[-0.04em] text-[#0066FF] dark:text-[#8ab9ff]">
-                    {result.score} / {result.total}
+                    {savedResult.score} / {savedResult.total}
                   </p>
                   <p className="text-[12px] text-slate-600 dark:text-white/60">
-                    {Math.round((result.score / Math.max(result.total, 1)) * 100)}% de aciertos
+                    {Math.round((savedResult.score / Math.max(savedResult.total, 1)) * 100)}% de aciertos
                   </p>
                 </div>
               )}
@@ -1550,6 +1585,11 @@ function ExamsTab({
                     : "Sin completar"}
                 </p>
               </div>
+              {quiz.source === "manual" && !quiz.completed_at && (
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setEditor({ quiz })}>
+                  Editar
+                </Button>
+              )}
               {quiz.completed_at && (
                 <span className="hidden items-center gap-1 text-[12px] font-semibold tabular-nums text-[#0066FF] sm:flex dark:text-[#8ab9ff]">
                   {Math.round(((quiz.score ?? 0) / Math.max(quiz.total, 1)) * 100)}%
@@ -1558,6 +1598,7 @@ function ExamsTab({
               )}
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   setActive(quiz);
                   setAnswers(new Array(quiz.questions.length).fill(-1));
