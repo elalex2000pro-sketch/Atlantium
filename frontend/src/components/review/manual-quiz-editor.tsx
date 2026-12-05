@@ -135,12 +135,12 @@ export function ManualQuizEditor({
         event.preventDefault();
         dismiss();
       }}
-      className="fixed inset-0 m-auto w-[min(94vw,44rem)] max-w-none overflow-hidden rounded-3xl bg-transparent p-0 text-foreground shadow-xl backdrop:bg-black/40"
+      className="fixed inset-0 m-auto w-[min(94vw,44rem)] max-w-none overflow-clip rounded-3xl bg-transparent p-0 text-foreground shadow-xl backdrop:bg-black/40"
     >
       <form
         onSubmit={(event) => void save(event)}
         onChange={() => { if (error) setError(""); }}
-        className="app-glass flex max-h-[88dvh] flex-col"
+        className="app-glass flex max-h-[88dvh] flex-col overflow-clip"
       >
         <h2 id={headingId} className="shrink-0 border-b border-border px-4 py-3 text-lg font-semibold sm:px-5">
           {quiz ? "Editar examen" : "Crear examen"}

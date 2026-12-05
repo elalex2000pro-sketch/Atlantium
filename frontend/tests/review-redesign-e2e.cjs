@@ -71,8 +71,10 @@ async function verifyManualQuiz(page, { width, notebookId, token, request, shotD
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, `${width} editor fits viewport`);
   const fields = dialog.locator('form > div');
   assert.ok(await fields.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
-  assert.ok(await dialog.getByRole('heading').isVisible());
-  assert.ok(await save.isVisible());
+  const heading = await dialog.getByRole('heading').boundingBox();
+  const saveButton = await save.boundingBox();
+  assert.ok(heading && heading.y >= bounds.y, `${width} editor heading remains in view`);
+  assert.ok(saveButton && saveButton.y + saveButton.height <= bounds.y + bounds.height, `${width} save remains in view`);
   if (shotDir) await page.screenshot({ path: path.join(shotDir, `${width}-manual-exam.png`), animations: 'disabled' });
 
   // Submit twice in the same frame and verify that the draft is saved once.
