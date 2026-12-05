@@ -1,4 +1,4 @@
-"""Endpoints del IA Studio: generar resumenes, infografias y mapas mentales (PDF)."""
+"""Consulta, exportación y borrado de materiales históricos de IA Studio."""
 from __future__ import annotations
 
 import io
@@ -12,54 +12,17 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import or_, select
 
 from app.api.deps import CurrentUser, DbSession
-from app.core.config import settings
-from app.core.logging import get_logger
 from app.models.ai_output import AiOutput
 from app.models.assistant_message import AssistantMessage
 from app.models.book import Book
 from app.models.classwork import ClassAssignmentAttachment
 from app.models.document import Document
 from app.models.notebook import NotebookSource
-from app.schemas.studio import AiOutputRead, StudioGenerateRequest
-from app.services import ai_studio_service, object_lifecycle, quota_service, storage_service
-from app.services.ai_errors import AiRequestRejected, GeminiResponseError, log_provider_error
+from app.schemas.studio import AiOutputRead
+from app.services import object_lifecycle
 from app.services.realtime import notify
 
-logger = get_logger(__name__)
-
 router = APIRouter(prefix="/studio", tags=["studio"])
-
-
-@router.post("/generate", response_model=AiOutputRead, status_code=status.HTTP_201_CREATED)
-async def generate(
-    payload: StudioGenerateRequest, current_user: CurrentUser, db: DbSession
-) -> AiOutput:
-    document = await _get_owned_document(db, current_user.id, payload.document_id)
-    try:
-        output = await ai_studio_service.generate(db, current_user, document, payload.kind)
-    except GeminiResponseError as exc:
-        raise HTTPException(
-            status_code=502, detail=str(exc), headers={"X-AI-Error-Code": exc.code.value},
-        ) from None
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    except quota_service.QuotaExceededError as exc:
-        raise HTTPException(413, exc.detail) from exc
-    except storage_service.StorageBackendUnavailableError as exc:
-        raise HTTPException(503, "Almacenamiento no disponible") from exc
-    except (OSError, storage_service.StorageError) as exc:
-        logger.warning("No se pudo guardar la salida de IA (%s)", type(exc).__name__)
-        raise HTTPException(502, "No se pudo guardar la salida de IA") from exc
-    except AiRequestRejected:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        log_provider_error(logger, current_user.ai_provider or settings.ai_default_provider, exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No se pudo generar la salida de IA",
-        ) from exc
-    notify(current_user.id, "studio", {"action": "created", "id": str(output.id)})
-    return output
 
 
 @router.get("/outputs", response_model=list[AiOutputRead])
@@ -184,15 +147,3 @@ def _parse_json(content: str) -> dict | None:
     except Exception:  # noqa: BLE001
         return None
     return data if isinstance(data, dict) else None
-
-
-async def _get_owned_document(
-    db: DbSession, user_id: uuid.UUID, document_id: uuid.UUID
-) -> Document:
-    result = await db.execute(
-        select(Document).where(Document.id == document_id, Document.user_id == user_id)
-    )
-    document = result.scalar_one_or_none()
-    if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo no encontrado")
-    return document

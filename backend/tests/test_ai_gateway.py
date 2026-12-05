@@ -15,13 +15,8 @@ from alembic.operations import Operations
 
 from app.core import crypto
 from app.core.config import settings
-from app.db.session import get_db
-from app.models.user import User
-from app.models.user_ai_key import UserAiKey
 from app.services import ai_gateway
 from app.services.ai_errors import AiRequestRejected
-from test_chat_flow import account
-from test_peer_classwork import client
 
 
 PROVIDERS = ["local", "gemini", "openai", "claude", "openrouter", "custom"]
@@ -237,80 +232,6 @@ async def test_hosted_custom_uses_checked_address_and_does_not_follow_redirects(
     with pytest.raises(AiRequestRejected):
         await ai_gateway.validate_custom_url("http://motor.example/v1")
     assert dns.await_count == 1
-
-
-def test_profile_keeps_credentials_by_provider_and_deletes_only_the_requested_key(client, monkeypatch):
-    headers, account_data, _ = account(client, "clave")
-    other, _, _ = account(client, "otra-clave")
-    url = "/api/v1/assistant/profile"
-
-    def put(provider, key=None, auth=headers):
-        response = client.put(url, headers=auth, json={"provider": provider, "api_key": key})
-        assert response.status_code == 200, response.text
-        assert key is None or key not in response.text
-        return response.json()
-
-    assert put("gemini", "clave-gemini-ficticia")["has_api_key"]
-    assert put("openai", "clave-openai-ficticia")["providers_with_key"] == ["gemini", "openai"]
-    assert put("gemini")["has_api_key"]
-    assert put("gemini", "otra-clave-gemini-ficticia", other)["has_api_key"]
-
-    async def seed_legacy_copy():
-        async for db in client.app.dependency_overrides[get_db]():
-            user = await db.get(User, uuid.UUID(account_data["id"]))
-            user.ai_api_key_encrypted = await db.scalar(sa.select(UserAiKey.encrypted_key).where(
-                UserAiKey.user_id == user.id, UserAiKey.provider == "gemini",
-            ))
-            await db.commit()
-
-    asyncio.run(seed_legacy_copy())
-    assert put("openai")["has_api_key"]
-    requests = []
-
-    def transcribe(request):
-        requests.append(request.headers["Authorization"])
-        return httpx.Response(200, json={"text": "Simulación"})
-
-    use_transport(monkeypatch, transcribe)
-    audio = client.post(
-        "/api/v1/transcribe", headers=headers, files={"file": ("clase.mp3", b"audio", "audio/mpeg")},
-    )
-    assert audio.status_code == 200
-    assert requests == ["Bearer clave-openai-ficticia"]
-    deleted = client.delete(url + "/keys/gemini", headers=headers)
-    assert deleted.status_code == 200
-    assert deleted.json()["providers_with_key"] == ["openai"]
-    assert deleted.json()["provider"] == "openai"
-    assert deleted.json()["has_api_key"]
-    assert not put("gemini")["has_api_key"]
-    assert client.get(url, headers=other).json()["has_api_key"]
-
-    async def verify_legacy_removed():
-        async for db in client.app.dependency_overrides[get_db]():
-            user = await db.get(User, uuid.UUID(account_data["id"]))
-            assert user.ai_api_key_encrypted is None
-            remaining = await db.scalar(sa.select(UserAiKey.encrypted_key).where(
-                UserAiKey.user_id == user.id, UserAiKey.provider == "openai",
-            ))
-            assert crypto.decrypt(remaining) == "clave-openai-ficticia"
-
-    asyncio.run(verify_legacy_removed())
-
-
-def test_profile_rejects_private_custom_url_before_saving_credentials(client, monkeypatch):
-    monkeypatch.setattr(settings, "environment", "production")
-    headers, _, _ = account(client, "url-invalida")
-    url = "/api/v1/assistant/profile"
-    response = client.put(url, headers=headers, json={
-        "provider": "custom", "base_url": "https://192.168.0.1/v1",
-        "model": "simulado", "api_key": "clave-ficticia-no-guardada",
-    })
-    assert response.status_code == 400
-    assert "pública y usar HTTPS" in response.json()["detail"]
-    assert "clave-ficticia-no-guardada" not in response.text
-    status = client.get(url, headers=headers).json()
-    assert status["provider"] == "local"
-    assert status["providers_with_key"] == []
 
 
 def test_migration_copies_ciphertext_to_selected_provider_and_keeps_original():

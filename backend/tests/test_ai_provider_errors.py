@@ -1,4 +1,3 @@
-import asyncio
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -7,13 +6,14 @@ import httpx
 import pytest
 
 from app.core.config import settings
-from app.db.session import get_db
-from app.models.book import Book
 from test_chat_flow import account
-from test_peer_classwork import client
+import test_peer_classwork
 
 from app.services import ai_gateway, ai_service, ai_studio_service
 from app.services.ai_errors import AiProviderError, gemini_error_code, provider_error_message
+
+
+client = test_peer_classwork.client
 
 
 @pytest.mark.parametrize(("status", "detail", "code"), [
@@ -112,62 +112,60 @@ async def test_gemini_document_generation_does_not_save_fake_success(monkeypatch
     with pytest.raises(AiProviderError, match="conexión"):
         await ai_studio_service.generate(None, user, None, "summary")
 
-@pytest.mark.parametrize("provider", ["gemini", "openai", "claude", "openrouter", "custom"])
-def test_remote_ai_without_key_is_rejected_in_every_route(client, monkeypatch, provider):
-    monkeypatch.setattr(settings, "ai_api_key", "clave-global-simulada")
+def test_legacy_ai_routes_are_absent_and_cannot_call_providers(client, monkeypatch):
     monkeypatch.setattr(settings, "ai_enabled", True)
-    calls = []
+    monkeypatch.setattr(settings, "ai_api_key", "fixture-global-key")
 
-    async def unexpected_request(*args, **kwargs):
-        calls.append(True)
-        raise AssertionError("La solicitud no debe llegar a ningún motor")
+    async def unexpected_provider(*args, **kwargs):
+        pytest.fail("Una ruta retirada intentó cargar un proveedor o conectarse a él")
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", unexpected_request)
-    headers, student, _ = account(client, "student")
+    monkeypatch.setattr(ai_gateway, "load_profile", unexpected_provider)
+    monkeypatch.setattr(ai_gateway, "request_ai", unexpected_provider)
+    monkeypatch.setattr(httpx.AsyncClient, "send", unexpected_provider)
+    headers, _, _ = account(client, "student")
+    resource_id = uuid.uuid4()
     base = "/api/v1"
-    doc = client.post(
-        base + "/files", headers=headers,
-        files={"file": ("horario.txt", b"Lunes 08:00-10:00 Matematicas Aula 3", "text/plain")},
-    )
-    notebook = client.post(
-        base + "/notebooks", headers=headers,
-        json={"title": "Apuntes", "content": "Apuntes de prueba para generar material de repaso."},
-    )
-    assert doc.status_code == notebook.status_code == 201
-
-    async def create_book():
-        async for db in client.app.dependency_overrides[get_db]():
-            book = Book(
-                user_id=uuid.UUID(student["id"]), title="Matemáticas", source_filename="libro.pdf",
-                format="pdf", status="ready", total_sections=1, text_available=True,
-            )
-            db.add(book)
-            await db.commit()
-            return book.id
-
-    book_id = asyncio.run(create_book())
-    profile = {"provider": provider}
-    if provider == "custom":
-        profile.update(base_url="https://motor.example.invalid/v1", model="simulado")
-    configured = client.put(base + "/assistant/profile", headers=headers, json=profile)
-    assert configured.status_code == 200, configured.text
-    assert not configured.json()["configured"]
-
-    doc_id, notebook_id = doc.json()["id"], notebook.json()["id"]
     cases = [
-        ("/assistant/chat", {"json": {"message": "Hola"}}),
-        ("/studio/generate", {"json": {"document_id": doc_id, "kind": "summary"}}),
-        (f"/notebooks/{notebook_id}/chat", {"json": {"question": "Explica los apuntes"}}),
-        ("/transcribe", {"files": {"file": ("clase.mp3", b"audio", "audio/mpeg")}}),
-        (f"/books/{book_id}/ask", {"json": {"question": "¿Qué dice el libro?"}}),
-        (f"/books/{book_id}/summary", {"json": {"scope": "book"}}),
+        ("POST", "/assistant/chat", {"message": "Hola", "request_id": str(resource_id)}),
+        ("POST", "/assistant/panel/chat", {"message": "Hola", "provider": "local"}),
+        ("POST", "/assistant/panel/preview", {"message": "Hola", "provider": "local"}),
+        ("GET", "/assistant/status", None),
+        ("GET", "/assistant/profile", None),
+        ("PUT", "/assistant/profile", {"provider": "gemini", "api_key": "fixture-key"}),
+        ("DELETE", "/assistant/profile/keys/gemini", None),
+        ("GET", "/assistant/profile/gemini-keys", None),
+        ("POST", "/assistant/profile/gemini-keys", {"label": "Fixture", "api_key": "fixture-key"}),
+        ("PUT", "/assistant/profile/gemini-keys/active", {"id": None}),
+        ("PATCH", f"/assistant/profile/gemini-keys/{resource_id}", {"label": "Fixture"}),
+        ("DELETE", f"/assistant/profile/gemini-keys/{resource_id}", None),
+        ("POST", "/assistant/profile/gemini-check", None),
+        ("GET", "/assistant/messages", None),
+        ("DELETE", "/assistant/messages", None),
+        ("POST", "/assistant/messages/import", {"messages": []}),
+        ("POST", "/studio/generate", {"document_id": str(resource_id), "kind": "summary"}),
+        ("POST", f"/notebooks/{resource_id}/chat", {"question": "Explica los apuntes"}),
+        ("POST", f"/books/{resource_id}/ask", {"question": "¿Qué dice el libro?"}),
+        ("POST", f"/books/{resource_id}/summary", {"scope": "book"}),
     ]
-    for path, body in cases:
-        response = client.post(base + path, headers=headers, **body)
-        assert response.status_code == 400, (path, response.text)
-        assert response.json() == {"detail": "Falta tu clave de IA en Ajustes"}, path
-    assert calls == []
-    assert client.get(base + "/assistant/messages", headers=headers).json() == []
+    for auth in (headers, {}):
+        for method, path, body in cases:
+            response = client.request(method, base + path, headers=auth, json=body)
+            assert response.status_code == 404, (method, path, response.text)
+        audio = client.post(base + "/transcribe", headers=auth, files={
+            "file": ("clase.mp3", b"fixture", "audio/mpeg"),
+        })
+        assert audio.status_code == 404
+
+    paths = client.get("/openapi.json").json()["paths"]
+    assert all(base + path not in paths for _, path, _ in cases)
+    assert not {
+        base + path for path in (
+            "/transcribe", "/notebooks/{notebook_id}/chat", "/books/{book_id}/ask",
+            "/books/{book_id}/summary", "/assistant/profile/keys/{provider}",
+            "/assistant/profile/gemini-keys/{key_id}",
+        )
+    } & paths.keys()
+    assert client.get(base + "/assistant/messages/export", headers=headers).json() == []
 
 
 @pytest.mark.asyncio

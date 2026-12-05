@@ -1,19 +1,15 @@
 """Check that the isolated 0030 database can reach head with a saved key."""
 import os
-import asyncio
 import subprocess
 import sys
 from pathlib import Path
 import uuid
 
 import psycopg2
-import httpx
 from sqlalchemy.engine import make_url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core import crypto
-from app.core.security import create_access_token
-from app.main import app
 
 url = make_url(os.environ["DATABASE_URL_SYNC"])
 assert url.drivername == "postgresql+psycopg2"
@@ -68,34 +64,15 @@ with connect() as connection, connection.cursor() as cursor:
     assert cursor.fetchone() == ("Anterior", existing_encrypted, True, *existing_timestamps)
 
 
-async def check_api():
-    headers = {"Authorization": f"Bearer {create_access_token(user_id)}"}
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test",
-    ) as client:
-        response = await client.post(
-            "/api/v1/assistant/profile/gemini-keys", headers=headers,
-            json={"label": "Nueva", "api_key": "gemini-new-fixture"},
-        )
-        assert response.status_code == 201
-        assert "gemini-new-fixture" not in response.text
-        rows = response.json()["credentials"]
-        new_id = next(row["id"] for row in rows if row["label"] == "Nueva")
-        selected = await client.put(
-            "/api/v1/assistant/profile/gemini-keys/active", headers=headers, json={"id": new_id},
-        )
-        assert selected.status_code == 200
-        assert [row["id"] for row in selected.json()["credentials"] if row["active"]] == [new_id]
-        listed = await client.get("/api/v1/assistant/profile/gemini-keys", headers=headers)
-        assert listed.status_code == 200
-        assert listed.json() == selected.json()
-    from app.db.session import engine
-    await engine.dispose()
-    return new_id
-
-
-new_id = asyncio.run(check_api())
+# El contrato que valida esta migración continúa siendo el de la base de datos.
+new_id = str(uuid.uuid4())
 with connect() as connection, connection.cursor() as cursor:
+    cursor.execute("UPDATE gemini_credentials SET active = false WHERE id = %s", (existing_id,))
+    cursor.execute(
+        """INSERT INTO gemini_credentials (id, user_id, label, encrypted_key, active)
+        VALUES (%s, %s, 'Nueva', %s, true)""",
+        (new_id, user_id, crypto.encrypt("gemini-new-fixture")),
+    )
     cursor.execute(
         "SELECT id, label, encrypted_key, active, created_at, updated_at FROM gemini_credentials WHERE user_id = %s",
         (user_id,),
@@ -110,4 +87,4 @@ with connect() as connection, connection.cursor() as cursor:
     assert cursor.fetchone() == (encrypted,)
     cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
 
-print("Migración, conservación, creación y selección de credenciales Gemini: OK")
+print("Migración, conservación, valores por defecto de credenciales Gemini: OK")

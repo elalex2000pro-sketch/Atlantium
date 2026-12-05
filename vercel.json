@@ -10,7 +10,8 @@
       "feat/desktop-autostart": false,
       "feat/remove-cookie": false,
       "feat/remove-ai-studio": false,
-      "feat/remove-remaining-ai-ui": false
+      "feat/remove-remaining-ai-ui": false,
+      "feat/remove-ai-endpoints": false
     }
   }
 }

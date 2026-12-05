@@ -22,7 +22,6 @@ from app.api.v1 import (
     sync,
     tasks,
     timetable,
-    transcribe,
     uploads,
 )
 
@@ -49,7 +48,6 @@ api_router.include_router(notebooks.router)
 api_router.include_router(books.router)
 api_router.include_router(learning.router)
 api_router.include_router(focus.router)
-api_router.include_router(transcribe.router)
 api_router.include_router(exports.router)
 api_router.include_router(realtime.router)
 

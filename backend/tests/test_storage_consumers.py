@@ -1,24 +1,23 @@
 """Public storage endpoints using only synthetic objects."""
-import base64
 import io
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
 from chat_test_server import create_test_app
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from reportlab.pdfgen.canvas import Canvas
-from test_assistant_attachments import PNG_BYTES
 from test_chat_flow import account
 from test_peer_classwork import setup
 from test_storage_service import InMemoryS3Client
 
-from app.api.v1 import assistant
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.session import get_db
+from app.models.book import BookMessage
 from app.models.document import Document
+from app.models.user import User
 from app.services import ai_studio_service, book_service, storage_service
 
 
@@ -98,8 +97,19 @@ def test_class_submission_storage_quota_and_cascade(client, s3, monkeypatch):
     assert s3.objects == {}
 
 
-def test_studio_reads_s3_and_generates_downloadable_document(client, s3, monkeypatch):
-    user, _, _ = account(client, "studio")
+def seed_studio_output(client, user_id, document_id):
+    async def generate():
+        async for db in client.app.dependency_overrides[get_db]():
+            user = await db.get(User, uuid.UUID(user_id))
+            document = await db.get(Document, uuid.UUID(document_id))
+            output = await ai_studio_service.generate(db, user, document, "summary")
+            return str(output.id), str(output.output_document_id)
+
+    return client.portal.call(generate)
+
+
+def test_historical_studio_output_can_be_exported_and_cleaned_up(client, s3, monkeypatch):
+    user, profile, _ = account(client, "studio")
     outsider, _, _ = account(client, "outsider")
     uploaded = client.post("/api/v1/files", headers=user, files={
         "file": ("notes.txt", b"Material sintetico", "text/plain"),
@@ -111,22 +121,28 @@ def test_studio_reads_s3_and_generates_downloadable_document(client, s3, monkeyp
         return {"title": "Resumen de prueba", "summary": text}
 
     monkeypatch.setattr(ai_studio_service, "call_llm", summarize)
-    body = {"document_id": uploaded.json()["id"], "kind": "summary"}
-    assert client.post("/api/v1/studio/generate", headers=outsider, json=body).status_code == 404
-    output = client.post("/api/v1/studio/generate", headers=user, json=body)
-    assert output.status_code == 201, output.text
+    output_id, document_id = seed_studio_output(client, profile["id"], uploaded.json()["id"])
     assert len(s3.objects) == 2
 
     monkeypatch.setattr(settings, "storage_backend", "local")
-    document_id = output.json()["output_document_id"]
+    outputs = "/api/v1/studio/outputs"
+    assert [row["id"] for row in client.get(outputs + "?kind=summary", headers=user).json()] == [output_id]
+    assert client.get(outputs, headers=outsider).json() == []
+    assert client.get(outputs).status_code == 401
+    word = f"{outputs}/{output_id}/word"
+    assert client.get(word, headers=user).content.startswith(b"PK")
+    assert client.get(word, headers=outsider).status_code == 404
+    assert client.get(word).status_code == 401
     assert client.get(f"/api/v1/files/{document_id}/download", headers=user).content.startswith(b"%PDF")
-    assert client.delete(f"/api/v1/studio/outputs/{output.json()['id']}", headers=user).status_code == 204
+    assert client.get(f"/api/v1/files/{document_id}/download", headers=outsider).status_code == 404
+    assert client.delete(f"{outputs}/{output_id}", headers=outsider).status_code == 404
+    assert client.delete(f"{outputs}/{output_id}", headers=user).status_code == 204
     assert len(s3.objects) == 1
 
 
 def test_s3_pdf_drives_notebook_timetable_and_book(client, s3, monkeypatch):
-    user, profile, _ = account(client, "reader")
-    outsider, outsider_profile, _ = account(client, "unrelated")
+    user, _, _ = account(client, "reader")
+    outsider, _, _ = account(client, "unrelated")
     line = "Lunes 08:00-10:00 Matematicas Sala de estudio. " * 3
     pdf = io.BytesIO()
     canvas = Canvas(pdf)
@@ -137,27 +153,13 @@ def test_s3_pdf_drives_notebook_timetable_and_book(client, s3, monkeypatch):
     })
     assert upload.status_code == 201
     doc_id = uuid.UUID(upload.json()["id"])
-    image = client.post("/api/v1/files", headers=user, files={
-        "file": ("horario.png", PNG_BYTES, "image/png"),
-    })
-    assert image.status_code == 201
-    image_id = uuid.UUID(image.json()["id"])
     monkeypatch.setattr(settings, "storage_backend", "local")
 
-    async def read_documents(user_id):
+    async def get_document():
         async for db in client.app.dependency_overrides[get_db]():
-            image_url, _, _ = await assistant._load_attachment(db, user_id, image_id)
-            _, text, _ = await assistant._load_attachment(db, user_id, doc_id)
-            return image_url, text, await db.get(Document, doc_id)
+            return await db.get(Document, doc_id)
 
-    own_id = uuid.UUID(profile["id"])
-    image_url, text, document = client.portal.call(read_documents, own_id)
-    assert image_url == "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode()
-    assert "Matematicas" in text
-    with pytest.raises(HTTPException) as exc:
-        client.portal.call(read_documents, uuid.UUID(outsider_profile["id"]))
-    assert exc.value.status_code == 404
-
+    document = client.portal.call(get_document)
     extracted = book_service._extract_stored_book(document)
     assert "Matematicas" in extracted.sections[0].content
     notebook = client.post("/api/v1/notebooks", headers=user, json={"title": "Synthetic"})
@@ -183,7 +185,7 @@ def test_s3_pdf_drives_notebook_timetable_and_book(client, s3, monkeypatch):
 
 
 def test_removing_studio_output_keeps_a_document_linked_to_notebook(client, s3, monkeypatch):
-    user, _, _ = account(client, "referenced")
+    user, profile, _ = account(client, "referenced")
     uploaded = client.post("/api/v1/files", headers=user, files={
         "file": ("notes.txt", b"fixture", "text/plain"),
     })
@@ -193,20 +195,60 @@ def test_removing_studio_output_keeps_a_document_linked_to_notebook(client, s3, 
         return {"title": "Resumen", "summary": "fixture"}
 
     monkeypatch.setattr(ai_studio_service, "call_llm", summarize)
-    output = client.post("/api/v1/studio/generate", headers=user, json={
-        "document_id": uploaded.json()["id"], "kind": "summary",
-    })
-    assert output.status_code == 201, output.text
-    generated_id = output.json()["output_document_id"]
+    output_id, generated_id = seed_studio_output(client, profile["id"], uploaded.json()["id"])
     notebook = client.post("/api/v1/notebooks", headers=user, json={"title": "Synthetic"})
     assert notebook.status_code == 201, notebook.text
     link = client.post(f"/api/v1/notebooks/{notebook.json()['id']}/sources", headers=user, json={
         "document_id": generated_id,
     })
     assert link.status_code == 201, link.text
-    removed = client.delete(f"/api/v1/studio/outputs/{output.json()['id']}", headers=user)
+    removed = client.delete(f"/api/v1/studio/outputs/{output_id}", headers=user)
     assert removed.status_code == 204, removed.text
     assert len(s3.objects) == 2
     assert client.get(
         f"/api/v1/files/{generated_id}/download", headers=user
     ).content.startswith(b"%PDF")
+
+
+
+def test_server_book_preserves_document_processing_and_historical_messages(client, s3, monkeypatch):
+    owner, profile, _ = account(client, "book-owner")
+    outsider, _, _ = account(client, "book-outsider")
+    uploaded = client.post("/api/v1/files", headers=owner, files={
+        "file": ("libro.txt", "Capítulo de prueba\nUn párrafo con contenido para leer.".encode(), "text/plain"),
+    })
+    assert uploaded.status_code == 201
+    sessions = asynccontextmanager(client.app.dependency_overrides[get_db])
+    monkeypatch.setattr(book_service, "AsyncSessionLocal", sessions)
+    body = {"document_id": uploaded.json()["id"]}
+    assert client.post("/api/v1/books/import", headers=outsider, json=body).status_code == 404
+    imported = client.post("/api/v1/books/import", headers=owner, json=body)
+    assert imported.status_code == 201, imported.text
+    assert imported.json()["status"] == "processing"
+    book_id = uuid.UUID(imported.json()["id"])
+    path = f"/api/v1/books/{book_id}"
+    assert client.get(path, headers=owner).json()["status"] == "ready"
+    section = client.get(f"{path}/sections/0", headers=owner).json()
+    assert "Un párrafo" in section["content"]
+    citation = {
+        "section_id": section["id"], "section_index": 0, "title": section["title"],
+        "quote": "Un párrafo", "page_start": None, "page_end": None,
+    }
+    assert client.get(f"{path}/sections/0", headers=outsider).status_code == 404
+
+    async def seed_messages():
+        async for db in client.app.dependency_overrides[get_db]():
+            db.add(BookMessage(
+                book_id=book_id, user_id=uuid.UUID(profile["id"]), role="assistant", source="ai",
+                content="Respuesta histórica", citations=[citation],
+            ))
+            await db.commit()
+
+    client.portal.call(seed_messages)
+    history = f"{path}/messages"
+    assert client.get(history).status_code == 401
+    assert client.get(history, headers=outsider).status_code == 404
+    rows = client.get(history, headers=owner).json()
+    assert [(row["content"], row["citations"]) for row in rows] == [
+        ("Respuesta histórica", [citation]),
+    ]
