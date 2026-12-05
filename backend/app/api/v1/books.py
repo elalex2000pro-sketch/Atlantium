@@ -1,4 +1,4 @@
-"""Biblioteca de libros completos: importar, leer, preguntar y resumir.
+"""Biblioteca de libros completos: importar, leer y consultar el historial.
 
 El archivo se sube con el sistema reanudable de `/files/uploads`; despues se
 importa aqui. La extraccion se hace en segundo plano para que la subida no
@@ -22,17 +22,13 @@ from app.models.book import Book, BookMessage, BookSection
 from app.models.course import Course
 from app.models.document import Document
 from app.schemas.book import (
-    BookAnswer,
     BookDetail,
     BookImport,
     BookMessageRead,
     BookProgressUpdate,
-    BookQuestion,
     BookRead,
     BookSectionMeta,
     BookSectionRead,
-    BookSummary,
-    BookSummaryRequest,
     BookUpdate,
 )
 from app.services import book_service
@@ -326,66 +322,8 @@ async def update_progress(
 
 
 # --------------------------------------------------------------------------- #
-# Preguntas con citas, resumen y chat guardado
+# Historial de preguntas
 # --------------------------------------------------------------------------- #
-@router.post("/{book_id}/ask", response_model=BookAnswer)
-async def ask_book(
-    book_id: uuid.UUID,
-    payload: BookQuestion,
-    current_user: CurrentUser,
-    db: DbSession,
-) -> BookAnswer:
-    book = await _get_owned_book(db, current_user.id, book_id)
-    if book.status != "ready" or book.total_sections == 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="El libro todavía se está preparando. Inténtalo en unos segundos.",
-        )
-    if not book.text_available:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Este PDF es un escaneo sin capa de texto. Puedes leerlo en el visor, "
-            "pero las preguntas y resúmenes necesitan un PDF con OCR.",
-        )
-    question = payload.question.strip()
-    if not question:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Escribe una pregunta"
-        )
-    db.add(
-        BookMessage(
-            book_id=book.id,
-            user_id=current_user.id,
-            role="user",
-            content=question,
-            citations=[],
-            source="user",
-        )
-    )
-    answer_text, citations, source, notice = await book_service.answer_question(
-        db, current_user, book, question, payload.section_index
-    )
-    assistant = BookMessage(
-        book_id=book.id,
-        user_id=current_user.id,
-        role="assistant",
-        content=answer_text,
-        citations=[citation.model_dump(mode="json") for citation in citations],
-        source=source,
-    )
-    db.add(assistant)
-    book.last_opened_at = utcnow()
-    await db.commit()
-    await db.refresh(assistant)
-    return BookAnswer(
-        answer=answer_text,
-        citations=citations,
-        source=source,  # type: ignore[arg-type]
-        notice=notice,
-        created_at=assistant.created_at,
-    )
-
-
 @router.get("/{book_id}/messages", response_model=list[BookMessageRead])
 async def list_messages(
     book_id: uuid.UUID,
@@ -410,35 +348,3 @@ async def clear_messages(
     await _get_owned_book(db, current_user.id, book_id)
     await db.execute(delete(BookMessage).where(BookMessage.book_id == book_id))
     await db.commit()
-
-
-@router.post("/{book_id}/summary", response_model=BookSummary)
-async def book_summary(
-    book_id: uuid.UUID,
-    payload: BookSummaryRequest,
-    current_user: CurrentUser,
-    db: DbSession,
-) -> BookSummary:
-    book = await _get_owned_book(db, current_user.id, book_id)
-    if book.status != "ready" or book.total_sections == 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="El libro todavía se está preparando. Inténtalo en unos segundos.",
-        )
-    if not book.text_available:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Este PDF es un escaneo sin capa de texto. Puedes leerlo en el visor, "
-            "pero las preguntas y resúmenes necesitan un PDF con OCR.",
-        )
-    title, summary, key_points, citations, source, notice = await book_service.summarize(
-        db, current_user, book, payload.scope, payload.section_index
-    )
-    return BookSummary(
-        title=title,
-        summary=summary,
-        key_points=key_points,
-        citations=citations,
-        source=source,  # type: ignore[arg-type]
-        notice=notice,
-    )

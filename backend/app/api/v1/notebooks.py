@@ -48,15 +48,6 @@ async def notebook_fragment(
     raise HTTPException(404, "Fragmento no encontrado")
 
 
-@router.post("/{notebook_id}/chat")
-async def notebook_chat(
-    notebook_id: uuid.UUID, payload: notebook_ai.ChatRequest,
-    current_user: CurrentUser, db: DbSession,
-):
-    notebook = await _get_accessible(notebook_id, current_user.id, db)
-    return await notebook_ai.chat(db, notebook, current_user, payload)
-
-
 @router.get("/{notebook_id}/messages")
 async def notebook_messages(notebook_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     await _get_accessible(notebook_id, current_user.id, db)

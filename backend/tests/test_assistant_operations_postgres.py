@@ -17,12 +17,14 @@ from app.core.security import create_access_token
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.main import app
+from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
 from app.models.task import Task
 from app.models.user import User
-from app.services import ai_gateway, assistant_operations
+from app.services import assistant_operations
+from test_assistant_recovery import seed_completed
 
-CHAT = "/api/v1/assistant/chat"
+OPERATIONS = "/api/v1/assistant/operations"
 CONFIRM = "/api/v1/assistant/confirm"
 
 
@@ -61,65 +63,34 @@ async def postgres():
         await engine.dispose()
 
 
-def turn(message):
-    return {"request_id": str(uuid.uuid4()), "message": message}
-
-
-def tool_call(tool, arguments):
-    return {"tool_calls": [{"id": "call", "function": {"name": tool, "arguments": json.dumps(arguments)}}]}
-
-
 async def count_tasks(sessions, user_id):
     async with sessions() as db:
         return await db.scalar(select(func.count()).select_from(Task).where(Task.user_id == user_id))
 
 
-def simulate_model(monkeypatch, request):
-    profile = ai_gateway.AiProfile("local", "http://model.invalid", "mock", "mock", "", 0, 5, True, 3)
-
-    async def load(*_args):
-        return profile
-
-    async def outside_transaction(db, *args, **kwargs):
-        assert not db.in_transaction()
-        return await request(db, *args, **kwargs)
-
-    monkeypatch.setattr(ai_gateway, "load_profile", load)
-    monkeypatch.setattr(ai_gateway, "request_ai", outside_transaction)
-
-
 @pytest.mark.asyncio
-async def test_postgres_concurrent_send_replays_and_allows_new_identical_turn(postgres, monkeypatch):
+async def test_postgres_concurrent_reservations_remain_owned_and_recovery_is_read_only(postgres):
     client, sessions, account = postgres
     uid, headers = await account()
     other, other_headers = await account()
-    entered, release = asyncio.Event(), asyncio.Event()
+    request_id = uuid.uuid4()
 
-    async def model(_db, _user, _source, _operation, request, **_):
-        if request.messages[-1]["role"] == "tool":
-            return {"content": "Guardado"}
-        entered.set()
-        await release.wait()
-        return tool_call("create_task", {"title": "Misma tarea"})
+    async def reserve(user_id, digest):
+        async with sessions.begin() as db:
+            _, created = await assistant_operations.reserve(db, user_id, request_id, digest)
+            return created
 
-    simulate_model(monkeypatch, model)
-    payload = turn("Crea una tarea")
-    first = asyncio.create_task(client.post(CHAT, json=payload, headers=headers))
-    try:
-        await asyncio.wait_for(entered.wait(), 8)
-        duplicate = await client.post(CHAT, json=payload, headers=headers)
-        assert duplicate.status_code == 409
-    finally:
-        release.set()
-        original = await first
-    assert original.status_code == 200
-    assert (await client.post(CHAT, json=payload, headers=headers)).json() == original.json()
-    assert (await client.post(CHAT, json={**payload, "message": "distinto"}, headers=headers)).status_code == 409
-    assert (await client.post(CHAT, json=turn(payload["message"]), headers=headers)).status_code == 200
-    assert (await client.post(CHAT, json=payload, headers=other_headers)).status_code == 200
-    assert await count_tasks(sessions, uid) == 2
-    assert await count_tasks(sessions, other) == 1
-    assert (await client.post(CHAT, json={"message": "cliente anterior"}, headers=headers)).status_code == 428
+    results = await asyncio.gather(reserve(uid, "fixture"), reserve(uid, "fixture"))
+    assert sorted(results) == [False, True]
+    assert (await client.get(f"{OPERATIONS}/{request_id}", headers=headers)).status_code == 409
+    assert (await client.get(f"{OPERATIONS}/{request_id}", headers=other_headers)).status_code == 404
+    assert await reserve(other, "other")
+    assert (await client.get(f"{OPERATIONS}/{request_id}", headers=other_headers)).status_code == 409
+
+    async with sessions() as db:
+        operation = await db.get(AssistantOperation, (uid, request_id))
+        assert operation.state == "running" and operation.effects == []
+    assert await count_tasks(sessions, uid) == await count_tasks(sessions, other) == 0
 
 
 @pytest.mark.asyncio
@@ -128,17 +99,14 @@ async def test_postgres_confirmation_is_owned_one_use_and_atomic(postgres, monke
     uid, headers = await account()
     _, other_headers = await account()
 
-    async def model(_db, _user, _source, _operation, request, **_):
-        if request.messages[-1]["role"] == "tool":
-            return {"content": "Guardado"}
-        if request.messages[-1]["content"] == "borrar":
-            return tool_call("delete_task", {"task_title": "Temporal"})
-        return tool_call("create_task", {"title": "Temporal"})
+    async def seed_proposal():
+        task = await client.post("/api/v1/tasks", json={"title": "Temporal"}, headers=headers)
+        assert task.status_code == 201, task.text
+        async with sessions() as db:
+            draft = await seed_completed(db, uid, "¿Borrar la tarea?", target_id=uuid.UUID(task.json()["id"]))
+            return str(draft.proposal_id)
 
-    simulate_model(monkeypatch, model)
-    await client.post(CHAT, json=turn("crear"), headers=headers)
-    draft = await client.post(CHAT, json=turn("borrar"), headers=headers)
-    proposal = draft.json()["pending_action"]["proposal_id"]
+    proposal = await seed_proposal()
     data = {"proposal_id": proposal, "approve": True}
     assert (await client.post(CONFIRM, json=data, headers=other_headers)).status_code == 404
     legacy = {"tool": "delete_task", "args": {"task_title": "Temporal"}, "approve": True}
@@ -168,9 +136,8 @@ async def test_postgres_confirmation_is_owned_one_use_and_atomic(postgres, monke
     assert await count_tasks(sessions, uid) == 0
     assert (await client.post(CONFIRM, json={**data, "approve": False}, headers=headers)).status_code == 409
 
-    await client.post(CHAT, json=turn("crear"), headers=headers)
-    draft = await client.post(CHAT, json=turn("borrar"), headers=headers)
-    data = {"proposal_id": draft.json()["pending_action"]["proposal_id"], "approve": True}
+    proposal = await seed_proposal()
+    data = {"proposal_id": proposal, "approve": True}
 
     def lose_after_commit(*_args):
         raise ConnectionError("interrupted after commit")
@@ -182,16 +149,15 @@ async def test_postgres_confirmation_is_owned_one_use_and_atomic(postgres, monke
     assert await count_tasks(sessions, uid) == 0
     assert (await client.post(CONFIRM, json=data, headers=headers)).status_code == 200
 
-    await client.post(CHAT, json=turn("crear"), headers=headers)
-    draft = await client.post(CHAT, json=turn("borrar"), headers=headers)
-    expired = {"proposal_id": draft.json()["pending_action"]["proposal_id"], "approve": True}
+    expired = {"proposal_id": await seed_proposal(), "approve": True}
     with monkeypatch.context() as test:
         test.setattr(assistant_operations, "utcnow", lambda: utcnow() + timedelta(minutes=21))
         assert (await client.post(CONFIRM, json=expired, headers=headers)).status_code == 410
     assert (await client.post(CONFIRM, json=expired, headers=headers)).status_code == 410
     assert await count_tasks(sessions, uid) == 1
 
-    await client.delete("/api/v1/assistant/messages", headers=headers)
+    async with sessions.begin() as db:
+        await db.execute(delete(AssistantMessage).where(AssistantMessage.user_id == uid))
     assert (await client.post(CONFIRM, json=data, headers=headers)).status_code == 410
     async with sessions.begin() as db:
         await db.execute(delete(User).where(User.id == uid))
@@ -205,15 +171,15 @@ import asyncio
 import json
 import os
 import sys
-import httpx
-from app.main import app
-from app.services import ai_gateway, ai_service, ai_tools
+import uuid
+
+import app.models
+from app.db.session import AsyncSessionLocal
+from app.models.user import User
+from app.services import ai_tools, assistant_operations
 
 committed = sys.argv[1] == "after"
 handler = ai_tools._HANDLERS["create_task"]
-
-async def load(*args):
-    return ai_gateway.AiProfile("local", "http://model.invalid", "mock", "mock", "", 0, 5, True, 3)
 
 async def interrupted_tool(*args):
     result = await handler(*args)
@@ -221,18 +187,16 @@ async def interrupted_tool(*args):
         os._exit(17)
     return result
 
-async def interrupted(db, user, *args, execute, **kwargs):
-    await execute("create_task", {"title": "Interrupted task"})
-    os._exit(17)
-
-ai_gateway.load_profile = load
-ai_service.generate_reply = interrupted
 ai_tools._HANDLERS["create_task"] = interrupted_tool
 
 async def run():
-    payload, headers = json.loads(sys.stdin.read())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        await client.post("/api/v1/assistant/chat", json=payload, headers=headers)
+    user_id, request_id = map(uuid.UUID, json.loads(sys.stdin.read()))
+    async with AsyncSessionLocal() as db:
+        user = await db.get(User, user_id)
+        await assistant_operations.reserve(db, user_id, request_id, "fixture")
+        await db.commit()
+        await assistant_operations.execute(db, user, request_id, "create_task", {"title": "Interrupted task"})
+        os._exit(17)
 
 asyncio.run(run())
 """
@@ -241,9 +205,9 @@ asyncio.run(run())
 @pytest.mark.asyncio
 @pytest.mark.parametrize("committed", [False, True])
 async def test_postgres_interrupted_turn_recovers_committed_changes_only(postgres, monkeypatch, committed):
-    _, sessions, account = postgres
+    client, sessions, account = postgres
     uid, headers = await account()
-    payload = turn("Interrupción")
+    request_id = uuid.uuid4()
     url = os.environ["ATLANTIUM_TEST_POSTGRES"]
     child = await asyncio.create_subprocess_exec(
         sys.executable, "-c", _CRASH_WORKER, "after" if committed else "before",
@@ -251,23 +215,25 @@ async def test_postgres_interrupted_turn_recovers_committed_changes_only(postgre
         env={**os.environ, "DATABASE_URL": url, "DATABASE_URL_SYNC": url.replace("+asyncpg", "+psycopg2", 1)},
     )
     try:
-        await asyncio.wait_for(child.communicate(json.dumps([payload, headers]).encode()), 25)
+        await asyncio.wait_for(child.communicate(json.dumps([str(uid), str(request_id)]).encode()), 25)
     finally:
         if child.returncode is None:
             child.kill()
             await child.wait()
     assert child.returncode == 17
-    simulate_model(monkeypatch, None)
     async with sessions() as db:
-        operation = await db.get(AssistantOperation, (uid, uuid.UUID(payload["request_id"])))
+        operation = await db.get(AssistantOperation, (uid, request_id))
         assert operation.effects == (["create_task"] if committed else [])
     monkeypatch.setattr(assistant_operations, "utcnow", lambda: utcnow() + timedelta(minutes=16))
-    # A separate HTTP session sees only committed data and never enters the model.
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as next_client:
-        replay = await next_client.post(CHAT, json=payload, headers=headers)
-        assert replay.status_code == 200
-        assert replay.json()["error_code"] == "ai_operation_interrupted"
-        assert f"Cambios guardados: {int(committed)}" in replay.json()["reply"]
-        monkeypatch.setattr(assistant_operations, "utcnow", lambda: utcnow() + timedelta(days=31))
-        assert (await next_client.post(CHAT, json=payload, headers=headers)).status_code == 410
+    path = f"{OPERATIONS}/{request_id}"
+    replay = await client.get(path, headers=headers)
+    assert replay.status_code == 200
+    assert replay.json()["error_code"] == "ai_operation_interrupted"
+    assert f"Cambios guardados: {int(committed)}" in replay.json()["reply"]
+    assert (await client.get(path, headers=headers)).json() == replay.json()
+    async with sessions() as db:
+        operation = await db.get(AssistantOperation, (uid, request_id))
+        assert operation.state == "running"
+    monkeypatch.setattr(assistant_operations, "utcnow", lambda: utcnow() + timedelta(days=31))
+    assert (await client.get(path, headers=headers)).status_code == 410
     assert await count_tasks(sessions, uid) == int(committed)

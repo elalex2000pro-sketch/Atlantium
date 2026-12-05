@@ -1,113 +1,92 @@
-"""Credential management uses the same gateway as the active provider."""
-import asyncio
+"""Conservación de perfiles históricos y resolución interna de credenciales."""
 import uuid
 
 import httpx
-
-from test_ai_gateway import use_transport
-
-from sqlalchemy import select
+import pytest
+from sqlalchemy.orm import undefer
 
 from app.core import crypto
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
-from app.services import ai_gateway
+from app.models.user_ai_key import UserAiKey
+from app.services import ai_gateway, ai_generate
+from app.services.ai_errors import AiRequestRejected
+from test_ai_gateway import use_transport
 from test_chat_flow import account
-from test_peer_classwork import client  # noqa: F401
+import test_peer_classwork
+
+client = test_peer_classwork.client
+
 
 PROFILE = "/api/v1/assistant/profile"
-KEYS = PROFILE + "/gemini-keys"
 
 
-def test_gemini_crud_preserves_provider_keys_and_isolates_other_users(client):
+def test_retired_profile_does_not_change_credentials_and_gateway_resolves_existing_keys(client, monkeypatch):
+    monkeypatch.setattr(settings, "ai_enabled", True)
     auth, me, _ = account(client, "gemini-credentials")
-    other, _, _ = account(client, "other-gemini-credentials")
-    legacy = "fixture-gemini-principal"
-    first = "fixture-gemini-pruebas"
-    second = "fixture-gemini-adicional"
-    rotated = "fixture-gemini-editada"
+    other_auth, other, _ = account(client, "other-gemini-credentials")
+    my_id, other_id = uuid.UUID(me["id"]), uuid.UUID(other["id"])
 
-    def call(method, route, body=None, status=200, headers=auth):
-        response = client.request(method, route, headers=headers, json=body)
-        assert response.status_code == status
-        for secret in (legacy, first, second, rotated):
-            assert secret not in response.text
-        assert "encrypted_key" not in response.text
-        return response.json()
-
-    def gateway_key():
-        async def load():
-            async for db in client.app.dependency_overrides[get_db]():
-                user = await db.get(User, uuid.UUID(me["id"]))
-                return (await ai_gateway.load_profile(db, user)).api_key
-        return asyncio.run(load())
-
-    call("PUT", PROFILE, {"provider": "openai", "api_key": "fixture-openai-other-provider"})
-    call("PUT", PROFILE, {"provider": "gemini", "api_key": legacy})
-    created = call("POST", KEYS, {"label": "Uno", "api_key": first}, status=201)
-    first_id = created["credentials"][0]["id"]
-    created = call("POST", KEYS, {"label": "Dos", "api_key": second}, status=201)
-    second_id = next(row["id"] for row in created["credentials"] if row["label"] == "Dos")
-    assert created["primary_active"]
-    assert gateway_key() == legacy
-    assert call("GET", KEYS, headers=other)["credentials"] == []
-    call("PUT", KEYS + "/active", {"id": first_id}, status=404, headers=other)
-    call("PATCH", KEYS + "/" + first_id, {"label": "Intruso"}, status=404, headers=other)
-    call("DELETE", KEYS + "/" + first_id, status=404, headers=other)
-
-    selected = call("PUT", KEYS + "/active", {"id": first_id})
-    assert not selected["primary_active"]
-    assert [row["id"] for row in selected["credentials"] if row["active"]] == [first_id]
-    assert gateway_key() == first
-    assert call("PUT", KEYS + "/active", {"id": first_id}) == selected
-    call("PATCH", KEYS + "/" + first_id, {"label": "Uno renombrado"})
-    assert gateway_key() == first
-    call("PATCH", KEYS + "/" + first_id, {"label": "Uno renombrado", "api_key": rotated})
-    assert gateway_key() == rotated
-
-    async def inspect_ciphertext():
+    async def seed():
         async for db in client.app.dependency_overrides[get_db]():
-            encrypted = await db.scalar(select(GeminiCredential.encrypted_key).where(
-                GeminiCredential.id == uuid.UUID(first_id),
-            ))
-            assert encrypted != rotated
-            assert crypto.decrypt(encrypted) == rotated
-    asyncio.run(inspect_ciphertext())
+            user = await db.get(User, my_id)
+            user.ai_provider = "gemini"
+            user.ai_model = "gemini-example"
+            other_user = await db.get(User, other_id)
+            other_user.ai_provider = "gemini"
+            named = GeminiCredential(
+                user_id=my_id, label="Activa", encrypted_key=crypto.encrypt("fixture-active"), active=True,
+            )
+            db.add_all([
+                named,
+                UserAiKey(user_id=my_id, provider="gemini", encrypted_key=crypto.encrypt("fixture-primary")),
+                UserAiKey(user_id=my_id, provider="openai", encrypted_key=crypto.encrypt("fixture-openai")),
+                UserAiKey(user_id=other_id, provider="gemini", encrypted_key=crypto.encrypt("fixture-other")),
+            ])
+            await db.commit()
+            return named.id, named.encrypted_key
 
-    # The original deletion endpoint removes one effective key, not the whole list.
-    removed = call("DELETE", PROFILE + "/keys/gemini")
-    assert removed["providers_with_key"] == ["gemini", "openai"]
-    assert gateway_key() == legacy
-    assert [row["id"] for row in call("GET", KEYS)["credentials"]] == [second_id]
-    call("PUT", KEYS + "/active", {"id": second_id})
-    assert gateway_key() == second
-    call("PUT", KEYS + "/active", {"id": None})
-    assert gateway_key() == legacy
-    call("DELETE", KEYS + "/" + second_id)
-    assert gateway_key() == legacy
+    key_id, ciphertext = client.portal.call(seed)
+    for auth_header in (auth, other_auth):
+        assert client.delete(f"{PROFILE}/keys/gemini", headers=auth_header).status_code == 404
+        assert client.delete(f"{PROFILE}/gemini-keys/{key_id}", headers=auth_header).status_code == 404
+        response = client.put(PROFILE, headers=auth_header, json={"provider": "openai", "api_key": "fixture-new"})
+        assert response.status_code == 404
+        assert "fixture-new" not in response.text
+
+    def fake_audio(request):
+        assert request.headers["Authorization"] == "Bearer fixture-openai"
+        return httpx.Response(200, json={"text": "Simulación"})
+
+    use_transport(monkeypatch, fake_audio)
+
+    async def verify():
+        async for db in client.app.dependency_overrides[get_db]():
+            user = await db.get(User, my_id)
+            named = await db.get(GeminiCredential, key_id, options=[undefer(GeminiCredential.encrypted_key)])
+            assert named.active and named.encrypted_key == ciphertext
+            profile = await ai_gateway.load_profile(db, user)
+            assert (profile.provider, profile.model, profile.api_key) == ("gemini", "gemini-example", "fixture-active")
+            assert (await ai_gateway.load_profile(db, await db.get(User, other_id))).api_key == "fixture-other"
+            named.active = False
+            await db.flush()
+            assert (await ai_gateway.load_profile(db, user)).api_key == "fixture-primary"
+            user.ai_provider = "openai"
+            await db.commit()
+            assert await ai_generate.transcribe_audio(db, user, "clase.mp3", b"fixture", "audio/mpeg") == "Simulación"
+
+    client.portal.call(verify)
 
 
-def test_first_named_credential_requires_explicit_selection(client):
-    auth, _, _ = account(client, "first-credential")
-    call = lambda payload: client.post(KEYS, headers=auth, json=payload)
-    assert call({"label": "Prueba", "api_key": " "}).status_code == 400
-    created = call({"label": "Prueba", "api_key": "fixture-first-key"}).json()
-    credential = created["credentials"][0]
-    assert not credential["active"]
-    result = client.put(KEYS + "/active", headers=auth, json={"id": credential["id"]})
-    assert result.json()["credentials"][0]["active"]
-    result = client.put(PROFILE, headers=auth, json={"provider": "gemini"})
-    assert result.json()["has_api_key"]
-    assert result.json()["providers_with_key"] == ["gemini"]
-
-
-def test_connection_checks_model_with_active_key_and_sanitizes_provider_error(client, monkeypatch):
-    auth, _, _ = account(client, "gemini-model-check")
-    client.put(PROFILE, headers=auth, json={"provider": "gemini", "api_key": "fixture-old-key", "model": "gemini-example"})
-    named = client.post(KEYS, headers=auth, json={"label": "Activa", "api_key": "fixture-active-key"}).json()
-    client.put(KEYS + "/active", headers=auth, json={"id": named["credentials"][0]["id"]})
+@pytest.mark.asyncio
+async def test_internal_connection_checks_model_and_sanitizes_provider_error(monkeypatch):
     outcomes = iter([200, 429])
+    profile = ai_gateway.AiProfile(
+        "gemini", "https://example.invalid", "gemini-example", "gemini-example",
+        "fixture-active-key", 0, 5, True, 1,
+    )
 
     def fake_provider(request):
         assert request.method == "GET" and request.url.path == "/v1beta/models/gemini-example"
@@ -120,8 +99,10 @@ def test_connection_checks_model_with_active_key_and_sanitizes_provider_error(cl
         ))
 
     use_transport(monkeypatch, fake_provider)
-    check = lambda: client.post(PROFILE + "/gemini-check", headers=auth)
-    assert check().json() == {"model": "gemini-example", "input_token_limit": 1000, "output_token_limit": 100}
-    limited = check()
-    assert limited.status_code == 429
-    assert "fixture-active-key" not in limited.text
+    assert await ai_gateway.test_gemini_model(profile) == {
+        "model": "gemini-example", "input_token_limit": 1000, "output_token_limit": 100,
+    }
+    with pytest.raises(AiRequestRejected) as exc:
+        await ai_gateway.test_gemini_model(profile)
+    assert exc.value.status_code == 429
+    assert "fixture-active-key" not in exc.value.detail

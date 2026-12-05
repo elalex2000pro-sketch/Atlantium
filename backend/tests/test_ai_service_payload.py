@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 
 from app.services import ai_gateway, ai_service
-from test_chat_flow import account
-from test_peer_classwork import client
 from app.services.ai_service import AiProfile, heuristic_document_reply, heuristic_reply
 
 
@@ -97,17 +95,6 @@ def test_resolve_profile_usa_los_modelos_gemini_elegidos(
         assert resolved.provider == "gemini"
         assert resolved.model == model
         assert resolved.vision_model == model
-
-
-def test_actualizar_perfil_cambia_el_modelo(client):
-    headers, _, _ = account(client, "modelo")
-    url = "/api/v1/assistant/profile"
-    initial = client.put(url, headers=headers, json={"provider": "gemini", "api_key": "simulada"})
-    assert initial.status_code == 200
-    updated = client.put(url, headers=headers, json={"provider": "gemini", "model": "gemini-1.5-pro"})
-    assert updated.status_code == 200
-    assert updated.json()["model"] == "gemini-1.5-pro"
-    assert updated.json()["has_api_key"]
 
 
 def test_contexto_del_pdf_se_inyecta_solo_en_el_prompt():

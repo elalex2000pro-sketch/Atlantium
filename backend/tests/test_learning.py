@@ -4,9 +4,16 @@ import uuid
 
 import pytest
 
+from app.db.session import get_db
+from app.models.user import User
+
 from app.core.config import settings
 from app.services import ai_gateway, ai_generate
-from test_chat_flow import account, client
+from test_chat_flow import account
+import test_chat_flow
+
+client = test_chat_flow.client
+
 
 BASE = "/api/v1"
 NOTES = """Mitocondria: produce energía celular
@@ -29,10 +36,15 @@ def create_notebook(client, headers, content):
 def test_generate_from_notes_without_ai(client, monkeypatch, provider):
     monkeypatch.setattr(settings, "ai_api_key", "")
     monkeypatch.setattr(settings, "ai_enabled", provider is not None)
-    headers, _, _ = account(client, "student")
+    headers, student, _ = account(client, "student")
     if provider:
-        response = client.put(BASE + "/assistant/profile", headers=headers, json={"provider": provider})
-        assert response.status_code == 200 and not response.json()["configured"]
+        async def seed_legacy_profile():
+            async for db in client.app.dependency_overrides[get_db]():
+                user = await db.get(User, uuid.UUID(student["id"]))
+                user.ai_provider = provider
+                await db.commit()
+
+        client.portal.call(seed_legacy_profile)
 
     async def unexpected_ai(*args, **kwargs):
         pytest.fail("Repaso no debe cargar perfiles ni llamar a la IA")
