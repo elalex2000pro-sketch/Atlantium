@@ -12,6 +12,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
+    field_validator,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -57,8 +59,36 @@ class GenerateFromNotebook(BaseModel):
     notebook_id: uuid.UUID
 
 
+class BulkFlashcardCreate(FlashcardCreate):
+    @field_validator("front", "back", mode="before")
+    @classmethod
+    def validate_unicode(cls, value: object) -> object:
+        if isinstance(value, str) and any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+            # Un sustituto sin pareja tampoco se puede codificar en el JSON del error.
+            raise ValidationError.from_exception_data(cls.__name__, [{
+                "type": PydanticCustomError("flashcard_text", "La tarjeta contiene caracteres no válidos."),
+                "loc": (),
+                "input": None,
+            }])
+        return value
+
+    @field_validator("front", "back")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        if any(
+            (ord(char) < 32 and char not in "\t\r\n")
+            or 0x7F <= ord(char) <= 0x9F
+            for char in value
+        ):
+            raise PydanticCustomError("flashcard_text", "La tarjeta contiene caracteres no válidos.")
+        trimmed = value.strip()
+        if not trimmed:
+            raise PydanticCustomError("flashcard_empty", "La pregunta y la respuesta son obligatorias.")
+        return trimmed
+
+
 class FlashcardBulkCreate(BaseModel):
-    flashcards: list[FlashcardCreate] = Field(min_length=1, max_length=100)
+    flashcards: list[BulkFlashcardCreate] = Field(min_length=1, max_length=100)
 
 
 class QuizQuestion(BaseModel):

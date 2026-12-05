@@ -568,16 +568,23 @@ export const api = {
     request<void>(`/api/v1/notebooks/${id}/sources/${sourceId}`, { method: "DELETE" }),
 
   // --- Repaso: flashcards y examenes ---
-  flashcards: (params?: { due_only?: boolean; notebook_id?: string }) => {
+  flashcards: (params?: { due_only?: boolean; notebook_id?: string }, options?: { cache: "no-store" }) => {
     const query = new URLSearchParams();
     if (params?.due_only) query.set("due_only", "true");
     if (params?.notebook_id) query.set("notebook_id", params.notebook_id);
-    return request<Flashcard[]>(`/api/v1/flashcards${query.size ? `?${query}` : ""}`);
+    return request<Flashcard[]>(`/api/v1/flashcards${query.size ? `?${query}` : ""}`, options);
   },
   createFlashcard: (body: { front: string; back: string; notebook_id?: string | null }) =>
     request<Flashcard>("/api/v1/flashcards", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  importFlashcards: (flashcards: { front: string; back: string; notebook_id: string | null }[]) =>
+    request<FlashcardsGenerated>("/api/v1/flashcards/bulk", {
+      method: "POST",
+      body: JSON.stringify({ flashcards }),
+      redirect: "error",
+      signal: AbortSignal.timeout(45_000),
     }),
   updateFlashcard: (id: string, body: { front?: string; back?: string }) =>
     request<Flashcard>(`/api/v1/flashcards/${id}`, {
@@ -596,7 +603,7 @@ export const api = {
       `/api/v1/flashcards/${id}/review`,
       { method: "POST", body: JSON.stringify({ quality }) },
     ),
-  flashcardStats: () => request<FlashcardStats>("/api/v1/flashcards/stats"),
+  flashcardStats: (options?: { cache: "no-store" }) => request<FlashcardStats>("/api/v1/flashcards/stats", options),
   quizzes: () => request<Quiz[]>("/api/v1/quizzes"),
   generateQuiz: (notebookId: string) =>
     request<Quiz>("/api/v1/quizzes/generate", {

@@ -15,7 +15,8 @@
       "feat/remove-ai-engine": false,
       "feat/remove-legacy-ai-data": false,
       "feat/review-visual-refinement": false,
-      "feat/manual-quiz-editor": false
+      "feat/manual-quiz-editor": false,
+      "feat/flashcard-import": false
     }
   },
   "cleanUrls": true,

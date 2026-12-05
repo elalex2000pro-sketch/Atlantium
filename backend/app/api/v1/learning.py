@@ -79,21 +79,38 @@ async def create_flashcard(
 async def create_flashcards_bulk(
     payload: FlashcardBulkCreate, current_user: CurrentUser, db: DbSession
 ) -> FlashcardsGenerated:
-    cards: list[Flashcard] = []
-    for item in payload.flashcards:
-        card = Flashcard(
+    notebook_ids = {item.notebook_id for item in payload.flashcards if item.notebook_id is not None}
+    if notebook_ids:
+        owned_ids = await db.scalars(
+            select(Notebook.id).where(Notebook.id.in_(notebook_ids), Notebook.user_id == current_user.id)
+        )
+        if set(owned_ids) != notebook_ids:
+            raise HTTPException(status_code=404, detail="Cuaderno no encontrado.")
+
+    cards = [
+        Flashcard(
             user_id=current_user.id,
             notebook_id=item.notebook_id,
-            front=item.front.strip(),
-            back=item.back.strip(),
+            front=item.front,
+            back=item.back,
             source="manual",
         )
-        db.add(card)
-        cards.append(card)
+        for item in payload.flashcards
+    ]
+    db.add_all(cards)
+    await db.flush()
+    # Lee los valores persistidos en una sola consulta y conserva el orden del lote.
+    persisted = await db.scalars(
+        select(Flashcard)
+        .where(Flashcard.id.in_([card.id for card in cards]))
+        .execution_options(populate_existing=True)
+    )
+    by_id = {card.id: card for card in persisted}
+    result = FlashcardsGenerated(
+        created=len(cards), source="manual", flashcards=[by_id[card.id] for card in cards]
+    )
     await db.commit()
-    for card in cards:
-        await db.refresh(card)
-    return FlashcardsGenerated(created=len(cards), source="manual", flashcards=cards)
+    return result
 
 
 @router.patch("/flashcards/{card_id}", response_model=FlashcardRead)

@@ -21,6 +21,7 @@ import {
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePreferences } from "@/components/preferences-provider";
+import { FlashcardImport } from "@/components/review/flashcard-import";
 import { ManualQuizEditor } from "@/components/review/manual-quiz-editor";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import type { StudyTarget } from "@/components/review/review-studio";
@@ -181,6 +182,20 @@ export default function ReviewPage() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  const refreshImportedDecks = useCallback(async () => {
+    const fresh = { cache: "no-store" } as const;
+    const [cardList, statsData] = await Promise.all([
+      api.flashcards(undefined, fresh),
+      api.flashcardStats(fresh),
+    ]);
+    if (!Array.isArray(cardList) || !statsData || typeof statsData.total !== "number" || typeof statsData.due !== "number") {
+      throw new Error("No se pudieron actualizar los mazos.");
+    }
+    setCards(cardList);
+    setStats(statsData);
+    return cardList;
   }, []);
 
   useEffect(() => {
@@ -398,6 +413,7 @@ export default function ReviewPage() {
           setBusy={setBusy}
           notify={setNotice}
           reload={load}
+          refreshImportedDecks={refreshImportedDecks}
           initialTarget={study.tab === "decks" ? study : undefined}
         />
       ) : tab === "games" ? (
@@ -424,6 +440,7 @@ function DecksView({
   setBusy,
   notify,
   reload,
+  refreshImportedDecks,
   initialTarget,
 }: {
   notebooks: Notebook[];
@@ -434,6 +451,7 @@ function DecksView({
   setBusy: (value: boolean) => void;
   notify: (message: string | null) => void;
   reload: (silent?: boolean) => Promise<void>;
+  refreshImportedDecks: () => Promise<Flashcard[]>;
   initialTarget?: StudyTarget;
 }) {
   const {
@@ -990,9 +1008,13 @@ function DecksView({
               Mazos
             </h2>
           </div>
-          <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
-            {decks.length} mazo{decks.length === 1 ? "" : "s"}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
+              {decks.length} mazo{decks.length === 1 ? "" : "s"}
+            </span>
+            <FlashcardImport cards={cards} notebooks={notebooks} detailed={isDetailed} disabled={loading}
+              refresh={refreshImportedDecks} />
+          </div>
         </div>
 
         {loading ? (
