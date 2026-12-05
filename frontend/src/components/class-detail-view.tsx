@@ -1203,7 +1203,7 @@ export default function ClassDetailView() {
           data-class-nav-expanded={navExpanded ? "true" : "false"}
           onMouseEnter={() => setNavHovered(true)}
           onMouseLeave={() => setNavHovered(false)}
-          onFocus={() => setNavFocused(true)}
+          onFocus={(event) => setNavFocused(event.target.matches(":focus-visible"))}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
               setNavFocused(false);
@@ -1283,7 +1283,7 @@ export default function ClassDetailView() {
                       className={cn(
                         "whitespace-nowrap",
                         !navExpanded && "lg:sr-only",
-                        navPreview && "lg:absolute lg:left-full lg:ml-2",
+                        navPreview && "lg:pointer-events-none lg:absolute lg:left-full lg:ml-2",
                       )}
                     >
                       {label}
