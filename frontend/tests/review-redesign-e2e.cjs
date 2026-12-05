@@ -23,6 +23,107 @@ async function setTheme(page, theme) {
   await page.waitForTimeout(120);
 }
 
+async function verifyManualQuiz(page, { width, notebookId, token, request, shotDir }) {
+  const title = `Capitales manual ${width}`;
+  const create = page.getByRole('button', { name: 'Crear examen', exact: true });
+  const dialog = page.getByRole('dialog');
+  const save = dialog.getByRole('button', { name: 'Guardar examen' });
+  const question = (index) => dialog.getByRole('group', { name: `Pregunta ${index}`, exact: true });
+  const history = page.getByRole('heading', { name: 'Historial de exámenes' }).locator('xpath=..');
+  const row = (name) => history.getByText(name, { exact: true }).locator('xpath=../..');
+
+  await create.click();
+  await dialog.getByRole('heading', { name: 'Crear examen' }).waitFor();
+  await save.click();
+  await dialog.getByRole('alert').getByText('Introduce el título del examen.').waitFor();
+  await dialog.getByLabel('Título del examen').fill(title);
+  if (notebookId) await dialog.getByLabel('Cuaderno (opcional)').selectOption(notebookId);
+  await question(1).getByLabel('Enunciado').fill('¿Capital de España?');
+  await save.click();
+  await dialog.getByRole('alert').getByText('Completa el enunciado y todas las opciones de la pregunta 1.').waitFor();
+  await question(1).getByRole('textbox', { name: 'Opción A' }).fill('Madrid');
+  await question(1).getByRole('textbox', { name: 'Opción B' }).fill(' MADRID ');
+  await save.click();
+  await dialog.getByRole('alert').getByText('Selecciona la respuesta correcta de la pregunta 1.').waitFor();
+  await question(1).getByRole('radio', { name: 'Marcar opción A como correcta' }).press('Space');
+  await save.click();
+  await dialog.getByRole('alert').getByText('Las opciones de la pregunta 1 deben tener texto y ser distintas.').waitFor();
+  assert.equal(await dialog.getByLabel('Título del examen').inputValue(), title);
+  await question(1).getByRole('textbox', { name: 'Opción B' }).fill('Sevilla');
+  await question(1).getByRole('button', { name: 'Añadir opción' }).click();
+  await question(1).getByRole('textbox', { name: 'Opción C' }).fill('Barcelona');
+  await question(1).getByRole('radio', { name: 'Marcar opción C como correcta' }).press('Space');
+  await question(1).getByRole('button', { name: 'Eliminar opción A' }).click();
+  assert.ok(await question(1).getByRole('radio', { name: 'Marcar opción B como correcta' }).isChecked());
+  await question(1).getByRole('textbox', { name: 'Opción B' }).fill('Madrid');
+  await question(1).getByLabel('Explicación (opcional)').fill('Madrid es la capital.');
+
+  const addQuestion = dialog.getByRole('button', { name: 'Añadir pregunta' });
+  await addQuestion.click();
+  await question(2).getByLabel('Enunciado').fill('¿Capital de Portugal?');
+  await question(2).getByRole('textbox', { name: 'Opción A' }).fill('Lisboa');
+  await question(2).getByRole('textbox', { name: 'Opción B' }).fill('Oporto');
+  await question(2).getByRole('radio', { name: 'Marcar opción A como correcta' }).press('Space');
+  await addQuestion.click();
+  await question(3).getByRole('button', { name: 'Eliminar pregunta' }).click();
+
+  const bounds = await dialog.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1, `${width} editor fits viewport`);
+  const fields = dialog.locator('form > div');
+  assert.ok(await fields.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+  const heading = await dialog.getByRole('heading').boundingBox();
+  const saveButton = await save.boundingBox();
+  assert.ok(heading && heading.y >= bounds.y, `${width} editor heading remains in view`);
+  assert.ok(saveButton && saveButton.y + saveButton.height <= bounds.y + bounds.height, `${width} save remains in view`);
+  if (shotDir) await page.screenshot({ path: path.join(shotDir, `${width}-manual-exam.png`), animations: 'disabled' });
+
+  // Submit twice in the same frame and verify that the draft is saved once.
+  await dialog.locator('form').evaluate((form) => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  await dialog.waitFor({ state: 'hidden' });
+  const saved = (await request('/quizzes', token)).filter((quiz) => quiz.title === title);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].notebook_id, notebookId ?? null);
+
+  await row(title).getByRole('button', { name: 'Editar' }).click();
+  await question(2).getByRole('button', { name: 'Subir pregunta' }).click();
+  assert.equal(await question(1).getByLabel('Enunciado').inputValue(), '¿Capital de Portugal?');
+  assert.ok(await question(1).getByRole('radio', { name: 'Marcar opción A como correcta' }).isChecked());
+  assert.ok(await question(2).getByRole('radio', { name: 'Marcar opción B como correcta' }).isChecked());
+  const keepDraft = page.waitForEvent('dialog').then(async (prompt) => {
+    const message = prompt.message();
+    await prompt.dismiss();
+    assert.match(message, /Descartar los cambios/);
+  });
+  await Promise.all([page.keyboard.press('Escape'), keepDraft]);
+  assert.equal(await question(1).getByLabel('Enunciado').inputValue(), '¿Capital de Portugal?');
+  const renamed = title + ' editado';
+  await dialog.getByLabel('Título del examen').fill(renamed);
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await row(renamed).getByRole('button', { name: 'Abrir' }).waitFor();
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+  await row(renamed).getByRole('button', { name: 'Abrir' }).click();
+  await page.locator('#exam-q-0').getByRole('button', { name: /Lisboa/ }).click();
+  await page.locator('#exam-q-1').getByRole('button', { name: /Sevilla/ }).click();
+  await page.getByRole('button', { name: 'Corregir examen' }).click();
+  await page.getByText('50% de aciertos', { exact: true }).waitFor();
+  await page.getByText('Madrid es la capital.', { exact: true }).waitFor();
+  await row(renamed).getByText(/Nota: 1\/2/).waitFor();
+  assert.equal(await row(renamed).getByRole('button', { name: 'Editar' }).count(), 0);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+  await row(renamed).getByRole('button', { name: 'Abrir' }).click();
+  await page.getByText('50% de aciertos', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Corregir examen' }).count(), 0);
+  await assertNoHorizontalOverflow(page, `${width} completed manual exam`);
+}
+
 async function verifyReviewRedesign(browser, { WEB, API, request, output } = {}) {
   const apiBase = API || process.env.SMOKE_API || 'http://127.0.0.1:8000';
   const { access_token: token } = await request('/auth/register', null, 'POST', {
@@ -303,7 +404,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       // Switch to Modo examen, generate exam, answer all questions, grade, and verify history.
       await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
-      await page.getByRole('button', { name: 'Crear examen' }).click();
+      await page.getByRole('button', { name: 'Generar desde apuntes' }).click();
       await page.getByLabel('Navegación del examen').waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, '1920 exam');
 
@@ -334,6 +435,8 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
       await page.getByRole('heading', { name: 'Historial de exámenes' }).waitFor();
       await page.getByText(new RegExp(`Nota: \\d+/${qCount}`)).waitFor();
+
+      await verifyManualQuiz(page, { width: 1920, notebookId: bioNotebook.id, token, request, shotDir });
 
       assert.deepEqual(retiredRequests, []);
       assert.deepEqual(errors, [], `Page errors on 1920: ${errors.join('; ')}`);
@@ -508,9 +611,10 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
       await page.getByLabel('Cuaderno para el examen').selectOption(bioNotebook.id);
-      await page.getByRole('button', { name: 'Crear examen' }).click();
+      await page.getByRole('button', { name: 'Generar desde apuntes' }).click();
       await page.getByLabel('Navegación del examen').waitFor();
       await assertNoHorizontalOverflow(page, '390 exam');
+      await verifyManualQuiz(page, { width: 390, token, request, shotDir });
 
       assert.deepEqual(errors, [], `Page errors on 390: ${errors.join('; ')}`);
     } finally {

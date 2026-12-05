@@ -14,7 +14,8 @@
       "feat/remove-ai-endpoints": false,
       "feat/remove-ai-engine": false,
       "feat/remove-legacy-ai-data": false,
-      "feat/review-visual-refinement": false
+      "feat/review-visual-refinement": false,
+      "feat/manual-quiz-editor": false
     }
   },
   "cleanUrls": true,
