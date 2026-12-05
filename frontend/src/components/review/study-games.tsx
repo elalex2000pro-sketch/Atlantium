@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Brain,
   CheckCircle2,
-  Gamepad2,
   Layers,
   PenLine,
   RefreshCw,
@@ -20,29 +19,28 @@ import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { awardXp } from "@/lib/gamification";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
-import type { Flashcard } from "@/lib/types";
+import {
+  buildQuiz,
+  clozeAnswerKey,
+  prepareStudyGames,
+  shuffle,
+  type ClozeRound,
+  type QuizRound,
+} from "@/lib/study-game-rounds";
+import type { Flashcard, Notebook } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type GameMode = "quiz" | "match" | "cloze";
 type Feedback = "correct" | "wrong" | null;
 
-interface QuizRound {
-  card: Flashcard;
-  options: string[];
-  answer: number;
-}
+type MatchSelection = { id: string; side: "front" | "back" };
 
-interface MatchPair {
-  id: string;
-  front: string;
-  back: string;
-}
-
-interface ClozeRound {
-  card: Flashcard;
-  prompt: string;
-  answer: string;
-}
+const DIFFICULTIES = {
+  easy: { label: "Fácil", target: 3 },
+  normal: { label: "Normal", target: 5 },
+  hard: { label: "Difícil", target: 10 },
+} as const;
+type Difficulty = keyof typeof DIFFICULTIES;
 
 const GAME_MODES: Array<{
   id: GameMode;
@@ -50,18 +48,24 @@ const GAME_MODES: Array<{
   description: string;
   icon: typeof Zap;
   badgeClass: string;
+  minimum: number;
+  unavailable: string;
 }> = [
   {
     id: "quiz",
     title: "Quiz relámpago",
-    description: "Una pregunta, cuatro opciones y tu memoria a prueba.",
+    description: "Elige la respuesta correcta entre las opciones.",
+    minimum: 2,
+    unavailable: "Hacen falta dos preguntas claras con respuestas distintas.",
     icon: Zap,
     badgeClass: "bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300",
   },
   {
     id: "match",
     title: "Unir conceptos",
-    description: "Empareja cada concepto con su definición antes de fallar.",
+    description: "Empareja cada concepto con su definición.",
+    minimum: 2,
+    unavailable: "Hacen falta dos parejas con conceptos y definiciones únicos.",
     icon: Layers,
     badgeClass: "bg-[#0066FF]/12 text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]",
   },
@@ -69,97 +73,24 @@ const GAME_MODES: Array<{
     id: "cloze",
     title: "Rellenar huecos",
     description: "Completa la palabra que falta en la respuesta.",
+    minimum: 1,
+    unavailable: "Hace falta una respuesta con una palabra que pueda ocultarse y que deje contexto.",
     icon: PenLine,
     badgeClass: "bg-purple-500/12 text-purple-600 dark:bg-purple-400/15 dark:text-purple-300",
   },
 ];
 
-function shuffle<T>(items: T[]): T[] {
-  const next = [...items];
-  for (let index = next.length - 1; index > 0; index -= 1) {
-    const random = Math.floor(Math.random() * (index + 1));
-    [next[index], next[random]] = [next[random], next[index]];
-  }
-  return next;
+interface StudyGamesProps {
+  cards: Flashcard[];
+  notebooks: Notebook[];
 }
 
-function normalize(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function truncate(value: string, max = 76): string {
-  const clean = value.trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-function buildQuiz(cards: Flashcard[]): QuizRound[] {
-  return shuffle(cards)
-    .slice(0, 5)
-    .flatMap((card) => {
-      const distractors = [
-        ...new Set(
-          cards
-            .filter(
-              (candidate) =>
-                candidate.id !== card.id &&
-                normalize(candidate.back) !== normalize(card.back),
-            )
-            .map((candidate) => candidate.back.trim()),
-        ),
-      ].filter(Boolean);
-      const options = shuffle([
-        card.back.trim(),
-        ...shuffle(distractors).slice(0, 3),
-      ]);
-      if (options.length < 2) return [];
-      return [
-        {
-          card,
-          options,
-          answer: options.indexOf(card.back.trim()),
-        },
-      ];
-    });
-}
-
-function buildMatch(cards: Flashcard[]): MatchPair[] {
-  const pairs: MatchPair[] = [];
-  const usedAnswers = new Set<string>();
-  for (const card of shuffle(cards)) {
-    const answerKey = normalize(card.back);
-    if (!answerKey || usedAnswers.has(answerKey)) continue;
-    usedAnswers.add(answerKey);
-    pairs.push({ id: card.id, front: card.front.trim(), back: card.back.trim() });
-    if (pairs.length >= 5) break;
-  }
-  return pairs;
-}
-
-function buildCloze(cards: Flashcard[]): ClozeRound[] {
-  return shuffle(cards)
-    .slice(0, 5)
-    .flatMap((card) => {
-      const words = card.back.trim().split(/\s+/);
-      const index = words.findIndex(
-        (word) => word.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]/g, "").length >= 4,
-      );
-      if (index < 0) return [];
-      const answer = words[index].replace(/[.,;:!?¿¡"'()]/g, "");
-      if (!answer) return [];
-      const prompt = words
-        .map((word, wordIndex) => (wordIndex === index ? "_____" : word))
-        .join(" ");
-      return [{ card, prompt, answer }];
-    });
-}
-
-export function StudyGames({ cards }: { cards: Flashcard[] }) {
+export function StudyGames(props: StudyGamesProps) {
   const { user } = useAuth();
+  return <StudyGameSession key={user?.id} {...props} userId={user?.id} />;
+}
+
+function StudyGameSession({ cards, notebooks, userId }: StudyGamesProps & { userId?: string }) {
   const {
     density,
     animationLevel,
@@ -178,20 +109,29 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   const progressMs = allowPanelMotion
     ? Math.round(animationDuration(300, animationSpeed))
     : 0;
-  const playableCards = useMemo(
-    () => cards.filter((card) => card.front.trim() && card.back.trim()),
-    [cards],
-  );
+  const deckInputId = useId();
+  const difficultyInputId = useId();
+  const [deck, setDeck] = useState("all");
+  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
+  const { label: difficultyLabel, target } = DIFFICULTIES[difficulty];
+  const decks = useMemo(() => [
+    { id: "all", name: "Todas las tarjetas" },
+    ...notebooks.map(({ id, title }) => ({ id, name: title })),
+    ...(cards.some((card) => !card.notebook_id) ? [{ id: "none", name: "Sin cuaderno" }] : []),
+  ], [cards, notebooks]);
+  const activeDeck = decks.some(({ id }) => id === deck) ? deck : "all";
+  const material = useMemo(() => prepareStudyGames(
+    activeDeck === "all" ? cards : cards.filter((card) =>
+      activeDeck === "none" ? !card.notebook_id : card.notebook_id === activeDeck,
+    ),
+  ), [activeDeck, cards]);
   const [mode, setMode] = useState<GameMode | null>(null);
   const [quiz, setQuiz] = useState<QuizRound[]>([]);
   const [cloze, setCloze] = useState<ClozeRound[]>([]);
-  const [matchPairs, setMatchPairs] = useState<MatchPair[]>([]);
-  const [matchAnswers, setMatchAnswers] = useState<MatchPair[]>([]);
+  const [matchPairs, setMatchPairs] = useState<Flashcard[]>([]);
+  const [matchAnswers, setMatchAnswers] = useState<Flashcard[]>([]);
   const [matched, setMatched] = useState<string[]>([]);
-  const [selected, setSelected] = useState<{
-    id: string;
-    side: "front" | "back";
-  } | null>(null);
+  const [selected, setSelected] = useState<MatchSelection | null>(null);
   const [round, setRound] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [input, setInput] = useState("");
@@ -199,14 +139,11 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const awardedRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  const answeredRef = useRef<QuizRound | ClozeRound | null>(null);
+  const advancedRef = useRef<QuizRound | ClozeRound | null>(null);
+  const selectedRef = useRef<MatchSelection | null>(null);
+  const matchedRef = useRef(new Set<string>());
 
   const total =
     mode === "quiz"
@@ -219,11 +156,12 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
   const currentQuiz = quiz[round] ?? null;
   const currentCloze = cloze[round] ?? null;
 
-  function startGame(nextMode: GameMode) {
-    if (playableCards.length < 2) return;
-    if (timerRef.current) clearTimeout(timerRef.current);
+  function resetRoundState() {
     awardedRef.current = false;
-    setMode(nextMode);
+    answeredRef.current = null;
+    advancedRef.current = null;
+    selectedRef.current = null;
+    matchedRef.current.clear();
     setFinished(false);
     setEarnedXp(0);
     setRound(0);
@@ -233,30 +171,32 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
     setInput("");
     setMatched([]);
     setSelected(null);
+  }
+
+  function canStart(game: (typeof GAME_MODES)[number]) {
+    return material[game.id].length >= game.minimum;
+  }
+
+  function startGame(nextMode: GameMode) {
+    const game = GAME_MODES.find(({ id }) => id === nextMode);
+    if (!game || !canStart(game)) return;
+    resetRoundState();
+    setMode(nextMode);
 
     if (nextMode === "quiz") {
-      setQuiz(buildQuiz(playableCards));
+      setQuiz(buildQuiz(material, target));
     } else if (nextMode === "match") {
-      const pairs = buildMatch(playableCards);
+      const pairs = shuffle(material.match).slice(0, target);
       setMatchPairs(pairs);
       setMatchAnswers(shuffle(pairs));
     } else {
-      setCloze(buildCloze(playableCards));
+      setCloze(shuffle(material.cloze).slice(0, target));
     }
   }
 
   function resetToMenu() {
-    if (timerRef.current) clearTimeout(timerRef.current);
+    resetRoundState();
     setMode(null);
-    setFinished(false);
-    setFeedback(null);
-    setPicked(null);
-    setInput("");
-    setMatched([]);
-    setSelected(null);
-    setScore(0);
-    setEarnedXp(0);
-    awardedRef.current = false;
   }
 
   function finishGame(finalScore: number, totalCount: number, label: string) {
@@ -265,93 +205,68 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
     const xp = Math.max(10, 20 + Math.round((finalScore / Math.max(1, totalCount)) * 50));
     setEarnedXp(finalScore > 0 ? xp : 0);
     setFinished(true);
-    if (user?.id && finalScore > 0) {
-      awardXp(user.id, xp, `Minijuego: ${label}`);
+    if (userId && finalScore > 0) {
+      awardXp(userId, xp, `Minijuego: ${label}`);
     }
   }
 
-  function answerQuiz(index: number) {
-    if (!currentQuiz || feedback) return;
-    const correct = index === currentQuiz.answer;
-    setPicked(index);
+  function recordAnswer(question: QuizRound | ClozeRound, correct: boolean) {
+    answeredRef.current = question;
     setFeedback(correct ? "correct" : "wrong");
     if (correct) setScore((value) => value + 1);
   }
 
-  function nextQuiz() {
-    if (!feedback) return;
-    if (round + 1 >= quiz.length) {
-      finishGame(score, quiz.length, "Quiz relámpago");
+  function answerQuiz(index: number) {
+    if (!currentQuiz || answeredRef.current === currentQuiz) return;
+    recordAnswer(currentQuiz, index === currentQuiz.answer);
+    setPicked(index);
+  }
+
+  function checkCloze() {
+    if (!currentCloze || answeredRef.current === currentCloze || !input.trim()) return;
+    recordAnswer(currentCloze, clozeAnswerKey(input) === clozeAnswerKey(currentCloze.answer));
+  }
+
+  function nextQuestion() {
+    const question = mode === "quiz" ? currentQuiz : currentCloze;
+    if (!feedback || !question || advancedRef.current === question) return;
+    advancedRef.current = question;
+    if (round + 1 >= total) {
+      finishGame(score, total, mode === "quiz" ? "Quiz relámpago" : "Rellenar huecos");
       return;
     }
     setRound((value) => value + 1);
     setFeedback(null);
     setPicked(null);
-  }
-
-  function checkCloze() {
-    if (!currentCloze || feedback || !input.trim()) return;
-    const correct = normalize(input) === normalize(currentCloze.answer);
-    setFeedback(correct ? "correct" : "wrong");
-    if (correct) setScore((value) => value + 1);
-  }
-
-  function nextCloze() {
-    if (!feedback) return;
-    if (round + 1 >= cloze.length) {
-      finishGame(score, cloze.length, "Rellenar huecos");
-      return;
-    }
-    setRound((value) => value + 1);
-    setFeedback(null);
     setInput("");
   }
 
   function chooseMatch(pairId: string, side: "front" | "back") {
-    if (finished || matched.includes(pairId)) return;
-    if (!selected) {
-      setSelected({ id: pairId, side });
-      return;
-    }
-    if (selected.id === pairId && selected.side !== side) {
-      const nextMatched = [...matched, pairId];
-      setMatched(nextMatched);
-      setSelected(null);
-      setFeedback("correct");
-      setScore(nextMatched.length);
-      if (nextMatched.length === matchPairs.length) {
-        timerRef.current = setTimeout(
-          () => finishGame(nextMatched.length, matchPairs.length, "Unir conceptos"),
-          450,
-        );
-      }
-      return;
-    }
-    if (selected.id === pairId) {
-      setSelected({ id: pairId, side });
-      return;
-    }
-    setFeedback("wrong");
-    timerRef.current = setTimeout(() => {
-      setSelected(null);
+    const found = matchedRef.current;
+    if (awardedRef.current || found.has(pairId)) return;
+    const previous = selectedRef.current;
+    if (!previous || previous.side === side) {
+      const next = { id: pairId, side };
+      selectedRef.current = next;
+      setSelected(next);
       setFeedback(null);
-    }, 500);
-  }
+      return;
+    }
 
-  if (playableCards.length < 2) {
-    return (
-      <section className="ws-surface p-6 text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/18 dark:text-[#8ab9ff]">
-          <Gamepad2 className="h-6 w-6" aria-hidden />
-        </span>
-        <h2 className="mt-3 text-[18px] font-semibold text-slate-900 dark:text-white/95">
-          Necesitas al menos 2 tarjetas
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-[13px] leading-5 text-slate-500 dark:text-white/55">
-          Crea o genera tarjetas en un mazo y vuelve para jugar.
-        </p>
-      </section>
-    );
+    selectedRef.current = null;
+    setSelected(null);
+    if (previous.id !== pairId) {
+      setFeedback("wrong");
+      return;
+    }
+
+    found.add(pairId);
+    setMatched([...found]);
+    setFeedback("correct");
+    setScore(found.size);
+    if (found.size === matchPairs.length) {
+      finishGame(found.size, matchPairs.length, "Unir conceptos");
+    }
   }
 
   if (finished) {
@@ -363,6 +278,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
         <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/40">
           Ronda completada
         </p>
+        <p className="mt-1 text-[12px] text-muted-foreground">{difficultyLabel}</p>
         <h2 className="mt-1 text-[24px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
           {score} de {total} aciertos
         </h2>
@@ -376,7 +292,8 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button onClick={() => startGame(mode ?? "quiz")}>
+          <Button disabled={!mode || !GAME_MODES.some((game) => game.id === mode && canStart(game))}
+            onClick={() => mode && startGame(mode)}>
             <RefreshCw className="h-4 w-4" aria-hidden /> Jugar otra ronda
           </Button>
           <Button variant="secondary" onClick={resetToMenu}>
@@ -399,7 +316,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               </Button>
               <div>
                 <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
-                  Minijuego
+                  Dificultad {difficultyLabel}
                 </p>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
                   Unir conceptos
@@ -424,8 +341,8 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               Toca un concepto y después su definición. Las parejas correctas se quedan en verde.
             </p>
           )}
-          <div className={cn("grid gap-3 sm:grid-cols-2", isDetailed ? "mt-4" : "mt-1")}>
-            <div className="space-y-2">
+          <div className={cn("grid grid-cols-2 gap-2 sm:gap-3", isDetailed ? "mt-4" : "mt-1")}>
+            <div className="min-w-0 space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
                 Conceptos
               </p>
@@ -438,6 +355,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     key={pair.id}
                     type="button"
                     disabled={isMatched}
+                    aria-pressed={isSelected}
                     onClick={() => chooseMatch(pair.id, "front")}
                     className={cn(
                       "w-full break-words rounded-lg border px-3.5 py-2.5 text-left text-[13px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
@@ -449,12 +367,12 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     )}
                   >
                     {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
-                    {truncate(pair.front)}
+                    {pair.front.trim()}
                   </button>
                 );
               })}
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
                 Definiciones
               </p>
@@ -467,6 +385,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     key={`answer-${pair.id}`}
                     type="button"
                     disabled={isMatched}
+                    aria-pressed={isSelected}
                     onClick={() => chooseMatch(pair.id, "back")}
                     className={cn(
                       "w-full break-words rounded-lg border px-3.5 py-2.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
@@ -478,19 +397,19 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     )}
                   >
                     {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
-                    {truncate(pair.back, 96)}
+                    {pair.back.trim()}
                   </button>
                 );
               })}
             </div>
           </div>
           {feedback === "wrong" ? (
-            <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-300">
+            <p role="status" className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-300">
               <XCircle className="h-4 w-4" aria-hidden /> Esa definición no corresponde. Prueba otra.
             </p>
           ) : null}
           {feedback === "correct" ? (
-            <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-[#1a7f3a] dark:text-[#7ee69a]">
+            <p role="status" className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-[#1a7f3a] dark:text-[#7ee69a]">
               <CheckCircle2 className="h-4 w-4" aria-hidden /> ¡Pareja encontrada!
             </p>
           ) : null}
@@ -511,7 +430,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               </Button>
               <div>
                 <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
-                  Minijuego
+                  Dificultad {difficultyLabel}
                 </p>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
                   Rellenar huecos
@@ -544,8 +463,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
             className="mt-4 flex flex-wrap gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (feedback) nextCloze();
-              else checkCloze();
+              if (!feedback) checkCloze();
             }}
           >
             <input
@@ -556,9 +474,11 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               aria-label="Palabra que falta"
               className="h-10 min-w-0 basis-40 flex-1 rounded-xl border border-black/[0.1] bg-white/80 px-3.5 text-[13.5px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 disabled:opacity-60 dark:border-white/[0.12] dark:bg-white/[0.05] dark:text-white/90"
             />
-            <Button type="submit" disabled={!feedback && !input.trim()}>
-              {feedback ? "Siguiente" : "Comprobar"}
-            </Button>
+            {feedback ? (
+              <Button key="next" type="button" onClick={nextQuestion}>Siguiente</Button>
+            ) : (
+              <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
+            )}
           </form>
           {feedback ? (
             <div
@@ -591,7 +511,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
               </Button>
               <div>
                 <p className="text-[11px] font-medium text-slate-500 dark:text-white/45">
-                  Minijuego
+                  Dificultad {difficultyLabel}
                 </p>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-white/95">
                   Quiz relámpago
@@ -663,7 +583,7 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                   ? "¡Correcto!"
                   : `La respuesta era «${currentQuiz.card.back.trim()}».`}
               </span>
-              <Button size="sm" onClick={nextQuiz}>
+              <Button size="sm" onClick={nextQuestion}>
                 {round + 1 >= quiz.length ? "Ver resultado" : "Siguiente"}
               </Button>
             </div>
@@ -679,16 +599,46 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
         <h2 className="mb-3 text-[18px] font-semibold tracking-tight text-foreground">
           Minijuegos de estudio
         </h2>
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-foreground">
+            <label htmlFor={deckInputId}>Mazo</label>
+            <select
+              id={deckInputId}
+              value={activeDeck}
+              onChange={(event) => setDeck(event.target.value)}
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {decks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1 text-[13px] font-medium text-foreground">
+            <label htmlFor={difficultyInputId}>Dificultad</label>
+            <select
+              id={difficultyInputId}
+              value={difficulty}
+              onChange={(event) => setDifficulty(event.target.value as Difficulty)}
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {Object.entries(DIFFICULTIES).map(([id, { label }]) => (
+                <option key={id} value={id}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
         <div className="divide-y divide-border border-y border-border">
           {GAME_MODES.map((game) => {
             const Icon = game.icon;
+            const enabled = canStart(game);
+            const count = enabled ? Math.min(target, material[game.id].length) : 0;
+            const unit = game.id === "match" ? "pareja" : "pregunta";
             return (
               <button
                 key={game.id}
                 type="button"
                 onClick={() => startGame(game.id)}
+                disabled={!enabled}
                 className={cn(
-                  "ws-row flex w-full min-w-0 items-start gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "ws-row flex w-full min-w-0 items-start gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
                   isDetailed ? "px-3 py-4" : "px-3 py-3",
                 )}
               >
@@ -700,7 +650,10 @@ export function StudyGames({ cards }: { cards: Flashcard[] }) {
                     {game.title}
                   </span>
                   <span className="mt-0.5 block text-[13px] leading-5 text-muted-foreground">
-                    {game.description}
+                    {enabled ? game.description : game.unavailable}
+                  </span>
+                  <span className="mt-1 block text-[12px] font-semibold tabular-nums text-foreground">
+                    {count} {unit}{count === 1 ? "" : "s"}
                   </span>
                 </span>
                 <ArrowLeft className="mt-2 h-4 w-4 shrink-0 rotate-180 text-muted-foreground" aria-hidden />
