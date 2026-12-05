@@ -178,8 +178,8 @@ def seed_material(conn, files):
     output = insert(conn, "ai_outputs", user_id=owner, output_document_id=document, kind="summary",
                     title="Resumen histórico", content="Material académico", source="ai")
     reply = insert(conn, "assistant_messages", user_id=owner, document_id=document,
-                   role="assistant", content="Propuesta histórica")
-    confirmation = insert(conn, "assistant_messages", user_id=owner, role="assistant", content="Confirmada")
+                   role="assistant", content="Propuesta histórica", source="ai")
+    confirmation = insert(conn, "assistant_messages", user_id=owner, role="assistant", content="Confirmada", source="ai")
     task = insert(conn, "tasks", user_id=owner, title="Tarea pendiente", source="manual", external_id="legacy-fixture")
     pending, decided = uuid.uuid4(), uuid.uuid4()
     operation = Base.metadata.tables["assistant_operations"].insert()
