@@ -233,22 +233,17 @@ export default function ClassDetailView() {
   const reduceMotion = useReducedMotion();
   const {
     density,
-    gradients,
     animationLevel,
     animationSpeed,
     effectivePerformanceProfile,
     systemReducedMotion,
     navigationMotion,
-    panelMotion,
   } = usePreferences();
   const isDetailed = density === "detailed";
   const allowNavMotion =
     !reduceMotion &&
     motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, navigationMotion);
-  const allowPanelMotion =
-    !reduceMotion &&
-    motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, panelMotion);
-  const tabTransitionDuration = allowNavMotion ? animationDuration(0.18, animationSpeed) : 0;
+  const tabTransitionDuration = allowNavMotion ? animationDuration(0.12, animationSpeed) : 0;
 
   const params = useParams<{ id: string }>();
   const classId = (params?.id as string) ?? "";
@@ -270,6 +265,7 @@ export default function ClassDetailView() {
   const [navHovered, setNavHovered] = useState(false);
   const [navFocused, setNavFocused] = useState(false);
   const navExpanded = navPinned || navHovered || navFocused;
+  const navPreview = navExpanded && !navPinned;
 
   const isOwner = detail?.my_role === "owner";
 
@@ -734,7 +730,7 @@ export default function ClassDetailView() {
             />
           </div>
           <Button type="submit" size="sm" disabled={savingAssignmentEdit || !editAssignmentTitle.trim()}>
-            {savingAssignmentEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            {savingAssignmentEdit ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" /> : <Check className="h-3.5 w-3.5" />}
             Guardar
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={cancelEditAssignment}>
@@ -976,9 +972,9 @@ export default function ClassDetailView() {
   // ------------------------------------------------------------------ render
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Cargando clase...
+      <div className="mx-auto w-full max-w-screen-2xl px-4 py-6 sm:px-6">
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" /> Cargando aula…
         </p>
       </div>
     );
@@ -986,7 +982,7 @@ export default function ClassDetailView() {
 
   if (!detail) {
     return (
-      <div className="mx-auto w-full max-w-[1680px] space-y-4 px-4 py-6 sm:px-6">
+      <div className="mx-auto w-full max-w-screen-2xl space-y-4 px-4 py-6 sm:px-6">
         <div
           role="alert"
           className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
@@ -1003,15 +999,11 @@ export default function ClassDetailView() {
     );
   }
 
-  const headerAccentClass = gradients
-    ? "bg-gradient-to-r from-primary/14 via-primary/6 to-transparent"
-    : "bg-primary/[0.06] dark:bg-primary/[0.10]";
-
   return (
     <div
       data-class-detail-density={density}
       className={cn(
-        "mx-auto w-full max-w-[1680px] px-4 py-4 sm:px-6",
+        "mx-auto w-full min-w-0 max-w-screen-2xl px-4 py-4 sm:px-6 lg:py-5",
         isDetailed ? "space-y-4" : "space-y-3",
       )}
     >
@@ -1028,48 +1020,39 @@ export default function ClassDetailView() {
       </nav>
 
       {/* Cabecera refinada del aula */}
-      <header className="app-glass overflow-visible rounded-xl border border-border/60 shadow-sm">
+      <header className="border-b border-border/60 pb-3">
         <div
           className={cn(
-            "relative flex flex-wrap items-start justify-between gap-3 rounded-t-xl border-b border-border/40 px-4 sm:px-5",
-            isDetailed ? "py-4" : "py-3",
-            headerAccentClass,
+            "flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3",
+            isDetailed ? "pb-2" : "pb-1",
           )}
         >
-          <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 max-w-full items-start gap-3">
             <span
               aria-hidden="true"
-              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background/80 text-primary shadow-sm"
+              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
             >
               <BookOpen className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-lg font-semibold tracking-tight sm:text-xl">
-                  {detail.name}
-                </h1>
-                <span
-                  className={cn(
-                    "shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium",
-                    isOwner
-                      ? "border-primary/25 bg-primary/10 text-primary"
-                      : "border-border/60 bg-background/70 text-muted-foreground",
-                  )}
-                >
-                  {isOwner ? "Propietario" : "Miembro"}
-                </span>
-              </div>
+              <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
+                {detail.name}
+              </h1>
               {detail.description && (
                 <p
                   className={cn(
-                    "mt-0.5 text-muted-foreground",
+                    "mt-1 break-words text-muted-foreground [overflow-wrap:anywhere]",
                     isDetailed ? "text-sm" : "line-clamp-1 text-xs",
                   )}
                 >
                   {detail.description}
                 </p>
               )}
-              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                <span className={cn(isOwner && "font-medium text-primary")}>
+                  {isOwner ? "Propietario" : "Miembro"}
+                </span>
+                <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" />
                   {detail.member_count} {detail.member_count === 1 ? "miembro" : "miembros"}
@@ -1122,7 +1105,7 @@ export default function ClassDetailView() {
                   <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
                   <span>Opciones de la clase</span>
                 </summary>
-                <div className="app-glass absolute right-0 z-30 mt-1.5 grid min-w-[180px] gap-1 rounded-xl border border-border/70 bg-card p-1.5 shadow-lg">
+                <div className="absolute left-0 z-30 mt-1.5 grid min-w-[180px] gap-1 rounded-xl border border-border/70 bg-card p-1.5 shadow-lg sm:left-auto sm:right-0">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1159,7 +1142,7 @@ export default function ClassDetailView() {
         </div>
 
         {editing && (
-          <form onSubmit={saveEditing} className="space-y-3 p-4">
+          <form onSubmit={saveEditing} className="app-glass-soft mt-3 max-w-2xl space-y-3 rounded-xl border border-border/60 p-3 sm:p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="edit-name" className="text-xs">
@@ -1227,83 +1210,88 @@ export default function ClassDetailView() {
             }
           }}
           className={cn(
-            "app-glass shrink-0 rounded-xl border border-border/60 p-1.5 shadow-sm",
-            allowPanelMotion && "transition-[width] duration-200 ease-out",
-            "w-full lg:sticky lg:top-4",
-            navExpanded ? "lg:w-56" : "lg:w-14",
+            "w-full min-w-0 shrink-0 lg:sticky lg:top-4",
+            navPinned ? "lg:w-52" : "lg:w-12",
+            navPreview && "lg:z-20",
           )}
         >
-          <div className="mb-1 hidden items-center gap-2 px-1 pb-1 lg:flex lg:border-b lg:border-border/50">
-            <button
-              type="button"
-              onClick={() => setNavPinned((prev) => !prev)}
-              aria-expanded={navPinned}
-              aria-label={
-                navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"
-              }
-              title={navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-            >
-              {navPinned ? (
-                <PanelLeftClose className="h-4 w-4" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" />
-              )}
-            </button>
-            {navExpanded && (
-              <span className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Secciones
-              </span>
-            )}
-          </div>
-
           <div
-            role="tablist"
-            aria-label="Secciones de la clase"
-            className="isolate flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"
+            className={cn(
+              "lg:rounded-xl lg:border lg:border-border/60 lg:p-1.5",
+              navExpanded ? "lg:w-52" : "lg:w-12",
+              navPreview ? "lg:pointer-events-none lg:bg-card lg:shadow-lg" : "lg:bg-card/70",
+            )}
           >
-            {TABS.map(({ id, label, icon: Icon }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  title={label}
-                  onClick={() => setTab(id)}
-                  className={cn(
-                    "relative flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-                    active
-                      ? "text-primary"
-                      : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
-                    !navExpanded && "lg:justify-center lg:px-2",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      initial={false}
-                      layoutId="class-tab-indicator"
-                      className="absolute inset-0 -z-10 rounded-lg border border-primary/20 bg-primary/10"
-                      transition={
-                        allowNavMotion
-                          ? { type: "spring", stiffness: 420, damping: 36 }
-                          : { duration: 0 }
-                      }
-                    />
-                  )}
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span
+            <div className="mb-1 hidden items-center gap-2 px-1 pb-1 lg:flex lg:border-b lg:border-border/50">
+              <button
+                type="button"
+                onClick={() => setNavPinned((prev) => !prev)}
+                aria-expanded={navPinned}
+                aria-label={
+                  navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"
+                }
+                title={navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 lg:pointer-events-auto"
+              >
+                {navPinned ? (
+                  <PanelLeftClose className="h-4 w-4" />
+                ) : (
+                  <PanelLeftOpen className="h-4 w-4" />
+                )}
+              </button>
+              {navExpanded && (
+                <span className="truncate text-xs font-medium text-muted-foreground">
+                  Secciones
+                </span>
+              )}
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Secciones de la clase"
+              className="isolate flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap"
+            >
+              {TABS.map(({ id, label, icon: Icon }) => {
+                const active = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    title={label}
+                    onClick={() => setTab(id)}
                     className={cn(
-                      "whitespace-nowrap",
-                      !navExpanded && "lg:sr-only",
+                      "relative flex min-h-9 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 lg:gap-2 lg:text-sm",
+                      active
+                        ? cn("text-primary", !allowNavMotion && "bg-primary/10")
+                        : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+                      !navPinned && "lg:w-8 lg:justify-center lg:px-0",
+                      navPreview && "lg:pointer-events-auto",
                     )}
                   >
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
+                    {active && allowNavMotion && (
+                      <motion.span
+                        initial={false}
+                        layoutId="class-tab-indicator"
+                        className="absolute inset-0 -z-10 rounded-lg border border-primary/20 bg-primary/10"
+                        transition={{ duration: tabTransitionDuration }}
+                      />
+                    )}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap",
+                        !navExpanded && "lg:sr-only",
+                        navPreview && "lg:absolute lg:left-full lg:ml-2",
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </nav>
 
@@ -1313,9 +1301,9 @@ export default function ClassDetailView() {
               key={tab}
               data-class-tab={tab}
               role="tabpanel"
-              initial={{ opacity: 0, x: allowNavMotion ? 12 : 0 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: allowNavMotion ? -12 : 0 }}
+              initial={allowNavMotion ? { opacity: 0 } : false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: allowNavMotion ? 0 : 1 }}
               transition={{ duration: tabTransitionDuration }}
               className="min-w-0"
             >
@@ -1458,7 +1446,7 @@ export default function ClassDetailView() {
               value={notebookDraft}
               readOnly={!canEditNotebook}
               onChange={(event) => setNotebookDraft(event.target.value)}
-              className="mt-3 min-h-[360px] w-full resize-y rounded-lg border border-border/70 bg-background p-3 text-sm leading-6 outline-none focus:border-primary/50 read-only:bg-muted/40"
+              className="mt-3 min-h-48 w-full resize-y rounded-lg border border-border/70 bg-background p-3 text-sm leading-6 outline-none focus:border-primary/50 read-only:bg-muted/40 sm:min-h-[320px]"
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
@@ -1487,7 +1475,7 @@ export default function ClassDetailView() {
                     onClick={saveSharedNotebook}
                     disabled={savingNotebook}
                   >
-                    {savingNotebook && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {savingNotebook && <Loader2 className="h-4 w-4 motion-safe:animate-spin" />}
                     Guardar cambios
                   </Button>
                 )}
@@ -1513,7 +1501,7 @@ const SharedFileRow = memo(function SharedFileRow({
 }) {
   const filename = normalizeFilename(file.filename);
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/50 px-3 py-2 text-sm transition-colors hover:border-border">
+    <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2 text-sm last:border-b-0">
       <span className="flex min-w-0 items-center gap-2.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
           <FileText className="h-4 w-4" />
@@ -1704,7 +1692,7 @@ function ShareDatesDialog({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
+              <Loader2 className="h-5 w-5 motion-safe:animate-spin" />
             </div>
           ) : items.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
@@ -1758,7 +1746,7 @@ function ShareDatesDialog({
               onClick={() => void confirm()}
               disabled={busy || selected.length === 0}
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : null}
               Compartir en la clase
             </Button>
           </div>

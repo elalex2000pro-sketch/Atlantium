@@ -21,24 +21,24 @@ export function ClassNotebooksTab({
   const isDetailed = density === "detailed";
 
   return (
-    <Card className="app-glass min-w-0 rounded-xl border-border/60 shadow-sm">
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b border-border/40 pb-3">
+    <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border/50 p-3 sm:px-4">
         <div className="flex items-center gap-2">
           <NotebookPen className="h-4 w-4 text-primary" />
           <CardTitle className="text-sm font-semibold">Cuadernos compartidos</CardTitle>
-          <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {notebooks.length}
           </span>
         </div>
-        <Link href="/notebooks">
-          <Button size="sm" variant="outline" className="h-8 rounded-lg text-xs">
+        <Button asChild size="sm" variant="ghost" className="h-8 rounded-lg text-xs">
+          <Link href="/notebooks">
             <NotebookPen className="h-3.5 w-3.5" /> Mis cuadernos
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </CardHeader>
-      <CardContent className="space-y-2 pt-3">
+      <CardContent className="px-0 pb-1 pt-0">
         {notebooks.length === 0 && (
-          <p className="rounded-lg border border-dashed border-border/60 p-4 text-xs text-muted-foreground">
+          <p className="px-3 py-3 text-sm text-muted-foreground">
             Nadie ha compartido cuadernos todavía. En Cuadernos, elige uno y pulsa «Compartir con
             una clase».
           </p>
@@ -46,7 +46,7 @@ export function ClassNotebooksTab({
         {notebooks.map((notebook) => (
           <div
             key={notebook.id}
-            className="flex items-center gap-3 rounded-lg border border-border/60 bg-background/50 px-3 py-2.5 text-sm transition-colors hover:border-border"
+            className="flex min-w-0 items-center gap-2.5 border-b border-border/50 px-3 py-2 text-sm last:border-b-0"
           >
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -64,7 +64,7 @@ export function ClassNotebooksTab({
             </div>
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="h-8 shrink-0 rounded-lg text-xs"
               onClick={() => openSharedNotebook(notebook)}
             >

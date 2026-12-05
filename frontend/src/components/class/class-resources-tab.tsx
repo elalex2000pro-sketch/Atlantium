@@ -12,11 +12,11 @@ export function ClassResourcesTab({ children }: { children: ReactNode }) {
   const [notebooksNode, filesNode] = Children.toArray(children);
 
   return (
-    <section aria-label="Cuadernos y archivos" className="min-w-0 space-y-4">
+    <section aria-label="Cuadernos y archivos" className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <FolderOpen className="h-4 w-4 text-primary" />
-          <h2 className="text-sm font-semibold">Materiales</h2>
+          <h2 className="text-base font-semibold">Cuadernos y archivos</h2>
         </div>
 
         <div
@@ -52,8 +52,8 @@ export function ClassResourcesTab({ children }: { children: ReactNode }) {
 
       <div
         className={cn(
-          "grid min-w-0 gap-4",
-          filter === "all" ? "lg:grid-cols-2" : "grid-cols-1",
+          "grid min-w-0 items-start gap-3",
+          filter === "all" ? "xl:grid-cols-2" : "grid-cols-1",
         )}
       >
         {/* Se ocultan con hidden para no desmontar subidas ni estado activo al filtrar */}
