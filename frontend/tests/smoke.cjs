@@ -102,6 +102,11 @@ async function main() {
     console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
     return;
   }
+  if (process.argv.includes('--flashcard-import-only') || process.argv.includes('--review-only')) {
+    await require('./flashcard-import-e2e.cjs').verifyFlashcardImport(browser, { WEB, request });
+    console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
+    if (process.argv.includes('--flashcard-import-only')) return;
+  }
   if (process.argv.includes('--review-only')) {
     await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
     console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
@@ -171,6 +176,8 @@ async function main() {
   console.log('PASS Documents: delayed canvas creation, one board per click');
   await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
+  await require('./flashcard-import-e2e.cjs').verifyFlashcardImport(browser, { WEB, request });
+  console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
   await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
   await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });

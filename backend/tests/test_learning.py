@@ -288,3 +288,101 @@ def test_manual_edit_and_submission_cannot_commit_against_stale_questions(client
     else:
         assert persisted == winner.json()
         assert persisted["questions"] == edited["questions"] and persisted["score"] is None
+
+
+def test_bulk_flashcards_preserve_contract_progress_and_destinations(client):
+    owner, _, _ = account(client, "bulk-owner")
+    other, _, _ = account(client, "bulk-other")
+    first = create_notebook(client, owner, NOTES)["id"]
+    second = create_notebook(client, owner, NOTES)["id"]
+    foreign = create_notebook(client, other, NOTES)["id"]
+    path = BASE + "/flashcards"
+    existing = client.post(path, headers=owner, json={"front": "Anterior", "back": "Respuesta"}).json()
+    reviewed = client.post(f"{path}/{existing['id']}/review", headers=owner, json={"quality": 5}).json()["card"]
+
+    cards = [
+        {"front": " ¿Qué es el ñandú? ", "back": ' Ave, también llamada "avestruz americano". ', "notebook_id": first},
+        {"front": "Otra pregunta", "back": "Primera línea\nSegunda\tlínea", "notebook_id": second},
+        {"front": "Pregunta libre", "back": "Respuesta"},
+    ]
+    rejected = client.post(path + "/bulk", headers=owner, json={
+        "flashcards": [*cards, {"front": "Ajena", "back": "Respuesta", "notebook_id": foreign}],
+    })
+    assert rejected.status_code == 404
+    assert client.get(path, headers=owner).json() == [reviewed]
+    assert client.get(path, headers=other).json() == []
+
+    result = client.post(path + "/bulk", headers=owner, json={"flashcards": cards})
+    assert result.status_code == 201, result.text
+    imported = result.json()["flashcards"]
+    assert result.json() == {"created": 3, "source": "manual", "flashcards": imported}
+    assert [card["notebook_id"] for card in imported] == [first, second, None]
+    assert [(card["front"], card["back"]) for card in imported] == [
+        (card["front"].strip(), card["back"].strip()) for card in cards
+    ]
+    assert all(card["source"] == "manual" and card["repetitions"] == 0 for card in imported)
+    persisted = {card["id"]: card for card in client.get(path, headers=owner).json()}
+    assert persisted == {card["id"]: card for card in [reviewed, *imported]}
+    assert client.get(path + "/stats", headers=owner).json() == {"total": 4, "due": 3}
+
+
+@pytest.mark.parametrize("bad_card", [
+    {"front": " \t\n ", "back": "Respuesta"},
+    {"front": "Pregunta", "back": " "},
+    {"front": "Pregunta\x00", "back": "Respuesta"},
+    {"front": "Pregunta", "back": "\x1fRespuesta"},
+    {"front": "Pregunta", "back": "Respuesta\x7f"},
+    {"front": "a" * 2001, "back": "Respuesta"},
+    {"front": "Pregunta", "back": "a" * 4001},
+])
+def test_bulk_flashcards_reject_invalid_entire_batch(client, bad_card):
+    headers, _, _ = account(client, "bulk-invalid")
+    path = BASE + "/flashcards"
+    response = client.post(path + "/bulk", headers=headers, json={
+        "flashcards": [{"front": "Válida", "back": "Respuesta"}, bad_card],
+    })
+    assert response.status_code == 422
+    assert client.get(path, headers=headers).json() == []
+
+
+def test_bulk_flashcards_reject_unpaired_surrogates(client):
+    headers, _, _ = account(client, "bulk-unicode")
+    path = BASE + "/flashcards"
+    response = client.post(path + "/bulk", headers={**headers, "Content-Type": "application/json"}, content=json.dumps({
+        "flashcards": [{"front": "Pregunta", "back": "\ud800"}],
+    }))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "La tarjeta contiene caracteres no válidos."
+    assert client.get(path, headers=headers).json() == []
+
+
+def test_bulk_flashcards_quantity_and_length_boundaries(client):
+    headers, _, _ = account(client, "bulk-limits")
+    path = BASE + "/flashcards"
+    cards = [{"front": str(index).ljust(2000, "ñ"), "back": "😊" * 4000} for index in range(100)]
+    for invalid in ([], [*cards, cards[0]]):
+        assert client.post(path + "/bulk", headers=headers, json={"flashcards": invalid}).status_code == 422
+    assert client.get(path, headers=headers).json() == []
+    result = client.post(path + "/bulk", headers=headers, json={"flashcards": cards})
+    assert result.status_code == 201, result.text
+    assert result.json()["created"] == 100
+    assert client.get(path + "/stats", headers=headers).json() == {"total": 100, "due": 100}
+
+
+def test_bulk_flashcards_roll_back_a_failed_insert(client, tmp_path):
+    from sqlalchemy.exc import IntegrityError
+
+    headers, _, _ = account(client, "bulk-rollback")
+    path = BASE + "/flashcards"
+    with sqlite3.connect(tmp_path / "chat.sqlite") as db:
+        db.execute("""
+            CREATE TRIGGER reject_flashcard BEFORE INSERT ON flashcards
+            WHEN NEW.front = 'No insertar'
+            BEGIN SELECT RAISE(ABORT, 'Fallo en la segunda tarjeta'); END
+        """)
+    with pytest.raises(IntegrityError, match="Fallo en la segunda tarjeta"):
+        client.post(path + "/bulk", headers=headers, json={"flashcards": [
+            {"front": "Tarjeta válida", "back": "Respuesta"},
+            {"front": "No insertar", "back": "Respuesta"},
+        ]})
+    assert client.get(path, headers=headers).json() == []
