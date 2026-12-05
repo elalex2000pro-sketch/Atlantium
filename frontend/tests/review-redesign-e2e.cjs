@@ -124,6 +124,215 @@ async function verifyManualQuiz(page, { width, notebookId, token, request, shotD
   await assertNoHorizontalOverflow(page, `${width} completed manual exam`);
 }
 
+async function verifyStudyGames(browser, { WEB, request }) {
+  const { access_token: token } = await request('/auth/register', null, 'POST', {
+    email: `review-games-${Date.now()}@example.com`,
+    password: 'ReviewGames123',
+    full_name: 'Estudiante Minijuegos',
+  });
+  const user = await request('/auth/me', token);
+  const notebook = (title) => request('/notebooks', token, 'POST', { title, content: '' });
+  const add = (deck, front, back) => request('/flashcards', token, 'POST', {
+    front, back, notebook_id: deck.id,
+  });
+  const [large, small, spelling, empty] = await Promise.all([
+    notebook('Mazo completo'), notebook('Mazo pequeño'),
+    notebook('Ortografía'), notebook('Sin tarjetas'),
+  ]);
+  const terms = ['Almendra', 'Brújula', 'Cascada', 'Delfín', 'Esfera',
+    'Faro', 'Glaciar', 'Huella', 'Invierno', 'Jazmín'];
+  const answers = new Map(terms.map((term, index) => [`Pista ${index + 1}`, `${term} en contexto.`]));
+  const seeded = await Promise.all([...answers].map(([front, back]) => add(large, front, back)));
+  await request(`/flashcards/${seeded[0].id}/review`, token, 'POST', { quality: 4 });
+  await Promise.all([
+    add(small, 'Lenguaje', 'Para C++ se usa otro nombre.'),
+    add(small, '  LENGUAJE ', 'para c++  se usa otro nombre.'),
+    add(small, '¿Destino?', 'Respuesta norte.'),
+    add(small, 'destino', 'Respuesta sur.'),
+    add(spelling, 'Acento', 'Café en taza.'),
+    add(spelling, 'Letra', 'Cañón de acero.'),
+    add(spelling, 'Otra pista', 'CAFÉ en taza.'),
+  ]);
+  const cardProgress = async () => (await request('/flashcards', token))
+    .map(({ id, ease, interval_days, repetitions, due_at }) =>
+      ({ id, ease, interval_days, repetitions, due_at }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const progressBefore = await cardProgress();
+
+  for (const [width, difficulties] of [[1440, [['easy', 'Fácil', 3], ['hard', 'Difícil', 10]]],
+    [390, [['normal', 'Normal', 5]]]]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce',
+    });
+    try {
+      await context.addInitScript(({ token, user, mobile }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        localStorage.setItem('academic-autopilot-theme-v18', mobile ? 'dark' : 'light');
+        localStorage.setItem('academic-autopilot-preferences', JSON.stringify({ density: mobile ? 'essential' : 'detailed' }));
+        window.gameAwards = [];
+        window.addEventListener('autopilot:xp', ({ detail }) => window.gameAwards.push(detail));
+      }, { token, user, mobile: width === 390 });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`${WEB}/review?notebook=${large.id}`);
+      await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      const deck = page.getByLabel('Mazo', { exact: true });
+      const difficulty = page.getByLabel('Dificultad', { exact: true });
+      const quiz = page.getByRole('button', { name: /Quiz relámpago/ });
+      const matching = page.getByRole('button', { name: /Unir conceptos/ });
+      const cloze = page.getByRole('button', { name: /Rellenar huecos/ });
+      const change = page.getByRole('button', { name: 'Cambiar juego' });
+      const toMenu = page.getByRole('button', { name: 'Elegir otro juego' });
+      const question = page.getByRole('heading', { level: 3, name: /^Pista \d+$/ });
+      const missing = page.getByRole('textbox', { name: 'Palabra que falta' });
+      const check = page.getByRole('button', { name: 'Comprobar', exact: true });
+      const next = page.getByRole('button', { name: /^(Siguiente|Ver resultado)$/ });
+      const concepts = page.getByText('Conceptos', { exact: true }).locator('..');
+      const definitions = page.getByText('Definiciones', { exact: true }).locator('..');
+      const awards = () => page.evaluate(() => window.gameAwards);
+      const xp = () => page.evaluate((id) =>
+        JSON.parse(localStorage.getItem(`autopilot:gamification:${id}`))?.xp ?? 0, user.id);
+      const doubleClick = (button) => button.evaluate((element) => { element.click(); element.click(); });
+      let completed = 0;
+      async function verifyResult(score, count, label) {
+        await page.getByRole('heading', { name: `${score} de ${count} aciertos`, exact: true }).waitFor();
+        await page.getByText(label, { exact: true }).waitFor();
+        const events = await awards();
+        assert.equal(events.length, ++completed);
+        assert.equal(events.at(-1).userId, user.id);
+        assert.equal(events.at(-1).amount, 70);
+        assert.equal(await xp(), completed * 70);
+      }
+
+      assert.equal(await deck.inputValue(), 'all');
+      await deck.selectOption(empty.id);
+      for (const game of [quiz, matching, cloze]) {
+        assert.ok(await game.isDisabled());
+        await game.getByText(/Hace[n]? falta/).waitFor();
+      }
+      await deck.selectOption(small.id);
+      await difficulty.selectOption('hard');
+      assert.ok(await quiz.isDisabled());
+      assert.ok(await matching.isDisabled());
+      await cloze.getByText('1 pregunta', { exact: true }).waitFor();
+      await cloze.click();
+      await page.getByRole('heading', { level: 3, name: /^lenguaje$/i }).waitFor();
+      await missing.fill(' C ');
+      await check.click();
+      await page.getByText(/La respuesta era «c\+\+»/i).waitFor();
+      await change.click();
+      await cloze.click();
+      await missing.fill('  C++  ');
+      await doubleClick(check);
+      await next.click();
+      await verifyResult(1, 1, 'Difícil');
+      await toMenu.click();
+
+      await deck.selectOption(spelling.id);
+      await quiz.getByText('3 preguntas', { exact: true }).waitFor();
+      assert.ok(await matching.isDisabled(), 'Shared definitions make the small board ambiguous');
+      await quiz.click();
+      const spellingOptions = page.getByRole('heading', { level: 3 })
+        .filter({ hasText: /^(Acento|Letra|Otra pista)$/ })
+        .locator('xpath=..').getByRole('button', { name: /^[A-D] / });
+      await spellingOptions.first().waitFor();
+      assert.equal(await spellingOptions.count(), 2, 'Equivalent answers appear only once');
+      await change.click();
+      await cloze.click();
+      const seen = new Set();
+      for (let step = 0; step < 3; step += 1) {
+        const heading = page.getByRole('heading', { level: 3, name: /^(Acento|Letra|Otra pista)$/ });
+        const front = await heading.textContent();
+        seen.add(front);
+        await missing.fill(front === 'Letra' ? 'canón' : 'cafe');
+        await check.click();
+        await page.getByText(front === 'Letra' ? /La respuesta era «cañón»/i : /La respuesta era «café»/i).waitFor();
+        await next.click();
+      }
+      assert.equal(seen.size, 3);
+      await page.getByRole('heading', { name: '0 de 3 aciertos', exact: true }).waitFor();
+      assert.equal((await awards()).length, completed);
+      await toMenu.click();
+
+      await deck.selectOption(large.id);
+      for (const [value, label, count] of difficulties) {
+        await difficulty.selectOption(value);
+        await quiz.getByText(`${count} preguntas`, { exact: true }).waitFor();
+        await matching.getByText(`${count} parejas`, { exact: true }).waitFor();
+        await cloze.getByText(`${count} preguntas`, { exact: true }).waitFor();
+        await quiz.click();
+        await page.getByText(`Dificultad ${label}`, { exact: true }).waitFor();
+        await assertNoHorizontalOverflow(page, `${width} quiz`);
+        const questions = new Set();
+        for (let step = 0; step < count; step += 1) {
+          const front = await question.textContent();
+          questions.add(front);
+          const options = question.locator('..').getByRole('button', { name: /^[A-D] / });
+          assert.equal(await options.count(), 4);
+          const correct = options.filter({ hasText: answers.get(front) });
+          await doubleClick(correct);
+          await page.getByText('¡Correcto!', { exact: true }).waitFor();
+          await doubleClick(next);
+        }
+        assert.equal(questions.size, count, 'Quiz prompts are unique');
+        await verifyResult(count, count, label);
+        await page.getByRole('button', { name: 'Jugar otra ronda' }).click();
+        await page.getByText(`1 / ${count} · 0 aciertos`, { exact: true }).waitFor();
+        await change.click();
+
+        await matching.click();
+        await assertNoHorizontalOverflow(page, `${width} matching`);
+        const first = await concepts.getByRole('button').first().textContent();
+        const another = await concepts.getByRole('button').nth(1).textContent();
+        await concepts.getByRole('button', { name: first, exact: true }).click();
+        await definitions.getByRole('button', { name: answers.get(another), exact: true }).click();
+        await page.getByRole('status').getByText(/Esa definición no corresponde/).waitFor();
+        await change.click();
+        await matching.click();
+        assert.equal(await concepts.locator('[aria-pressed="true"]').count(), 0);
+        const fronts = await concepts.getByRole('button').allTextContents();
+        assert.equal(new Set(fronts).size, count);
+        for (const [index, front] of fronts.entries()) {
+          const concept = concepts.getByRole('button', { name: front, exact: true });
+          const definition = definitions.getByRole('button', { name: answers.get(front), exact: true });
+          await doubleClick(concept);
+          assert.equal(await concept.getAttribute('aria-pressed'), 'true');
+          if (index === 0) {
+            await page.waitForTimeout(550); // A mismatch timer from the abandoned game cleared selections here.
+            assert.equal(await concept.getAttribute('aria-pressed'), 'true');
+          }
+          await doubleClick(definition);
+          if (index + 1 < count) {
+            await page.getByText(`${index + 1} / ${count} parejas`, { exact: true }).waitFor();
+            assert.ok(await definition.isDisabled());
+          }
+        }
+        await verifyResult(count, count, label);
+        await toMenu.click();
+
+        await cloze.click();
+        await assertNoHorizontalOverflow(page, `${width} cloze`);
+        for (let step = 0; step < count; step += 1) {
+          const answer = answers.get(await question.textContent()).split(' ')[0];
+          await missing.fill(`  ${answer.toUpperCase().normalize('NFD')}  `);
+          await doubleClick(check);
+          await page.getByText('¡Correcto! La palabra encaja.', { exact: true }).waitFor();
+          await doubleClick(next);
+        }
+        await verifyResult(count, count, label);
+        await toMenu.click();
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  assert.deepEqual(await cardProgress(), progressBefore, 'Minigames preserve persisted SM-2 progress');
+}
+
 async function verifyReviewRedesign(browser, { WEB, API, request, output } = {}) {
   const apiBase = API || process.env.SMOKE_API || 'http://127.0.0.1:8000';
   const { access_token: token } = await request('/auth/register', null, 'POST', {
@@ -364,7 +573,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       const xpBefore = await page.evaluate((uid) => {
         try {
-          const raw = localStorage.getItem(`academic-autopilot-gamification-v1-${uid}`);
+          const raw = localStorage.getItem(`autopilot:gamification:${uid}`);
           return raw ? JSON.parse(raw).xp || 0 : 0;
         } catch {
           return 0;
@@ -383,7 +592,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByText('Ronda completada').waitFor({ timeout: 10000 });
       const xpAfter = await page.evaluate((uid) => {
         try {
-          const raw = localStorage.getItem(`academic-autopilot-gamification-v1-${uid}`);
+          const raw = localStorage.getItem(`autopilot:gamification:${uid}`);
           return raw ? JSON.parse(raw).xp || 0 : 0;
         } catch {
           return 0;
@@ -394,7 +603,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.waitForTimeout(300);
       const xpLater = await page.evaluate((uid) => {
         try {
-          const raw = localStorage.getItem(`academic-autopilot-gamification-v1-${uid}`);
+          const raw = localStorage.getItem(`autopilot:gamification:${uid}`);
           return raw ? JSON.parse(raw).xp || 0 : 0;
         } catch {
           return 0;
@@ -621,6 +830,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await context.close();
     }
   }
+  await verifyStudyGames(browser, { WEB, request });
 }
 
 module.exports = { verifyReviewRedesign };
