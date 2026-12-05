@@ -15,7 +15,7 @@ from app.db.base import utcnow
 from app.db.session import get_db
 from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
-from app.services import ai_gateway, assistant_operations
+from app.services import assistant_operations
 from test_chat_flow import account
 
 BASE = "/api/v1"
@@ -27,15 +27,6 @@ def client(tmp_path: Path):
     limiter.reset()
     with TestClient(create_test_app(tmp_path)) as test_client:
         yield test_client
-
-
-@pytest.fixture(autouse=True)
-def no_provider(monkeypatch):
-    async def unexpected_provider(*args, **kwargs):
-        pytest.fail("La recuperación histórica no debe cargar ni invocar un proveedor")
-
-    monkeypatch.setattr(ai_gateway, "load_profile", unexpected_provider)
-    monkeypatch.setattr(ai_gateway, "request_ai", unexpected_provider)
 
 
 async def seed_completed(db, user_id, reply, *, effects=(), target_id=None):

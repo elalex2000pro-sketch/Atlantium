@@ -1,19 +1,19 @@
-"""Conservación de perfiles históricos y resolución interna de credenciales."""
+"""Conservación de perfiles y credenciales ficticias en migraciones y API."""
 import uuid
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 
-import httpx
-import pytest
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
 from app.core import crypto
-from app.core.config import settings
 from app.db.session import get_db
 from app.models.gemini_credential import GeminiCredential
 from app.models.user import User
 from app.models.user_ai_key import UserAiKey
-from app.services import ai_gateway, ai_generate
-from app.services.ai_errors import AiRequestRejected
-from test_ai_gateway import use_transport
 from test_chat_flow import account
 import test_peer_classwork
 
@@ -23,8 +23,7 @@ client = test_peer_classwork.client
 PROFILE = "/api/v1/assistant/profile"
 
 
-def test_retired_profile_does_not_change_credentials_and_gateway_resolves_existing_keys(client, monkeypatch):
-    monkeypatch.setattr(settings, "ai_enabled", True)
+def test_retired_profile_does_not_change_credentials(client):
     auth, me, _ = account(client, "gemini-credentials")
     other_auth, other, _ = account(client, "other-gemini-credentials")
     my_id, other_id = uuid.UUID(me["id"]), uuid.UUID(other["id"])
@@ -39,16 +38,16 @@ def test_retired_profile_does_not_change_credentials_and_gateway_resolves_existi
             named = GeminiCredential(
                 user_id=my_id, label="Activa", encrypted_key=crypto.encrypt("fixture-active"), active=True,
             )
-            db.add_all([
-                named,
+            keys = [
                 UserAiKey(user_id=my_id, provider="gemini", encrypted_key=crypto.encrypt("fixture-primary")),
                 UserAiKey(user_id=my_id, provider="openai", encrypted_key=crypto.encrypt("fixture-openai")),
                 UserAiKey(user_id=other_id, provider="gemini", encrypted_key=crypto.encrypt("fixture-other")),
-            ])
+            ]
+            db.add_all([named, *keys])
             await db.commit()
-            return named.id, named.encrypted_key
+            return named.id, named.encrypted_key, {(key.user_id, key.provider): key.encrypted_key for key in keys}
 
-    key_id, ciphertext = client.portal.call(seed)
+    key_id, ciphertext, stored_keys = client.portal.call(seed)
     for auth_header in (auth, other_auth):
         assert client.delete(f"{PROFILE}/keys/gemini", headers=auth_header).status_code == 404
         assert client.delete(f"{PROFILE}/gemini-keys/{key_id}", headers=auth_header).status_code == 404
@@ -56,53 +55,34 @@ def test_retired_profile_does_not_change_credentials_and_gateway_resolves_existi
         assert response.status_code == 404
         assert "fixture-new" not in response.text
 
-    def fake_audio(request):
-        assert request.headers["Authorization"] == "Bearer fixture-openai"
-        return httpx.Response(200, json={"text": "Simulación"})
-
-    use_transport(monkeypatch, fake_audio)
-
     async def verify():
         async for db in client.app.dependency_overrides[get_db]():
             user = await db.get(User, my_id)
             named = await db.get(GeminiCredential, key_id, options=[undefer(GeminiCredential.encrypted_key)])
-            assert named.active and named.encrypted_key == ciphertext
-            profile = await ai_gateway.load_profile(db, user)
-            assert (profile.provider, profile.model, profile.api_key) == ("gemini", "gemini-example", "fixture-active")
-            assert (await ai_gateway.load_profile(db, await db.get(User, other_id))).api_key == "fixture-other"
-            named.active = False
-            await db.flush()
-            assert (await ai_gateway.load_profile(db, user)).api_key == "fixture-primary"
-            user.ai_provider = "openai"
-            await db.commit()
-            assert await ai_generate.transcribe_audio(db, user, "clase.mp3", b"fixture", "audio/mpeg") == "Simulación"
+            assert (named.user_id, named.label, named.active, named.encrypted_key) == (my_id, "Activa", True, ciphertext)
+            assert (user.ai_provider, user.ai_model) == ("gemini", "gemini-example")
+            keys = await db.scalars(select(UserAiKey).options(undefer(UserAiKey.encrypted_key)))
+            assert {(key.user_id, key.provider): key.encrypted_key for key in keys} == stored_keys
 
     client.portal.call(verify)
 
 
-@pytest.mark.asyncio
-async def test_internal_connection_checks_model_and_sanitizes_provider_error(monkeypatch):
-    outcomes = iter([200, 429])
-    profile = ai_gateway.AiProfile(
-        "gemini", "https://example.invalid", "gemini-example", "gemini-example",
-        "fixture-active-key", 0, 5, True, 1,
-    )
-
-    def fake_provider(request):
-        assert request.method == "GET" and request.url.path == "/v1beta/models/gemini-example"
-        assert request.headers["x-goog-api-key"] == "fixture-active-key"
-        assert not request.url.query and not request.content
-        status = next(outcomes)
-        return httpx.Response(status, json=(
-            {"name": "models/gemini-example", "inputTokenLimit": 1000, "outputTokenLimit": 100}
-            if status == 200 else {"error": "fixture-active-key"}
-        ))
-
-    use_transport(monkeypatch, fake_provider)
-    assert await ai_gateway.test_gemini_model(profile) == {
-        "model": "gemini-example", "input_token_limit": 1000, "output_token_limit": 100,
-    }
-    with pytest.raises(AiRequestRejected) as exc:
-        await ai_gateway.test_gemini_model(profile)
-    assert exc.value.status_code == 429
-    assert "fixture-active-key" not in exc.value.detail
+def test_migration_copies_ciphertext_to_selected_provider_and_keeps_original():
+    file = Path(__file__).resolve().parents[1] / "alembic/versions/0029_user_ai_keys.py"
+    spec = spec_from_file_location("user_ai_keys_migration", file)
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.down_revision == "0028_grade_classification"
+    engine = sa.create_engine("sqlite://")
+    encrypted = crypto.encrypt("clave-de-migracion-simulada")
+    with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE users (id UUID PRIMARY KEY, ai_provider VARCHAR(16) NOT NULL, ai_api_key_encrypted VARCHAR(512))")
+        db.execute(sa.text("INSERT INTO users VALUES ('a', 'openrouter', :key), ('b', 'gemini', NULL)"), {"key": encrypted})
+        with Operations.context(MigrationContext.configure(db)):
+            migration.upgrade()
+        assert db.exec_driver_sql("SELECT user_id, provider, encrypted_key FROM user_ai_keys").all() == [
+            ("a", "openrouter", encrypted),
+        ]
+        assert db.exec_driver_sql("SELECT ai_api_key_encrypted FROM users ORDER BY id").scalars().all() == [
+            encrypted, None,
+        ]

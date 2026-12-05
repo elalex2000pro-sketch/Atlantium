@@ -25,7 +25,7 @@ from app.schemas.notebook import (
     NotebookSourceRead,
     NotebookUpdate,
 )
-from app.services import notebook_ai
+from app.services import notebook_sources
 
 router = APIRouter(prefix="/notebooks", tags=["notebooks"])
 
@@ -41,7 +41,7 @@ async def notebook_fragment(
     section_id: str | None = None,
 ):
     notebook = await _get_accessible(notebook_id, current_user.id, db)
-    chunks, _, _ = await notebook_ai.load_sources(db, notebook, [source_id])
+    chunks = await notebook_sources.load_source_fragments(db, notebook.id, source_id)
     for chunk in chunks:
         if chunk['offset'] == offset and chunk.get('page') == page and chunk.get('section_id') == section_id:
             return chunk
@@ -80,7 +80,7 @@ async def save_message_as_note(
     await db.refresh(notebook, with_for_update=True)
     note = "## Nota de repaso\n" + message.content
     if message.citations:
-        note = notebook_ai.with_references(note, message.citations)
+        note = notebook_sources.with_references(note, message.citations)
     content = notebook.content or ""
     if note not in content:
         notebook.content = (content.rstrip() + "\n\n" + note).lstrip()

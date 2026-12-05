@@ -1,11 +1,8 @@
-from unittest.mock import AsyncMock
-
+import httpx
 import pytest
 
-from app.core.config import settings
-from app.services import ai_gateway
 from test_chat_flow import account
-from test_peer_classwork import client
+from test_peer_classwork import client as client
 
 
 TIMETABLE_URL = "/api/v1/timetable"
@@ -20,10 +17,10 @@ def upload(client, headers, filename, content, mime):
 
 
 def test_import_without_ai_adds_classes_to_existing_timetable(client, monkeypatch):
-    monkeypatch.setattr(settings, "ai_enabled", False)
-    monkeypatch.setattr(settings, "ai_api_key", "")
-    load_profile = AsyncMock(side_effect=AssertionError("El importador no debe consultar IA"))
-    monkeypatch.setattr(ai_gateway, "load_profile", load_profile)
+    async def unexpected_http(*args, **kwargs):
+        pytest.fail("La importación determinista no debe realizar solicitudes HTTP")
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", unexpected_http)
     headers, _, _ = account(client, "student")
     previous_id = upload(client, headers, "actual.txt", b"Martes 11:00-12:00 Historia", "text/plain")
     previous = client.post(f"{TIMETABLE_URL}/import", headers=headers, json={"document_id": previous_id})
@@ -36,7 +33,6 @@ def test_import_without_ai_adds_classes_to_existing_timetable(client, monkeypatc
     )
     response = client.post(f"{TIMETABLE_URL}/import", headers=headers, json={"document_id": document_id})
 
-    load_profile.assert_not_awaited()
     assert response.status_code == 201, response.text
     result = response.json()
     assert result["source"] == "heuristic"

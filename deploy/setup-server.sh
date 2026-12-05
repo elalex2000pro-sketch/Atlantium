@@ -7,30 +7,19 @@
 #   2. Abre los puertos 80/443 en el firewall del sistema
 #   3. Configura DuckDNS (dominio gratis) + actualizacion automatica
 #   4. Genera el .env de produccion con secretos aleatorios
-#   5. (Opcional) Instala Ollama y descarga un modelo para la IA
-#   6. Levanta el stack completo con HTTPS automatico (Caddy)
+#   5. Levanta el stack completo con HTTPS automatico (Caddy)
 #
 # Uso (desde la raiz del proyecto, en el servidor):
-#   sudo bash deploy/setup-server.sh <subdominio-duckdns> <token-duckdns> [--no-ai] [--ai-model=llama3.2:3b]
+#   sudo bash deploy/setup-server.sh <subdominio-duckdns> <token-duckdns>
 #
 # Ejemplo:
-#   sudo bash deploy/setup-server.sh miacademia 1a2b3c4d-.... --no-ai
+#   sudo bash deploy/setup-server.sh miacademia 1a2b3c4d-....
 # =============================================================================
 set -euo pipefail
 
 SUBDOMAIN="${1:-}"
 TOKEN="${2:-}"
 DOMAIN="${SUBDOMAIN}.duckdns.org"
-SHIFT_N=2
-WITH_AI=1
-AI_MODEL="llama3.2:3b"
-
-for arg in "$@"; do
-  case "$arg" in
-    --no-ai) WITH_AI=0 ;;
-    --ai-model=*) AI_MODEL="${arg#*=}" ;;
-  esac
-done
 
 log()  { printf "\n\033[1;36m==> %s\033[0m\n" "$*"; }
 warn() { printf "\033[1;33m[!] %s\033[0m\n" "$*"; }
@@ -38,7 +27,7 @@ die()  { printf "\033[1;31m[ERROR] %s\033[0m\n" "$*"; exit 1; }
 
 # --- Comprobaciones previas ---
 [ "$(id -u)" -eq 0 ] || die "Ejecutalo con 'sudo bash deploy/setup-server.sh ...'"
-[ -n "$SUBDOMAIN" ] && [ -n "$TOKEN" ] || die "Faltan argumentos. Uso: sudo bash deploy/setup-server.sh <subdominio> <token> [--no-ai]"
+[ -n "$SUBDOMAIN" ] && [ -n "$TOKEN" ] || die "Faltan argumentos. Uso: sudo bash deploy/setup-server.sh <subdominio> <token>"
 [ -f docker-compose.yml ] || die "Ejecutalo desde la raiz del proyecto (no encuentro docker-compose.yml)."
 
 # --- 1. Docker ---
@@ -75,8 +64,10 @@ if [ -f .env ]; then
 else
   log "Generando .env de produccion"
   SECRET="$(openssl rand -hex 32)"
-  PGPASS="$(openssl rand -hex 16)"
-  cat > .env <<EOF
+  PGPASSWORD="$(openssl rand -hex 16)"
+  (
+    umask 077
+    cat > .env <<EOF
 ENVIRONMENT=production
 SECRET_KEY=${SECRET}
 ACCESS_TOKEN_EXPIRE_MINUTES=10080
@@ -112,29 +103,10 @@ UPLOAD_CHUNK_MB=25
 UPLOAD_SESSION_TTL_HOURS=48
 ALLOWED_UPLOAD_EXTENSIONS=pdf,doc,docx,ppt,pptx,xls,xlsx,txt,md,csv,png,jpg,jpeg,gif
 
-AI_ENABLED=$( [ "$WITH_AI" -eq 1 ] && echo true || echo false )
-AI_BASE_URL=http://host.docker.internal:11434/v1
-AI_API_KEY=
-AI_MODEL=${AI_MODEL}
-AI_TIMEOUT_SECONDS=120
-AI_TEMPERATURE=0.3
-AI_STUDIO_MAX_CHARS=12000
-
 NEXT_PUBLIC_API_URL=https://${DOMAIN}
-"
-chmod 600 .env
-log "Secretos generados y guardados en .env"
-
-# --- IA (Ollama) ---
-if [ "$WITH_AI" -eq 1 ]; then
-  if ! command -v ollama >/dev/null 2>&1; then
-    log "Instalando Ollama"
-    curl -fsSL https://ollama.com/install.sh | sh || warn "No se pudo instalar Ollama; la IA usara el modo heuristico"
-  fi
-  if command -v ollama >/dev/null 2>&1; then
-    log "Descargando el modelo $AI_MODEL (puede tardar)"
-    ollama pull "$AI_MODEL" || warn "No se pudo descargar el modelo; la IA usara el modo heuristico"
-  fi
+EOF
+  )
+  log "Secretos generados y guardados en .env"
 fi
 
 # --- Arranque ---

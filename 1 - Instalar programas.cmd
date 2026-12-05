@@ -10,8 +10,7 @@ echo   ==========================================================
 echo.
 echo   Este asistente instalara automaticamente lo necesario:
 echo.
-echo     1. Docker Desktop   (OBLIGATORIO - ejecuta la aplicacion)
-echo     2. Ollama           (OPCIONAL  - IA local, sin coste)
+echo     Docker Desktop   (OBLIGATORIO - ejecuta la aplicacion)
 echo.
 echo   Usa "winget" (viene con Windows 10/11). Si te pide
 echo   permisos o aceptar terminos, pulsa "S" o "Si".
@@ -38,16 +37,6 @@ if errorlevel 1 (
   winget install -e --id Docker.DockerDesktop --accept-source-agreements --accept-package-agreements
 ) else (
   echo   Docker ya esta instalado. Se omite.
-)
-
-REM --- Ollama (opcional, IA local) ---
-echo.
-echo   --- Instalando Ollama (opcional, IA local) ---
-where ollama >nul 2>&1
-if errorlevel 1 (
-  winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements
-) else (
-  echo   Ollama ya esta instalado. Se omite.
 )
 
 echo.
