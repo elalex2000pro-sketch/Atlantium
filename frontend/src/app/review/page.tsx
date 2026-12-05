@@ -417,7 +417,7 @@ export default function ReviewPage() {
           initialTarget={study.tab === "decks" ? study : undefined}
         />
       ) : tab === "games" ? (
-        <StudyGames cards={cards} />
+        <StudyGames cards={cards} notebooks={notebooks} />
       ) : (
         <ExamsTab
           initialId={study.tab === "exams" ? study.id : undefined}
