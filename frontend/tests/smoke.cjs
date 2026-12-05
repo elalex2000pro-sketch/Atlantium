@@ -62,7 +62,7 @@ async function main() {
     await freePort(API); await freePort(WEB);
     const localPython = path.join(ROOT, '.venv311', 'Scripts', 'python.exe');
     const python = process.env.SMOKE_PYTHON || (process.platform === 'win32' ? localPython : 'python3');
-    const apiServer = start(python, ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port], path.join(ROOT, 'backend'), { AUTOPILOT_TEST_DIR: path.join(output, 'database'), AI_ENABLED: 'false' });
+    const apiServer = start(python, ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port], path.join(ROOT, 'backend'), { AUTOPILOT_TEST_DIR: path.join(output, 'database') });
     await until(async () => { if (apiServer.child.exitCode !== null) throw new Error(apiServer.log); try { return (await fetch(API + '/health')).ok; } catch { return false; } }, 'API startup');
     const mode = process.env.SMOKE_WEB_MODE || 'dev';
     assert.ok(['start', 'dev'].includes(mode));

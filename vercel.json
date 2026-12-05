@@ -12,7 +12,8 @@
       "feat/remove-ai-studio": false,
       "feat/remove-remaining-ai-ui": false,
       "feat/remove-ai-endpoints": false,
-      "feat/remove-ai-engine": false
+      "feat/remove-ai-engine": false,
+      "feat/remove-legacy-ai-data": false
     }
   }
 }

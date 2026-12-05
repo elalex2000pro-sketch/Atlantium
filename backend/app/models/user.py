@@ -56,15 +56,6 @@ class User(UUIDPkMixin, TimestampMixin, Base):
     # emitidos antes del cambio.
     token_version: Mapped[int] = mapped_column(default=0, nullable=False)
 
-    # Proveedor de IA elegido por el usuario: local | gemini | openai | claude |
-    # openrouter | custom (ver app/services/ai_service.py).
-    ai_provider: Mapped[str] = mapped_column(String(16), default="local", nullable=False)
-    # Copia anterior a 0029. Las llamadas usan las filas de user_ai_keys.
-    ai_api_key_encrypted: Mapped[str | None] = mapped_column(String(512))
-    # Modelo y endpoint personalizados (opcionales; override de los presets).
-    ai_model: Mapped[str | None] = mapped_column(String(120))
-    ai_base_url: Mapped[str | None] = mapped_column(String(300))
-
     # Relaciones (cascade para limpieza total al borrar el usuario).
     integrations: Mapped[list[Integration]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

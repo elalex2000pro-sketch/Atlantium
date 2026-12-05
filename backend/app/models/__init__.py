@@ -25,13 +25,11 @@ from app.models.enums import (
 )
 from app.models.flashcard import Flashcard
 from app.models.focus_session import FocusSession
-from app.models.gemini_credential import GeminiCredential
 from app.models.grade import Grade
 from app.models.important_date import ImportantDate
 from app.models.integration import Integration
 from app.models.notebook import Notebook, NotebookAction, NotebookMessage, NotebookSource
 from app.models.quiz import Quiz
-from app.models.reminder_settings import ReminderSettings
 from app.models.schedule_block import ScheduleBlock
 from app.models.shared_class import (
     ClassEvent,
@@ -45,7 +43,6 @@ from app.models.task import Task
 from app.models.timetable_entry import TimetableEntry
 from app.models.upload_session import UploadSession
 from app.models.user import User
-from app.models.user_ai_key import UserAiKey
 
 __all__ = [
     "AiOutput",
@@ -77,7 +74,6 @@ __all__ = [
     "Notebook",
     "NotebookSource",
     "Quiz",
-    "ReminderSettings",
     "ScheduleBlock",
     "SharedClass",
     "StorageCleanup",
@@ -86,8 +82,6 @@ __all__ = [
     "TimetableEntry",
     "UploadSession",
     "User",
-    "GeminiCredential",
-    "UserAiKey",
     "IntegrationStatus",
     "Provider",
     "SourcePlatform",

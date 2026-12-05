@@ -37,14 +37,14 @@ No hay acoplamiento de runtime: el frontend solo conoce `NEXT_PUBLIC_API_URL`.
 │   ├── /timetable     horario semanal                                  │
 │   ├── /files         documentos + subida por trozos (20 GB)           │
 │   ├── /classes       clases compartidas: chat, calendario y archivos  │
-│   ├── /assistant     chat con IA (Ollama)                             │
-│   ├── /studio        resumenes e infografias en PDF                   │
+│   ├── /assistant     historial y recuperación                             │
+│   ├── /studio        materiales históricos                   │
 │   └── /ws            WebSocket de sincronizacion en tiempo real       │
 │                                                                       │
 │  Services                                  Connectors                    │
 │   ├── sync_service / planner.py            ├── moodle.py                 │
-│   ├── ai_service / ai_tools / realtime     └── classroom.py              │
-│   ├── ai_studio_service / pdf_service                                   │
+│   ├── assistant_operations / realtime     └── classroom.py              │
+│   ├── notebook_sources / document_text                                   │
 │   ├── upload_service / class_service                                    │
 │   └── scheduler.py (APScheduler) en el worker                           │
 │                                                                       │
@@ -120,21 +120,15 @@ Entrada: tareas pendientes + bloques de disponibilidad semanales (`ScheduleBlock
 - El WebSocket se autentica con el JWT por query string (`?token=`), ya que el
   navegador no envia cabeceras en el handshake.
 
-## 6. IA Studio y asistente (Ollama local)
+## 6. Materiales históricos y recuperación
 
-Ambos usan un endpoint **compatible con OpenAI** (`AI_BASE_URL`, por defecto
-`http://host.docker.internal:11434/v1`) para poder usar Ollama sin clave o
-cualquier proveedor en la nube.
+Archivos muestra los materiales históricos de IA Studio. Se pueden descargar los
+PDF almacenados, exportar materiales a Word y descargar el historial del asistente
+en JSON. Los libros y cuadernos conservan sus propios historiales y citas.
 
-- **Asistente** (`ai_service`): construye contexto del usuario (tareas, agenda)
-  y responde en lenguaje natural; si el modelo no esta disponible, cae a un motor
-  heurístico (`source="heuristic"`).
-- **IA Studio** (`ai_studio_service`): extrae texto del documento (`pypdf`,
-  `python-docx`, o texto plano), pide al modelo un JSON estructurado
-  (`{title, summary, key_points, ...}` / `{sections, stats, ...}`) y renderiza un
-  PDF con `reportlab` (`pdf_service`). El PDF se guarda como un `Document` y se
-  registra en `ai_outputs`. Texto saneado a Latin-1 (WinAnsi) para las fuentes
-  estandar de reportlab.
+Las rutas de consulta del asistente recuperan operaciones y decisiones registradas.
+Una confirmación explícita comprueba propietario, vigencia e idempotencia. La
+clave local de operaciones pendientes se conserva por cuenta.
 
 ## 7. Sincronizacion en tiempo real
 

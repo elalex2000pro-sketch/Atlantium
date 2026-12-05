@@ -4,9 +4,6 @@ import uuid
 
 import pytest
 
-from app.db.session import get_db
-from app.models.user import User
-
 import httpx
 from test_chat_flow import account
 import test_chat_flow
@@ -31,17 +28,8 @@ def create_notebook(client, headers, content):
     return response.json()
 
 
-@pytest.mark.parametrize("provider", [None, "gemini"])
-def test_generate_from_notes_without_ai(client, monkeypatch, provider):
-    headers, student, _ = account(client, "student")
-    if provider:
-        async def seed_legacy_profile():
-            async for db in client.app.dependency_overrides[get_db]():
-                user = await db.get(User, uuid.UUID(student["id"]))
-                user.ai_provider = provider
-                await db.commit()
-
-        client.portal.call(seed_legacy_profile)
+def test_generate_from_notes_without_ai(client, monkeypatch):
+    headers, _, _ = account(client, "student")
 
     async def unexpected_ai(*args, **kwargs):
         pytest.fail("El repaso determinista no debe realizar solicitudes HTTP")

@@ -94,7 +94,7 @@ async function main() {
       python,
       ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port],
       path.join(ROOT, 'backend'),
-      { AUTOPILOT_TEST_DIR: path.join(output, 'database'), AI_ENABLED: 'false' },
+      { AUTOPILOT_TEST_DIR: path.join(output, 'database') },
     );
     await until(
       async () => {

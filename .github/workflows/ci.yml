@@ -51,9 +51,18 @@ jobs:
       - name: Migrar cuenta ficticia de 0029 a 0030
         working-directory: backend
         run: python tests/atl108_migration_ci.py
-      - name: Migrar a la revisión actual y comprobar las claves existentes
+      - name: Validar credenciales históricas hasta 0035
         working-directory: backend
         run: python tests/gemini_credentials_migration_ci.py
+      - name: Validar limpieza 0036 y restauración en PostgreSQL 16
+        working-directory: backend
+        env:
+          ATLANTIUM_LEGACY_TEST_POSTGRES: postgresql+psycopg2://atl108:atl108_test_password@127.0.0.1:5432/atl108_test
+          ATLANTIUM_LEGACY_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: python -m pytest tests/test_legacy_data_postgres.py -q
+      - name: Aplicar 0036 antes de las pruebas de recuperación
+        working-directory: backend
+        run: python -m alembic upgrade head
       - name: Validar concurrencia, aislamiento y recuperacion
         working-directory: backend
         run: |
