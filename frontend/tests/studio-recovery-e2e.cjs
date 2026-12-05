@@ -78,7 +78,7 @@ async function main() {
     python,
     ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port],
     path.join(ROOT, 'backend'),
-    { AUTOPILOT_TEST_DIR: path.join(output, 'database'), AI_ENABLED: 'false', DEBUG: 'false' },
+    { AUTOPILOT_TEST_DIR: path.join(output, 'database'), DEBUG: 'false' },
   );
   await until(async () => {
     if (apiServer.child.exitCode !== null) throw new Error(apiServer.log);
@@ -158,13 +158,24 @@ async function main() {
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
-    await page.addInitScript(({ token, user }) => {
+    await page.addInitScript(({ token, user, other }) => {
       if (!localStorage.getItem('autopilot_token')) {
         localStorage.setItem('autopilot_token', token);
-        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('autopilot_user', JSON.stringify(other));
         localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        for (const id of [user.id, other.id]) {
+          localStorage.setItem('autopilot:cookie-outfit:' + id, 'outfit');
+          localStorage.setItem('autopilot:cookie-notified-level:' + id, '2');
+          sessionStorage.setItem('atlantium:cookie-welcome:' + id, '1');
+        }
+        localStorage.setItem('autopilot:gamification:' + user.id, '{"xp":25}');
       }
-    }, alice);
+    }, { ...alice, other: bob.user });
+    const readCookieKeys = (id) => page.evaluate((uid) => [
+      localStorage.getItem('autopilot:cookie-outfit:' + uid),
+      localStorage.getItem('autopilot:cookie-notified-level:' + uid),
+      sessionStorage.getItem('atlantium:cookie-welcome:' + uid),
+    ], id);
     let writes = 0;
     let operationReads = 0;
     let lostResponse = true;
@@ -188,6 +199,11 @@ async function main() {
     });
 
     await page.goto(WEB + '/files#materiales-anteriores');
+    await until(async () => (await readCookieKeys(alice.user.id)).every((value) => value === null),
+      'limpieza de Cookie para el perfil validado');
+    assert.deepEqual(await readCookieKeys(bob.user.id), ['outfit', '2', '1']);
+    assert.equal(await page.evaluate((id) => JSON.parse(localStorage.getItem('autopilot:gamification:' + id)).xp,
+      alice.user.id), 25);
     await page.getByText('Resumen con PDF', { exact: false }).click();
     await page.getByText('Lectura académica desde el archivo.').waitFor();
     const summary = page.locator('details').filter({ has: page.locator('summary').getByText('Resumen con PDF', { exact: false }) }).last();
@@ -212,6 +228,31 @@ async function main() {
       (message) => message.content === 'Propuesta académica histórica',
     ));
 
+    await page.addInitScript((uid) => {
+      if (!sessionStorage.getItem('test-cookie-blocked')) return;
+      const removeItem = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (key) {
+        if (key === 'autopilot:cookie-outfit:' + uid) throw new DOMException('Denied', 'SecurityError');
+        return removeItem.call(this, key);
+      };
+    }, alice.user.id);
+    await page.evaluate((uid) => {
+      sessionStorage.setItem('test-cookie-blocked', '1');
+      localStorage.setItem('autopilot:cookie-outfit:' + uid, 'blocked');
+      localStorage.setItem('autopilot:cookie-notified-level:' + uid, '2');
+      sessionStorage.setItem('atlantium:cookie-welcome:' + uid, '1');
+    }, alice.user.id);
+    await page.reload();
+    await page.getByText('Resumen con PDF', { exact: false }).waitFor();
+    await until(async () => (await readCookieKeys(alice.user.id))[1] === null, 'limpieza con almacenamiento bloqueado');
+    assert.deepEqual(await readCookieKeys(alice.user.id), ['blocked', null, null]);
+    await page.evaluate(() => sessionStorage.removeItem('test-cookie-blocked'));
+    await page.reload();
+    await until(async () => (await readCookieKeys(alice.user.id)).every((value) => value === null),
+      'reintento idempotente de limpieza');
+    assert.deepEqual(await readCookieKeys(bob.user.id), ['outfit', '2', '1']);
+
+    await page.getByText('Resumen con PDF', { exact: false }).click();
     await page.route('**/api/v1/files/' + pdf.id + '/download', (route) => route.fulfill({ status: 503 }));
     await summary.getByRole('button', { name: 'Descargar PDF' }).click();
     await page.getByText('El PDF no está disponible o no se pudo descargar.').waitFor();

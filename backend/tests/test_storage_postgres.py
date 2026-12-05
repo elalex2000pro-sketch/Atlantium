@@ -141,7 +141,7 @@ def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypa
             (work_file_id, completion_id),
         )
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0035_storage_consumers")
 
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -197,7 +197,7 @@ def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypa
             )
         conn.rollback()
 
-    # Verificar downgrade limpio a 0033 y regreso a head sin perder filas previas
+    # Verificar downgrade limpio a 0033 y regreso a 0035 sin perder filas previas
     command.downgrade(cfg, "0033_gemini_timestamp_defaults")
     with _connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT filename, storage_path FROM documents WHERE id = %s", (doc_id,))
@@ -205,7 +205,7 @@ def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypa
         cur.execute("SELECT filename, size_bytes FROM upload_sessions WHERE id = %s", (sess_id,))
         assert cur.fetchone() == ("parcial-legacy.pdf", 4096)
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0035_storage_consumers")
     with _connect() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM users WHERE id = %s", (uid,))
         cur.execute("DELETE FROM chat_conversations WHERE id = %s", (conversation_id,))
@@ -225,7 +225,7 @@ def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypa
 async def pg_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async_url, sync_url = _require_pg_urls()
     monkeypatch.setattr(settings, "database_url_sync", sync_url)
-    command.upgrade(_alembic_config(sync_url), "head")
+    command.upgrade(_alembic_config(sync_url), "0035_storage_consumers")
 
     engine = create_async_engine(async_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)

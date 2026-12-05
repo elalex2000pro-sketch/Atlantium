@@ -29,6 +29,29 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // arranque. La sesión se sigue validando contra `/auth/me` en segundo plano.
 const USER_CACHE_KEY = "autopilot_user";
 
+async function fetchCurrentProfile(): Promise<User> {
+  const token = tokenStore.get();
+  const profile = await api.me();
+  try {
+    if (!token || tokenStore.get() !== token) return profile;
+  } catch {
+    return profile;
+  }
+  const keys = [
+    ["localStorage", `autopilot:cookie-outfit:${profile.id}`],
+    ["localStorage", `autopilot:cookie-notified-level:${profile.id}`],
+    ["sessionStorage", `atlantium:cookie-welcome:${profile.id}`],
+  ] as const;
+  for (const [storage, key] of keys) {
+    try {
+      window[storage].removeItem(key);
+    } catch {
+      // La sesión sigue disponible si el navegador bloquea el almacenamiento.
+    }
+  }
+  return profile;
+}
+
 function readCachedUser(): User | null {
   if (typeof window === "undefined") return null;
   try {
@@ -80,8 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
 
-    api
-      .me()
+    fetchCurrentProfile()
       .then((profile) => {
         setUser(profile);
         writeCachedUser(profile);
@@ -104,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await clearLocalAppData();
       clearTaskExclusions();
       tokenStore.set(access_token);
-      const profile = await api.me();
+      const profile = await fetchCurrentProfile();
       writeCachedUser(profile);
       setUser(profile);
       router.push("/");
@@ -130,7 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await clearLocalAppData();
       clearTaskExclusions();
       tokenStore.set(access_token);
-      const profile = await api.me();
+      const profile = await fetchCurrentProfile();
       writeCachedUser(profile);
       setUser(profile);
       router.push("/");
@@ -148,7 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await clearLocalAppData();
       clearTaskExclusions();
       tokenStore.set(access_token);
-      const profile = await api.me();
+      const profile = await fetchCurrentProfile();
       writeCachedUser(profile);
       setUser(profile);
       router.push("/");
@@ -157,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshUser = useCallback(async () => {
-    const profile = await api.me();
+    const profile = await fetchCurrentProfile();
     writeCachedUser(profile);
     setUser(profile);
   }, []);

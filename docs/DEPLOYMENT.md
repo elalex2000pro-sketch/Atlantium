@@ -182,15 +182,10 @@ La app funciona sin conectar Moodle/Google:
 - **Examenes**: registra tus notas; la media se calcula automaticamente
   (ponderada si indicas pesos).
 
-### 6.2 IA Studio (resumenes e infografias en PDF)
+### 6.2 Materiales históricos
 
-En **IA Studio** selecciona un documento subido (PDF, DOCX, TXT, MD, CSV) y genera:
-
-- **Resumen**: texto sintetizado + puntos clave.
-- **Infografia**: secciones, ideas y estadisticas en un PDF visual.
-
-El resultado se guarda como PDF descargable y aparece en la lista de resultados.
-Usa el asistente local (Ollama); si no esta disponible, cae a un motor de reglas.
+En **Archivos → Materiales anteriores** se pueden descargar los PDF conservados,
+exportar materiales a Word y guardar el historial en JSON.
 
 ---
 
@@ -251,7 +246,6 @@ tunel, sin recompilar.
 | Google "redirect_uri_mismatch" | URI no coincide | Registra exactamente `GOOGLE_REDIRECT_URI` |
 | Token de Google caduca | Falta refresh_token | Reconecta con `prompt=consent` (la app ya lo pide) |
 | `alembic` no encuentra modelos | Falta import | `env.py` importa `app.models` |
-| IA Studio "formato no soportado" | Documento no textual | Usa PDF/DOCX/TXT/MD/CSV |
 | Sin sincronizacion entre dispositivos | WebSocket bloqueado | Revisa `REALTIME_ENABLED` y que el proxy reenvie `/ws` |
 | No accesible desde otro dispositivo | Firewall del host | Permite el puerto `PROXY_PORT` (8080) en el firewall |
 
@@ -344,23 +338,39 @@ Caddy obtiene el certificado (1-2 min). Abre en cualquier dispositivo:
 > El frontend detecta el origen en tiempo de ejecucion, asi que **no hace falta
 > recompilar** al cambiar de dominio.
 
-### 10.6. Inteligencia artificial (Ollama)
+### 10.6. Despliegue controlado de la revisión 0036
 
-La IA usa Ollama. Opciones en la VM:
+`backend/entrypoint.sh` ejecuta `alembic upgrade head` y el servicio de API
+de `render.yaml` tiene `autoDeploy: true`. La fusión puede iniciar la
+migración en producción. Mantener el PR en borrador hasta que el responsable
+del despliegue apruebe una ventana y controle el arranque automático.
 
-- **Instalar Ollama en la propia VM** (el shape ARM 4/24 GB mueve un modelo
-  pequeno sin problema):
+1. En la ventana aprobada, comprobar la revisión `0035_storage_consumers` y
+   contrastar el catálogo real con el de ensayo. Revisar `pg_constraint`,
+   `pg_depend`, vistas, índices y triggers para las tres tablas y las cuatro
+   columnas que retira 0036. Resolver cualquier dependencia inesperada antes
+   de continuar. Registrar recuentos, relaciones y hashes de materiales.
+2. Detener API, workers y otros escritores con el ORM anterior. Tomar un
+   respaldo cifrado y coherente de PostgreSQL y del almacenamiento local/S3.
+   Verificar la restauración en un destino aislado. Custodiar el acceso al
+   respaldo y la clave existente de la aplicación por los canales habituales.
+3. Aplicar `0036_remove_legacy_ai_data` una sola vez. PostgreSQL aplica la
+   revisión en una transacción con eliminación restrictiva. Arrancar API y
+   workers del código compatible después de confirmar la revisión.
+4. Antes de reabrir el tráfico, contrastar catálogo, recuentos, relaciones y
+   hashes. Verificar inicio de sesión, acceso por propietario, exportaciones,
+   citas, recuperación de operaciones y sincronización Moodle/Classroom.
+5. Ante un fallo previo al commit, verificar que sigue aplicada 0035 y
+   arrancar la versión anterior. Si 0036 ya se aplicó, mantener los
+   escritores detenidos, restaurar el respaldo anterior en un destino
+   separado, verificar datos y archivos y reactivar la versión compatible
+   con ese esquema. La restauración devuelve el estado del punto de copia.
+   La revisión es irreversible por Alembic. Recrear tablas vacías no
+   recupera credenciales ni datos de Telegram.
 
-  ```bash
-  curl -fsSL https://ollama.com/install.sh | sh
-  ollama pull llama3.2:3b
-  # y en .env:  AI_MODEL=llama3.2:3b   (AI_BASE_URL por defecto ya apunta
-  # al host via host.docker.internal, que docker-compose configura solo)
-  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-  ```
-
-- **Sin IA** (el asistente y el IA Studio caen en el modo heuristico, sin
-  modelo): pon `AI_ENABLED=false` en `.env`.
+La configuración tolera variables heredadas mediante `extra="ignore"`.
+Puede retirarse la configuración exclusiva de la IA antigua en la siguiente
+actualización autorizada de cada entorno.
 
 ### 10.7. Actualizar la app
 

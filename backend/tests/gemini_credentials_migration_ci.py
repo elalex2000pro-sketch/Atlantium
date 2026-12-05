@@ -1,4 +1,4 @@
-"""Check that the isolated 0030 database can reach head with a saved key."""
+"""Check that the isolated 0030 database can reach 0035 with a saved key."""
 import os
 import subprocess
 import sys
@@ -52,7 +52,7 @@ with connect() as connection, connection.cursor() as cursor:
     )
     existing_timestamps = cursor.fetchone()
 
-subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+subprocess.run([sys.executable, "-m", "alembic", "upgrade", "0035_storage_consumers"], check=True)
 
 with connect() as connection, connection.cursor() as cursor:
     cursor.execute("SELECT encrypted_key FROM user_ai_keys WHERE user_id = %s AND provider = 'gemini'", (user_id,))
