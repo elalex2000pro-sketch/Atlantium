@@ -33,7 +33,7 @@ export function ReviewSources({
 
   return (
     <section
-      className={cn("flex h-full flex-col", isDetailed ? "gap-4" : "gap-3")}
+      className={cn("flex min-w-0 flex-col", isDetailed ? "gap-4" : "gap-3")}
       aria-label="Fuentes"
     >
       <div className="flex items-center justify-between gap-2">
@@ -42,7 +42,7 @@ export function ReviewSources({
             Fuentes
           </h2>
           {sources.length > 0 && (
-            <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:bg-white/[0.08] dark:text-white/60">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {sources.length}
             </span>
           )}
@@ -50,7 +50,7 @@ export function ReviewSources({
         <div className="flex items-center gap-1">
           <Link
             href={`/notebooks?addSource=${notebookId}`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/70 px-2.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-white/80 dark:hover:bg-white/[0.1]"
+            className="inline-flex h-8 items-center gap-1.5 ws-row px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden />
             Añadir
@@ -71,31 +71,19 @@ export function ReviewSources({
       </div>
 
       {sources.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-black/[0.1] bg-black/[0.015] p-3.5 text-[12.5px] leading-5 text-slate-500 dark:border-white/[0.1] dark:bg-white/[0.02] dark:text-white/55">
-          {hasNotes ? (
-            <p className="text-slate-700 dark:text-white/75">
-              Apuntes guardados de este cuaderno.
-            </p>
-          ) : (
-            <p>Añade un libro o documento para consultar este cuaderno.</p>
-          )}
-          <Link
-            href={`/notebooks?addSource=${notebookId}`}
-            className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-[#0066FF] hover:underline dark:text-[#6ea8ff]"
-          >
-            Añadir una fuente
-          </Link>
-        </div>
+        <p className="text-[13px] leading-5 text-muted-foreground">
+          {hasNotes ? "Este cuaderno solo contiene notas." : "Añade un libro o documento como fuente."}
+        </p>
       ) : (
-        <ul className="max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5">
+        <ul className="max-h-[34vh] divide-y divide-border overflow-y-auto">
           {sources.map((source) => {
             const Icon = source.kind === "book" ? BookOpen : FileText;
             return (
               <li
                 key={source.id}
                 className={cn(
-                  "flex items-start gap-2.5 rounded-xl border border-black/[0.07] bg-white/70 dark:border-white/[0.09] dark:bg-white/[0.05]",
-                  isDetailed ? "px-3 py-2.5" : "px-2.5 py-2",
+                  "flex items-start gap-2.5",
+                  isDetailed ? "py-2.5" : "py-2",
                 )}
               >
                 <span
@@ -125,7 +113,7 @@ export function ReviewSources({
       )}
 
       {summary && (
-        <div className="mt-auto border-t border-black/[0.07] pt-3.5 dark:border-white/[0.08]">
+        <div className="border-t border-border pt-3">
           <div className="flex items-baseline justify-between gap-2">
             <p className="text-[11.5px] font-semibold text-slate-700 dark:text-white/80">
               Progreso de estudio
@@ -141,20 +129,20 @@ export function ReviewSources({
             />
           </div>
           {isDetailed && (
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
-              <div className="rounded-lg bg-black/[0.03] px-1.5 py-1.5 dark:bg-white/[0.04]">
+            <div className="mt-2.5 grid grid-cols-3 gap-1">
+              <div className="min-w-0">
                 <p className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white/90">
                   {summary.totalCards}
                 </p>
                 <p className="text-[10px] text-slate-500 dark:text-white/45">Tarjetas</p>
               </div>
-              <div className="rounded-lg bg-black/[0.03] px-1.5 py-1.5 dark:bg-white/[0.04]">
+              <div className="min-w-0">
                 <p className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white/90">
                   {summary.dueCards}
                 </p>
                 <p className="text-[10px] text-slate-500 dark:text-white/45">Pendientes</p>
               </div>
-              <div className="rounded-lg bg-black/[0.03] px-1.5 py-1.5 dark:bg-white/[0.04]">
+              <div className="min-w-0">
                 <p className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white/90">
                   {summary.quizCount}
                 </p>
