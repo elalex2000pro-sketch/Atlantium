@@ -14,6 +14,7 @@ async function assertNoHorizontalOverflow(page, label) {
 }
 
 async function setTheme(page, theme) {
+  await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
   await page.evaluate((nextTheme) => {
     localStorage.setItem('academic-autopilot-theme-v18', nextTheme);
     document.documentElement.classList.toggle('dark', nextTheme === 'dark');
