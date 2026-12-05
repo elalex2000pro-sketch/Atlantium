@@ -139,7 +139,7 @@ class QuizRead(BaseModel):
 
 class QuizSubmit(BaseModel):
     answers: list[int]
-    # Los clientes que la envían pueden detectar cambios desde que abrieron el examen.
+    # Obligatorio para exámenes manuales. Los demás admiten entregar solo las respuestas.
     expected_questions: list[QuizQuestion] | None = Field(default=None, max_length=50)
 
 

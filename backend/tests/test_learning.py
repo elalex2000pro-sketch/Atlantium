@@ -57,6 +57,12 @@ def test_generate_from_notes_without_ai(client, monkeypatch):
         assert question["options"][question["answer"]] == expected[concept]
         assert set(question["options"]) == set(expected.values())
 
+    submitted = client.post(
+        f"{BASE}/quizzes/{quiz['id']}/submit", headers=headers,
+        json={"answers": [question["answer"] for question in quiz["questions"]]},
+    )
+    assert submitted.status_code == 200 and submitted.json()["score"] == quiz["total"]
+
 
 @pytest.mark.parametrize("content", ["", "Breve", "# Encabezado sin apuntes", "::::::::::::::::::::::::::::::"])
 def test_insufficient_notes_create_no_material(client, content):
@@ -189,15 +195,20 @@ def test_manual_quiz_lifecycle_and_permissions(client):
     assert client.get(quizzes, headers=owner).json() == [updated]
 
     submit = path + "/submit"
-    stale = {"answers": [1, 0], "expected_questions": original["questions"]}
-    assert client.post(submit, headers=owner, json=stale).status_code == 409
+    for extra in ({}, {"expected_questions": None}, {"expected_questions": original["questions"]}):
+        rejected = client.post(submit, headers=owner, json={"answers": [1, 0], **extra})
+        assert rejected.status_code == 409, rejected.text
+        assert "Vuelve a abrir el examen" in rejected.json()["detail"]
+        assert client.get(path, headers=owner).json() == updated
+
+    snapshot = {"expected_questions": updated["questions"]}
     for invalid in ([], [0], [0, -1], [0, 3], [0, 1, 0]):
-        assert client.post(submit, headers=owner, json={"answers": invalid}).status_code == 422
+        assert client.post(submit, headers=owner, json={"answers": invalid, **snapshot}).status_code == 422
     assert client.get(path, headers=owner).json() == updated
     assert client.post(submit, headers=other, json={"answers": [0, 1]}).status_code == 404
-    graded = client.post(submit, headers=owner, json={
-        "answers": [0, 0], "expected_questions": updated["questions"],
-    }).json()
+    response = client.post(submit, headers=owner, json={"answers": [0, 0], **snapshot})
+    assert response.status_code == 200, response.text
+    graded = response.json()
     assert graded["score"] == 1 and graded["total"] == 2 and graded["details"] == [True, False]
     assert graded["quiz"]["completed_at"]
     assert client.put(path, headers=owner, json=edited).status_code == 409

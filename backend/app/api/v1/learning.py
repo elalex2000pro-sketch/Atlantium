@@ -285,9 +285,11 @@ async def submit_quiz(
     if quiz.source == "manual":
         if quiz.completed_at is not None:
             raise HTTPException(status_code=409, detail="Este examen ya se ha completado.")
-        if payload.expected_questions is not None and payload.expected_questions != [
-            QuizQuestion.model_validate(item) for item in questions
-        ]:
+        if payload.expected_questions is None:
+            raise HTTPException(
+                status_code=409, detail="Falta la versión de las preguntas. Vuelve a abrir el examen.",
+            )
+        if payload.expected_questions != [QuizQuestion.model_validate(item) for item in questions]:
             raise HTTPException(
                 status_code=409, detail="Las preguntas han cambiado. Vuelve a abrir el examen.",
             )
