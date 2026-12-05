@@ -3,13 +3,18 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 async function assertNoHorizontalOverflow(page, label) {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
+  const overflow = await page.evaluate(() => {
+    const view = document.querySelector('[data-review-view]');
+    return Math.max(
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      view ? view.scrollWidth - view.clientWidth : 0,
+    );
+  });
   assert.ok(overflow <= 2, `${label}: horizontal overflow ${overflow}px`);
 }
 
 async function setTheme(page, theme) {
+  await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
   await page.evaluate((nextTheme) => {
     localStorage.setItem('academic-autopilot-theme-v18', nextTheme);
     document.documentElement.classList.toggle('dark', nextTheme === 'dark');
@@ -27,14 +32,14 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
   });
   const user = await request('/auth/me', token);
 
-  // Seed two notebooks + one attached text source + flashcards + quiz so all views have realistic data.
+  // Seed synthetic notebooks, a text source and flashcards.
   const bioNotebook = await request('/notebooks', token, 'POST', {
     title: 'Biología · La célula',
     content:
       'La mitocondria produce ATP mediante la respiración celular.\nEl ribosoma sintetiza proteínas a partir del ARN mensajero.\nEl cloroplasto realiza la fotosíntesis en células vegetales.\nEl núcleo almacena y protege el ADN celular.',
   });
-  await request('/notebooks', token, 'POST', {
-    title: 'Historia Contemporánea',
+  const historyNotebook = await request('/notebooks', token, 'POST', {
+    title: 'Historia Contemporánea · Revolución Industrial y transformaciones sociales',
     content: 'La Revolución Industrial comenzó en Gran Bretaña en el siglo XVIII.',
   });
 
@@ -74,7 +79,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
     seededCards.push(card);
   }
 
-  const shotDir = output ? path.join(output, 'repaso-2-8') : null;
+  const shotDir = output ? path.join(output, 'repaso-3-7a') : null;
   if (shotDir) await fs.mkdir(shotDir, { recursive: true });
 
   // 1. Desktop 1920x1080 full functional flow + light/dark screenshots.
@@ -158,12 +163,18 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(historyRequests, 1);
       await archiveDialog.getByRole('button', { name: 'Cerrar historial' }).click();
 
+      const sourcePanel = workspace.locator('[data-review-panel="sources"]');
+      const materialPanel = workspace.locator('[data-review-panel="material"]');
+      const { width: openMaterialWidth } = await materialPanel.boundingBox();
+      const { width: openSourceWidth } = await sourcePanel.boundingBox();
       await page.getByRole('button', { name: 'Plegar panel de Fuentes' }).click();
+      assert.equal(await sourcePanel.getAttribute('data-collapsed'), 'true');
+      assert.ok((await materialPanel.boundingBox()).width > openMaterialWidth, 'Material reclaims the source column');
       await page.getByRole('button', { name: 'Plegar panel de material' }).click();
-      for (const panel of ['sources', 'material']) {
-        assert.equal(await page.locator(`[data-review-panel="${panel}"]`).getAttribute('data-collapsed'), 'true');
-      }
+      assert.equal(await materialPanel.getAttribute('data-collapsed'), 'true');
+      assert.ok((await workspace.boundingBox()).height < 72, 'Both collapsed panels fit on a single compact row');
       await page.getByRole('button', { name: 'Mostrar panel de Fuentes' }).click();
+      assert.ok((await sourcePanel.boundingBox()).width > openSourceWidth, 'Sources reclaim the material column');
       await page.getByRole('button', { name: 'Mostrar panel de material' }).click();
       await workspace.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
       await workspace.getByText('Progreso de estudio', { exact: true }).waitFor();
@@ -181,6 +192,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await material.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
       await page.locator('[data-review-mode="study"]').waitFor({ timeout: 15000 });
       await page.getByText('Sesión de repaso').waitFor({ timeout: 10000 });
+      await assertNoHorizontalOverflow(page, '1920 flashcards');
 
       // Capture active flashcard session screenshots (light & dark).
       if (shotDir) {
@@ -240,6 +252,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       // Switch to Minijuegos, play Quiz relámpago to completion, verify XP awarded ONCE (no duplicate XP).
       await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
       await page.getByText('Minijuegos de estudio').waitFor({ timeout: 10000 });
+      await assertNoHorizontalOverflow(page, '1920 games');
       if (shotDir) {
         await setTheme(page, 'light');
         await page.screenshot({ path: path.join(shotDir, '1920-light-games.png'), animations: 'disabled' });
@@ -292,6 +305,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
       await page.getByRole('button', { name: 'Crear examen' }).click();
       await page.getByLabel('Navegación del examen').waitFor({ timeout: 15000 });
+      await assertNoHorizontalOverflow(page, '1920 exam');
 
       const questionBlocks = page.locator('[id^="exam-q-"]');
       const qCount = await questionBlocks.count();
@@ -317,6 +331,9 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       const persistedStats = await request('/flashcards/stats', token);
       assert.ok(persistedStats.total > seededCards.length, 'Created flashcards must persist after reload');
       assert.ok(persistedStats.total - persistedStats.due >= 1, 'SM-2 review progress must persist after reload');
+      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByRole('heading', { name: 'Historial de exámenes' }).waitFor();
+      await page.getByText(new RegExp(`Nota: \\d+/${qCount}`)).waitFor();
 
       assert.deepEqual(retiredRequests, []);
       assert.deepEqual(errors, [], `Page errors on 1920: ${errors.join('; ')}`);
@@ -325,10 +342,10 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
     }
   }
 
-  // 2. 2560x1440 (2K) + Essential density + Reduced motion check + light/dark screenshots.
-  {
+  // 2. Wide desktop and laptop with essential density, reduced motion and efficiency.
+  for (const [width, height] of [[2560, 1440], [1366, 768]]) {
     const context = await browser.newContext({
-      viewport: { width: 2560, height: 1440 },
+      viewport: { width, height },
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
     });
@@ -355,29 +372,42 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       page.on('pageerror', (err) => errors.push(err.message));
 
       await page.goto(`${WEB}/review?notebook=${bioNotebook.id}`, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-review-density="essential"]').waitFor({ timeout: 25000 });
-      await assertNoHorizontalOverflow(page, '2560 workspace essential');
+      await page.locator('[data-review-workspace][data-review-density="essential"]').waitFor({ timeout: 25000 });
+      await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-performance'), 'efficiency');
+
+      if (width === 1366) {
+        const select = page.getByRole('combobox', { name: 'Cuaderno', exact: true });
+        await select.selectOption(historyNotebook.id);
+        await page.getByText(historyNotebook.content, { exact: true }).waitFor();
+        await page.goto(`${WEB}/review`, { waitUntil: 'domcontentloaded' });
+        await page.getByText(historyNotebook.content, { exact: true }).waitFor();
+        assert.equal(await select.inputValue(), historyNotebook.id);
+        await select.selectOption(bioNotebook.id);
+        await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
+      }
+      await assertNoHorizontalOverflow(page, `${width} workspace essential`);
 
       if (shotDir) {
         await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, '2560-light-workspace.png'), animations: 'disabled' });
+        await page.screenshot({ path: path.join(shotDir, `${width}-light-workspace.png`), animations: 'disabled' });
         await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, '2560-dark-workspace.png'), animations: 'disabled' });
+        await page.screenshot({ path: path.join(shotDir, `${width}-dark-workspace.png`), animations: 'disabled' });
         await setTheme(page, 'light');
       }
 
       await page.getByRole('button', { name: 'Mazos', exact: true }).click();
       await page.locator('[data-review-deck-card]').first().waitFor({ timeout: 15000 });
-      await assertNoHorizontalOverflow(page, '2560 decks essential');
+      await assertNoHorizontalOverflow(page, `${width} decks essential`);
 
       if (shotDir) {
         await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, '2560-light-decks.png'), animations: 'disabled' });
+        await page.screenshot({ path: path.join(shotDir, `${width}-light-decks.png`), animations: 'disabled' });
         await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, '2560-dark-decks.png'), animations: 'disabled' });
+        await page.screenshot({ path: path.join(shotDir, `${width}-dark-decks.png`), animations: 'disabled' });
       }
 
-      assert.deepEqual(errors, [], `Page errors on 2560: ${errors.join('; ')}`);
+      assert.deepEqual(errors, [], `Page errors on ${width}: ${errors.join('; ')}`);
     } finally {
       await context.close();
     }
@@ -449,6 +479,38 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'dark');
         await page.screenshot({ path: path.join(shotDir, '390-dark-decks.png'), animations: 'disabled' });
       }
+
+      await page.getByRole('button', { name: /Biología.*Abrir mazo/ }).click();
+      await page.getByRole('button', { name: 'Mostrar respuesta' }).waitFor();
+      await assertNoHorizontalOverflow(page, '390 flashcards');
+      await page.getByRole('button', { name: 'Mostrar respuesta' }).click();
+      await assertNoHorizontalOverflow(page, '390 flashcard ratings');
+
+      await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      await page.getByRole('button', { name: /Quiz relámpago/ }).click();
+      await assertNoHorizontalOverflow(page, '390 game round');
+      const changeGame = page.getByRole('button', { name: 'Cambiar juego' });
+      await changeGame.click();
+      await page.getByRole('button', { name: /Unir conceptos/ }).click();
+      await page.getByText('Definiciones', { exact: true }).waitFor();
+      await assertNoHorizontalOverflow(page, '390 matching game');
+      await changeGame.click();
+      await page.getByRole('button', { name: /Rellenar huecos/ }).click();
+      const missingWord = page.getByRole('textbox', { name: 'Palabra que falta' });
+      await missingWord.waitFor();
+      await assertNoHorizontalOverflow(page, '390 cloze game');
+      for (let round = 0; round < 5 && await missingWord.isVisible(); round += 1) {
+        await missingWord.fill('palabra de prueba');
+        await page.getByRole('button', { name: 'Comprobar', exact: true }).click();
+        await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
+      }
+      await page.getByText('Ronda completada', { exact: true }).waitFor();
+
+      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByLabel('Cuaderno para el examen').selectOption(bioNotebook.id);
+      await page.getByRole('button', { name: 'Crear examen' }).click();
+      await page.getByLabel('Navegación del examen').waitFor();
+      await assertNoHorizontalOverflow(page, '390 exam');
 
       assert.deepEqual(errors, [], `Page errors on 390: ${errors.join('; ')}`);
     } finally {

@@ -136,14 +136,21 @@ export function ReviewWorkspace({
     }
   }
 
-  const desktopColumns = sourcesOpen
-    ? "lg:grid-cols-[minmax(240px,280px)_minmax(0,1fr)] 2xl:grid-cols-[310px_minmax(0,1fr)]"
-    : "lg:grid-cols-[auto_minmax(0,1fr)]";
+  const restorePanelClass =
+    "ws-row flex min-h-9 items-center gap-2 px-2.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const desktopColumns = materialOpen
+    ? sourcesOpen
+      ? "lg:grid-cols-[minmax(210px,240px)_minmax(0,1fr)] 2xl:grid-cols-[264px_minmax(0,1fr)]"
+      : "lg:grid-cols-[auto_minmax(0,1fr)]"
+    : sourcesOpen
+      ? "lg:grid-cols-[minmax(0,1fr)_auto]"
+      : "lg:grid-cols-[auto_auto] lg:justify-start";
 
   return (
     <div className="space-y-3" data-review-workspace data-review-density={density}>
       <div
-        className="app-glass grid grid-cols-2 gap-1 rounded-xl border border-black/[0.07] p-1 lg:hidden dark:border-white/[0.09]"
+        className="grid grid-cols-2 gap-1 rounded-lg bg-foreground/[0.04] p-1 lg:hidden"
+        role="group"
         aria-label="Paneles de repaso"
       >
         {panels.map((name) => (
@@ -153,7 +160,7 @@ export function ReviewWorkspace({
             aria-pressed={panel === name}
             onClick={() => setPanel(name)}
             className={cn(
-              "relative isolate rounded-lg px-2 py-2 text-[13px] font-medium transition-colors",
+              "relative isolate rounded-md px-2 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               panel === name
                 ? "text-slate-900 dark:text-white"
                 : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white/85",
@@ -164,7 +171,7 @@ export function ReviewWorkspace({
                 layoutId={indicatorId}
                 initial={false}
                 transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 -z-10 rounded-lg bg-[#0066FF]/12 dark:bg-[#0066FF]/20"
+                className="absolute inset-0 -z-10 rounded-md bg-background shadow-sm dark:bg-white/10"
               />
             )}
             {name}
@@ -175,49 +182,40 @@ export function ReviewWorkspace({
       {notice && (
         <p
           role="status"
-          className="rounded-xl border border-amber-300/40 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:border-amber-400/25 dark:text-amber-200"
+          className="rounded-lg border-l-2 border-amber-500/60 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-200"
         >
           {notice}
         </p>
       )}
 
       {loading ? (
-        <p role="status" className="p-4 text-sm text-slate-500 dark:text-white/55">
+        <p role="status" className="ws-surface px-5 py-8 text-sm text-muted-foreground">
           Cargando cuaderno…
         </p>
       ) : (
-        <div className={cn("grid items-stretch gap-3", desktopColumns)}>
-          {/* Panel Fuentes (siempre montado en el árbol para preservar estado) */}
+        <div className={cn("grid items-start gap-3 sm:gap-4", desktopColumns)}>
           <div
             data-review-panel="sources"
             data-collapsed={wide && !sourcesOpen ? "true" : "false"}
-            className={cn(!wide && panel !== "Fuentes" && "hidden")}
+            className={cn("min-w-0", !wide && panel !== "Fuentes" && "hidden")}
           >
             {wide && !sourcesOpen ? (
-              <div className="app-glass flex h-full flex-col items-center rounded-2xl border border-black/[0.07] p-2 dark:border-white/[0.09]">
-                <button
-                  type="button"
-                  onClick={() => setSourcesOpen(true)}
-                  aria-label="Mostrar panel de Fuentes"
-                  aria-expanded={false}
-                  title="Mostrar Fuentes"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                >
-                  <PanelLeftOpen className="h-4 w-4" aria-hidden />
-                </button>
-                <span className="mt-3 text-[11px] font-medium text-slate-500 [writing-mode:vertical-rl] dark:text-white/50">
-                  Fuentes ({sources.length})
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setSourcesOpen(true)}
+                aria-label="Mostrar panel de Fuentes"
+                aria-expanded={false}
+                className={cn(restorePanelClass, materialOpen && "flex-col px-2")}
+              >
+                <PanelLeftOpen className="h-4 w-4 shrink-0" aria-hidden />
+                <span className={materialOpen ? "[writing-mode:vertical-rl]" : undefined}>Fuentes ({sources.length})</span>
+              </button>
             ) : (
               <motion.div
                 initial={allowPanelMotion ? { opacity: 0.92 } : false}
                 animate={{ opacity: 1 }}
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-                className={cn(
-                  "app-glass h-full min-w-0 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
-                  isDetailed ? "p-4" : "p-3",
-                )}
+                className={cn("ws-surface min-w-0", isDetailed ? "p-4" : "p-3")}
               >
                 <ReviewSources
                   notebookId={notebook.id}
@@ -236,34 +234,29 @@ export function ReviewWorkspace({
             data-review-panel="material"
             data-collapsed={wide && !materialOpen ? "true" : "false"}
             className={cn(
+              "min-w-0",
               !wide && panel !== "Material" && "hidden",
-              wide && !materialOpen && "justify-self-end",
             )}
           >
             {wide && !materialOpen ? (
-              <div className="app-glass flex h-full flex-col items-center rounded-2xl border border-black/[0.07] p-2 dark:border-white/[0.09]">
-                <button
-                  type="button"
-                  onClick={() => setMaterialOpen(true)}
-                  aria-label="Mostrar panel de material"
-                  aria-expanded={false}
-                  title="Mostrar material"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-black/[0.05] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 dark:text-white/60 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                >
-                  <PanelRightOpen className="h-4 w-4" aria-hidden />
-                </button>
-                <span className="mt-3 text-[11px] font-medium text-slate-500 [writing-mode:vertical-rl] dark:text-white/50">
-                  Material
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setMaterialOpen(true)}
+                aria-label="Mostrar panel de material"
+                aria-expanded={false}
+                className={restorePanelClass}
+              >
+                <PanelRightOpen className="h-4 w-4 shrink-0" aria-hidden />
+                <span>Material</span>
+              </button>
             ) : (
               <motion.div
                 initial={allowPanelMotion ? { opacity: 0.92 } : false}
                 animate={{ opacity: 1 }}
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
                 className={cn(
-                  "app-glass h-full min-w-0 rounded-2xl border border-black/[0.07] dark:border-white/[0.09]",
-                  isDetailed ? "p-4" : "p-3",
+                  "ws-surface min-w-0",
+                  isDetailed ? "p-4 sm:p-5" : "p-3 sm:p-4",
                 )}
               >
                 <ReviewStudio
