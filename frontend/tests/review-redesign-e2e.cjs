@@ -110,55 +110,31 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       const errors = [];
       page.on('pageerror', (err) => errors.push(err.message));
 
-      // Simulated AI response for notebook chat & save-note (explicitly mocked for tests).
-      let savedNoteCalled = false;
-      const simulatedMsgId = 'sim-msg-001';
-      await page.route(`**/api/v1/notebooks/${bioNotebook.id}/chat`, async (route) => {
-        if (route.request().method() !== 'POST') return route.continue();
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            id: simulatedMsgId,
-            answer: 'La mitocondria genera ATP mediante respiración celular [1].',
-            citations: [
-              {
-                number: 1,
-                source_id: attachedSource.id,
-                title: 'Tema-4-La-celula.txt',
-                fragment: 'Tema 4: La mitocondria genera ATP y el ribosoma sintetiza proteínas.',
-                page: 1,
-              },
-            ],
-            actions: [
-              {
-                id: 'sim-act-cards',
-                tool: 'create_flashcards',
-                ok: true,
-                count: seededCards.length,
-                ids: seededCards.map((c) => c.id),
-                reused: true,
-              },
-            ],
-            warnings: [],
-          }),
-        });
+      const retiredRequests = [];
+      await page.route(/\/api\/v1\/notebooks\/[^/]+\/(chat|messages\/[^/]+\/note)$/, (route) => {
+        retiredRequests.push(route.request().url());
+        return route.abort();
       });
-      await page.route(
-        `**/api/v1/notebooks/${bioNotebook.id}/messages/${simulatedMsgId}/note`,
-        async (route) => {
-          savedNoteCalled = true;
-          const updated = {
-            ...bioNotebook,
-            content: `${bioNotebook.content}\n\nNota guardada: La mitocondria genera ATP.`,
-          };
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify(updated),
-          });
-        },
-      );
+      const archive = [{
+        id: 'legacy-message',
+        role: 'assistant',
+        content: 'La mitocondria genera ATP mediante respiración celular [1].',
+        citations: [{
+          number: 1,
+          source_id: attachedSource.id,
+          title: attachedSource.title,
+          fragment: 'Tema 4: La mitocondria genera ATP y el ribosoma sintetiza proteínas.',
+          page: 1,
+        }],
+        actions: [],
+        created_at: '2026-11-29T15:12:00Z',
+      }];
+      let historyRequests = 0;
+      await page.route(`**/api/v1/notebooks/${bioNotebook.id}/messages`, (route) => {
+        assert.equal(route.request().method(), 'GET');
+        historyRequests += 1;
+        return route.fulfill({ json: archive });
+      });
 
       // Open /review?notebook=<id> (preserving notebook access).
       await page.goto(`${WEB}/review?notebook=${bioNotebook.id}`, {
@@ -168,54 +144,30 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByText('Tema-4-La-celula.txt').waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, '1920 workspace');
 
-      // Test chat + citations + save note + collapsible side panels WITHOUT losing chat draft or selected sources.
-      const chatInput = page.getByLabel('Pregunta al cuaderno', { exact: true });
-      await chatInput.fill('¿Qué hace la mitocondria?');
-      await page.getByRole('button', { name: 'Enviar pregunta', exact: true }).click();
-      await page.getByText('La mitocondria genera ATP mediante respiración celular').waitFor({ timeout: 10000 });
-
-      // Save simulated assistant message as note and verify it appears in Studio's Notas guardadas.
-      await page.getByRole('button', { name: 'Guardar como nota' }).click();
-      await page.getByRole('button', { name: 'Nota guardada' }).waitFor({ timeout: 10000 });
-      assert.equal(savedNoteCalled, true, 'Save note endpoint must be called');
-      await page.locator('#review-notes').getByText('Nota guardada: La mitocondria genera ATP.').waitFor({ timeout: 10000 });
-
-      // Type a draft, capture chat DOM node, collapse both Fuentes and Studio panels, and verify state preserved.
-      await chatInput.fill('Borrador protegido al plegar paneles');
-      await page.evaluate(() => {
-        window.__reviewChatTextarea = document.querySelector('textarea[aria-label="Pregunta al cuaderno"]');
-      });
+      const workspace = page.locator('[data-review-workspace]');
+      const material = workspace.getByRole('region', { name: 'Material', exact: true });
+      assert.equal(await workspace.getByLabel('Pregunta al cuaderno').count(), 0);
+      assert.equal(await material.getByRole('button', { name: 'Resumen', exact: true }).count(), 0);
+      assert.equal(historyRequests, 0, 'El historial se carga al abrirlo');
+      await material.getByRole('button', { name: 'Historial del cuaderno' }).click();
+      const archiveDialog = page.getByRole('dialog', { name: 'Historial del cuaderno' });
+      await archiveDialog.getByText(archive[0].content, { exact: true }).waitFor();
+      await archiveDialog.locator('summary').click();
+      await archiveDialog.getByText(archive[0].citations[0].fragment, { exact: true }).waitFor();
+      assert.equal(await archiveDialog.locator('textarea, form').count(), 0);
+      assert.equal(historyRequests, 1);
+      await archiveDialog.getByRole('button', { name: 'Cerrar historial' }).click();
 
       await page.getByRole('button', { name: 'Plegar panel de Fuentes' }).click();
-      await page.getByRole('button', { name: 'Plegar panel de Studio' }).click();
-      assert.equal(
-        await page.locator('[data-review-panel="sources"]').getAttribute('data-collapsed'),
-        'true',
-      );
-      assert.equal(
-        await page.locator('[data-review-panel="studio"]').getAttribute('data-collapsed'),
-        'true',
-      );
-
-      const preservedChat = await page.evaluate(() => {
-        const el = document.querySelector('textarea[aria-label="Pregunta al cuaderno"]');
-        return {
-          sameNode: window.__reviewChatTextarea === el,
-          value: el ? el.value : '',
-        };
-      });
-      assert.equal(preservedChat.sameNode, true, 'Collapsing side panels must NOT remount ReviewChat');
-      assert.equal(
-        preservedChat.value,
-        'Borrador protegido al plegar paneles',
-        'Collapsing side panels must preserve chat draft',
-      );
-
-      // Re-expand panels and verify source checkbox is still checked.
+      await page.getByRole('button', { name: 'Plegar panel de material' }).click();
+      for (const panel of ['sources', 'material']) {
+        assert.equal(await page.locator(`[data-review-panel="${panel}"]`).getAttribute('data-collapsed'), 'true');
+      }
       await page.getByRole('button', { name: 'Mostrar panel de Fuentes' }).click();
-      await page.getByRole('button', { name: 'Mostrar panel de Studio' }).click();
-      const sourceCheckbox = page.locator('[data-review-panel="sources"] input[type="checkbox"]').first();
-      assert.equal(await sourceCheckbox.isChecked(), true, 'Selected sources must persist across panel collapse');
+      await page.getByRole('button', { name: 'Mostrar panel de material' }).click();
+      await workspace.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
+      await workspace.getByText('Progreso de estudio', { exact: true }).waitFor();
+      await material.getByText(bioNotebook.content.split('\n')[0], { exact: false }).waitFor();
 
       // Capture workspace screenshots (light & dark).
       if (shotDir) {
@@ -226,8 +178,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'light');
       }
 
-      // Click generated action "Ver" to jump directly into the deck via StudyTarget.
-      await page.getByRole('button', { name: /^Ver / }).first().click();
+      await material.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
       await page.locator('[data-review-mode="study"]').waitFor({ timeout: 15000 });
       await page.getByText('Sesión de repaso').waitFor({ timeout: 10000 });
 
@@ -367,6 +318,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.ok(persistedStats.total > seededCards.length, 'Created flashcards must persist after reload');
       assert.ok(persistedStats.total - persistedStats.due >= 1, 'SM-2 review progress must persist after reload');
 
+      assert.deepEqual(retiredRequests, []);
       assert.deepEqual(errors, [], `Page errors on 1920: ${errors.join('; ')}`);
     } finally {
       await context.close();
@@ -431,7 +383,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
     }
   }
 
-  // 3. Mobile 390x844 adaptation + panel tabs without losing chat draft + light/dark screenshots.
+  // 3. Mobile 390x844 adaptation + panel tabs and saved notes + light/dark screenshots.
   {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -464,12 +416,20 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.locator('[data-review-workspace]').waitFor({ timeout: 25000 });
       await assertNoHorizontalOverflow(page, '390 workspace');
 
-      // Type draft on mobile Chat, switch to Studio and back to Chat, confirm draft survives.
-      const mobileInput = page.getByLabel('Pregunta al cuaderno', { exact: true });
-      await mobileInput.fill('Borrador móvil intacto');
-      await page.getByRole('button', { name: 'Studio', exact: true }).click();
-      await page.getByRole('button', { name: 'Chat', exact: true }).click();
-      assert.equal(await mobileInput.inputValue(), 'Borrador móvil intacto');
+      const panels = page.getByLabel('Paneles de repaso');
+      assert.equal(await panels.getByRole('button').count(), 2);
+      await panels.getByRole('button', { name: 'Fuentes', exact: true }).click();
+      await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
+      await panels.getByRole('button', { name: 'Material', exact: true }).click();
+      await page.getByText('Notas guardadas', { exact: true }).waitFor();
+      const material = page.getByRole('region', { name: 'Material', exact: true });
+      for (const [label, resource] of [['Tarjetas', 'flashcards'], ['Cuestionario', 'quizzes']]) {
+        const response = page.waitForResponse(r => r.url().endsWith(`/api/v1/${resource}/generate`) && r.request().method() === 'POST');
+        await material.getByRole('button', { name: label, exact: true }).click();
+        const result = await response;
+        assert.equal(result.status(), 201);
+        assert.equal((await result.json()).source, 'heuristic');
+      }
 
       if (shotDir) {
         await setTheme(page, 'light');

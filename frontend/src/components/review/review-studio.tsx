@@ -1,31 +1,25 @@
 import {
-  FileText,
   Gamepad2,
   GraduationCap,
   Layers,
   PanelRightClose,
   StickyNote,
 } from "lucide-react";
+import { NotebookHistory } from "@/components/notebook-history";
 import { Button } from "@/components/ui/button";
 import type { Notebook, Quiz } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const summaryPrompt =
-  "Crea y guarda un resumen de las ideas principales de las fuentes seleccionadas.";
-
 export type StudyTarget = {
   tab: "decks" | "exams" | "games";
   id?: string;
-  cardIds?: string[];
 };
 
 export function ReviewStudio({
   notebook,
   cardCount,
   quizzes,
-  disabled,
   generationDisabled,
-  onGenerate,
   onGenerateMaterial,
   onStudy,
   onCollapse,
@@ -34,9 +28,7 @@ export function ReviewStudio({
   notebook: Notebook;
   cardCount: number;
   quizzes: Quiz[];
-  disabled: boolean;
   generationDisabled: boolean;
-  onGenerate: (question: string) => void;
   onGenerateMaterial: (kind: "cards" | "quiz") => void;
   onStudy: (target: StudyTarget) => void;
   onCollapse?: () => void;
@@ -44,7 +36,6 @@ export function ReviewStudio({
 }) {
   const isDetailed = density === "detailed";
   const actions = [
-    { label: "Resumen", Icon: FileText, disabled, run: () => onGenerate(summaryPrompt) },
     { label: "Tarjetas", Icon: Layers, disabled: generationDisabled, run: () => onGenerateMaterial("cards") },
     { label: "Cuestionario", Icon: GraduationCap, disabled: generationDisabled, run: () => onGenerateMaterial("quiz") },
   ];
@@ -52,18 +43,18 @@ export function ReviewStudio({
   return (
     <section
       className={cn("flex h-full flex-col", isDetailed ? "gap-4" : "gap-3")}
-      aria-label="Studio"
+      aria-label="Material"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-white/95">
-          Studio
+          Material
         </h2>
         {onCollapse && (
           <button
             type="button"
             onClick={onCollapse}
-            aria-label="Plegar panel de Studio"
-            title="Plegar Studio"
+            aria-label="Plegar panel de material"
+            title="Plegar material"
             className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-black/[0.05] hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35 lg:inline-flex dark:text-white/45 dark:hover:bg-white/[0.08] dark:hover:text-white/85"
           >
             <PanelRightClose className="h-4 w-4" aria-hidden />
@@ -139,7 +130,7 @@ export function ReviewStudio({
         ))}
       </div>
 
-      <div id="review-notes" className="space-y-2 border-t border-black/[0.07] pt-3.5 dark:border-white/[0.08]">
+      <div className="space-y-2 border-t border-black/[0.07] pt-3.5 dark:border-white/[0.08]">
         <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700 dark:text-white/80">
           <StickyNote className="h-3.5 w-3.5 text-slate-400 dark:text-white/45" aria-hidden />
           Notas guardadas
@@ -150,9 +141,10 @@ export function ReviewStudio({
           </div>
         ) : (
           <p className="text-[12px] leading-5 text-slate-500 dark:text-white/50">
-            Guarda una respuesta del chat o genera un resumen.
+            Este cuaderno todavía no tiene notas.
           </p>
         )}
+        <NotebookHistory notebookId={notebook.id} />
       </div>
     </section>
   );

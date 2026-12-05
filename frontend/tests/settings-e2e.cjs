@@ -23,9 +23,10 @@ async function verifySettings(browser, { WEB, request, output }) {
       const retiredRequests = [];
       await context.route(
         url => /^\/api\/v1\/reminders(?:\/|$)/.test(url.pathname) ||
-          ['api.telegram.org', 't.me'].includes(url.hostname),
+          ['api.telegram.org', 't.me'].includes(url.hostname) ||
+          /^\/api\/v1\/assistant\/(?:profile(?:\/|$)|status$)/.test(url.pathname),
         route => {
-          retiredRequests.push(new URL(route.request().url()).hostname);
+          retiredRequests.push(new URL(route.request().url()).pathname);
           return route.abort();
         },
       );
@@ -125,7 +126,7 @@ async function verifySettings(browser, { WEB, request, output }) {
             }
             await checkCard("#setting-notifications");
             await tab("Integraciones y herramientas").click();
-            await checkCard("#setting-ai");
+            await checkCard(".settings-advanced > summary");
           }
         }
       }
@@ -305,24 +306,12 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await page.locator('#setting-google').getAttribute('aria-expanded'), 'true');
       await panel.getByRole('button', { name: 'Autorizar con Google' }).waitFor();
       await panel.getByRole('button', { name: 'Guardar Moodle' }).waitFor({ state: 'hidden' });
-      await findSetting('proveedor de IA', 'setting-ai-provider');
-      await panel.getByRole('button', { name: 'Guardar motor IA' }).waitFor();
-      await findSetting('claves Gemini', 'setting-gemini-keys');
-      await panel.getByLabel("Nombre de la credencial").fill("Cuenta de ejemplo");
-      await panel.getByLabel("Clave Gemini", { exact: true }).fill("fixture-invalida-para-pruebas");
-      await panel.getByRole("button", { name: "Añadir credencial" }).click();
-      await panel.getByRole("button", { name: "Usar Cuenta de ejemplo" }).click();
-      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await findSetting('claves Gemini', 'setting-gemini-keys');
-      await panel.getByText(/Cuenta de ejemplo.*Activa/).waitFor();
-      await panel.getByRole("button", { name: "Editar Cuenta de ejemplo" }).click();
-      await panel.getByLabel("Nombre de la credencial").fill("Credencial de prueba");
-      await panel.getByRole("button", { name: "Guardar cambios" }).click();
-      await panel.getByText(/Credencial de prueba.*Activa/).waitFor();
-      page.once("dialog", dialog => dialog.accept());
-      await panel.getByRole("button", { name: "Eliminar Credencial de prueba" }).click();
-      await panel.getByText("Todavía no hay claves Gemini guardadas.").waitFor();
+      assert.equal(await panel.locator('#setting-ai, #setting-gemini-keys').count(), 0);
+      for (const term of ['proveedor de IA', 'claves Gemini', 'modelo de IA', 'clave de API', 'URL de la API']) {
+        await search.fill(term);
+        await page.getByText('No se encontraron ajustes.').waitFor();
+      }
+      await search.press('Escape');
 
       await search.fill('Telegram');
       await page.getByText('No se encontraron ajustes.').waitFor();
@@ -381,7 +370,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         const expandedTargets = {
           general: ["notificaciones", "setting-notifications", "marco transparente", "setting-window"],
           performance: ["velocidad de animación", "setting-motion-speed", "diagnóstico de rendimiento", "setting-diagnostics"],
-          integrations: ["proveedor de IA", "setting-ai-provider", "importar horario", "setting-import-timetable"],
+          integrations: ["Moodle", "setting-moodle", "importar horario", "setting-import-timetable"],
           account: ["recuperación de contraseña", "setting-recovery", "verificación institucional", "setting-verification"],
         };
         for (const [id] of categories) {
@@ -395,10 +384,6 @@ async function verifySettings(browser, { WEB, request, output }) {
           if (id === "account") {
             await findSetting("almacenamiento local", "setting-local-storage");
             await panel.getByText("Uso estimado del sitio").waitFor();
-          }
-          if (id === "integrations") {
-            await findSetting("claves Gemini", "setting-gemini-keys");
-            await panel.getByLabel("Nombre de la credencial").waitFor();
           }
           await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
           await page.screenshot({ path: path.join(output, `ajustes-${viewport.width}-${id}-desplegado.png`), fullPage: true, animations: "disabled" });

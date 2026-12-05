@@ -295,11 +295,6 @@ export default function ReviewPage() {
               <ReviewWorkspace
                 notebook={notebook}
                 cards={cards}
-                onNotebookChanged={(updated) =>
-                  setNotebooks((list) =>
-                    list.map((item) => (item.id === updated.id ? updated : item)),
-                  )
-                }
                 onMaterialChanged={() => load(true)}
                 onStudy={enterStudy}
               />
@@ -480,8 +475,7 @@ function DecksView({
   const [activeDeck, setActiveDeck] = useState<string | null>(initialTarget?.id ?? null);
   const [dueOnly, setDueOnly] = useState(!initialTarget?.id);
   const [queue, setQueue] = useState<Flashcard[]>(() => cards.filter((card) =>
-    card.notebook_id === initialTarget?.id &&
-    (!initialTarget.cardIds || initialTarget.cardIds.includes(card.id)),
+    card.notebook_id === initialTarget?.id,
   ));
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);

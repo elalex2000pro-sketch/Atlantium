@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { BookOpen, FileText, PanelLeftClose, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import type { NotebookCitation, NotebookSource } from "@/lib/types";
+import type { NotebookSource } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export interface ReviewSourceSummary {
@@ -14,9 +13,6 @@ export interface ReviewSourceSummary {
 export function ReviewSources({
   notebookId,
   sources,
-  selected,
-  citation,
-  onSelect,
   onCollapse,
   density = "detailed",
   summary,
@@ -24,9 +20,6 @@ export function ReviewSources({
 }: {
   notebookId: string;
   sources: NotebookSource[];
-  selected: string[];
-  citation: NotebookCitation | null;
-  onSelect: (ids: string[]) => void;
   onCollapse?: () => void;
   density?: "essential" | "detailed";
   summary?: ReviewSourceSummary;
@@ -50,7 +43,7 @@ export function ReviewSources({
           </h2>
           {sources.length > 0 && (
             <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:bg-white/[0.08] dark:text-white/60">
-              {selected.length}/{sources.length}
+              {sources.length}
             </span>
           )}
         </div>
@@ -94,103 +87,41 @@ export function ReviewSources({
           </Link>
         </div>
       ) : (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-[11.5px] text-slate-600 hover:text-slate-900 dark:text-white/60 dark:hover:text-white"
-              onClick={() =>
-                onSelect(
-                  selected.length === sources.length
-                    ? []
-                    : sources.map((source) => source.id),
-                )
-              }
-            >
-              {selected.length === sources.length
-                ? "Deseleccionar todas"
-                : "Seleccionar todas"}
-            </Button>
-          </div>
-          <ul className="max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5">
-            {sources.map((source) => {
-              const Icon = source.kind === "book" ? BookOpen : FileText;
-              const isSelected = selected.includes(source.id);
-              const isCited = citation?.source_id === source.id;
-              return (
-                <li key={source.id}>
-                  <label
-                    className={cn(
-                      "flex cursor-pointer items-start gap-2.5 rounded-xl border transition-colors",
-                      isDetailed ? "px-3 py-2.5" : "px-2.5 py-2",
-                      isCited
-                        ? "border-[#0066FF]/40 bg-[#0066FF]/[0.08] dark:border-[#6ea8ff]/40 dark:bg-[#0066FF]/15"
-                        : isSelected
-                          ? "border-black/[0.07] bg-white/70 hover:border-black/[0.12] dark:border-white/[0.09] dark:bg-white/[0.05] dark:hover:border-white/[0.16]"
-                          : "border-transparent bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04]",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-1 h-3.5 w-3.5 shrink-0 accent-[#0066FF]"
-                      checked={isSelected}
-                      onChange={(event) =>
-                        onSelect(
-                          event.target.checked
-                            ? [...selected, source.id]
-                            : selected.filter((id) => id !== source.id),
-                        )
-                      }
-                    />
-                    <span
-                      className={cn(
-                        "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg",
-                        source.kind === "book"
-                          ? "bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]"
-                          : "bg-slate-900/[0.06] text-slate-600 dark:bg-white/[0.08] dark:text-white/70",
-                      )}
-                    >
-                      <Icon aria-hidden className="h-3.5 w-3.5" />
+        <ul className="max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5">
+          {sources.map((source) => {
+            const Icon = source.kind === "book" ? BookOpen : FileText;
+            return (
+              <li
+                key={source.id}
+                className={cn(
+                  "flex items-start gap-2.5 rounded-xl border border-black/[0.07] bg-white/70 dark:border-white/[0.09] dark:bg-white/[0.05]",
+                  isDetailed ? "px-3 py-2.5" : "px-2.5 py-2",
+                )}
+              >
+                <span
+                  className={cn(
+                    "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg",
+                    source.kind === "book"
+                      ? "bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]"
+                      : "bg-slate-900/[0.06] text-slate-600 dark:bg-white/[0.08] dark:text-white/70",
+                  )}
+                >
+                  <Icon aria-hidden className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-[12.5px] font-medium leading-4 text-slate-800 dark:text-white/90">
+                    {source.title}
+                  </span>
+                  {isDetailed && (
+                    <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-white/45">
+                      {source.kind === "book" ? "Libro" : "Documento"}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-[12.5px] font-medium leading-4 text-slate-800 dark:text-white/90">
-                        {source.title}
-                      </span>
-                      {isDetailed && (
-                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-white/45">
-                          {source.kind === "book" ? "Libro" : "Documento"}
-                        </span>
-                      )}
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {citation && (
-        <div
-          aria-live="polite"
-          className="rounded-xl border border-[#0066FF]/25 bg-[#0066FF]/[0.05] p-3 text-[12.5px] dark:border-[#6ea8ff]/30 dark:bg-[#0066FF]/10"
-        >
-          <p className="break-words font-semibold text-slate-900 dark:text-white/90">
-            [{citation.number}] {citation.title}
-          </p>
-          {citation.page && (
-            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-white/50">
-              Pág. {citation.page}
-              {citation.page_end && citation.page_end !== citation.page
-                ? `–${citation.page_end}`
-                : ""}
-            </p>
-          )}
-          <blockquote className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-slate-700 dark:text-white/75">
-            {citation.fragment}
-          </blockquote>
-        </div>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {summary && (

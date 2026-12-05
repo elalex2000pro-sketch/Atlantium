@@ -104,7 +104,7 @@ async function main() {
   }
   if (process.argv.includes('--review-only')) {
     await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-    console.log('PASS Repaso: espacio Fuentes/Chat/Studio plegable, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
+    console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
     return;
   }
   if (process.argv.includes('--classes-only')) {
@@ -172,7 +172,7 @@ async function main() {
   await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
   await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Repaso: espacio Fuentes/Chat/Studio plegable, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
+  console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
   await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
   await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
@@ -264,7 +264,15 @@ async function main() {
         if (target.startsWith('/files#')) {
           await page.getByText('Todavía no hay materiales anteriores.').waitFor();
         }
-        if (target === '/notebooks') await page.getByText('Clase transcrita de humo', { exact: true }).waitFor();
+        if (target === '/notebooks') {
+          const transcript = page.getByText('Clase transcrita de humo', { exact: true });
+          await transcript.click();
+          await page.getByRole('button', { name: 'Historial del cuaderno' }).click();
+          const history = page.getByRole('dialog', { name: 'Historial del cuaderno' });
+          await history.getByText('Todavía no hay mensajes guardados.').waitFor();
+          await history.getByRole('button', { name: 'Cerrar historial' }).click();
+          assert.equal(await page.getByRole('button', { name: 'IA del cuaderno' }).count(), 0);
+        }
       }
       await page.getByRole('link', { name: 'Documentos', exact: true }).filter({ visible: true }).first().click();
       await page.waitForURL((url) => url.pathname === '/documents');

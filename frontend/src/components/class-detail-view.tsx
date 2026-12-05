@@ -5,7 +5,7 @@ import {ClassResourcesTab} from "@/components/class/class-resources-tab";
 import { ClassCalendarTab } from "@/components/class/class-calendar-tab";
 import { ClassNotebooksTab } from "@/components/class/class-notebooks-tab";
 import { ClassFilesTab } from "@/components/class/class-files-tab";
-import { NotebookChat } from "@/components/notebook-chat";
+import { NotebookHistory } from "@/components/notebook-history";
 import { ClassPeopleTab } from "@/components/class/class-people-tab";
 
 import { ClassworkBoard } from "@/components/class/classwork-board";
@@ -1479,20 +1479,7 @@ export default function ClassDetailView() {
                 >
                   Volver
                 </Button>
-                <NotebookChat
-                  key={openNotebook.id}
-                  notebookId={openNotebook.id}
-                  disabled={
-                    savingNotebook || (canEditNotebook && notebookDraft !== openNotebook.content)
-                  }
-                  onNotebookChanged={(updated) => {
-                    setOpenNotebook(updated);
-                    setNotebookDraft(updated.content);
-                    setNotebooks((current) =>
-                      current.map((item) => (item.id === updated.id ? updated : item)),
-                    );
-                  }}
-                />
+                <NotebookHistory key={openNotebook.id} notebookId={openNotebook.id} />
                 {canEditNotebook && (
                   <Button
                     size="sm"

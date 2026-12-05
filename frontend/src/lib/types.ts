@@ -127,19 +127,6 @@ export interface AssistantMessage {
   created_at: string;
 }
 
-export interface AssistantStatus {
-  enabled: boolean;
-  configured: boolean;
-  model: string;
-  vision_model: string;
-  tools_enabled: boolean;
-  base_url: string;
-  provider: string;
-  has_api_key: boolean;
-  providers_with_key?: string[];
-  custom_base_url?: string;
-}
-
 export interface PendingAction {
   proposal_id: string;
   tool: string;
@@ -498,23 +485,6 @@ export interface BookCitation {
   page_end: number | null;
 }
 
-export interface BookAnswer {
-  answer: string;
-  citations: BookCitation[];
-  source: "ai" | "extractive" | "heuristic" | string;
-  notice: string | null;
-  created_at: string;
-}
-
-export interface BookSummary {
-  title: string;
-  summary: string;
-  key_points: string[];
-  citations: BookCitation[];
-  source: "ai" | "extractive" | "heuristic" | string;
-  notice: string | null;
-}
-
 export interface BookMessage {
   id: string;
   role: "user" | "assistant" | string;
@@ -618,14 +588,6 @@ export interface NotebookToolAction {
   items?: number;
   error?: string;
   reused?: boolean;
-}
-export interface NotebookChatResponse {
-  id: string;
-  answer: string;
-  citations: NotebookCitation[];
-  actions: NotebookToolAction[];
-  state: { sources: { source_id: string; title: string; size_bytes: number }[]; counts: Record<string, number>; recent_actions: unknown[] };
-  warnings: string[];
 }
 export interface NotebookChatMessage {
   id: string;

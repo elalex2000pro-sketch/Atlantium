@@ -20,14 +20,13 @@ import {
   Plus,
   Settings2,
   Share2,
-  Sparkles,
   Trash2,
   Users,
   X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { NotebookChat } from "@/components/notebook-chat";
+import { NotebookHistory } from "@/components/notebook-history";
 import { useAuth } from "@/components/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { NEW_NOTEBOOK_EVENT } from "@/lib/documents";
@@ -145,7 +144,6 @@ export default function NotebooksPage() {
   const [pickedBook, setPickedBook] = useState("");
   const [pickedDocument, setPickedDocument] = useState("");
   const [addingSource, setAddingSource] = useState(false);
-  const [sourceActionId, setSourceActionId] = useState<string | null>(null);
   const { user } = useAuth();
 
   const draftRef = useRef<Draft>(draft);
@@ -531,33 +529,6 @@ export default function NotebooksPage() {
     }
   }
 
-  async function insertSummary(source: NotebookSource) {
-    if (!selected || !source.book_id) return;
-    setSourceActionId(source.id);
-    setNotice(null);
-    try {
-      const summary = await api.bookSummary(source.book_id, { scope: "book" });
-      const points = summary.key_points.map((point) => `- ${point}`).join("\n");
-      const block = [
-        "",
-        "",
-        `## Resumen de ${source.title}`,
-        "",
-        summary.summary,
-        "",
-        points,
-        "",
-        `> Fuente: ${source.title}${summary.citations.length ? ` · ${summary.citations.length} referencias del libro` : ""}`,
-      ].join("\n");
-      updateDraft({ content: `${draftRef.current.content.trimEnd()}${block}` });
-      setNotice("Resumen insertado al final del cuaderno. Se guardará automáticamente.");
-    } catch (error) {
-      setNotice(errorMessage(error));
-    } finally {
-      setSourceActionId(null);
-    }
-  }
-
   async function downloadSourceFile(source: NotebookSource) {
     if (!source.document_id) return;
     try {
@@ -752,27 +723,11 @@ export default function NotebooksPage() {
                               <div className="mt-2 flex flex-wrap items-center gap-1">
                                 {source.kind === "book" && source.book_id ? (
                                   canManageSources ? (
-                                    <>
-                                      <Link href={`/library/${source.book_id}`}>
-                                        <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]">
-                                          Abrir libro
-                                        </Button>
-                                      </Link>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="h-7 px-2 text-[10px]"
-                                        onClick={() => void insertSummary(source)}
-                                        disabled={sourceActionId === source.id}
-                                      >
-                                        {sourceActionId === source.id ? (
-                                          <Loader2 className="h-3 w-3 animate-spin" />
-                                        ) : (
-                                          <Sparkles className="h-3 w-3" />
-                                        )}
-                                        Insertar resumen
+                                    <Link href={`/library/${source.book_id}`}>
+                                      <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]">
+                                        Abrir libro
                                       </Button>
-                                    </>
+                                    </Link>
                                   ) : (
                                     <span className="px-1 text-[10px] text-muted-foreground">
                                       Fuente compartida
@@ -906,15 +861,7 @@ export default function NotebooksPage() {
                     >
                       <Check className="h-4 w-4" /> {localOnly ? "Sincronizar" : "Guardar"}
                     </Button>
-                    <NotebookChat
-                      key={selected.id}
-                      notebookId={selected.id}
-                      disabled={dirty || saving || localOnly}
-                      onNotebookChanged={(updated) => {
-                        setNotebooks((current) => current.map((item) => item.id === updated.id ? updated : item));
-                        if (selectedIdRef.current === updated.id) setDraft(toDraft(updated));
-                      }}
-                    />
+                    <NotebookHistory key={selected.id} notebookId={selected.id} />
                     <Button variant="ghost" size="sm" onClick={downloadWord}>
                       <Download className="h-4 w-4" /> Word
                     </Button>
@@ -1114,7 +1061,7 @@ export default function NotebooksPage() {
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-muted-foreground">
                 {sourceTab === "book"
-                  ? "Los libros deben terminar de prepararse para poder insertar su resumen."
+                  ? "Elige un libro de la lista para adjuntarlo al cuaderno."
                   : "Puedes adjuntar cualquier archivo que ya esté en Archivos."}
               </p>
               <div className="flex gap-2">
