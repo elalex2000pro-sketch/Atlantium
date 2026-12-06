@@ -139,6 +139,8 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
   });
   const visible = session => !session.win.isDestroyed() && !session.win.isMinimized() &&
     isDocuments(session.win.webContents.getURL(), origin);
+  const isCurrent = session => active === session && getWindow() === session.win &&
+    !session.win.isDestroyed();
   function send(session, message) {
     if (session.child.stdin.writable) session.child.stdin.write(JSON.stringify(message) + "\n");
   }
@@ -175,8 +177,10 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     else send(session, ["close"]);
   }
 
-  async function save(session, saveAs) {
+  async function save(session, saveAs, confirmedWindowClose = false) {
     const { win, output, meta } = session;
+    const canSave = () => isCurrent(session) && !session.exited && session.child.stdin.writable &&
+      (confirmedWindowClose ? session.closing && session.closeWindow : visible(session));
     if (!session.ready || session.saving) return false;
     session.saving = true;
     let finish;
@@ -186,6 +190,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     let exportRequested = false;
     let committed = false;
     try {
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
       let destination = meta.source;
       const offered = Object.keys(formats).filter(ext => formats[ext] === meta.module);
       if (!destination || saveAs) {
@@ -214,7 +219,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
         });
         if (response !== 1) return false;
       }
-      if (active !== session || !visible(session)) return false;
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
       exportRequested = true;
       const request = ++session.exportSequence;
       await new Promise((resolve, reject) => {
@@ -227,7 +232,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
         };
         send(session, ["export", ext, request]);
       });
-      if (active !== session || !visible(session)) return false;
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
       await publish(join(output, "export." + ext), destination, baseline);
       const next = { ...meta, source: destination, ext, baseline: await revision(destination) };
       await drafts.record(output, next);
@@ -297,22 +302,38 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
         session.closeWindow = false;
         error = "LibreOffice sigue abierto. Cierra los diálogos o documentos adicionales.";
       }
-      if (line !== "Cambios pendientes") return;
+      if (line !== "Cambios pendientes" || session.closeDecisionPending) return;
+      session.closeDecisionPending = true;
       try {
         const { response } = await dialog.showMessageBox(win, {
           type: "warning", message: "El documento tiene cambios pendientes.",
           buttons: ["Volver", "Guardar y cerrar", "Descartar y cerrar"], defaultId: 0, cancelId: 0,
         });
-        if (active !== session) return;
-        if (response === 2) send(session, ["discard"]);
-        else if (response === 1 && await save(session, false)) send(session, ["close"]);
-        else { session.closing = false; session.closeWindow = false; }
-      } catch {
-        session.closing = false;
-        session.closeWindow = false;
+        if (!isCurrent(session) || session.exited || !session.closing) return;
+        if (response === 2 || (response === 1 && await save(session, false, session.closeWindow))) {
+          if (!isCurrent(session) || session.exited) return;
+          session.closeDecisionPending = false;
+          send(session, [response === 2 ? "discard" : "close"]);
+          return;
+        }
+        if (response === 1 && error && isCurrent(session) && session.closeWindow) {
+          await dialog.showMessageBox(win, {
+            type: "error", message: "No se pudo guardar el documento.", detail: error,
+          });
+        }
+      } catch (problem) {
+        console.warn("[LibreOffice] Diálogo de cierre:", problem.message);
+      } finally {
+        if (session.closeDecisionPending) {
+          session.closeDecisionPending = false;
+          session.closing = false;
+          session.closeWindow = false;
+        }
       }
     });
     child.once("close", async code => {
+      session.exited = true;
+      const closeWindow = session.closeWindow && !session.closeDecisionPending && code === 0;
       clearInterval(timer);
       clearTimeout(timeout);
       win.removeListener("close", beforeClose);
@@ -336,7 +357,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
         error ||= "No se pudo completar la limpieza de la sesión local.";
       }
       if (active === session) active = null;
-      if (session.closeWindow && !win.isDestroyed()) win.close();
+      if (closeWindow && getWindow() === win && !win.isDestroyed()) win.close();
     });
     tick();
   }

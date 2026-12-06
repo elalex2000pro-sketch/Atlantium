@@ -51,8 +51,13 @@ test("IPC solo admite el frame principal de Documentos de la ventana actual", as
   await assert.rejects(handle(event, "exec"), /desconocida/);
   await assert.rejects(handle(event, "create", "writer"), /no está listo/);
   await assert.rejects(handle(event, "saveAs", "C:\\otro.odt"), /inválida/);
+  await assert.rejects(handle(event, "save", true), /inválida/);
   await assert.rejects(handle(event, "recover", "../otro"), /inválida/);
   await assert.rejects(handle({ ...event, senderFrame: {} }, "status"), /no autorizado/);
+  event.senderFrame.url = origin + "/";
+  for (const operation of ["save", "saveAs", "close"]) {
+    await assert.rejects(handle(event, operation), /no autorizado/);
+  }
 });
 
 test("guarda con copia, valida la revisión y conserva el original en caso de fallo", async () => {
