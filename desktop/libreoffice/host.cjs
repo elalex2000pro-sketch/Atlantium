@@ -3,9 +3,12 @@
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const { createInterface } = require("node:readline");
-const { existsSync, mkdtempSync, readdirSync, realpathSync } = require("node:fs");
-const { join, isAbsolute, resolve, relative } = require("node:path");
-const { tmpdir } = require("node:os");
+const { existsSync, readdirSync, realpathSync } = require("node:fs");
+const fs = require("node:fs/promises");
+const { basename, join, isAbsolute, resolve, relative } = require("node:path");
+const {
+  formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery,
+} = require("./documents.cjs");
 
 const run = promisify(execFile);
 const MODULES = new Set(["writer", "calc", "impress", "draw", "base", "math"]);
@@ -119,18 +122,25 @@ function rectangle(rect, size) {
     [x, y, endX - x, endY - y] : null;
 }
 
-function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
+function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, recoveryPath }) {
+  const drafts = recovery(recoveryPath);
   let install = null;
   let detecting = false;
   let detection = "idle";
   let active = null;
+  let selecting = false;
   let error;
-  const state = () => ({
+  const state = async () => ({
     enabled: true, detection, version: install?.version,
     module: active?.module, ready: active?.ready ?? false, error,
+    name: active ? (active.meta.source ? basename(active.meta.source) : "Sin título") : undefined,
+    dirty: active?.dirty ?? false,
+    drafts: active ? [] : await drafts.list(),
   });
   const visible = session => !session.win.isDestroyed() && !session.win.isMinimized() &&
     isDocuments(session.win.webContents.getURL(), origin);
+  const isCurrent = session => active === session && getWindow() === session.win &&
+    !session.win.isDestroyed();
   function send(session, message) {
     if (session.child.stdin.writable) session.child.stdin.write(JSON.stringify(message) + "\n");
   }
@@ -139,12 +149,12 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
     session.last = "";
   }
   async function update(session) {
-    if (session.closing || session.updating) return;
+    if (session.closing || session.saving || session.updating) return;
     if (!visible(session)) { hide(session); return; }
     session.updating = true;
     try {
       const rect = await session.win.webContents.mainFrame.executeJavaScript(READ_SLOT);
-      if (active !== session || session.closing) return;
+      if (active !== session || session.closing || session.saving) return;
       if (!visible(session)) { hide(session); return; }
       const bounds = rectangle(rect, session.win.getContentSize());
       if (!bounds) { hide(session); return; }
@@ -160,21 +170,95 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
   }
 
   function close(session, closeWindow) {
-    if (session.closing) return;
+    if (session.closing || session.saving) return;
     session.closing = true;
     session.closeWindow = closeWindow;
     if (!session.started) session.child.stdin.end();
     else send(session, ["close"]);
   }
 
-  function launch(win, module) {
+  async function save(session, saveAs, confirmedWindowClose = false) {
+    const { win, output, meta } = session;
+    const canSave = () => isCurrent(session) && !session.exited && session.child.stdin.writable &&
+      (confirmedWindowClose ? session.closing && session.closeWindow : visible(session));
+    if (!session.ready || session.saving) return false;
+    session.saving = true;
+    let finish;
+    session.saveDone = new Promise(resolve => { finish = resolve; });
+    error = undefined;
+    hide(session);
+    let exportRequested = false;
+    let committed = false;
+    try {
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
+      let destination = meta.source;
+      const offered = Object.keys(formats).filter(ext => formats[ext] === meta.module);
+      if (!destination || saveAs) {
+        const selected = await dialog.showSaveDialog(win, {
+          title: "Guardar documento de LibreOffice",
+          defaultPath: destination || "Sin título." + meta.ext,
+          filters: [{ name: "Formatos compatibles", extensions: offered }],
+        });
+        if (selected.canceled || !selected.filePath) return false;
+        destination = selected.filePath;
+        if (!extension(destination)) destination += "." + meta.ext;
+      }
+      destination = await localPath(destination);
+      const ext = extension(destination);
+      if (!offered.includes(ext)) throw new Error("La extensión no corresponde al módulo abierto.");
+      const baseline = await revision(destination);
+      if (meta.source?.toLowerCase() === destination.toLowerCase() && !unchanged(baseline, meta.baseline)) {
+        throw new Error("El archivo cambió fuera de Atlantium. Usa Guardar como para conservar ambas versiones.");
+      }
+      if (baseline || ext !== odf[meta.module] || ext !== meta.ext) {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning", message: baseline ? "¿Reemplazar el archivo existente?" : "¿Guardar en el formato seleccionado?",
+          detail: basename(destination) + (ext !== odf[meta.module] || ext !== meta.ext
+            ? "\nLa conversión puede cambiar el formato, el diseño o algunas funciones del documento." : ""),
+          buttons: ["Cancelar", baseline ? "Reemplazar" : "Guardar"], defaultId: 0, cancelId: 0,
+        });
+        if (response !== 1) return false;
+      }
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
+      exportRequested = true;
+      const request = ++session.exportSequence;
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("LibreOffice no respondió al guardado. Comprueba el borrador.")), 30000);
+        session.exported = (ok, reply = request) => {
+          if (reply !== request) return;
+          clearTimeout(timeout);
+          if (ok) resolve();
+          else reject(new Error("LibreOffice no pudo exportar el documento."));
+        };
+        send(session, ["export", ext, request]);
+      });
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
+      await publish(join(output, "export." + ext), destination, baseline);
+      const next = { ...meta, source: destination, ext, baseline: await revision(destination) };
+      await drafts.record(output, next);
+      session.meta = next;
+      committed = true;
+      send(session, ["saved"]);
+      return true;
+    } catch (problem) {
+      error = problem.code ? "No se pudo guardar el archivo. Comprueba los permisos y conserva el borrador." : problem.message;
+      return false;
+    } finally {
+      if (exportRequested && !committed) send(session, ["save-failed"]);
+      session.exported = null;
+      session.saving = false;
+      finish();
+    }
+  }
+
+  function launch(win, output, meta, mode) {
+    const { module } = meta;
     const handle = win.getNativeWindowHandle();
     const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
-    const output = mkdtempSync(join(tmpdir(), "atlantium-lo-sintetico-"));
-    const child = spawn(install.python, ["-s", bridge, install.program, output, module, String(hwnd)], {
-      cwd: output, env: install.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+    const child = spawn(install.python, ["-s", bridge, install.program, output, module, String(hwnd), mode, meta.ext], {
+      cwd: install.program, env: install.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
-    const session = { win, child, module, ready: false, last: "", closing: false };
+    const session = { win, child, module, output, meta, ready: false, last: "", closing: false, exportSequence: 0 };
     active = session;
     error = undefined;
     const tick = () => void update(session).catch(() => hide(session));
@@ -206,28 +290,50 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
     const lines = createInterface({ input: child.stdout });
     lines.on("line", async line => {
       console.log("[LibreOffice]", line);
-      if (line.startsWith(module + " guardado y reabierto")) session.ready = true;
+      if (line === "Documento listo") session.ready = true;
+      if (line === "Modificado") session.dirty = true;
+      if (line === "Sin cambios") session.dirty = false;
+      if (line === "Borrador no guardado") error = "No se pudo actualizar la copia de recuperación.";
+      const exported = /^(Exportado|Error de exportación) (\d+)$/.exec(line);
+      if (exported) session.exported?.(exported[1] === "Exportado", Number(exported[2]));
       if (active !== session || !session.closing || win.isDestroyed()) return;
       if (line === "Cierre bloqueado") {
         session.closing = false;
         session.closeWindow = false;
         error = "LibreOffice sigue abierto. Cierra los diálogos o documentos adicionales.";
       }
-      if (line !== "Cambios pendientes") return;
+      if (line !== "Cambios pendientes" || session.closeDecisionPending) return;
+      session.closeDecisionPending = true;
       try {
         const { response } = await dialog.showMessageBox(win, {
-          type: "warning", message: "El documento sintético tiene cambios.",
+          type: "warning", message: "El documento tiene cambios pendientes.",
           buttons: ["Volver", "Guardar y cerrar", "Descartar y cerrar"], defaultId: 0, cancelId: 0,
         });
-        if (active !== session) return;
-        if (response === 0) { session.closing = false; session.closeWindow = false; }
-        else send(session, [response === 1 ? "save-close" : "discard"]);
-      } catch {
-        session.closing = false;
-        session.closeWindow = false;
+        if (!isCurrent(session) || session.exited || !session.closing) return;
+        if (response === 2 || (response === 1 && await save(session, false, session.closeWindow))) {
+          if (!isCurrent(session) || session.exited) return;
+          session.closeDecisionPending = false;
+          send(session, [response === 2 ? "discard" : "close"]);
+          return;
+        }
+        if (response === 1 && error && isCurrent(session) && session.closeWindow) {
+          await dialog.showMessageBox(win, {
+            type: "error", message: "No se pudo guardar el documento.", detail: error,
+          });
+        }
+      } catch (problem) {
+        console.warn("[LibreOffice] Diálogo de cierre:", problem.message);
+      } finally {
+        if (session.closeDecisionPending) {
+          session.closeDecisionPending = false;
+          session.closing = false;
+          session.closeWindow = false;
+        }
       }
     });
-    child.once("close", code => {
+    child.once("close", async code => {
+      session.exited = true;
+      const closeWindow = session.closeWindow && !session.closeDecisionPending && code === 0;
       clearInterval(timer);
       clearTimeout(timeout);
       win.removeListener("close", beforeClose);
@@ -237,9 +343,21 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
         win.webContents.removeListener("did-start-navigation", away);
         win.webContents.removeListener("did-navigate-in-page", inPage);
       }
+      session.exported?.(false);
+      await session.saveDone;
+      if (code !== 0) error ||= "LibreOffice se cerró con un error. Comprueba los borradores.";
+      try {
+        const hasDraft = await fs.access(join(output, "draft." + odf[module])).then(() => true, problem => {
+          if (problem.code === "ENOENT") return false;
+          throw problem;
+        });
+        if (hasDraft) await drafts.record(output, session.meta, 0);
+        else await fs.rm(output, { recursive: true, force: true, maxRetries: 5 });
+      } catch {
+        error ||= "No se pudo completar la limpieza de la sesión local.";
+      }
       if (active === session) active = null;
-      if (code !== 0) error = "LibreOffice se cerró con un error.";
-      if (session.closeWindow && !win.isDestroyed()) win.close();
+      if (closeWindow && getWindow() === win && !win.isDestroyed()) win.close();
     });
     tick();
   }
@@ -247,14 +365,17 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
   ipcMain.handle(CHANNEL, async (event, operation, ...args) => {
     const win = getWindow();
     if (!authorized(event, win, origin)) throw new Error("Origen no autorizado");
-    if (operation === "open" ? args.length !== 1 || !MODULES.has(args[0]) : args.length !== 0) {
+    const valid = operation === "create" ? args.length === 1 && MODULES.has(args[0]) :
+      ["recover", "discardDraft"].includes(operation) ? args.length === 1 &&
+        typeof args[0] === "string" && draftId.test(args[0]) : args.length === 0;
+    if (!valid) {
       throw new Error("Solicitud de LibreOffice inválida");
     }
     switch (operation) {
       case "status": break;
       case "detect":
       case "choose": {
-        if (detecting || active) break;
+        if (detecting || selecting || active) break;
         detecting = true;
         const previous = detection;
         detection = "checking";
@@ -283,13 +404,74 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge }) {
         }
         break;
       }
+      case "create":
       case "open":
-        if (!install || detecting || active) throw new Error("LibreOffice no está listo para abrir otro módulo");
-        if (args[0] === "base" && parseInt(install.version, 10) < 26) {
-          error = "Para probar Base, selecciona una instalación de LibreOffice 26 o posterior.";
-          break;
+      case "recover":
+      case "discardDraft": {
+        if (detecting || selecting || active || (!install && operation !== "discardDraft")) {
+          throw new Error("LibreOffice no está listo para abrir otro módulo");
         }
-        launch(win, args[0]);
+        selecting = true;
+        error = undefined;
+        let output;
+        let draft;
+        try {
+          let meta;
+          let picked;
+          if (operation === "open") {
+            const result = await dialog.showOpenDialog(win, {
+              title: "Abrir documento local", properties: ["openFile"],
+              filters: [{ name: "Documentos de LibreOffice", extensions: Object.keys(formats) }],
+            });
+            if (result.canceled) break;
+            [picked] = result.filePaths;
+          } else if (operation === "create") {
+            meta = { module: args[0], ext: odf[args[0]] };
+          } else {
+            draft = await drafts.load(args[0]);
+            if (!draft) throw new Error("El borrador ya no está disponible.");
+            meta = draft.meta;
+            if (operation === "discardDraft") {
+              const { response } = await dialog.showMessageBox(win, {
+                type: "warning", message: "¿Descartar este borrador de recuperación?",
+                buttons: ["Cancelar", "Descartar"], defaultId: 0, cancelId: 0,
+              });
+              if (response === 1 && authorized(event, getWindow(), origin)) {
+                const owned = await drafts.create(draft);
+                await fs.rm(owned, { recursive: true, force: true, maxRetries: 5 });
+              }
+              break;
+            }
+          }
+          if (!authorized(event, getWindow(), origin)) break;
+          if (picked) {
+            output = await drafts.create();
+            meta = await importCopy(picked, output);
+          }
+          if (meta.module === "base" && parseInt(install.version, 10) < 26) {
+            throw new Error("Para usar Base, selecciona LibreOffice 26 o posterior.");
+          }
+          if (!authorized(event, getWindow(), origin)) break;
+          output ||= await drafts.create(draft);
+          await drafts.record(output, meta);
+          if (!authorized(event, getWindow(), origin)) {
+            if (draft) await drafts.record(output, meta, 0);
+            break;
+          }
+          launch(win, output, meta, operation);
+          output = undefined;
+        } catch (problem) {
+          if (problem.code) console.warn("[LibreOffice] Preparación de documento:", problem.code);
+          error = problem.code ? "No se pudo preparar el documento local." : problem.message;
+        } finally {
+          if (output && !draft) await fs.rm(output, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+          selecting = false;
+        }
+        break;
+      }
+      case "save":
+      case "saveAs":
+        if (active?.win === win && !active.closing) await save(active, operation === "saveAs");
         break;
       case "close":
         if (active?.win === win) close(active, false);

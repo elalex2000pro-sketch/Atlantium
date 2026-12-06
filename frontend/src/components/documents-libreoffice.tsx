@@ -44,13 +44,15 @@ export function DocumentsLibreOffice({ onVisibilityChange }: {
     onVisibilityChange(open);
   }, [open, onVisibilityChange]);
 
-  async function act(action: "detect" | "choose" | "open" | "close") {
+  async function act(action: "detect" | "choose" | "create" | "open" | "save" | "saveAs" | "close" | "recover" | "discardDraft", id = "") {
     const bridge = window.autopilotDesktop?.libreOffice;
     if (!bridge) return;
     setBusy(true);
     setProblem("");
     try {
-      setState(await (action === "open" ? bridge.open(module) : bridge[action]()));
+      if (action === "create") setState(await bridge.create(module));
+      else if (action === "recover" || action === "discardDraft") setState(await bridge[action](id));
+      else setState(await bridge[action]());
     } catch {
       setProblem("No se pudo completar la operación de LibreOffice.");
     } finally {
@@ -86,21 +88,36 @@ export function DocumentsLibreOffice({ onVisibilityChange }: {
               }}>
               {modules.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
-            <button type="button" className={control} disabled={busy || !state.version} onClick={() => void act("open")}>
-              Abrir documento sintético
+            <button type="button" className={control} disabled={busy || !state.version || !window.autopilotDesktop?.libreOffice?.create} onClick={() => void act("create")}>
+              Crear documento
+            </button>
+            <button type="button" className={control} disabled={busy || !state.version || !window.autopilotDesktop?.libreOffice?.create} onClick={() => void act("open")}>
+              Abrir archivo
             </button>
             <button type="button" className={control} onClick={() => setExpanded(false)}>Volver al editor web</button>
           </>
         ) : (
           <>
             <span role="status" className="text-sm">
-              {modules.find(item => item.value === state.module)?.label} · {state.ready ? "Documento sintético" : "Iniciando…"}
+              {modules.find(item => item.value === state.module)?.label} · {state.ready ? state.name : "Iniciando…"}
+              {state.dirty && " · Cambios pendientes"}
             </span>
+            <button type="button" className={control} disabled={busy || !state.ready} onClick={() => void act("save")}>Guardar</button>
+            <button type="button" className={control} disabled={busy || !state.ready} onClick={() => void act("saveAs")}>Guardar como</button>
             <button type="button" className={control} disabled={busy} onClick={() => void act("close")}>Cerrar módulo</button>
           </>
         )}
       </div>
       {(problem || state.error) && <p role="alert" className="text-sm">{problem || state.error}</p>}
+      {!state.module && Boolean(state.drafts?.length) && <ul aria-label="Borradores de LibreOffice" className="space-y-2">
+        {state.drafts.map(draft => <li key={draft.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{modules.find(item => item.value === draft.module)?.label} · {draft.name}</span>
+          <button type="button" className={control} disabled={busy || !state.version}
+            onClick={() => void act("recover", draft.id)}>Recuperar</button>
+          <button type="button" className={control} disabled={busy}
+            onClick={() => void act("discardDraft", draft.id)}>Descartar borrador</button>
+        </li>)}
+      </ul>}
       {state.module && <div data-libreoffice-experiment-slot
         className="h-[max(260px,calc(100dvh-330px))] w-full rounded-xl bg-slate-950/5 dark:bg-white/5" />}
     </section>

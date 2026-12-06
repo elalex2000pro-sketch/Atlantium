@@ -32,6 +32,7 @@
       "main.js",
       "preload.js",
       "libreoffice/host.cjs",
+      "libreoffice/documents.cjs",
       "offline.html",
       "assets/**/*",
       "package.json"

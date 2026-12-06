@@ -8,6 +8,7 @@ from itertools import chain
 import json
 import os
 from pathlib import Path
+import queue
 import shutil
 import socket
 import subprocess
@@ -15,11 +16,13 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 
 # CPython >= 3.8 no busca las dependencias de pyuno.pyd en PATH.
 dll_directory = os.add_dll_directory(sys.argv[1])
 
 from xml.sax.saxutils import escape
+from xml.etree import ElementTree
 
 import uno
 from com.sun.star.beans import PropertyValue
@@ -31,21 +34,25 @@ from com.sun.star.uno import Exception as UnoException
 
 
 DOCUMENTS = {
-    "writer": ("swriter", "odt"),
-    "calc": ("scalc", "ods"),
-    "impress": ("simpress", "odp"),
-    "draw": ("sdraw", "odg"),
-    "base": ("sdatabase", "odb"),
-    "math": ("smath", "odf"),
+    "writer": ("swriter", "odt", "com.sun.star.text.TextDocument"),
+    "calc": ("scalc", "ods", "com.sun.star.sheet.SpreadsheetDocument"),
+    "impress": ("simpress", "odp", "com.sun.star.presentation.PresentationDocument"),
+    "draw": ("sdraw", "odg", "com.sun.star.drawing.DrawingDocument"),
+    "base": ("sdatabase", "odb", "com.sun.star.sdb.OfficeDatabaseDocument"),
+    "math": ("smath", "odf", "com.sun.star.formula.FormulaProperties"),
 }
-TEXT = "Documento sintético 3.6A"
-FORMULA = "x^2 + y^2 = z^2"
+FILTERS = {
+    "odt": "writer8", "docx": "Office Open XML Text",
+    "ods": "calc8", "xlsx": "Calc MS Excel 2007 XML",
+    "odp": "impress8", "pptx": "Impress MS PowerPoint 2007 XML",
+    "odg": "draw8", "odb": "StarOffice XML (Base)", "odf": "math8",
+}
 FRAME_NAME = "AtlantiumProbe"
 DISABLED_COMMANDS = (
     "Open", "OpenUrl", "OpenFromWriter", "OpenFromCalc", "OpenFromImpress",
     "OpenFromDraw", "OpenRemote", "RecentFileList", "Reload", "NewDoc",
     "CompareDocuments", "MergeDocuments", "InsertFile", "InsertSheetFromFile",
-    "NewDocDirect", "NewMenu", "New", "NewFromTemplate", "SaveAs",
+    "NewDocDirect", "NewMenu", "New", "NewFromTemplate", "Save", "SaveAll", "SaveAs",
     "SaveAsRemote", "SaveACopy", "Export", "ExportTo", "ExportToPDF",
     "ExportDirectToPDF", "InsertDoc", "InsertGraphic", "InsertObject",
     "InsertPlugin", "InsertSound", "InsertVideo", "InsertAVMedia",
@@ -54,6 +61,7 @@ DISABLED_COMMANDS = (
     "ImportFromMathML", "InsertFromFile", "ImportData", "XMLSource",
     "OpenHyperlink", "MacroDialog", "RunMacro", "ConfigureDialog",
     "OptionsTreeDialog", "PackAndGo", "SendMail", "SendMailDocAsPDF",
+    "CloseDoc", "CloseWin", "Quit", "UpdateAll", "UpdateLink", "EditLinks",
 )
 
 
@@ -238,87 +246,74 @@ def connect(address, process):
     raise RuntimeError("El proceso auxiliar de LibreOffice no aceptó la conexión UNO.")
 
 
-def change(model, module):
-    if module == "writer":
-        model.Text.String = TEXT
-    elif module == "calc":
-        model.Sheets.getByIndex(0).getCellByPosition(0, 0).Value = 36
-    elif module in ("impress", "draw"):
-        page = model.getDrawPages().getByIndex(0)
-        shape = model.createInstance("com.sun.star.drawing.TextShape")
-        shape.setPosition(uno.createUnoStruct("com.sun.star.awt.Point", 3000, 3000))
-        shape.setSize(uno.createUnoStruct("com.sun.star.awt.Size", 10000, 3000))
-        page.add(shape)
-        shape.String = TEXT
-    elif module == "math":
-        model.Formula = FORMULA
-    elif module == "base":
-        connection = model.DataSource.getConnection("", "")
-        try:
-            statement = connection.createStatement()
-            statement.execute("CREATE TABLE SINTETICA (ID INTEGER PRIMARY KEY)")
-            statement.executeUpdate("INSERT INTO SINTETICA VALUES (36)")
-        finally:
-            connection.close()
+def check_embedded_database(path):
+    # Base no abre conexiones externas en este flujo.
+    with zipfile.ZipFile(path) as archive:
+        content = archive.getinfo("content.xml")
+        if content.file_size > 4 * 1024 * 1024:
+            raise RuntimeError("La configuraci?n de la base de datos es demasiado grande.")
+        root = ElementTree.fromstring(archive.read(content))
+        ns = "{urn:oasis:names:tc:opendocument:xmlns:database:1.0}"
+        href = "{http://www.w3.org/1999/xlink}href"
+        resources = [node.get(href) for node in root.iter(ns + "connection-resource")]
+        if resources != ["sdbc:embedded:firebird"]:
+            raise RuntimeError("Base solo admite bases de datos Firebird incrustadas.")
 
 
-def persisted(model, module):
-    if module == "writer":
-        return model.Text.String == TEXT
-    if module == "calc":
-        return model.Sheets.getByIndex(0).getCellByPosition(0, 0).Value == 36
-    if module in ("impress", "draw"):
-        page = model.getDrawPages().getByIndex(0)
-        return any(getattr(page.getByIndex(i), "String", "") == TEXT for i in range(page.Count))
-    if module == "math":
-        return model.Formula == FORMULA
-    connection = model.DataSource.getConnection("", "")
-    try:
-        row = connection.createStatement().executeQuery("SELECT ID FROM SINTETICA")
-        return row.next() and row.getInt(1) == 36
-    finally:
-        connection.close()
-
-
-def document(ctx, desktop, frame, output, module):
-    factory, extension = DOCUMENTS[module]
-    path = output / f"{module}.{extension}"
-    settings = (option("MacroExecutionMode", NEVER_EXECUTE), option("UpdateDocMode", NO_UPDATE))
+def document(ctx, desktop, frame, output, module, mode, ext):
+    factory, native_ext, service_name = DOCUMENTS[module]
+    settings = [option("MacroExecutionMode", NEVER_EXECUTE), option("UpdateDocMode", NO_UPDATE)]
     url = "private:factory/" + factory
-    if module == "base":
+    if mode == "create" and module == "base":
         database = service(ctx, "com.sun.star.sdb.OfficeDatabaseDocument")
         database.DataSource.URL = "sdbc:embedded:firebird"
+        path = output / "base.odb"
         database.storeAsURL(path.as_uri(), ())
         database.close(True)
         url = path.as_uri()
-    model = desktop.loadComponentFromURL(url, FRAME_NAME, ALL, settings)
+    elif mode != "create":
+        if mode == "recover":
+            # Conservar el ?ltimo borrador v?lido hasta guardado o descarte.
+            ext = native_ext
+            path = output / ("restored." + ext)
+            shutil.copyfile(output / ("draft." + ext), path)
+        else:
+            path = output / ("input." + ext)
+        if module == "base":
+            check_embedded_database(path)
+        url = path.as_uri()
+        settings.append(option("FilterName", FILTERS[ext]))
+    model = desktop.loadComponentFromURL(url, FRAME_NAME, ALL, tuple(settings))
     if not model or model.getCurrentController().getFrame() != frame:
-        raise RuntimeError(f"{module} no se abrió en el frame solicitado.")
-    change(model, module)
-    if module == "base":
-        model.store()
-    else:
-        model.storeAsURL(path.as_uri(), ())
-    copy = output / f"{module}-reabierto.{extension}"
-    shutil.copyfile(path, copy)
-    reopened = desktop.loadComponentFromURL(copy.as_uri(), FRAME_NAME, ALL, settings)
-    if not reopened or reopened == model or reopened.getCurrentController().getFrame() != frame:
-        raise RuntimeError(f"{module} no se reabrió en el mismo frame.")
-    if not persisted(reopened, module):
-        raise RuntimeError(f"{module} perdió el cambio sintético tras reabrir.")
-    if module == "base" and reopened.isModified():
-        # Firebird puede marcar el contenedor tras cerrar incluso una consulta de lectura.
-        reopened.store()
-    menu = "private:resource/menubar/menubar"
-    if not frame.getPropertyValue("LayoutManager").isElementVisible(menu):
-        raise RuntimeError(f"{module} quedó sin menú nativo.")
-    return reopened
+        raise RuntimeError(f"{module} no se abri? en el frame solicitado.")
+    if not model.supportsService(service_name):
+        raise RuntimeError("El contenido no coincide con el m?dulo seleccionado.")
+    if mode == "recover":
+        model.setModified(True)
+    return model
 
 
-def commands():
-    for line in sys.stdin:
-        data = json.loads(line)
-        if data in (["hide"], ["close"], ["save-close"], ["discard"]):
+def read_commands(messages):
+    try:
+        for line in sys.stdin:
+            messages.put(json.loads(line))
+    finally:
+        messages.put(["eof"])
+
+
+def commands(messages, module, initial=False):
+    while True:
+        try:
+            data = messages.get(timeout=None if initial else 0.5)
+        except queue.Empty:
+            yield ["poll"]
+            continue
+        if data in (["eof"], ["hide"], ["close"], ["saved"], ["save-failed"], ["discard"]):
+            yield data
+        elif (isinstance(data, list) and len(data) == 3 and data[0] == "export"
+              and type(data[2]) is int and data[2] > 0
+              and (data[1] == DOCUMENTS[module][1] or
+                   data[1] == {"writer": "docx", "calc": "xlsx", "impress": "pptx"}.get(module))):
             yield data
         elif (isinstance(data, list) and len(data) == 5 and data[0] == "view"
               and all(type(value) is int and 0 <= value <= 32768 for value in data[1:])
@@ -328,7 +323,23 @@ def commands():
             raise RuntimeError("Mensaje inesperado del lanzador.")
 
 
-def request_close(action, desktop, model, output):
+def export(model, path, ext):
+    model.storeToURL(path.as_uri(), (option("FilterName", FILTERS[ext]), option("Overwrite", True)))
+    with path.open("r+b") as result:
+        os.fsync(result.fileno())
+
+
+def snapshot(model, output, module):
+    ext = DOCUMENTS[module][1]
+    staging = output / ("pending." + ext)
+    try:
+        export(model, staging, ext)
+        os.replace(staging, output / ("draft." + ext))
+    except (OSError, UnoException):
+        print("Borrador no guardado", flush=True)
+
+
+def request_close(action, desktop, model, output, module, dirty):
     docs = desktop.getComponents().createEnumeration()
     open_docs = []
     while docs.hasMoreElements():
@@ -338,14 +349,11 @@ def request_close(action, desktop, model, output):
         print("Cierre bloqueado", flush=True)
         return False
     if model in open_docs:
-        if action == "close" and model.isModified():
+        if action == "close" and dirty:
             print("Cambios pendientes", flush=True)
             return False
-        if action == "save-close":
-            if not model.getURL().startswith(output.as_uri() + "/"):
-                print("Cierre bloqueado", flush=True)
-                return False
-            model.store()
+        if action == "discard":
+            model.setModified(False)
         model.close(True)
     try:
         if not desktop.terminate():
@@ -353,6 +361,8 @@ def request_close(action, desktop, model, output):
             return False
     except uno.getClass("com.sun.star.lang.DisposedException"):
         pass
+    if action == "discard":
+        (output / ("draft." + DOCUMENTS[module][1])).unlink(missing_ok=True)
     return True
 
 
@@ -367,12 +377,53 @@ def wait_for_office(process):
         return process.wait(timeout=5)
 
 
-def run(program, output, module, parent):
+def contain_process_tree():
+    # El auxiliar entra en el Job antes de arrancar LibreOffice, de modo que
+    # sus descendientes se cierran aunque el auxiliar termine abruptamente.
+    class BasicLimits(c.Structure):
+        _fields_ = [
+            ("ProcessTime", c.c_int64), ("JobTime", c.c_int64),
+            ("Flags", wintypes.DWORD), ("MinWorkingSet", c.c_size_t),
+            ("MaxWorkingSet", c.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", c.c_size_t), ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(c.Structure):
+        _fields_ = [
+            ("Basic", BasicLimits), ("IoCounters", c.c_uint64 * 6),
+            ("ProcessMemoryLimit", c.c_size_t), ("JobMemoryLimit", c.c_size_t),
+            ("PeakProcessMemoryUsed", c.c_size_t), ("PeakJobMemoryUsed", c.c_size_t),
+        ]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [c.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, c.c_int, c.c_void_p, wintypes.DWORD]
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    limits = ExtendedLimits()
+    limits.Basic.Flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not job:
+        raise c.WinError(c.get_last_error())
+    if not (kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits))
+            and kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
+        error = c.WinError(c.get_last_error())
+        kernel.CloseHandle(job)
+        raise error
+    # Windows cierra el handle al salir de este proceso.
+
+
+def run(program, output, module, parent, mode, ext):
+    contain_process_tree()
     slot = Win32Slot(parent)
     try:
-        pending = commands()
-        first = next(pending, None)
-        if first is None:
+        messages = queue.Queue()
+        threading.Thread(target=read_commands, args=(messages,), daemon=True).start()
+        first = next(commands(messages, module, initial=True))
+        if first == ["eof"]:
             return
         if first[0] != "view":
             raise RuntimeError("El primer mensaje debe definir el área de LibreOffice.")
@@ -384,7 +435,7 @@ def run(program, output, module, parent):
                 "-env:UserInstallation=" + Path(directory).as_uri(),
                 "--norestore", "--nodefault", "--nofirststartwizard", "--nologo",
                 f"--accept={address};urp;StarOffice.ServiceManager",
-            ], cwd=output, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            ], cwd=program, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
             desktop = None
             try:
                 ctx = connect(address, process)
@@ -401,23 +452,56 @@ def run(program, output, module, parent):
                 frame.setName(FRAME_NAME)
                 desktop.getFrames().append(frame)
                 model = None
-                for action, *bounds in chain((first,), pending):
+                last_dirty = False
+                exported_dirty = False
+                updated = 0
+                for action, *args in chain((first,), commands(messages, module)):
+                    dirty = bool(model and model.isModified())
+                    if dirty != last_dirty:
+                        print("Modificado" if dirty else "Sin cambios", flush=True)
+                        last_dirty = dirty
+                    now = time.monotonic()
+                    if dirty and (now - updated >= 3 or action in ("eof", "export")):
+                        snapshot(model, output, module)
+                        updated = now
+                    if action == "eof":
+                        break
+                    if action == "poll":
+                        continue
                     if action == "view":
-                        if slot.show(bounds) is False:
+                        if slot.show(args) is False:
                             continue
                         if model is None:
-                            model = document(ctx, desktop, frame, output, module)
-                            if not slot.show(bounds):
+                            model = document(ctx, desktop, frame, output, module, mode, ext)
+                            if not slot.show(args):
                                 continue
-                            chain_label = f"HWND {parent:#x} → {slot.handle:#x}"
-                            print(f"{module} guardado y reabierto en el frame · {chain_label}", flush=True)
-                        print("Área nativa", *bounds, flush=True)
+                            print("Documento listo", flush=True)
+                        print("Área nativa", *args, flush=True)
                     elif action == "hide":
                         slot.hide()
                         print("Área nativa oculta", flush=True)
+                    elif action == "export":
+                        try:
+                            save_ext, request = args
+                            export(model, output / ("export." + save_ext), save_ext)
+                            exported_dirty = dirty
+                            model.setModified(False)
+                            print(f"Exportado {request}", flush=True)
+                        except (OSError, UnoException):
+                            print(f"Error de exportación {request}", flush=True)
+                    elif action == "saved":
+                        if model.isModified():
+                            snapshot(model, output, module)
+                        else:
+                            (output / ("draft." + DOCUMENTS[module][1])).unlink(missing_ok=True)
+                        exported_dirty = False
+                    elif action == "save-failed":
+                        if exported_dirty:
+                            model.setModified(True)
+                        exported_dirty = False
                     else:
                         try:
-                            if request_close(action, desktop, model, output):
+                            if request_close(action, desktop, model, output, module, dirty):
                                 break
                         except UnoException as error:
                             if process.poll() is not None:
@@ -441,5 +525,5 @@ if __name__ == "__main__":
     if sys.argv[2:] == ["--detect"]:
         service(uno.getComponentContext(), "com.sun.star.bridge.UnoUrlResolver")
     else:
-        program, output, module, parent = sys.argv[1:]
-        run(Path(program), Path(output), module, int(parent))
+        program, output, module, parent, mode, ext = sys.argv[1:]
+        run(Path(program), Path(output), module, int(parent), mode, ext)

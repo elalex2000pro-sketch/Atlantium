@@ -9,6 +9,9 @@ export type LibreOfficeState = {
   version?: string;
   module?: LibreOfficeModule;
   ready: boolean;
+  name?: string;
+  dirty: boolean;
+  drafts: { id: string; name: string; module: LibreOfficeModule }[];
   error?: string;
 };
 
@@ -23,7 +26,12 @@ declare global {
         status: () => Promise<LibreOfficeState>;
         detect: () => Promise<LibreOfficeState>;
         choose: () => Promise<LibreOfficeState>;
-        open: (module: LibreOfficeModule) => Promise<LibreOfficeState>;
+        create: (module: LibreOfficeModule) => Promise<LibreOfficeState>;
+        open: () => Promise<LibreOfficeState>;
+        save: () => Promise<LibreOfficeState>;
+        saveAs: () => Promise<LibreOfficeState>;
+        recover: (id: string) => Promise<LibreOfficeState>;
+        discardDraft: (id: string) => Promise<LibreOfficeState>;
         close: () => Promise<LibreOfficeState>;
       };
       /** Reconstruye la ventana con marco nativo (`false`) o frameless (`true`). */

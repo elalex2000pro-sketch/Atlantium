@@ -11,7 +11,12 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
     status: () => ipcRenderer.invoke("libreoffice:experiment", "status"),
     detect: () => ipcRenderer.invoke("libreoffice:experiment", "detect"),
     choose: () => ipcRenderer.invoke("libreoffice:experiment", "choose"),
-    open: (module) => ipcRenderer.invoke("libreoffice:experiment", "open", module),
+    create: (module) => ipcRenderer.invoke("libreoffice:experiment", "create", module),
+    open: () => ipcRenderer.invoke("libreoffice:experiment", "open"),
+    save: () => ipcRenderer.invoke("libreoffice:experiment", "save"),
+    saveAs: () => ipcRenderer.invoke("libreoffice:experiment", "saveAs"),
+    recover: (id) => ipcRenderer.invoke("libreoffice:experiment", "recover", id),
+    discardDraft: (id) => ipcRenderer.invoke("libreoffice:experiment", "discardDraft", id),
     close: () => ipcRenderer.invoke("libreoffice:experiment", "close"),
   } } : {}),
   // Reconstruye la ventana con marco nativo (false) o frameless (true).
