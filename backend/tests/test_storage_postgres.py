@@ -225,7 +225,7 @@ def test_postgres_migration_from_0033_preserves_legacy_rows_and_indexes(monkeypa
 async def pg_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async_url, sync_url = _require_pg_urls()
     monkeypatch.setattr(settings, "database_url_sync", sync_url)
-    command.upgrade(_alembic_config(sync_url), "0035_storage_consumers")
+    command.upgrade(_alembic_config(sync_url), "head")
 
     engine = create_async_engine(async_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
