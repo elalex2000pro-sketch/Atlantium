@@ -7,6 +7,13 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
+  ...(process.argv.includes("--atlantium-libreoffice-experiment") ? { libreOffice: {
+    status: () => ipcRenderer.invoke("libreoffice:experiment", "status"),
+    detect: () => ipcRenderer.invoke("libreoffice:experiment", "detect"),
+    choose: () => ipcRenderer.invoke("libreoffice:experiment", "choose"),
+    open: (module) => ipcRenderer.invoke("libreoffice:experiment", "open", module),
+    close: () => ipcRenderer.invoke("libreoffice:experiment", "close"),
+  } } : {}),
   // Reconstruye la ventana con marco nativo (false) o frameless (true).
   setCustomTitlebar: (enabled) =>
     ipcRenderer.invoke("window:set-custom-titlebar", Boolean(enabled)),

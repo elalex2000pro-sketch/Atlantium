@@ -34,6 +34,10 @@ const APP_URL = (
   process.env.AUTOPILOT_APP_URL || "https://academicautopilot.vercel.app"
 ).replace(/\/+$/, "");
 const APP_ORIGIN = new URL(APP_URL).origin;
+const { isLocalExperiment, registerNativeOffice } = require("./libreoffice/host.cjs");
+const NATIVE_OFFICE = isLocalExperiment(APP_URL, process.env.AUTOPILOT_LIBREOFFICE_EXPERIMENT);
+// DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
+if (NATIVE_OFFICE) app.commandLine.appendSwitch("disable-direct-composition");
 const TRUSTED_ORIGINS = new Set([APP_ORIGIN, "https://academicautopilot.vercel.app", "https://atlantium.vercel.app"]);
 const PARTITION = "persist:academic-autopilot";
 const SMOKE = process.env.AUTOPILOT_SMOKE === "1";
@@ -42,6 +46,7 @@ const ICON_PATH = path.join(__dirname, "assets", "icon.png");
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 AcademicAutopilotDesktop/${app.getVersion()}`;
 
 let mainWindow = null;
+let nativeOffice = null;
 let smokeFinished = false;
 let smokeTimer = null;
 
@@ -82,11 +87,18 @@ if (!gotTheLock) {
     registerWindowControls();
     registerFileControls();
     registerUpdaterControls();
+    if (NATIVE_OFFICE) {
+      const root = app.isPackaged ? process.resourcesPath : __dirname;
+      nativeOffice = registerNativeOffice({
+        ipcMain, dialog, getWindow: () => mainWindow,
+        origin: APP_ORIGIN, bridge: path.join(root, "libreoffice", "bridge.py"),
+      });
+    }
     configureAutoUpdater();
-    createWindow({ startMinimized: shouldStartWindowMinimized() });
+    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE });
     scheduleUpdateChecks();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE });
     });
   });
 }
@@ -133,6 +145,8 @@ function createWindow(options = {}) {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
   const { useCustomTitlebar } = readWindowPreferences();
+  // El compositor de una ventana transparente no muestra el HWND hijo.
+  const transparent = useCustomTitlebar && !options.nativeOfficeEnabled;
   const { bounds, maximized = false, fullScreen = false, startMinimized = false } = options;
 
   const win = new BrowserWindow({
@@ -146,13 +160,13 @@ function createWindow(options = {}) {
     // La página pinta su propio cristal; el SO aporta el escritorio y el blur.
     // Con marco nativo la ventana debe ser opaca para que Windows dibuje bien
     // la barra de título y los bordes.
-    transparent: useCustomTitlebar,
-    backgroundColor: useCustomTitlebar
+    transparent,
+    backgroundColor: transparent
       ? "#00000000"
       : nativeTheme.shouldUseDarkColors
         ? "#10131a"
         : "#eef3fa",
-    frame: !useCustomTitlebar,
+    frame: options.nativeOfficeEnabled || !useCustomTitlebar,
     hasShadow: true,
     title: "Atlantium",
     icon: ICON_PATH,
@@ -160,7 +174,7 @@ function createWindow(options = {}) {
     ...(useCustomTitlebar && isMac
       ? { vibrancy: "under-window", visualEffectState: "active" }
       : {}),
-    ...(useCustomTitlebar && isWindows ? { backgroundMaterial: "acrylic" } : {}),
+    ...(transparent && isWindows ? { backgroundMaterial: "acrylic" } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       partition: PARTITION,
@@ -168,6 +182,7 @@ function createWindow(options = {}) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      ...(options.nativeOfficeEnabled ? { additionalArguments: ["--atlantium-libreoffice-experiment"] } : {}),
     },
   });
 
@@ -396,9 +411,12 @@ function shouldStartWindowMinimized(argv = process.argv) {
  */
 function applyCustomTitlebar(event, enabled) {
   const useCustomTitlebar = enabled !== false;
+  const current = BrowserWindow.fromWebContents(event.sender);
+  if (nativeOffice?.isActive(current)) {
+    return { ok: false, useCustomTitlebar: readWindowPreferences().useCustomTitlebar };
+  }
   writeWindowPreferences({ useCustomTitlebar });
 
-  const current = BrowserWindow.fromWebContents(event.sender);
   if (!current || current.isDestroyed()) {
     return { ok: false, useCustomTitlebar };
   }
@@ -407,6 +425,7 @@ function applyCustomTitlebar(event, enabled) {
     bounds: current.getNormalBounds(),
     maximized: current.isMaximized(),
     fullScreen: current.isFullScreen(),
+    nativeOfficeEnabled: NATIVE_OFFICE,
   });
 
   next.once("ready-to-show", () => {
@@ -606,7 +625,7 @@ function setUpdateState(patch) {
 }
 
 function configureAutoUpdater() {
-  if (!autoUpdater) {
+  if (!autoUpdater || NATIVE_OFFICE) {
     updateState = { ...updateState, status: "disabled" };
     return;
   }

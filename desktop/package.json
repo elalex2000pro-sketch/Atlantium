@@ -31,11 +31,15 @@
     "files": [
       "main.js",
       "preload.js",
+      "libreoffice/host.cjs",
       "offline.html",
       "assets/**/*",
       "package.json"
     ],
     "win": {
+      "extraResources": [
+        { "from": "libreoffice/bridge.py", "to": "libreoffice/bridge.py" }
+      ],
       "target": [
         {
           "target": "nsis",

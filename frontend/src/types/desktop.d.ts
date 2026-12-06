@@ -2,6 +2,16 @@ import type { DesktopUpdaterBridge } from "@/lib/desktop-updater";
 
 export {};
 
+export type LibreOfficeModule = "writer" | "calc" | "impress" | "draw" | "base" | "math";
+export type LibreOfficeState = {
+  enabled: boolean;
+  detection: "idle" | "checking" | "available" | "missing";
+  version?: string;
+  module?: LibreOfficeModule;
+  ready: boolean;
+  error?: string;
+};
+
 declare global {
   interface Window {
     /** Puente mínimo que expone la ventana de Electron al renderer. */
@@ -9,6 +19,13 @@ declare global {
       minimize: () => void;
       toggleMaximize: () => void;
       close: () => void;
+      libreOffice?: {
+        status: () => Promise<LibreOfficeState>;
+        detect: () => Promise<LibreOfficeState>;
+        choose: () => Promise<LibreOfficeState>;
+        open: (module: LibreOfficeModule) => Promise<LibreOfficeState>;
+        close: () => Promise<LibreOfficeState>;
+      };
       /** Reconstruye la ventana con marco nativo (`false`) o frameless (`true`). */
       setCustomTitlebar?: (
         enabled: boolean,
