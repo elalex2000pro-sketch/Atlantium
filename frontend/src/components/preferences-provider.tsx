@@ -23,6 +23,7 @@ import {
   type VisualPreferences,
 } from "@/lib/interface-preferences";
 import { WALLPAPER_STORAGE_KEY } from "@/lib/wallpaper";
+import type { DesktopTitlebarState } from "@/types/desktop";
 
 const STORAGE_KEY = "academic-autopilot-preferences";
 
@@ -97,7 +98,11 @@ const DEFAULT_DESKTOP_AUTOSTART: DesktopAutostartState = {
 
 interface PreferencesContextValue extends Preferences {
   setAutoStrikeOverdue: (value: boolean) => void;
-  setUseCustomTitlebar: (value: boolean) => void;
+  setUseCustomTitlebar: (value: boolean) => Promise<void>;
+  desktopTitlebar: DesktopTitlebarState | null;
+  desktopTitlebarBusy: boolean;
+  desktopTitlebarError: boolean;
+  isDesktop: boolean;
   desktopAutostart: DesktopAutostartState;
   setDesktopAutostart: (patch: {
     openAtLogin?: boolean;
@@ -207,21 +212,12 @@ function applyInterfacePreferences(preferences: Preferences, effectiveProfile: E
   root.dataset.wallpaperPreset = preferences.wallpaperPreset;
 }
 
-/**
- * Pide a Electron que reconstruya la ventana con o sin marco nativo. El proceso
- * principal guarda además la preferencia en disco para aplicarla al arrancar.
- */
-function applyTitlebarToDesktop(value: boolean) {
-  if (typeof window === "undefined") return;
-  const bridge = window.autopilotDesktop;
-  if (!bridge?.setCustomTitlebar) return;
-  void bridge.setCustomTitlebar(value).catch(() => {
-    /* Si el escritorio es antiguo o falla, la web sigue funcionando. */
-  });
-}
-
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [desktopTitlebar, setDesktopTitlebar] = useState<DesktopTitlebarState | null>(null);
+  const [desktopTitlebarBusy, setDesktopTitlebarBusy] = useState(false);
+  const [desktopTitlebarError, setDesktopTitlebarError] = useState(false);
   const [desktopAutostart, setDesktopAutostartState] =
     useState<DesktopAutostartState>(DEFAULT_DESKTOP_AUTOSTART);
   const [showAppearanceIntro, setShowAppearanceIntro] = useState(false);
@@ -299,25 +295,25 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const stored = readPreferences();
     setPreferences(stored);
 
-    // En Electron el proceso principal manda: la ventana ya se creó con un
-    // marco concreto antes de que exista el renderer. Sincronizamos el estado
-    // para que el interruptor y los semáforos reflejen la ventana real.
     const bridge = window.autopilotDesktop;
     if (!bridge) return;
+    setIsDesktop(true);
     let cancelled = false;
     if (bridge.getWindowPreferences) {
       void bridge
         .getWindowPreferences()
         .then((desktopPreferences) => {
           if (cancelled || typeof desktopPreferences?.useCustomTitlebar !== "boolean") return;
-          setPreferences((current) => {
-            const next = {
-              ...current,
-              useCustomTitlebar: desktopPreferences.useCustomTitlebar,
-            };
-            persistPreferences(next);
-            return next;
-          });
+          const { effectiveCustomTitlebar, preferredCustomTitlebar, requiresNativeFrame } = desktopPreferences;
+          if (typeof effectiveCustomTitlebar === "boolean" &&
+              typeof preferredCustomTitlebar === "boolean" && typeof requiresNativeFrame === "boolean") {
+            setDesktopTitlebar({ effectiveCustomTitlebar, preferredCustomTitlebar, requiresNativeFrame });
+            return;
+          }
+          setPreferences((current) => ({
+            ...current,
+            useCustomTitlebar: desktopPreferences.useCustomTitlebar,
+          }));
         })
         .catch(() => {
           /* Sin puente de escritorio seguimos con localStorage. */
@@ -351,13 +347,28 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setUseCustomTitlebar = useCallback((value: boolean) => {
+  const setUseCustomTitlebar = useCallback(async (value: boolean) => {
+    const bridge = window.autopilotDesktop;
+    if (bridge) {
+      if (!bridge.setWindowTitlebarPreference) return;
+      setDesktopTitlebarBusy(true);
+      setDesktopTitlebarError(false);
+      try {
+        const { ok, ...state } = await bridge.setWindowTitlebarPreference(value);
+        setDesktopTitlebar(state);
+        setDesktopTitlebarError(!ok);
+      } catch {
+        setDesktopTitlebarError(true);
+      } finally {
+        setDesktopTitlebarBusy(false);
+      }
+      return;
+    }
     setPreferences((current) => {
       const next = { ...current, useCustomTitlebar: value };
       persistPreferences(next);
       return next;
     });
-    applyTitlebarToDesktop(value);
   }, []);
 
   const setDesktopAutostart = useCallback(
@@ -445,12 +456,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const resetPreferences = useCallback(() => {
     const next = { ...DEFAULT_PREFERENCES };
+    if (isDesktop) {
+      next.useCustomTitlebar = preferences.useCustomTitlebar;
+      if (desktopTitlebar && desktopTitlebar.preferredCustomTitlebar !== DEFAULT_PREFERENCES.useCustomTitlebar) {
+        void setUseCustomTitlebar(DEFAULT_PREFERENCES.useCustomTitlebar);
+      }
+    }
     setPreferences(next);
     persistPreferences(next);
-    if (preferences.useCustomTitlebar !== next.useCustomTitlebar) {
-      applyTitlebarToDesktop(next.useCustomTitlebar);
-    }
-  }, [preferences.useCustomTitlebar]);
+  }, [desktopTitlebar, isDesktop, preferences.useCustomTitlebar, setUseCustomTitlebar]);
 
   const setVisualPreferences = useCallback((patch: Partial<VisualPreferences>) => {
     setPreferences((current) => {
@@ -478,6 +492,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       ...preferences,
       setAutoStrikeOverdue,
       setUseCustomTitlebar,
+      desktopTitlebar,
+      desktopTitlebarBusy,
+      desktopTitlebarError,
+      isDesktop,
       desktopAutostart,
       setDesktopAutostart,
       setAnimationLevel,
@@ -509,6 +527,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setWallpaperPreset,
       showAppearanceIntro,
       setUseCustomTitlebar,
+      desktopTitlebar,
+      desktopTitlebarBusy,
+      desktopTitlebarError,
+      isDesktop,
       desktopAutostart,
       setDesktopAutostart,
     ],

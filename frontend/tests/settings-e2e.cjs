@@ -6,6 +6,7 @@ const categories = [
   ['general', 'General y apariencia'],
   ['performance', 'Rendimiento y animaciones'],
   ['integrations', 'Integraciones y herramientas'],
+  ['desktop', 'Aplicación'],
   ['account', 'Sincronización y cuenta'],
 ];
 
@@ -17,7 +18,10 @@ async function verifySettings(browser, { WEB, request, output }) {
   });
   const user = await request('/auth/me', token);
 
-  for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+  for (const viewport of [
+    { width: 1920, height: 1080 }, { width: 2560, height: 1440 },
+    { width: 1366, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 640 },
+  ]) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'no-preference' });
     try {
       const retiredRequests = [];
@@ -71,9 +75,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       await heading('General y apariencia').waitFor();
       assert.equal(await page.locator('.cookie-launcher, [data-cookie-welcome]').count(), 0);
       assert.equal(await page.getByRole('button', { name: /Cookie/ }).count(), 0);
-      assert.equal(await page.locator('[data-mobile-nav]').isVisible(), viewport.width === 390);
+      assert.equal(await page.locator('[data-mobile-nav]').isVisible(), viewport.width <= 390);
       assert.equal(await tabs.count(), 1);
-      assert.equal(await page.getByRole('tab').count(), 4);
+      assert.equal(await page.getByRole('tab').count(), categories.length);
 
       await theme('Claro').click();
       await tab('Rendimiento y animaciones').click();
@@ -83,7 +87,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         await tab(name).click();
         await heading(name).waitFor();
         assert.equal(await tab(name).getAttribute('aria-selected'), 'true');
-        assert.equal(await panel.locator('.settings-advanced').evaluate(element => element.open), false);
+        assert.equal(await panel.locator('.settings-advanced[open]').count(), 0);
         assert.equal(await layout.evaluate(element => element.scrollWidth <= element.clientWidth), true, `Ajustes desborda en ${viewport.width}px: ${id}`);
         if (output) {
           await page.evaluate(async () => { await document.fonts.ready; });
@@ -97,7 +101,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         }
       }
 
-      if (viewport.width === 1440) {
+      if (viewport.width === 1920) {
         for (const themeName of ["Claro", "Oscuro"]) {
           for (const style of ["Cristal", "Pure Glass", "Sólido", "Fondo"]) {
             await tab("General y apariencia").click();
@@ -147,8 +151,13 @@ async function verifySettings(browser, { WEB, request, output }) {
       await expectFocus('settings-search');
 
       await findSetting('marco transparente', 'setting-window');
-      assert.equal(await page.locator('#setting-window').evaluate(element => element.closest('details').open), true);
-      await panel.getByRole('switch', { name: /Modo Marco Transparente/ }).waitFor();
+      await panel.getByRole('switch', { name: 'Barra de título personalizada' }).waitFor();
+      await search.fill('LIBREOFFICE!');
+      await search.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expectFocus('setting-libreoffice');
+      assert.equal(await panel.locator('#setting-libreoffice').count(), 1);
+      await tab('General y apariencia').click();
 
       await uiStyle('Cristal').click();
       await findSetting('estilo de cristal', 'setting-glass');
@@ -368,9 +377,10 @@ async function verifySettings(browser, { WEB, request, output }) {
 
       if (output) {
         const expandedTargets = {
-          general: ["notificaciones", "setting-notifications", "marco transparente", "setting-window"],
+          general: ["notificaciones", "setting-notifications", "estilo de cristal", "setting-glass"],
           performance: ["velocidad de animación", "setting-motion-speed", "diagnóstico de rendimiento", "setting-diagnostics"],
           integrations: ["Moodle", "setting-moodle", "importar horario", "setting-import-timetable"],
+          desktop: ["marco transparente", "setting-window", "LibreOffice", "setting-libreoffice"],
           account: ["recuperación de contraseña", "setting-recovery", "verificación institucional", "setting-verification"],
         };
         for (const [id] of categories) {
@@ -390,7 +400,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         }
       }
 
-      if (viewport.width === 1440 && output) {
+      if (viewport.width === 1920 && output) {
         const cdp = await context.newCDPSession(page);
         await cdp.send('Performance.enable');
         async function measure(profileName) {
@@ -411,7 +421,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         const quality = await measure('quality');
         const efficiency = await measure('efficiency');
         await fs.writeFile(path.join(output, 'ajustes-rendimiento.json'), JSON.stringify({
-          browser: browser.version(), viewport, scope: 'Cambio de cuatro categorías en Chrome local con servidor de pruebas', quality, efficiency,
+          browser: browser.version(), viewport, scope: 'Cambio de categorías en Chrome local con servidor de pruebas', quality, efficiency,
         }, null, 2));
       }
       assert.deepEqual(retiredRequests, []);

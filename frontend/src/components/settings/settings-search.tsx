@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -46,7 +46,10 @@ const RESULTS: SettingsResult[] = [
   { tab: "general", id: "setting-sidebar-names", label: "Mostrar nombres en la barra", keywords: "etiquetas navegación" },
   { tab: "general", id: "setting-notifications", label: "Notificaciones", keywords: "permiso probar aviso sistema chat" },
   { tab: "general", id: "setting-overdue", label: "Atenuar actividades vencidas", keywords: "estudio historial tareas entregas" },
-  { tab: "general", id: "setting-window", label: "Modo Marco Transparente", keywords: "ventana escritorio macOS barra Windows" },
+  { tab: "desktop", id: "setting-window", label: "Barra de título personalizada", keywords: "marco transparente ventana escritorio macOS Windows maximizar restaurar minimizar cerrar snap pantalla dividida" },
+  { tab: "desktop", id: "setting-desktop-autostart", label: "Iniciar con Windows", keywords: "inicio automático arranque iniciar sesión", fallback: "setting-window" },
+  { tab: "desktop", id: "setting-desktop-start-minimized", label: "Iniciar minimizado", keywords: "inicio automático arranque Windows", fallback: "setting-window" },
+  { tab: "desktop", id: "setting-libreoffice", label: "LibreOffice", keywords: "activar detectar instalar Writer Calc Office" },
   { tab: "performance", id: "setting-performance", label: "Perfil de rendimiento", keywords: "ahorro fluidez calidad liquid glass" },
   { tab: "performance", id: "setting-motion", label: "Nivel de animaciones", keywords: "movimiento reducidas estándar ultra" },
   { tab: "performance", id: "setting-performance-reset", label: "Valores recomendados", keywords: "restablecer rendimiento animaciones" },
@@ -63,13 +66,20 @@ const RESULTS: SettingsResult[] = [
   { tab: "account", id: "setting-export", label: "Exportar tu información", keywords: "datos excel xlsx tareas cuadernos" },
   { tab: "account", id: "setting-recovery", label: "Recuperación de contraseña", keywords: "pregunta seguridad respuesta" },
   { tab: "account", id: "setting-verification", label: "Verificación institucional", keywords: "correo educativo tick azul" },
-  { tab: "account", id: "setting-install", label: "Instalador y actualizaciones", keywords: "descargar instalador versión buscar actualizaciones escritorio Windows" },
+  { tab: "desktop", id: "setting-install", label: "Instalador y actualizaciones", keywords: "descargar instalador versión buscar actualizaciones escritorio Windows PWA" },
   { tab: "account", id: "setting-preferences-reset", label: "Restablecer preferencias de la app" },
 ];
 
 function normalize(value: string) {
-  return value.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  return value.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
+
+const SEARCH_INDEX = RESULTS.map((result) => {
+  const section = SETTINGS_TABS.find(({ id }) => id === result.tab)!.label;
+  return { ...result, section, labelTerms: normalize(result.label),
+    terms: normalize(`${result.label} ${result.keywords ?? ""} ${section}`) };
+});
 
 export const SettingsSearch = memo(function SettingsSearch({
   onSelect,
@@ -77,16 +87,20 @@ export const SettingsSearch = memo(function SettingsSearch({
   onSelect: (result: SettingsResult) => void;
 }) {
   const [query, setQuery] = useState("");
-  const normalizedQuery = normalize(query).trim();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLUListElement>(null);
+  const normalizedQuery = normalize(query);
   const words = normalizedQuery.split(/\s+/).filter(Boolean);
   const results = words.length
-    ? RESULTS.filter(({ label, keywords }) => {
-        const searchable = normalize(`${label} ${keywords ?? ""}`);
-        return words.every((word) => searchable.includes(word));
-      }).sort((first, second) =>
-        Number(normalize(second.label).includes(normalizedQuery)) - Number(normalize(first.label).includes(normalizedQuery))
-      )
+    ? SEARCH_INDEX.filter(({ terms }) => words.every((word) => terms.includes(word)))
+        .sort((first, second) => score(second.labelTerms) - score(first.labelTerms))
     : [];
+
+  function score(label: string) {
+    if (label === normalizedQuery) return 3;
+    if (label.startsWith(normalizedQuery)) return 2;
+    return Number(label.includes(normalizedQuery));
+  }
 
   function select(result: SettingsResult) {
     setQuery("");
@@ -99,13 +113,23 @@ export const SettingsSearch = memo(function SettingsSearch({
         if (event.key === "Escape" && query) {
           event.stopPropagation();
           setQuery("");
-          document.getElementById("settings-search")?.focus();
+          inputRef.current?.focus();
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const buttons = Array.from(resultsRef.current?.querySelectorAll("button") ?? []);
+          if (!buttons.length) return;
+          event.preventDefault();
+          const index = buttons.findIndex((button) => button === event.target);
+          if (event.key === "ArrowUp" && index === 0) inputRef.current?.focus();
+          else buttons[event.key === "ArrowDown" ? Math.min(index + 1, buttons.length - 1) :
+            index < 0 ? buttons.length - 1 : index - 1]?.focus();
         }
       }}
     >
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={inputRef}
           id="settings-search"
           type="search"
           value={query}
@@ -129,7 +153,7 @@ export const SettingsSearch = memo(function SettingsSearch({
             className="settings-search-clear"
             onClick={() => {
               setQuery("");
-              document.getElementById("settings-search")?.focus();
+              inputRef.current?.focus();
             }}
           >
             <X aria-hidden className="size-4" />
@@ -142,12 +166,12 @@ export const SettingsSearch = memo(function SettingsSearch({
       {words.length > 0 && (
         <div id="settings-results" className="settings-results" aria-label="Resultados de búsqueda">
           {results.length ? (
-            <ul>
+            <ul ref={resultsRef}>
               {results.map((result) => (
                 <li key={result.id}>
                   <button type="button" onClick={() => select(result)}>
                     <span>{result.label}</span>
-                    <small>{SETTINGS_TABS.find(({ id }) => id === result.tab)?.label}</small>
+                    <small>{result.section}</small>
                   </button>
                 </li>
               ))}

@@ -52,7 +52,7 @@ function createAutostartContext({
 
   const block = source.slice(
     source.indexOf('const AUTOSTART_ARG = "--autostart";'),
-    source.indexOf("function applyCustomTitlebar("),
+    source.indexOf("function getWindowFrame("),
   );
   vm.runInContext(block, context);
 
@@ -71,6 +71,43 @@ test("el experimento no lee ni modifica el inicio automático de Windows", () =>
     assert.equal(context.shouldStartWindowMinimized(["Atlantium.exe", "--autostart"]), false);
     assert.deepEqual(loginCalls, []);
     assert.deepEqual(fs.readdirSync(userDataDir), []);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("guardar el marco conserva la ventana, las preferencias de arranque y el marco exigido por LibreOffice", () => {
+  const { context, userDataDir } = createAutostartContext();
+  try {
+    const mainFrame = {};
+    const webContents = { mainFrame };
+    const win = { webContents };
+    const event = { sender: webContents, senderFrame: mainFrame };
+    Object.assign(context, {
+      mainWindow: win,
+      BrowserWindow: { fromWebContents: () => win },
+      isTrustedRenderer: () => true,
+    });
+    vm.runInContext(`
+      windowFrames.set(mainWindow, { effectiveCustomTitlebar: false, requiresNativeFrame: true });
+    `, context);
+    vm.runInContext(source.slice(
+      source.indexOf("function getWindowFrame("),
+      source.indexOf("function registerWindowControls("),
+    ), context);
+
+    context.writeWindowPreferences({ openAtLogin: true, startMinimized: true });
+    assert.deepEqual(plain(context.saveCustomTitlebar(event, false)), {
+      ok: true, effectiveCustomTitlebar: false, preferredCustomTitlebar: false,
+      requiresNativeFrame: true, useCustomTitlebar: false,
+    });
+    assert.equal(context.saveCustomTitlebar(event, true).preferredCustomTitlebar, true);
+    assert.equal(context.getWindowTitlebarState(event).effectiveCustomTitlebar, false);
+    assert.deepEqual(plain(context.readWindowPreferences()), {
+      useCustomTitlebar: true, openAtLogin: true, startMinimized: true,
+    });
+    assert.equal(context.saveCustomTitlebar(event, "false").ok, false);
+    assert.throws(() => context.saveCustomTitlebar({ ...event, senderFrame: {} }, false), /Origen no autorizado/);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
@@ -310,7 +347,7 @@ test("si falla la escritura en window-preferences.json, devuelve ok=false y revi
     });
     const block = source.slice(
       source.indexOf('const AUTOSTART_ARG = "--autostart";'),
-      source.indexOf("function applyCustomTitlebar("),
+      source.indexOf("function getWindowFrame("),
     );
     vm.runInContext(block, context);
 

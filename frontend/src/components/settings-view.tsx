@@ -140,6 +140,10 @@ export function SettingsView() {
     setAutoStrikeOverdue,
     useCustomTitlebar,
     setUseCustomTitlebar,
+    desktopTitlebar,
+    desktopTitlebarBusy,
+    desktopTitlebarError,
+    isDesktop,
     desktopAutostart,
     setDesktopAutostart,
     interfaceStyle,
@@ -221,10 +225,10 @@ export function SettingsView() {
     loadData().catch((e) => setNotice(e instanceof Error ? e.message : "Error"));
   }, [loadData]);
 
+  const needsSyncStatus = tab === "account" || tab === "integrations";
   useEffect(() => {
-    if (tab !== "account" && tab !== "integrations") return;
-    void refreshSync();
-  }, [tab, refreshSync]);
+    if (needsSyncStatus) void refreshSync();
+  }, [needsSyncStatus, refreshSync]);
 
   // Respeta un enlace directo a una pestaña: /settings?tab=performance.
   useEffect(() => {
@@ -672,98 +676,13 @@ export function SettingsView() {
               </SettingRow>
             </SettingsCard>
 
-            {desktopAutostart.supported && (
-              <SettingsCard
-                icon={AppWindow}
-                title="Escritorio"
-                className="settings-group-flush"
-                description="Comportamiento de la aplicación al iniciar sesión en Windows."
-              >
-                <SettingRow
-                  id="setting-desktop-autostart"
-                  title="Iniciar con Windows"
-                  titleId="desktop-autostart-label"
-                  description="Abre Atlantium automáticamente al iniciar sesión en tu ordenador."
-                >
-                  <Switch
-                    checked={desktopAutostart.openAtLogin}
-                    disabled={autostartBusy}
-                    onCheckedChange={(checked) => {
-                      setAutostartBusy(true);
-                      setAutostartError(null);
-                      void setDesktopAutostart({ openAtLogin: checked })
-                        .then((res) => {
-                          if (!res.ok) {
-                            setAutostartError(
-                              res.error || "No se pudo guardar la configuración de escritorio.",
-                            );
-                          }
-                        })
-                        .finally(() => setAutostartBusy(false));
-                    }}
-                    aria-labelledby="desktop-autostart-label"
-                  />
-                </SettingRow>
-                <SettingRow
-                  id="setting-desktop-start-minimized"
-                  title="Iniciar minimizado"
-                  titleId="desktop-start-minimized-label"
-                  description="Disponible cuando el inicio automático está activado. Minimiza la ventana solo al arrancar con Windows; al abrirla manualmente se mostrará normal."
-                >
-                  <Switch
-                    checked={desktopAutostart.startMinimized}
-                    disabled={autostartBusy || !desktopAutostart.openAtLogin}
-                    onCheckedChange={(checked) => {
-                      setAutostartBusy(true);
-                      setAutostartError(null);
-                      void setDesktopAutostart({ startMinimized: checked })
-                        .then((res) => {
-                          if (!res.ok) {
-                            setAutostartError(
-                              res.error || "No se pudo guardar la configuración de escritorio.",
-                            );
-                          }
-                        })
-                        .finally(() => setAutostartBusy(false));
-                    }}
-                    aria-labelledby="desktop-start-minimized-label"
-                  />
-                </SettingRow>
-                {autostartError && (
-                  <p role="alert" className="px-4 pb-3 text-[11px] leading-4 text-rose-500">
-                    {autostartError}
-                  </p>
-                )}
-              </SettingsCard>
-            )}
-
-            <LibreOfficeSettings />
-
-            <SettingsAdvanced>
-              {layoutEditing && (
+            {layoutEditing && (
+              <SettingsAdvanced>
                 <Button type="button" variant="outline" onClick={() => setLayoutEditing(false)}>
                   Salir del modo edición antiguo
                 </Button>
-              )}
-                <SettingRow
-                  id="setting-window"
-                  title="Modo Marco Transparente (Estilo macOS / Sin barra de Windows)"
-                  titleId="custom-titlebar-label"
-                  description={
-                    <>
-                      Oculta la barra de título nativa y activa los controles de ventana de cristal.
-                      En la app de escritorio, la ventana se reinicia para aplicar el cambio; en el
-                      navegador los semáforos son decorativos.
-                    </>
-                  }
-                >
-                  <Switch
-                    checked={useCustomTitlebar}
-                    onCheckedChange={setUseCustomTitlebar}
-                    aria-labelledby="custom-titlebar-label"
-                  />
-                </SettingRow>
-            </SettingsAdvanced>
+              </SettingsAdvanced>
+            )}
           </div>
         )}
 
@@ -934,7 +853,7 @@ export function SettingsView() {
                 id="setting-availability"
                 description="Bloques de tiempo que el planificador puede usar."
               >
-                <form onSubmit={addBlock} className="grid gap-2.5 sm:grid-cols-2 sm:items-end xl:grid-cols-5">
+                <form onSubmit={addBlock} className="settings-availability-form grid gap-2.5 items-end">
                   <div className="space-y-1.5">
                     <Label htmlFor="availability-day" className="text-[10.5px]">Día</Label>
                     <select
@@ -1021,6 +940,125 @@ export function SettingsView() {
                 </div>
               </SettingsCard>
             </SettingsAdvanced>
+          </div>
+        )}
+
+        {tab === "desktop" && (
+          <div className="settings-stack">
+            <SettingsCard icon={AppWindow} title="Ventana" className="settings-group-flush">
+              <SettingRow
+                id="setting-window"
+                title="Barra de título personalizada"
+                titleId="custom-titlebar-label"
+              >
+                <Switch
+                  checked={desktopTitlebar?.preferredCustomTitlebar ?? useCustomTitlebar}
+                  disabled={isDesktop && (!desktopTitlebar || desktopTitlebarBusy)}
+                  onCheckedChange={setUseCustomTitlebar}
+                  aria-labelledby="custom-titlebar-label"
+                  aria-describedby="desktop-window-status"
+                />
+              </SettingRow>
+              <div id="desktop-window-status" className="settings-window-status" aria-live="polite">
+                {desktopTitlebar ? (
+                  <>
+                    <p className="font-medium">
+                      Marco actual · {desktopTitlebar.effectiveCustomTitlebar ? "Personalizado" : "Nativo"}
+                    </p>
+                    {desktopTitlebar.requiresNativeFrame ? (
+                      <p>LibreOffice necesita el marco nativo para mostrar su editor. La preferencia queda guardada para cuando abras Atlantium sin LibreOffice.</p>
+                    ) : desktopTitlebar.preferredCustomTitlebar !== desktopTitlebar.effectiveCustomTitlebar ? (
+                      <p>El cambio se aplicará la próxima vez que abras Atlantium.</p>
+                    ) : null}
+                    <p>En Windows, el marco nativo permite ajustar Atlantium a una parte de la pantalla con Win + Izquierda o Derecha.</p>
+                  </>
+                ) : isDesktop ? (
+                  <p>Actualiza Atlantium para consultar el marco actual y cambiarlo desde Ajustes.</p>
+                ) : (
+                  <p>En el navegador y la PWA, este ajuste muestra u oculta los controles decorativos. El marco de Windows y el inicio automático se configuran en la aplicación de escritorio.</p>
+                )}
+                {desktopTitlebarError && <p role="alert">No se pudo guardar la preferencia de ventana.</p>}
+              </div>
+            </SettingsCard>
+
+            {desktopAutostart.supported && (
+              <SettingsCard
+                icon={AppWindow}
+                title="Inicio con Windows"
+                className="settings-group-flush"
+              >
+                <SettingRow
+                  id="setting-desktop-autostart"
+                  title="Iniciar con Windows"
+                  titleId="desktop-autostart-label"
+                  description="Abre Atlantium automáticamente al iniciar sesión en tu ordenador."
+                >
+                  <Switch
+                    checked={desktopAutostart.openAtLogin}
+                    disabled={autostartBusy}
+                    onCheckedChange={(checked) => {
+                      setAutostartBusy(true);
+                      setAutostartError(null);
+                      void setDesktopAutostart({ openAtLogin: checked })
+                        .then((res) => {
+                          if (!res.ok) {
+                            setAutostartError(
+                              res.error || "No se pudo guardar la configuración de escritorio.",
+                            );
+                          }
+                        })
+                        .finally(() => setAutostartBusy(false));
+                    }}
+                    aria-labelledby="desktop-autostart-label"
+                  />
+                </SettingRow>
+                <SettingRow
+                  id="setting-desktop-start-minimized"
+                  title="Iniciar minimizado"
+                  titleId="desktop-start-minimized-label"
+                  description="Disponible cuando el inicio automático está activado. Minimiza la ventana solo al arrancar con Windows; al abrirla manualmente se mostrará normal."
+                >
+                  <Switch
+                    checked={desktopAutostart.startMinimized}
+                    disabled={autostartBusy || !desktopAutostart.openAtLogin}
+                    onCheckedChange={(checked) => {
+                      setAutostartBusy(true);
+                      setAutostartError(null);
+                      void setDesktopAutostart({ startMinimized: checked })
+                        .then((res) => {
+                          if (!res.ok) {
+                            setAutostartError(
+                              res.error || "No se pudo guardar la configuración de escritorio.",
+                            );
+                          }
+                        })
+                        .finally(() => setAutostartBusy(false));
+                    }}
+                    aria-labelledby="desktop-start-minimized-label"
+                  />
+                </SettingRow>
+                {autostartError && (
+                  <p role="alert" className="px-4 pb-3 text-[11px] leading-4 text-rose-500">
+                    {autostartError}
+                  </p>
+                )}
+              </SettingsCard>
+            )}
+
+            <LibreOfficeSettings />
+
+            <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
+              <div className="flex min-w-0 flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <InstallAppButton label="Descargar instalador" />
+                  <span className="max-w-sm text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
+                    Windows 10 u 11, 64 bits. La app conserva tu sesión y una copia local de tus
+                    datos.
+                  </span>
+                </div>
+                <UpdateCheckButton className="min-w-0" />
+              </div>
+            </SettingsCard>
           </div>
         )}
 
@@ -1280,19 +1318,6 @@ export function SettingsView() {
                 )}
               </SettingsCard>
 
-              <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
-                <div className="flex min-w-0 flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <InstallAppButton label="Descargar instalador" />
-                    <span className="max-w-sm text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                      Windows 10 u 11, 64 bits. La app conserva tu sesión y una copia local de tus
-                      datos.
-                    </span>
-                  </div>
-                  <UpdateCheckButton className="min-w-0" />
-                </div>
-              </SettingsCard>
-
               <div className="settings-group app-glass-soft">
                 <SettingRow
                   id="setting-preferences-reset"
@@ -1304,6 +1329,7 @@ export function SettingsView() {
                     variant="outline"
                     size="sm"
                     onClick={restorePreferences}
+                    disabled={desktopTitlebarBusy}
                     className="h-7 px-2.5 text-[11px]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />

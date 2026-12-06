@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AppWindow,
   ChevronDown,
   Gauge,
   Palette,
@@ -13,7 +14,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-export type SettingsTabId = "general" | "performance" | "integrations" | "account";
+export type SettingsTabId = "general" | "performance" | "integrations" | "desktop" | "account";
 
 export interface SettingsTabDefinition {
   id: SettingsTabId;
@@ -40,6 +41,12 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
     label: "Integraciones y herramientas",
     description: "Plataformas y herramientas",
     icon: PlugZap,
+  },
+  {
+    id: "desktop",
+    label: "Aplicación",
+    description: "Ventana, arranque, LibreOffice y actualizaciones",
+    icon: AppWindow,
   },
   {
     id: "account",
