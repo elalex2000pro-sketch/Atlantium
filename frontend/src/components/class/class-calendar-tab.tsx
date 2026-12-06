@@ -102,12 +102,12 @@ export function ClassCalendarTab({
   return (
     <div
       className={cn(
-        "grid min-w-0 gap-4",
-        agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : "grid-cols-1",
+        "grid min-w-0 items-start gap-3",
+        agendaOpen ? "xl:grid-cols-[minmax(0,1fr)_288px] 2xl:grid-cols-[minmax(0,1fr)_320px]" : "grid-cols-1",
       )}
     >
-      <Card className="app-glass min-w-0 rounded-xl border-border/60 shadow-sm">
-        <CardHeader className="space-y-3 border-b border-border/40 pb-3">
+      <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
+        <CardHeader className="space-y-2 border-b border-border/50 p-3 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Button
@@ -173,12 +173,12 @@ export function ClassCalendarTab({
           )}
         </CardHeader>
 
-        <CardContent className="pt-3">
+        <CardContent className="p-2.5 sm:p-3">
           <div className="grid grid-cols-7 gap-1">
             {WEEKDAYS.map((day) => (
               <div
                 key={day}
-                className="pb-1.5 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+                className="pb-1 text-center text-[11px] font-medium text-muted-foreground"
               >
                 {day}
               </div>
@@ -198,11 +198,11 @@ export function ClassCalendarTab({
                   data-touch-compact
                   onClick={() => setEventDate(key)}
                   className={cn(
-                    "rounded-lg border p-1.5 text-left transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-                    isDetailed ? "min-h-[76px]" : "min-h-[58px]",
+                    "min-w-0 rounded-md border p-0.5 text-left sm:p-1.5 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                    isDetailed ? "min-h-12 sm:min-h-[68px]" : "min-h-11 sm:min-h-14",
                     isSelected
                       ? "border-primary bg-primary/[0.06]"
-                      : "border-border/50 bg-background/40",
+                      : "border-border/50 bg-background/25",
                     isToday && !isSelected && "bg-primary/[0.04]",
                   )}
                 >
@@ -231,7 +231,7 @@ export function ClassCalendarTab({
                       </div>
                     ))}
                     {dayEvents.length > (isDetailed ? 2 : 1) && (
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="truncate text-[10px] text-muted-foreground">
                         +{dayEvents.length - (isDetailed ? 2 : 1)} más
                       </div>
                     )}
@@ -244,9 +244,9 @@ export function ClassCalendarTab({
       </Card>
 
       {/* Agenda lateral plegable (permanece montada con hidden para no perder borrador de evento) */}
-      <aside hidden={!agendaOpen} aria-label="Agenda del aula" className="min-w-0 space-y-4">
-        <Card className="app-glass rounded-xl border-border/60 shadow-sm">
-          <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b border-border/40 pb-3">
+      <aside hidden={!agendaOpen} aria-label="Agenda del aula" className="min-w-0 space-y-3">
+        <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
+          <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 p-3">
             <CardTitle className="text-sm font-semibold">
               <Button
                 type="button"
@@ -276,7 +276,7 @@ export function ClassCalendarTab({
               <PanelRightClose className="h-4 w-4" />
             </button>
           </CardHeader>
-          <CardContent id="class-event-form" hidden={!eventFormOpen} className="pt-3">
+          <CardContent id="class-event-form" hidden={!eventFormOpen} className="p-2.5 sm:p-3">
             <form ref={eventFormRef} onSubmit={createEvent} className="space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="event-title" className="text-xs">
@@ -369,7 +369,7 @@ export function ClassCalendarTab({
                   className="rounded-lg"
                   disabled={!eventTitle.trim() || savingEvent}
                 >
-                  {savingEvent ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {savingEvent ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : null}
                   {editingEventId ? "Guardar cambios" : "Crear evento"}
                 </Button>
                 {editingEventId && (
@@ -388,8 +388,8 @@ export function ClassCalendarTab({
           </CardContent>
         </Card>
 
-        <Card className="app-glass rounded-xl border-border/60 shadow-sm">
-          <CardHeader className="border-b border-border/40 pb-3">
+        <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
+          <CardHeader className="border-b border-border/50 p-3">
             <CardTitle className="flex items-center justify-between text-sm font-semibold">
               <span>Próximos eventos</span>
               <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
@@ -397,7 +397,7 @@ export function ClassCalendarTab({
               </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 pt-3">
+          <CardContent className="space-y-2 p-3">
             {upcomingEvents.length === 0 && (
               <p className="text-xs text-muted-foreground">
                 No hay eventos próximos. Crea uno para que lo vea toda la clase.

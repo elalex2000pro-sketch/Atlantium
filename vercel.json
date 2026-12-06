@@ -17,7 +17,8 @@
       "feat/review-visual-refinement": false,
       "feat/manual-quiz-editor": false,
       "feat/flashcard-import": false,
-      "feat/review-games-improvements": false
+      "feat/review-games-improvements": false,
+      "feat/classes-visual-refinement": false
     }
   }
 }

@@ -39,12 +39,12 @@ export function ClassFilesTab({
   removeFile: (file: DocumentFile) => Promise<void>;
 }) {
   return (
-    <Card className="app-glass min-w-0 rounded-xl border-border/60 shadow-sm">
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b border-border/40 pb-3">
+    <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border/50 p-3 sm:px-4">
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-primary" />
           <CardTitle className="text-sm font-semibold">Archivos de la clase</CardTitle>
-          <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {files.length}
           </span>
         </div>
@@ -63,7 +63,7 @@ export function ClassFilesTab({
             disabled={uploading}
           >
             {uploading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
             ) : (
               <Upload className="h-3.5 w-3.5" />
             )}
@@ -71,9 +71,9 @@ export function ClassFilesTab({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-2 pt-3">
+      <CardContent className="px-0 pb-1 pt-0">
         {uploading && progress && (
-          <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
+          <div className="space-y-1.5 border-b border-primary/25 bg-primary/5 px-3 py-2.5">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span className="font-medium text-foreground">Subiendo… {progress.percent}%</span>
               <span>
@@ -85,7 +85,7 @@ export function ClassFilesTab({
         )}
 
         {files.length === 0 && !uploading && (
-          <p className="rounded-lg border border-dashed border-border/60 p-4 text-xs text-muted-foreground">
+          <p className="px-3 py-3 text-sm text-muted-foreground">
             No hay archivos compartidos todavía (hasta 20 GB por archivo).
           </p>
         )}
