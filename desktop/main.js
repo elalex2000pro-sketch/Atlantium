@@ -3,6 +3,7 @@
 const {
   app,
   BrowserWindow,
+  WebContentsView,
   dialog,
   Menu,
   Notification,
@@ -67,7 +68,10 @@ try {
 }
 
 // DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
-if (NATIVE_OFFICE) app.commandLine.appendSwitch("disable-direct-composition");
+const { readEnabled, registerSurface, isLocalSender } = require("./libreoffice/surface.cjs");
+const LOCAL_OFFICE_PANEL = !NATIVE_OFFICE && process.platform === "win32" && typeof WebContentsView === "function";
+const OFFICE_ENABLED = LOCAL_OFFICE_PANEL && readEnabled(app.getPath("userData"));
+if (NATIVE_OFFICE || OFFICE_ENABLED) app.commandLine.appendSwitch("disable-direct-composition");
 const TRUSTED_ORIGINS = new Set([APP_ORIGIN, "https://academicautopilot.vercel.app", "https://atlantium.vercel.app"]);
 const PARTITION = NATIVE_OFFICE ? "atlantium-libreoffice-experiment" : "persist:academic-autopilot";
 const SMOKE = process.env.AUTOPILOT_SMOKE === "1";
@@ -117,19 +121,24 @@ if (!gotTheLock) {
     registerWindowControls();
     registerFileControls();
     registerUpdaterControls();
-    if (NATIVE_OFFICE) {
+    if (NATIVE_OFFICE || LOCAL_OFFICE_PANEL) {
       const root = app.isPackaged ? process.resourcesPath : __dirname;
+      const getWindow = () => mainWindow;
+      const getSurface = LOCAL_OFFICE_PANEL ? registerSurface({
+        app, ipcMain, WebContentsView, session, shell, getWindow, origin: APP_ORIGIN, enabled: OFFICE_ENABLED,
+      }) : undefined;
       nativeOffice = registerNativeOffice({
-        ipcMain, dialog, getWindow: () => mainWindow,
+        ipcMain, dialog, getWindow, getSurface, isLocalSender, editorEnabled: NATIVE_OFFICE || OFFICE_ENABLED,
         origin: APP_ORIGIN, bridge: path.join(root, "libreoffice", "bridge.py"),
-        recoveryPath: path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "Atlantium-LibreOffice-Recovery"),
+        recoveryPath: path.join(process.env.LOCALAPPDATA || app.getPath("appData"),
+          NATIVE_OFFICE ? "Atlantium-LibreOffice-Recovery" : "Atlantium-LibreOffice"),
       });
     }
     configureAutoUpdater();
-    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE });
+    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED });
     scheduleUpdateChecks();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE });
+      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED });
     });
   });
 }
@@ -213,7 +222,8 @@ function createWindow(options = {}) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
-      ...(options.nativeOfficeEnabled ? { additionalArguments: ["--atlantium-libreoffice-experiment"] } : {}),
+      ...(NATIVE_OFFICE ? { additionalArguments: ["--atlantium-libreoffice-experiment"] } :
+        LOCAL_OFFICE_PANEL ? { additionalArguments: ["--atlantium-libreoffice-panel"] } : {}),
     },
   });
 
@@ -456,7 +466,7 @@ function applyCustomTitlebar(event, enabled) {
     bounds: current.getNormalBounds(),
     maximized: current.isMaximized(),
     fullScreen: current.isFullScreen(),
-    nativeOfficeEnabled: NATIVE_OFFICE,
+    nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED,
   });
 
   next.once("ready-to-show", () => {
@@ -806,6 +816,9 @@ function registerUpdaterControls() {
     }
     if (updateState.status !== "ready") {
       return { ok: false, reason: "not-ready" };
+    }
+    if (nativeOffice?.isActive(mainWindow)) {
+      return { ok: false, reason: "libreoffice-open" };
     }
     if (updateInstallStarted) return { ok: true };
 

@@ -119,7 +119,27 @@ actualizaciones**.
 - Necesita internet para cargar y sincronizar. La copia local de la PWA sigue disponible para los
   datos que ya se hayan guardado.
 
-## LibreOffice experimental en Documentos (Windows)
+## LibreOffice en Documentos (Windows)
+
+En Atlantium para Windows, abre **Ajustes → General → Gestionar LibreOffice**.
+El panel detecta automáticamente una instalación existente. Si lo necesitas,
+puedes buscar una carpeta o usar el instalador opcional. Marca **Usar
+LibreOffice en Documentos** y reinicia Atlantium. Desmarcar la preferencia
+también se aplica al reiniciar. Este cambio conserva el perfil, la sesión,
+el inicio automático y el actualizador de Atlantium. Con LibreOffice activo,
+Electron usa un marco opaco y desactiva DirectComposition para mostrar el HWND.
+El editor web sigue disponible en Documentos, navegador y PWA.
+Para reiniciar desde el actualizador, cierra primero el documento nativo.
+
+El panel de controles normal es una vista local empaquetada con sandbox,
+sesión en memoria y acceso bloqueado a red, permisos y navegación externa.
+El proceso principal valida la vista, el frame, la página y la operación.
+La página remota solo puede mostrar u ocultar el panel donde corresponde.
+Los borradores del modo normal permanecen en
+`%LOCALAPPDATA%\Atlantium-LibreOffice`. El modo experimental usa su perfil
+desechable y su propia carpeta de recuperación.
+
+### Modo experimental para desarrollo
 
 Inicia los servicios aislados de pruebas y ejecuta Electron con el frontend local.
 Ejemplo desde la raíz, con el frontend de pruebas escuchando en el puerto 3106:
@@ -139,15 +159,12 @@ ODB (Firebird incrustado, LibreOffice 26 o posterior) y ODF (fórmulas), además
 de DOCX, XLSX y PPTX. Al salir de Documentos el editor se oculta y al volver
 reaparece. El editor web sigue disponible desde el panel experimental.
 
-**Guardar** conserva el formato y **Guardar como** permite seleccionar otro
-compatible. Antes de reemplazar un archivo el proceso principal solicita
-confirmación. La exportación se prepara aparte y Atlantium comprueba el
-contenido y la identidad del destino antes de publicar. Si detecta cambios
-externos en el original, usa **Guardar como** con otro nombre. El reemplazo
-de un archivo existente tiene una ventana de carrera entre la última
-comprobación y la operación de Windows. La creación sin reemplazo requiere
-un volumen que admita enlaces duros. Los formatos de Office pueden cambiar
-el diseño o perder funciones en una conversión.
+**Guardar** sugiere una copia nueva con el formato actual y **Guardar como**
+permite elegir otro formato compatible. Si el original cambió, el diálogo
+avisa. Atlantium publica únicamente en un nombre libre y conserva cualquier
+archivo que aparezca en el destino mientras se prepara la exportación.
+El guardado requiere un volumen que admita enlaces duros. La conversión de
+formatos de Office puede cambiar el diseño o perder funciones y pide confirmación.
 
 Las copias de recuperación ODF se actualizan periódicamente en
 `%LOCALAPPDATA%\Atlantium-LibreOffice-Recovery`. Desde el panel puedes
@@ -185,7 +202,7 @@ incluye el puente Python fuera del ASAR, sin redistribuir LibreOffice.
 
 ### Instalación opcional
 
-Con el experimento activo, abre **Ajustes → General → LibreOffice experimental**.
+Abre el panel de LibreOffice en Ajustes.
 Puedes volver a detectar o seleccionar la carpeta de una instalación oficial.
 Si se detecta una instalación existente, incluso si es incompatible con PyUNO,
 Atlantium bloquea la instalación. Una copia portátil en una ruta personalizada
@@ -200,6 +217,9 @@ Tras una confirmación explícita, se abre el asistente original de Windows
 Installer. La descarga se puede cancelar en Ajustes y el asistente dispone de
 su propio botón para cancelar. Al terminar, Atlantium vuelve a detectar la
 instalación.
+
+Si el MSI fijado deja de estar disponible, **Sitio oficial de descarga** abre
+la página de LibreOffice en el navegador del sistema.
 
 El flujo requiere Windows 10 2004 o posterior, o Windows 11 x64, y un procesador compatible con
 [los requisitos de LibreOffice](https://www.libreoffice.org/system-requirements/).

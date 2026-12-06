@@ -5,7 +5,7 @@ const { promisify } = require("node:util");
 const { createInterface } = require("node:readline");
 const { existsSync, readdirSync, realpathSync } = require("node:fs");
 const fs = require("node:fs/promises");
-const { basename, join, isAbsolute, resolve, relative } = require("node:path");
+const { basename, dirname, extname, join, isAbsolute, resolve, relative } = require("node:path");
 const {
   formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery,
 } = require("./documents.cjs");
@@ -129,7 +129,9 @@ function rectangle(rect, size) {
     [x, y, endX - x, endY - y] : null;
 }
 
-function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, recoveryPath }) {
+function registerNativeOffice({
+  ipcMain, dialog, getWindow, origin, bridge, recoveryPath, getSurface, isLocalSender, editorEnabled = true,
+}) {
   const drafts = recovery(recoveryPath);
   let install = null;
   let selectedProgram;
@@ -141,6 +143,10 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
   let error;
   let detectionError;
   let incompatiblePath;
+  const canAccess = (event, win, page) => {
+    if (!getSurface) return authorized(event, win, origin, page);
+    return isLocalSender(event, getSurface(page), win) && isPage(win.webContents.getURL(), origin, page);
+  };
   async function scan() {
     try {
       const result = await locate(bridge, selectedProgram);
@@ -209,7 +215,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
 
   ipcMain.handle(INSTALL_CHANNEL, async (event, operation, ...args) => {
     const win = getWindow();
-    const canContinue = () => authorized(event, getWindow(), origin, "/settings") && getWindow() === win;
+    const canContinue = () => getWindow() === win && canAccess(event, win, "/settings");
     if (!canContinue()) throw new Error("Origen no autorizado");
     if (args.length) throw new Error("Solicitud de instalación inválida");
     if (operation === "detect" || operation === "choose") await detect(win, operation === "choose", canContinue);
@@ -222,14 +228,14 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     return installationState();
   });
   const state = async () => ({
-    enabled: true, detection: detection === "incompatible" ? "missing" : detection, version: install?.version,
+    enabled: true, detection: detection === "incompatible" && !getSurface ? "missing" : detection, version: install?.version,
     module: active?.module, ready: active?.ready ?? false, error,
     name: active ? (active.meta.source ? basename(active.meta.source) : "Sin título") : undefined,
     dirty: active?.dirty ?? false,
     drafts: active ? [] : await drafts.list(),
   });
   const visible = session => !session.win.isDestroyed() && !session.win.isMinimized() &&
-    isDocuments(session.win.webContents.getURL(), origin);
+    isDocuments(session.win.webContents.getURL(), origin) && (!getSurface || getSurface("/documents")?.visible);
   const isCurrent = session => active === session && getWindow() === session.win &&
     !session.win.isDestroyed();
   function send(session, message) {
@@ -244,11 +250,19 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     if (!visible(session)) { hide(session); return; }
     session.updating = true;
     try {
-      const rect = await session.win.webContents.mainFrame.executeJavaScript(READ_SLOT);
+      const surface = getSurface?.("/documents");
+      const source = surface?.contents ?? session.win.webContents;
+      const rect = await source.mainFrame.executeJavaScript(READ_SLOT);
       if (active !== session || session.closing || session.saving) return;
       if (!visible(session)) { hide(session); return; }
-      const bounds = rectangle(rect, session.win.getContentSize());
+      if (getSurface && getSurface("/documents") !== surface) return;
+      const area = surface?.bounds;
+      const bounds = rectangle(rect, area ? [area.width, area.height] : session.win.getContentSize());
       if (!bounds) { hide(session); return; }
+      if (area) {
+        bounds[0] += Math.round(area.x * rect[4]);
+        bounds[1] += Math.round(area.y * rect[4]);
+      }
       const key = bounds.join(",");
       if (session.last !== key) {
         send(session, ["view", ...bounds]);
@@ -282,31 +296,30 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     let committed = false;
     try {
       if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      let destination = meta.source;
       const offered = Object.keys(formats).filter(ext => formats[ext] === meta.module);
-      if (!destination || saveAs) {
-        const selected = await dialog.showSaveDialog(win, {
-          title: "Guardar documento de LibreOffice",
-          defaultPath: destination || "Sin título." + meta.ext,
-          filters: [{ name: "Formatos compatibles", extensions: offered }],
-        });
-        if (selected.canceled || !selected.filePath) return false;
-        destination = selected.filePath;
-        if (!extension(destination)) destination += "." + meta.ext;
-      }
+      const sourceChanged = meta.source && !unchanged(await revision(meta.source), meta.baseline);
+      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
+      const selected = await dialog.showSaveDialog(win, {
+        title: sourceChanged ? "El original cambió. Guarda una copia nueva" :
+          saveAs || meta.source ? "Guardar una copia de LibreOffice" : "Guardar documento de LibreOffice",
+        defaultPath: meta.source ? join(dirname(meta.source), basename(meta.source, extname(meta.source)) + " (copia)." + meta.ext)
+          : "Sin título." + meta.ext,
+        filters: [{ name: "Formatos compatibles", extensions: offered }],
+      });
+      if (selected.canceled || !selected.filePath) return false;
+      let destination = selected.filePath;
+      if (!extension(destination)) destination += "." + meta.ext;
       destination = await localPath(destination);
       const ext = extension(destination);
       if (!offered.includes(ext)) throw new Error("La extensión no corresponde al módulo abierto.");
-      const baseline = await revision(destination);
-      if (meta.source?.toLowerCase() === destination.toLowerCase() && !unchanged(baseline, meta.baseline)) {
-        throw new Error("El archivo cambió fuera de Atlantium. Usa Guardar como para conservar ambas versiones.");
+      if (await revision(destination)) {
+        throw new Error("Ese archivo ya existe. Elige un nombre nuevo para conservarlo.");
       }
-      if (baseline || ext !== odf[meta.module] || ext !== meta.ext) {
+      if (ext !== odf[meta.module] || ext !== meta.ext) {
         const { response } = await dialog.showMessageBox(win, {
-          type: "warning", message: baseline ? "¿Reemplazar el archivo existente?" : "¿Guardar en el formato seleccionado?",
-          detail: basename(destination) + (ext !== odf[meta.module] || ext !== meta.ext
-            ? "\nLa conversión puede cambiar el formato, el diseño o algunas funciones del documento." : ""),
-          buttons: ["Cancelar", baseline ? "Reemplazar" : "Guardar"], defaultId: 0, cancelId: 0,
+          type: "warning", message: "¿Guardar en el formato seleccionado?",
+          detail: basename(destination) + "\nLa conversión puede cambiar el formato, el diseño o algunas funciones del documento.",
+          buttons: ["Cancelar", "Guardar"], defaultId: 0, cancelId: 0,
         });
         if (response !== 1) return false;
       }
@@ -324,7 +337,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
         send(session, ["export", ext, request]);
       });
       if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      await publish(join(output, "export." + ext), destination, baseline);
+      await publish(join(output, "export." + ext), destination);
       const next = { ...meta, source: destination, ext, baseline: await revision(destination) };
       await drafts.record(output, next);
       session.meta = next;
@@ -455,7 +468,8 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
 
   ipcMain.handle(CHANNEL, async (event, operation, ...args) => {
     const win = getWindow();
-    if (!authorized(event, win, origin)) throw new Error("Origen no autorizado");
+    const canContinue = () => getWindow() === win && canAccess(event, win, "/documents");
+    if (!editorEnabled || !canContinue()) throw new Error("Origen no autorizado");
     const valid = operation === "create" ? args.length === 1 && MODULES.has(args[0]) :
       ["recover", "discardDraft"].includes(operation) ? args.length === 1 &&
         typeof args[0] === "string" && draftId.test(args[0]) : args.length === 0;
@@ -467,7 +481,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
       case "detect":
       case "choose":
         error = undefined;
-        await detect(win, operation === "choose", () => authorized(event, getWindow(), origin));
+        await detect(win, operation === "choose", canContinue);
         error = detectionError;
         break;
       case "create":
@@ -502,14 +516,14 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
                 type: "warning", message: "¿Descartar este borrador de recuperación?",
                 buttons: ["Cancelar", "Descartar"], defaultId: 0, cancelId: 0,
               });
-              if (response === 1 && authorized(event, getWindow(), origin)) {
+              if (response === 1 && canContinue()) {
                 const owned = await drafts.create(draft);
                 await fs.rm(owned, { recursive: true, force: true, maxRetries: 5 });
               }
               break;
             }
           }
-          if (!authorized(event, getWindow(), origin)) break;
+          if (!canContinue()) break;
           if (picked) {
             output = await drafts.create();
             meta = await importCopy(picked, output);
@@ -517,10 +531,10 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
           if (meta.module === "base" && parseInt(install.version, 10) < 26) {
             throw new Error("Para usar Base, selecciona LibreOffice 26 o posterior.");
           }
-          if (!authorized(event, getWindow(), origin)) break;
+          if (!canContinue()) break;
           output ||= await drafts.create(draft);
           await drafts.record(output, meta);
-          if (!authorized(event, getWindow(), origin)) {
+          if (!canContinue()) {
             if (draft) await drafts.record(output, meta, 0);
             break;
           }

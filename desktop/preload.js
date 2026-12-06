@@ -7,6 +7,11 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
+  ...(process.argv.includes("--atlantium-libreoffice-panel") ? { libreOfficePanel: {
+    status: () => ipcRenderer.invoke("libreoffice:panel", "status"),
+    show: () => ipcRenderer.invoke("libreoffice:panel", "show"),
+    hide: () => ipcRenderer.invoke("libreoffice:panel", "hide"),
+  } } : {}),
   ...(process.argv.includes("--atlantium-libreoffice-experiment") ? { libreOffice: {
     status: () => ipcRenderer.invoke("libreoffice:experiment", "status"),
     detect: () => ipcRenderer.invoke("libreoffice:experiment", "detect"),

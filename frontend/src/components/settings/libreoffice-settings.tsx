@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsCard } from "@/components/settings/settings-ui";
+import { LibreOfficeDock } from "@/components/documents-libreoffice";
 import type { LibreOfficeInstallationState } from "@/types/desktop";
 
 const active = ["checking", "downloading", "verifying", "confirming", "installing"];
@@ -18,6 +19,13 @@ const phaseLabels: Partial<Record<LibreOfficeInstallationState["progress"]["phas
 };
 
 export function LibreOfficeSettings() {
+  return <>
+    <LibreOfficeDock settings />
+    <ExperimentalLibreOfficeSettings />
+  </>;
+}
+
+function ExperimentalLibreOfficeSettings() {
   const [state, setState] = useState<LibreOfficeInstallationState>();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");

@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LibreOfficeModule, LibreOfficeState } from "@/types/desktop";
 
 const modules: { value: LibreOfficeModule; label: string }[] = [
@@ -13,7 +13,62 @@ const modules: { value: LibreOfficeModule; label: string }[] = [
 ];
 const control = "rounded-lg border border-black/10 px-3 py-1.5 text-sm disabled:opacity-50 dark:border-white/15";
 
+export function LibreOfficeDock({ settings = false, onVisibilityChange }: {
+  settings?: boolean;
+  onVisibilityChange?: (open: boolean) => void;
+}) {
+  const [available, setAvailable] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const dock = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void window.autopilotDesktop?.libreOfficePanel?.status().then(state => {
+      if (active) setAvailable(state.enabled);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!available) return;
+    const bridge = window.autopilotDesktop?.libreOfficePanel;
+    if (!bridge) return;
+    let active = true;
+    if (open && settings) dock.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    void (open ? bridge.show() : bridge.hide()).catch(() => {
+      if (active) { setFailed(true); setOpen(false); }
+    });
+    onVisibilityChange?.(open);
+    return () => { active = false; };
+  }, [available, onVisibilityChange, open, settings]);
+
+  if (!available) return null;
+  return <section aria-label="LibreOffice" className="space-y-2">
+    <button className={control} type="button" aria-expanded={open} onClick={() => {
+      setFailed(false);
+      setOpen(!open);
+    }}>
+      {open ? settings ? "Ocultar controles de LibreOffice" : "Volver al editor web" :
+        settings ? "Gestionar LibreOffice" : "Abrir LibreOffice"}
+    </button>
+    {failed && <p role="alert" className="text-sm">No se pudo mostrar el panel de LibreOffice.</p>}
+    {open && <div ref={dock} data-libreoffice-dock aria-label="Panel local de LibreOffice" className={settings ?
+      "h-56 w-full rounded-xl bg-slate-950/5 dark:bg-white/5" :
+      "h-[max(260px,calc(100dvh-310px))] w-full rounded-xl bg-slate-950/5 dark:bg-white/5"} />}
+  </section>;
+}
+
 export function DocumentsLibreOffice({ onVisibilityChange }: {
+  onVisibilityChange: (open: boolean) => void;
+}) {
+  return <>
+    <LibreOfficeDock onVisibilityChange={onVisibilityChange} />
+    <ExperimentalDocumentsLibreOffice onVisibilityChange={onVisibilityChange} />
+  </>;
+}
+
+function ExperimentalDocumentsLibreOffice({ onVisibilityChange }: {
   onVisibilityChange: (open: boolean) => void;
 }) {
   const [state, setState] = useState<LibreOfficeState>();
@@ -41,7 +96,7 @@ export function DocumentsLibreOffice({ onVisibilityChange }: {
 
   const open = expanded || Boolean(state?.module);
   useEffect(() => {
-    onVisibilityChange(open);
+    if (window.autopilotDesktop?.libreOffice) onVisibilityChange(open);
   }, [open, onVisibilityChange]);
 
   async function act(action: "detect" | "choose" | "create" | "open" | "save" | "saveAs" | "close" | "recover" | "discardDraft", id = "") {
