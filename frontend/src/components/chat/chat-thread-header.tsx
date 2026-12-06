@@ -8,7 +8,7 @@ import {
   conversationSubtitle,
   presenceLabel,
 } from "@/lib/chat-format";
-import { ArrowLeft, Bell, BellOff, Info, Palette } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Info, Palette, Search } from "lucide-react";
 import { VerifiedTick } from "@/components/verified-tick";
 import { setChatMuted } from "@/lib/chat-mutes";
 import type { ChatConversation, ChatUser } from "@/lib/types";
@@ -31,6 +31,8 @@ type Props = {
   }) => JSX.Element | null;
   refreshList: () => Promise<void>;
   infoPanelOpen: boolean;
+  searchOpen: boolean;
+  onToggleSearch: () => void;
   setInfoPanelOpen: Dispatch<SetStateAction<boolean>>;
 };
 
@@ -45,6 +47,8 @@ export function ChatThreadHeader({
   InviteButton,
   refreshList,
   infoPanelOpen,
+  searchOpen,
+  onToggleSearch,
   setInfoPanelOpen,
 }: Props) {
   const isOwner =
@@ -121,6 +125,16 @@ export function ChatThreadHeader({
             />
           </div>
         ) : null}
+        <button
+          type="button"
+          className={cn("chat-icon-button", searchOpen && "chat-icon-button-active")}
+          onClick={onToggleSearch}
+          aria-label="Buscar en la conversación"
+          aria-expanded={searchOpen}
+          title="Buscar en la conversación"
+        >
+          <Search className="h-4 w-4" strokeWidth={1.6} />
+        </button>
         <button
           type="button"
           data-chat-info-toggle

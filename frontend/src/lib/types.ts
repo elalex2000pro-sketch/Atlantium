@@ -579,6 +579,21 @@ export interface ChatMessage {
   pending?: boolean;
 }
 
+export interface ChatSearchConversation {
+  id: string;
+  title: string;
+}
+
+export interface ChatSearchMessage {
+  conversation: ChatSearchConversation;
+  message: ChatMessage;
+}
+
+export interface ChatSearchPage<T> {
+  results: T[];
+  next_cursor: string | null;
+}
+
 export interface ChatConversation {
   id: string;
   kind: "direct" | "group" | string;

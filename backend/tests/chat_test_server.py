@@ -38,13 +38,15 @@ def _sqlite_jsonb(type_, compiler, **kwargs):
     return "JSON"
 
 
-def create_test_app(directory: Path) -> FastAPI:
+def create_test_app(directory: Path, *, database_url: str | None = None) -> FastAPI:
     directory.mkdir(parents=True, exist_ok=True)
-    engine = create_async_engine("sqlite+aiosqlite:///" + (directory / "chat.sqlite").as_posix())
-
-    @event.listens_for(engine.sync_engine, "connect")
-    def foreign_keys(connection, _):
-        connection.execute("PRAGMA foreign_keys=ON")
+    engine = create_async_engine(
+        database_url or "sqlite+aiosqlite:///" + (directory / "chat.sqlite").as_posix()
+    )
+    if database_url is None:
+        @event.listens_for(engine.sync_engine, "connect")
+        def foreign_keys(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
 
     sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 
@@ -58,8 +60,9 @@ def create_test_app(directory: Path) -> FastAPI:
         previous_files = settings.files_dir
         settings.files_dir = str(directory / "files")
         realtime.AsyncSessionLocal = sessions
-        async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+        if database_url is None:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
         try:
             yield
         finally:

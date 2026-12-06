@@ -1,10 +1,11 @@
-"""Real REST and WebSocket chat regressions with an isolated SQLite database."""
+"""Real REST and WebSocket chat regressions with an isolated test database."""
 
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,9 @@ from app.models.chat import ChatMessage
 @pytest.fixture
 def client(tmp_path: Path):
     limiter.reset()
-    with TestClient(create_test_app(tmp_path)) as client:
+    with TestClient(create_test_app(
+        tmp_path, database_url=os.environ.get("ATLANTIUM_CHAT_TEST_POSTGRES")
+    )) as client:
         yield client
 
 
@@ -359,3 +362,140 @@ def test_incremental_messages_validate_cursor_and_membership(client):
     assert client.get(base, headers=bob, params={"after": message["id"], "before": message["created_at"]}).status_code == 422
     for limit in [0, 201]:
         assert client.get(base, headers=bob, params={"after": message["id"], "limit": limit}).status_code == 422
+
+
+def test_hidden_chat_is_personal_and_restores_without_losing_history(client):
+    alice, a, _ = account(client, "hidealice")
+    bob, b, _ = account(client, "hidebob")
+    outsider, _, _ = account(client, "hideeve")
+    private_id = direct(client, alice, b["username"])
+    list_route = "/api/v1/chat/conversations"
+    group = client.post(list_route, headers=alice, json={
+        "kind": "group", "title": "Grupo ocultable", "usernames": [b["username"]],
+    }).json()
+
+    def listed(headers, *, hidden=False):
+        result = client.get(list_route, headers=headers, params={"hidden": hidden})
+        assert result.status_code == 200
+        return {chat["id"] for chat in result.json()}
+
+    private = f"{list_route}/{private_id}"
+    group_route = f"{list_route}/{group['id']}"
+    old = client.post(group_route + "/messages", headers=bob, data={"content": "Acta previa"},
+                      files={"file": ("Acta.txt", b"texto", "text/plain")}).json()
+    assert client.put(group_route + "/hidden", headers=outsider).status_code == 403
+    assert client.put(group_route + "/hidden", headers=alice).status_code == 204
+    assert client.put(group_route + "/hidden", headers=alice).status_code == 204
+    assert client.put(private + "/hidden", headers=alice).status_code == 204
+    assert client.put(private + "/hidden", headers=bob).status_code == 204
+
+    session = client.post("/api/v1/auth/login", json={
+        "email": "hidealice@example.com", "password": "ChatPassword123",
+    }).json()
+    second_device = {"Authorization": "Bearer " + session["access_token"]}
+    assert listed(second_device) == set()
+    assert listed(second_device, hidden=True) == {group["id"], private_id}
+    assert listed(bob) == {group["id"]}
+    assert client.get(group_route, headers=second_device).status_code == 404
+    assert client.get(group_route + f"/messages/{old['id']}/context", headers=alice).status_code == 404
+    assert client.get("/api/v1/chat/search/messages?q=Acta", headers=alice).json()["results"] == []
+    assert client.get("/api/v1/chat/search/conversations?q=Grupo", headers=alice).json()["results"] == []
+
+    assert direct(client, second_device, b["username"]) == private_id
+    assert listed(alice) == {private_id}
+    assert listed(bob, hidden=True) == {private_id}
+    assert client.delete(group_route + "/hidden", headers=second_device).status_code == 204
+    assert listed(alice) == {private_id, group["id"]}
+    restored = client.get(group_route, headers=alice).json()
+    assert {m["user"]["id"] for m in restored["members"]} == {a["id"], b["id"]}
+    assert restored["last_message"]["id"] == old["id"]
+    assert client.get(
+        f"/api/v1/chat/messages/{old['id']}/attachment", headers=alice
+    ).content == b"texto"
+
+    assert client.put(group_route + "/hidden", headers=alice).status_code == 204
+    # El envío de texto y el de adjuntos pueden recuperar el chat en paralelo.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sent = [
+            pool.submit(client.post, group_route + "/messages", headers=bob, data={"content": "Nuevo"}),
+            pool.submit(client.post, group_route + "/messages", headers=bob,
+                        files={"file": ("Nuevo.txt", b"nuevo", "text/plain")}),
+        ]
+        assert [future.result().status_code for future in sent] == [201, 201]
+    assert listed(second_device) == {private_id, group["id"]}
+    assert listed(second_device, hidden=True) == set()
+    assert len(client.get(group_route + "/messages", headers=alice).json()) == 3
+
+
+def test_search_old_messages_attachments_participants_and_context(client):
+    alice, _, _ = account(client, "buscaalice")
+    bob, b, _ = account(client, "buscabob")
+    charlie, c, _ = account(client, "buscacharlie")
+    list_route = "/api/v1/chat/conversations"
+    group = client.post(list_route, headers=alice, json={
+        "kind": "group", "title": "Biología Ártica", "usernames": [b["username"]],
+    }).json()["id"]
+    unrelated = direct(client, alice, c["username"])
+    root = f"{list_route}/{group}"
+    old = client.post(root + "/messages", headers=bob, data={"content": "Lección CIÉNCIAS 100%"},
+                      files={"file": ("Revisión-Ártica.txt", b"texto", "text/plain")}).json()
+    match = client.post(root + "/messages", headers=bob, data={"content": "Segunda lección"}).json()
+    for _ in range(51):
+        assert client.post(root + "/messages", headers=bob, data={"content": "Relleno"}).status_code == 201
+    foreign = client.post(f"{list_route}/{unrelated}/messages", headers=charlie,
+                          data={"content": "Lección externa"}).json()
+
+    def search(kind, headers=alice, **params):
+        result = client.get(f"/api/v1/chat/search/{kind}", headers=headers, params=params)
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "private, no-store"
+        return result.json()
+
+    assert search("conversations", q="BIOLOGIA aRTICA")["results"] == [
+        {"id": group, "title": "Biología Ártica"},
+    ]
+    assert search("conversations", q="@" + b["username"])["results"][0]["id"] == group
+    assert search("conversations", q="buscacharlie")["results"][0]["id"] == unrelated
+    first = search("messages", q="LECCIO\u0301N", conversation_id=group, limit=1)
+    assert first["results"][0]["message"]["id"] == match["id"]
+    second = search("messages", q="leccion", conversation_id=group, limit=1, cursor=first["next_cursor"])
+    hit = second["results"][0]
+    assert hit["message"]["id"] == old["id"]
+    assert hit["message"]["sender_name"] == b["full_name"]
+    assert hit["message"]["created_at"]
+    assert hit["conversation"]["id"] == group
+    assert second["next_cursor"] is None
+    assert search("messages", q="revision-artica.txt")["results"][0]["message"]["id"] == old["id"]
+    assert search("messages", q="%")["results"][0]["message"]["id"] == old["id"]
+    assert [row["message"]["id"] for row in search("messages", charlie, q="leccion")["results"]] == [foreign["id"]]
+    assert client.get("/api/v1/chat/search/messages", headers=charlie,
+                      params={"q": "leccion", "conversation_id": group}).status_code == 403
+    assert client.get("/api/v1/chat/search/messages", headers=alice,
+                      params={"q": "leccion", "conversation_id": group, "cursor": foreign["id"]}).status_code == 404
+    assert client.get("/api/v1/chat/search/messages?q=x&limit=51", headers=alice).status_code == 422
+    assert old["id"] not in [row["id"] for row in client.get(root + "/messages", headers=alice).json()]
+    result = client.get(root + f"/messages/{old['id']}/context", headers=alice)
+    assert result.status_code == 200, result.text
+    assert len(result.json()) == 21
+    assert [row["id"] for row in result.json()[:2]] == [old["id"], match["id"]]
+    assert client.get(root + f"/messages/{old['id']}/context", headers=charlie).status_code == 403
+    assert client.get(root + f"/messages/{foreign['id']}/context", headers=alice).status_code == 404
+
+
+def test_hidden_chat_survives_server_restart(tmp_path):
+    database_url = os.environ.get("ATLANTIUM_CHAT_TEST_POSTGRES")
+    limiter.reset()
+    with TestClient(create_test_app(tmp_path, database_url=database_url)) as first:
+        alice, _, _ = account(first, "restartalice")
+        _, bob, _ = account(first, "restartbob")
+        chat_id = direct(first, alice, bob["username"])
+        route = f"/api/v1/chat/conversations/{chat_id}"
+        message = first.post(route + "/messages", headers=alice, data={"content": "Persistente"})
+        assert message.status_code == 201
+        assert first.put(route + "/hidden", headers=alice).status_code == 204
+
+    with TestClient(create_test_app(tmp_path, database_url=database_url)) as restarted:
+        assert restarted.get("/api/v1/chat/conversations", headers=alice).json() == []
+        hidden = restarted.get("/api/v1/chat/conversations?hidden=true", headers=alice).json()
+        assert hidden[0]["id"] == chat_id
+        assert hidden[0]["last_message"]["id"] == message.json()["id"]

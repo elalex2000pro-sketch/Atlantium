@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from sqlalchemy import case, func, literal, literal_column, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 
 from app.api import storage
 from app.api.deps import CurrentUser, DbSession
@@ -23,6 +25,9 @@ from app.schemas.chat import (
     ChatInvite,
     ChatMemberRead,
     ChatMessageRead,
+    ChatSearchConversation,
+    ChatSearchMessage,
+    ChatSearchPage,
     ChatUserRead,
 )
 from app.services import object_lifecycle, storage_service
@@ -165,12 +170,16 @@ def _notify_status(
 
 
 async def _require_member(
-    db: DbSession, conversation_id: uuid.UUID, user_id: uuid.UUID, *, lock: bool = False
+    db: DbSession,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    lock: bool = False,
+    visible: bool = False,
 ) -> tuple[ChatConversation, ChatMember]:
     statement = select(ChatConversation).where(ChatConversation.id == conversation_id)
     if lock:
-        # Serialize receipt transactions before reading recipient watermarks.
-        # PostgreSQL READ COMMITTED then sees the previous acknowledgment.
+        # Ordena los recibos y los cambios de visibilidad respecto a los envíos.
         statement = statement.with_for_update()
     conversation = (await db.execute(statement)).scalar_one_or_none()
     if conversation is None:
@@ -190,6 +199,8 @@ async def _require_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No perteneces a esta conversacion",
         )
+    if visible and member.hidden_at is not None:
+        raise HTTPException(status_code=404, detail="Conversación oculta")
     return conversation, member
 
 
@@ -280,10 +291,13 @@ async def _conversation_read(
 
 
 async def _restore_direct_members(
-    db: DbSession, conversation_id: uuid.UUID, user_ids: tuple[uuid.UUID, uuid.UUID]
+    db: DbSession, conversation_id: uuid.UUID, viewer_id: uuid.UUID, other_id: uuid.UUID
 ) -> None:
-    """Reopen an existing pair if a participant left using an older app version."""
-    for user_id in user_ids:
+    """Recupera miembros antiguos y vuelve a mostrar el chat a quien lo abre."""
+    await db.scalar(
+        select(ChatConversation.id).where(ChatConversation.id == conversation_id).with_for_update()
+    )
+    for user_id in (viewer_id, other_id):
         found = (
             await db.execute(
                 select(ChatMember.id).where(
@@ -300,7 +314,12 @@ async def _restore_direct_members(
                     await db.flush()
             except IntegrityError:
                 pass  # Another request restored exactly the same membership.
+    _, membership = await _require_member(db, conversation_id, viewer_id)
+    reopened = membership.hidden_at is not None
+    membership.hidden_at = None
     await db.commit()
+    if reopened:
+        notify(viewer_id, "chat", {"conversation_id": str(conversation_id), "action": "visibility"})
 
 
 # ------------------------------------------------------------------ personas
@@ -330,21 +349,55 @@ async def search_users(
 
 @router.get("/conversations", response_model=list[ChatConversationRead])
 async def list_conversations(
-    current_user: CurrentUser, db: DbSession
+    current_user: CurrentUser,
+    db: DbSession,
+    hidden: bool = False,
+    include: uuid.UUID | None = None,
 ) -> list[ChatConversationRead]:
-    """Conversaciones del usuario, la mas reciente primero."""
-    rows = await db.execute(
+    """Conversaciones visibles u ocultas de la cuenta actual."""
+    statement = (
         select(ChatConversation)
-        .join(ChatMember, ChatMember.conversation_id == ChatConversation.id)
-        .where(ChatMember.user_id == current_user.id)
-        .order_by(ChatConversation.updated_at.desc())
-        .limit(100)
+        .join(ChatMember)
+        .where(
+            ChatMember.user_id == current_user.id,
+            ChatMember.hidden_at.is_not(None) if hidden else ChatMember.hidden_at.is_(None),
+        )
     )
-    conversations = list(rows.scalars().unique())
+    conversations = list(
+        (await db.scalars(statement.order_by(ChatConversation.updated_at.desc()).limit(100)))
+    )
+    # Una búsqueda puede abrir una conversación situada fuera de las 100 recientes.
+    if include is not None and all(item.id != include for item in conversations):
+        extra = await db.scalar(statement.where(ChatConversation.id == include))
+        if extra is not None:
+            conversations.append(extra)
     return [
         await _conversation_read(db, conversation, current_user.id)
         for conversation in conversations
     ]
+
+
+@router.get("/conversations/{conversation_id}", response_model=ChatConversationRead)
+async def get_conversation(conversation_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    conversation, _ = await _require_member(db, conversation_id, current_user.id, visible=True)
+    return await _conversation_read(db, conversation, current_user.id)
+
+
+@router.put("/conversations/{conversation_id}/hidden", status_code=204)
+@router.delete("/conversations/{conversation_id}/hidden", status_code=204)
+async def set_conversation_visibility(
+    conversation_id: uuid.UUID, current_user: CurrentUser, db: DbSession, request: Request
+):
+    """Quita o devuelve el chat a la lista sin cambiar la pertenencia."""
+    _, membership = await _require_member(db, conversation_id, current_user.id, lock=True)
+    hidden = request.method == "PUT"
+    membership.hidden_at = datetime.now(tz=UTC) if hidden else None
+    await db.commit()
+    notify(
+        current_user.id,
+        "chat",
+        {"conversation_id": str(conversation_id), "action": "visibility", "hidden": hidden},
+    )
 
 
 @router.post(
@@ -364,15 +417,15 @@ async def create_conversation(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Un chat privado es entre dos personas",
             )
-        other = invited[0]
-        direct_key = ":".join(sorted([str(current_user.id), str(other.id)]))
+        other_id = invited[0].id
+        direct_key = ":".join(sorted([str(current_user.id), str(other_id)]))
         existing = (
             await db.execute(
                 select(ChatConversation).where(ChatConversation.direct_key == direct_key)
             )
         ).scalar_one_or_none()
         if existing is not None:
-            await _restore_direct_members(db, existing.id, (current_user.id, other.id))
+            await _restore_direct_members(db, existing.id, current_user.id, other_id)
             return await _conversation_read(db, existing, current_user.id)
         conversation = ChatConversation(
             kind="direct", title=None, owner_id=None, direct_key=direct_key
@@ -404,6 +457,7 @@ async def create_conversation(
                 )
             ).scalar_one_or_none()
             if existing is not None:
+                await _restore_direct_members(db, existing.id, viewer_id, other_id)
                 return await _conversation_read(db, existing, viewer_id)
         raise
     db.add(
@@ -605,6 +659,198 @@ async def conversation_presence(
     return [_user_read(user) for user in rows.scalars()]
 
 
+# ------------------------------------------------------------------- búsqueda
+
+
+def _fold_search(text: str | None) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", text or "")
+        if not unicodedata.category(char).startswith("M")
+    ).lower()
+
+
+async def _search_contains(db: DbSession):
+    """Prepara la misma búsqueda literal en PostgreSQL y en SQLite de pruebas."""
+    if db.get_bind().dialect.name == "sqlite":
+        connection = await db.connection()
+        raw = await connection.get_raw_connection()
+        await raw.driver_connection.create_function(
+            "fold_chat_search", 1, _fold_search, deterministic=True
+        )
+        return lambda field, term: func.instr(func.fold_chat_search(field), term) > 0
+
+    # PostgreSQL incluye normalización Unicode sin extensiones.
+    marks = "[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
+
+    def contains(field, term):
+        folded = func.lower(func.regexp_replace(
+            func.normalize(field, literal_column("NFD")).collate("C"), marks, "", "g",
+        ).collate("default"))
+        return func.strpos(folded, term) > 0
+
+    return contains
+
+
+def _search_display_name(db: DbSession):
+    position = func.instr if db.get_bind().dialect.name == "sqlite" else func.strpos
+    return func.coalesce(
+        func.nullif(func.trim(User.full_name), ""),
+        User.username,
+        func.substr(User.email, 1, position(User.email, "@") - 1),
+    )
+
+
+def _search_title(db: DbSession, viewer_id: uuid.UUID):
+    peer = aliased(ChatMember)
+    direct_name = (
+        select(_search_display_name(db))
+        .select_from(peer)
+        .join(User, peer.user_id == User.id)
+        .where(peer.conversation_id == ChatConversation.id, peer.user_id != viewer_id)
+        .order_by(peer.id)
+        .limit(1)
+        .correlate(ChatConversation)
+        .scalar_subquery()
+    )
+    return case(
+        (ChatConversation.kind == "group", func.coalesce(ChatConversation.title, "Grupo")),
+        else_=func.coalesce(direct_name, "Chat privado"),
+    )
+
+
+def _visible_chats(viewer_id: uuid.UUID):
+    return select(ChatMember.conversation_id).where(
+        ChatMember.user_id == viewer_id, ChatMember.hidden_at.is_(None)
+    )
+
+
+async def _search_page(db: DbSession, statement, model, cursor, cursor_scope, limit):
+    order = tuple_(model.created_at, model.id)
+    if cursor is not None:
+        # Keep the original DB timestamp precision across pages.
+        cursor_time = await db.scalar(
+            select(model.created_at).where(model.id == cursor, cursor_scope)
+        )
+        if cursor_time is None:
+            raise HTTPException(404, "El cursor de búsqueda ya no está disponible")
+        if db.get_bind().dialect.name == "sqlite":
+            # Use the stored representation (SQLite may omit fractional seconds).
+            cursor_time = select(model.created_at).where(model.id == cursor).scalar_subquery()
+        statement = statement.where(order < tuple_(cursor_time, cursor))
+    rows = (await db.execute(
+        statement.order_by(model.created_at.desc(), model.id.desc()).limit(limit + 1)
+    )).all()
+    return rows[:limit], rows[limit - 1][0].id if len(rows) > limit else None
+
+
+@router.get("/search/conversations", response_model=ChatSearchPage[ChatSearchConversation])
+async def search_conversations(
+    current_user: CurrentUser,
+    db: DbSession,
+    response: Response,
+    q: str = Query(min_length=1, max_length=160),
+    limit: int = Query(20, ge=1, le=50),
+    cursor: uuid.UUID | None = None,
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    term = _fold_search(q.strip())
+    if not term:
+        return ChatSearchPage[ChatSearchConversation](results=[])
+
+    contains = await _search_contains(db)
+    title = _search_title(db, current_user.id)
+    participant = aliased(ChatMember)
+    participants_match = (
+        select(participant.id)
+        .join(User, participant.user_id == User.id)
+        .where(
+            participant.conversation_id == ChatConversation.id,
+            or_(contains(_search_display_name(db), term), contains(literal("@").concat(User.username), term)),
+        )
+        .correlate(ChatConversation)
+        .exists()
+    )
+    visible = ChatConversation.id.in_(_visible_chats(current_user.id))
+    statement = select(ChatConversation, title).where(
+        visible, or_(contains(title, term), participants_match)
+    )
+    rows, next_cursor = await _search_page(db, statement, ChatConversation, cursor, visible, limit)
+    return ChatSearchPage[ChatSearchConversation](
+        results=[ChatSearchConversation(id=chat.id, title=name) for chat, name in rows],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get("/search/messages", response_model=ChatSearchPage[ChatSearchMessage])
+async def search_messages(
+    current_user: CurrentUser,
+    db: DbSession,
+    response: Response,
+    q: str = Query(min_length=1, max_length=160),
+    conversation_id: uuid.UUID | None = None,
+    limit: int = Query(20, ge=1, le=50),
+    cursor: uuid.UUID | None = None,
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    visible = _visible_chats(current_user.id)
+    if conversation_id is not None:
+        await _require_member(db, conversation_id, current_user.id, visible=True)
+        visible = visible.where(ChatMember.conversation_id == conversation_id)
+    term = _fold_search(q.strip())
+    if not term:
+        return ChatSearchPage[ChatSearchMessage](results=[])
+
+    contains = await _search_contains(db)
+    allowed = ChatMessage.conversation_id.in_(visible)
+    statement = (
+        select(ChatMessage, User, _search_title(db, current_user.id))
+        .join(ChatConversation, ChatConversation.id == ChatMessage.conversation_id)
+        .join(User, User.id == ChatMessage.sender_id)
+        .where(allowed, or_(contains(ChatMessage.content, term), contains(ChatMessage.attachment_name, term)))
+    )
+    rows, next_cursor = await _search_page(db, statement, ChatMessage, cursor, allowed, limit)
+    return ChatSearchPage[ChatSearchMessage](
+        results=[
+            ChatSearchMessage(
+                conversation=ChatSearchConversation(id=message.conversation_id, title=title),
+                message=_message_read(message, sender),
+            )
+            for message, sender, title in rows
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages/{message_id}/context",
+    response_model=list[ChatMessageRead],
+)
+async def message_context(
+    conversation_id: uuid.UUID, message_id: uuid.UUID, current_user: CurrentUser, db: DbSession,
+):
+    """Devuelve el mensaje y hasta veinte mensajes a cada lado."""
+    await _require_member(db, conversation_id, current_user.id, visible=True)
+    statement = (
+        select(ChatMessage, User)
+        .join(User, User.id == ChatMessage.sender_id)
+        .where(ChatMessage.conversation_id == conversation_id)
+    )
+    anchor = (await db.execute(statement.where(ChatMessage.id == message_id))).one_or_none()
+    if anchor is None:
+        raise HTTPException(404, "Mensaje de referencia no encontrado")
+
+    order = tuple_(ChatMessage.created_at, ChatMessage.id)
+    anchor_time = select(ChatMessage.created_at).where(ChatMessage.id == message_id).scalar_subquery()
+    key = tuple_(anchor_time, message_id)
+    previous = (await db.execute(
+        statement.where(order < key).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(20)
+    )).all()
+    following = (await db.execute(
+        statement.where(order > key).order_by(ChatMessage.created_at, ChatMessage.id).limit(20)
+    )).all()
+    return [_message_read(message, sender) for message, sender in [*reversed(previous), anchor, *following]]
+
+
 # ------------------------------------------------------------------ mensajes
 
 
@@ -691,6 +937,19 @@ async def _attachment_upload_info(upload: UploadFile) -> tuple[str, str, str, in
     return filename[:300], extension, content_type, size
 
 
+async def _record_message(
+    db: DbSession, conversation: ChatConversation, message: ChatMessage
+) -> None:
+    # Se ejecuta con el bloqueo de la conversación, en la transacción del envío.
+    await db.execute(
+        update(ChatMember)
+        .where(ChatMember.conversation_id == conversation.id, ChatMember.hidden_at.is_not(None))
+        .values(hidden_at=None)
+    )
+    conversation.updated_at = datetime.now(tz=UTC)
+    db.add(message)
+
+
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_model=ChatMessageRead,
@@ -704,7 +963,9 @@ async def send_message(
     file: Annotated[UploadFile | None, File()] = None,
 ) -> ChatMessageRead:
     """Envia texto y/o un adjunto y avisa a todos los miembros por WebSocket."""
-    conversation, _ = await _require_member(db, conversation_id, current_user.id)
+    conversation, _ = await _require_member(
+        db, conversation_id, current_user.id, lock=file is None
+    )
 
     text = (content or "").strip()
     if len(text) > 4000:
@@ -738,11 +999,9 @@ async def send_message(
             message.attachment_path = stored.key
             message.storage_backend = stored.backend
             message.storage_bucket = stored.bucket
-            conversation.updated_at = datetime.now(tz=UTC)
-            db.add(message)
+            await _record_message(db, conversation, message)
     else:
-        conversation.updated_at = datetime.now(tz=UTC)
-        db.add(message)
+        await _record_message(db, conversation, message)
         await db.commit()
     await db.refresh(message)
 
