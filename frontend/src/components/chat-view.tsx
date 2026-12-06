@@ -6,7 +6,9 @@ import { ChatConversationList } from "@/components/chat/chat-conversation-list";
 import { ChatProfilePanel } from "@/components/chat/chat-profile-panel";
 import { ChatMessageBubble } from "@/components/chat/chat-message-bubble";
 import { ChatInfoPanel } from "@/components/chat/chat-info-panel";
-import { readError, nameOf, conversationTitle, conversationSubtitle, initials, messagePreview, isImage, formatSize } from "@/lib/chat-format";
+import { ChatSearchInput, ChatSearchResults } from "@/components/chat/chat-search";
+import { HiddenConversations, HideConversationDialog } from "@/components/chat/chat-visibility";
+import { readError, nameOf, conversationTitle, conversationSubtitle, initials, messagePreview, isImage, formatSize, normalizeChatSearch } from "@/lib/chat-format";
 import { createPortal } from "react-dom";
 import "./chat-workspace.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -243,6 +245,11 @@ function AttachmentCard({ message }: { message: ChatMessage }) {
   );
 }
 
+type MessageContext = {
+  anchorId: string;
+  messages: ChatMessage[];
+};
+
 function sortConversations(items: ChatConversation[]): ChatConversation[] {
   return [...items].sort(
     (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
@@ -289,6 +296,12 @@ export function ChatView() {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
+  const [threadQuery, setThreadQuery] = useState("");
+  const [threadSearchOpen, setThreadSearchOpen] = useState(false);
+  const [history, setHistory] = useState<MessageContext | null>(null);
+  const [viewingHidden, setViewingHidden] = useState(false);
+  const [visibilityVersion, setVisibilityVersion] = useState(0);
+  const [hideTarget, setHideTarget] = useState<ChatConversation | null>(null);
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [background, setBackground] = useState<ChatBackground>(
     DEFAULT_CHAT_BACKGROUND,
@@ -323,6 +336,8 @@ export function ChatView() {
   const listRequest = useRef(0);
   const shouldScroll = useRef(false);
   const openController = useRef<AbortController | null>(null);
+  const selectionRequest = useRef<{ id: string; controller: AbortController } | null>(null);
+  const historyRef = useRef<MessageContext | null>(null);
   // Solo avanza tras una lectura REST completa; un evento WS puede saltarse
   // mensajes emitidos durante una desconexión y no debe adelantar este cursor.
   const catchupCursor = useRef<string | null>(null);
@@ -336,6 +351,7 @@ export function ChatView() {
     return () => {
       mountedRef.current = false;
       openController.current?.abort();
+      selectionRequest.current?.controller.abort();
     };
   }, []);
   useEffect(() => {
@@ -347,18 +363,6 @@ export function ChatView() {
   const active = conversations.find((item) => item.id === activeId) ?? null;
   const peer = active?.members.find((member) => member.user.id !== meId)?.user;
   const activeMuted = !!activeId && mutedChats.includes(activeId);
-  const visibleConversations = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
-    return sortConversations(conversations).filter(
-      (item) =>
-        !term ||
-        [
-          conversationTitle(item, meId),
-          conversationSubtitle(item, meId),
-          item.last_message ? messagePreview(item.last_message) : "",
-        ].some((value) => value.toLocaleLowerCase().includes(term)),
-    );
-  }, [conversations, query, meId]);
   const forwardTargets = useMemo<ForwardTarget[]>(
     () =>
       conversations
@@ -390,6 +394,7 @@ export function ChatView() {
   const markVisibleRead = useCallback(
     async function confirmVisibleRead(id: string) {
       if (
+        historyRef.current !== null ||
         loadedConversation.current !== id ||
         activeIdRef.current !== id ||
         !threadVisible() ||
@@ -433,11 +438,38 @@ export function ChatView() {
     [threadVisible, atBottom],
   );
 
+  const closeConversation = useCallback(() => {
+    openController.current?.abort();
+    selectionRequest.current?.controller.abort();
+    openRequest.current += 1;
+    activeIdRef.current = null;
+    loadedConversation.current = null;
+    catchupCursor.current = null;
+    historyRef.current = null;
+    shouldScroll.current = false;
+    setActiveId(null);
+    setMobileThread(false);
+    setLoadingThread(false);
+    setLoadingOlder(false);
+    setMessages([]);
+    setHistory(null);
+    setThreadSearchOpen(false);
+    setThreadQuery("");
+    setInfoPanelOpen(false);
+    setHideTarget(null);
+    setDraft("");
+    setFile(null);
+    setHasOlder(false);
+  }, []);
+
   const refreshList = useCallback(async (signal?: AbortSignal) => {
     const request = ++listRequest.current;
     try {
-      const items = await chatApi.conversations(signal);
+      const activeAtRequest = activeIdRef.current;
+      const items = await chatApi.conversations(signal, activeAtRequest ?? undefined);
       if (!signal?.aborted && mountedRef.current && request === listRequest.current) {
+        if (activeAtRequest && activeAtRequest === activeIdRef.current &&
+            !items.some((item) => item.id === activeAtRequest)) closeConversation();
         setConversations(sortConversations(items));
         setError(null);
       }
@@ -448,7 +480,7 @@ export function ChatView() {
     } finally {
       if (!signal?.aborted && mountedRef.current) setLoadingList(false);
     }
-  }, []);
+  }, [closeConversation]);
 
   const refreshPresence = useCallback(async (id: string) => {
     try {
@@ -475,7 +507,16 @@ export function ChatView() {
   }, []);
 
   const openConversation = useCallback(
-    async (id: string) => {
+    async (id: string, context: MessageContext | null = null) => {
+      selectionRequest.current?.controller.abort();
+      historyRef.current = context;
+      setHistory(context);
+      setThreadSearchOpen(false);
+      setThreadQuery("");
+      if (context && activeIdRef.current === id) {
+        setMobileThread(true);
+        return;
+      }
       openController.current?.abort();
       const controller = new AbortController();
       openController.current = controller;
@@ -486,6 +527,7 @@ export function ChatView() {
       setActiveId(id);
       setMobileThread(true);
       setLoadingThread(true);
+      setLoadingOlder(false);
       setMessages([]);
       setError(null);
       setDraft("");
@@ -520,25 +562,66 @@ export function ChatView() {
     [refreshPresence],
   );
 
+  async function openSearchResult(id: string, anchorId?: string) {
+    selectionRequest.current?.controller.abort();
+    const controller = new AbortController();
+    selectionRequest.current = { id, controller };
+    setError(null);
+    try {
+      const [conversation, contextMessages] = await Promise.all([
+        chatApi.conversation(id, controller.signal),
+        anchorId ? chatApi.messageContext(id, anchorId, controller.signal) : null,
+      ]);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      listRequest.current += 1;
+      setConversations((items) => sortConversations([
+        ...items.filter((item) => item.id !== id), conversation,
+      ]));
+      setQuery("");
+      setInfoPanelOpen(false);
+      void openConversation(id, anchorId && contextMessages ? { anchorId, messages: contextMessages } : null);
+    } catch (caught) {
+      if (!controller.signal.aborted && mountedRef.current) setError(readError(caught));
+    }
+  }
+
+  async function hideConversation(id: string) {
+    await chatApi.setHidden(id, true);
+    if (!mountedRef.current) return;
+    if (activeIdRef.current === id) closeConversation();
+    else setHideTarget(null);
+    listRequest.current += 1;
+    setConversations((items) => items.filter((item) => item.id !== id));
+    setVisibilityVersion((value) => value + 1);
+    void refreshList();
+  }
+
+  function showRecentMessages() {
+    historyRef.current = null;
+    shouldScroll.current = true;
+    setHistory(null);
+  }
+
   async function loadOlder() {
     const id = activeIdRef.current;
     if (!id || loadingOlder || !messages.length) return;
+    const generation = openRequest.current;
     const element = threadRef.current;
     const oldHeight = element?.scrollHeight ?? 0;
     setLoadingOlder(true);
     try {
       const items = await chatApi.messages(id, messages[0].created_at);
-      if (activeIdRef.current !== id) return;
+      if (activeIdRef.current !== id || openRequest.current !== generation) return;
       setHasOlder(items.length === 50);
       setMessages((current) => mergeMessages(items, current));
       requestAnimationFrame(() => {
-        if (element && activeIdRef.current === id)
+        if (element && activeIdRef.current === id && openRequest.current === generation && !historyRef.current)
           element.scrollTop += element.scrollHeight - oldHeight;
       });
     } catch (caught) {
-      if (activeIdRef.current === id) setError(readError(caught));
+      if (activeIdRef.current === id && openRequest.current === generation) setError(readError(caught));
     } finally {
-      if (mountedRef.current) setLoadingOlder(false);
+      if (mountedRef.current && openRequest.current === generation) setLoadingOlder(false);
     }
   }
 
@@ -581,12 +664,18 @@ export function ChatView() {
     composerRef.current.style.height = `${Math.min(160, composerRef.current.scrollHeight)}px`;
   }, [draft, activeId]);
   useEffect(() => {
-    if (!shouldScroll.current || loadingThread) return;
+    if (!shouldScroll.current || loadingThread || history) return;
     shouldScroll.current = false;
     const element = threadRef.current;
     if (element) element.scrollTop = element.scrollHeight;
     if (activeId) void markVisibleRead(activeId);
-  }, [messages, loadingThread, activeId, markVisibleRead]);
+  }, [messages, loadingThread, activeId, history, markVisibleRead]);
+  useEffect(() => {
+    if (!history) return;
+    const message = document.getElementById(`chat-hit-${history.anchorId}`);
+    message?.focus({ preventScroll: true });
+    message?.scrollIntoView({ block: "center" });
+  }, [history, activeId]);
   useEffect(() => {
     const sync = () => {
       const id = activeIdRef.current;
@@ -711,6 +800,7 @@ export function ChatView() {
 
   useRealtime((event) => {
     if (event.event === "reconnected") {
+      setVisibilityVersion((value) => value + 1);
       syncNow.current();
       const id = activeIdRef.current;
       if (id) {
@@ -728,6 +818,7 @@ export function ChatView() {
           status?: ChatMessage["status"];
           user_id?: string;
           online?: boolean;
+          hidden?: boolean;
           last_seen_at?: string | null;
         }
       | undefined;
@@ -753,6 +844,13 @@ export function ChatView() {
     }
     const id = data?.conversation_id;
     if (!id) return;
+    if (data?.action === "visibility") {
+      if (data.hidden && selectionRequest.current?.id === id)
+        selectionRequest.current.controller.abort();
+      setVisibilityVersion((value) => value + 1);
+      void refreshList();
+      return;
+    }
     if (data?.action === "status") {
       const ids = new Set(data.message_ids ?? []);
       const status = data.status === "read" ? "read" : "delivered";
@@ -780,6 +878,8 @@ export function ChatView() {
     }
     const incoming = data?.message;
     if (data?.action === "message" && incoming) {
+      if (viewingHidden || !conversations.some((item) => item.id === id))
+        setVisibilityVersion((value) => value + 1);
       const showing = id === activeIdRef.current;
       if (showing) {
         shouldScroll.current = atBottom() || incoming.sender_id === meId;
@@ -902,6 +1002,8 @@ export function ChatView() {
     }
   }
 
+  const displayedMessages = history?.messages ?? messages;
+
   return (
     <div className="chat-workspace" aria-label="Mensajería">
       <aside
@@ -909,7 +1011,15 @@ export function ChatView() {
       >
         <ChatProfilePanel
           query={query}
-          setQuery={setQuery}
+          setQuery={(value) => {
+            selectionRequest.current?.controller.abort();
+            setQuery(value);
+          }}
+          viewingHidden={viewingHidden}
+          onToggleHidden={() => {
+            selectionRequest.current?.controller.abort();
+            setViewingHidden((value) => !value);
+          }}
           user={user}
           editingUsername={editingUsername}
           savingName={savingName}
@@ -922,16 +1032,26 @@ export function ChatView() {
           usernameDraft={usernameDraft}
           nameMessage={nameMessage}
         />
-        <ChatConversationList
-          loadingList={loadingList}
-          visibleConversations={visibleConversations}
-          query={query}
-          setDialogOpen={setDialogOpen}
-          meId={meId}
-          openConversation={openConversation}
-          activeId={activeId}
-          mutedChats={mutedChats}
-        />
+        {viewingHidden ? (
+          <HiddenConversations meId={meId} version={visibilityVersion} onRestore={(id) => {
+            setViewingHidden(false);
+            setVisibilityVersion((value) => value + 1);
+            void openSearchResult(id);
+          }} />
+        ) : normalizeChatSearch(query) ? (
+          <ChatSearchResults query={query} version={visibilityVersion} onOpen={openSearchResult} />
+        ) : (
+          <ChatConversationList
+            loadingList={loadingList}
+            visibleConversations={conversations}
+            query=""
+            setDialogOpen={setDialogOpen}
+            meId={meId}
+            openConversation={openConversation}
+            activeId={activeId}
+            mutedChats={mutedChats}
+          />
+        )}
         {error && !active ? (
           <p
             role="alert"
@@ -959,7 +1079,41 @@ export function ChatView() {
           refreshList={refreshList}
           infoPanelOpen={infoPanelOpen}
           setInfoPanelOpen={setInfoPanelOpen}
+          searchOpen={threadSearchOpen}
+          onToggleSearch={() => {
+            selectionRequest.current?.controller.abort();
+            setThreadQuery("");
+            setThreadSearchOpen((value) => !value);
+          }}
         />
+            {threadSearchOpen ? (
+              <>
+                <div className="px-3 py-2">
+                  <ChatSearchInput
+                    label="Buscar en la conversación"
+                    value={threadQuery}
+                    onChange={(value) => {
+                      selectionRequest.current?.controller.abort();
+                      setThreadQuery(value);
+                    }}
+                    autoFocus
+                  />
+                </div>
+                <ChatSearchResults
+                  query={threadQuery}
+                  conversationId={active.id}
+                  version={visibilityVersion}
+                  onOpen={openSearchResult}
+                />
+              </>
+            ) : null}
+            {history ? (
+              <div className="border-b border-[var(--chat-edge)] px-3 py-2">
+                <button type="button" className="chat-history-button" onClick={showRecentMessages}>
+                  Volver a los mensajes recientes
+                </button>
+              </div>
+            ) : null}
             <div
               ref={threadRef}
               className="chat-messages"
@@ -967,12 +1121,12 @@ export function ChatView() {
               role="log"
               aria-label="Mensajes"
               aria-live="polite"
-              aria-busy={loadingThread}
+              aria-busy={loadingThread && !history}
               onScroll={() => {
                 if (atBottom()) void markVisibleRead(active.id);
               }}
             >
-              {hasOlder && !loadingThread ? (
+              {hasOlder && !loadingThread && !history ? (
                 <div className="mb-5 text-center">
                   <button
                     onClick={() => void loadOlder()}
@@ -983,23 +1137,23 @@ export function ChatView() {
                   </button>
                 </div>
               ) : null}
-              {loadingThread ? (
+              {loadingThread && !history ? (
                 <div className="flex justify-center p-10">
                   <Loader2
                     className="h-5 w-5 animate-spin"
                     aria-label="Cargando mensajes"
                   />
                 </div>
-              ) : !messages.length ? (
+              ) : !displayedMessages.length ? (
                 <div className="py-12 text-center">
                   <span className="chat-day-label">
                     Aquí empieza vuestra conversación.
                   </span>
                 </div>
               ) : (
-                messages.map((message, index) => {
+                displayedMessages.map((message, index) => {
                   const mine = message.sender_id === meId;
-                  const previous = messages[index - 1];
+                  const previous = displayedMessages[index - 1];
                   const newDay =
                     !previous ||
                     new Date(previous.created_at).toDateString() !==
@@ -1010,6 +1164,7 @@ export function ChatView() {
                       message={message}
                       mine={mine}
                       newDay={newDay}
+                      highlighted={message.id === history?.anchorId}
                       kind={active.kind}
                       attachment={message.attachment ? (
                         <AttachmentCard message={message} />
@@ -1037,7 +1192,7 @@ export function ChatView() {
                 Reenviado a {forwardNotice}
               </p>
             ) : null}
-            <ChatThreadComposer
+            {!history ? <ChatThreadComposer
           selectFile={selectFile}
           file={file}
           filePreview={filePreview}
@@ -1052,7 +1207,7 @@ export function ChatView() {
           draft={draft}
           sending={sending}
           loadingThread={loadingThread}
-        />
+        /> : null}
           </>
         ) : (
           <div className="chat-welcome">
@@ -1087,6 +1242,7 @@ export function ChatView() {
           onOpenBackground={() => setBackgroundOpen(true)}
           messages={messages}
           onClose={() => setInfoPanelOpen(false)}
+          onHide={() => setHideTarget(active)}
           inviteControl={
             active.kind === "group" &&
             active.members.find((member) => member.user.id === meId)?.role ===
@@ -1099,11 +1255,21 @@ export function ChatView() {
           }
         />
       ) : null}
+      {hideTarget ? (
+        <HideConversationDialog
+          title={conversationTitle(hideTarget, meId)}
+          onClose={() => setHideTarget(null)}
+          onConfirm={() => hideConversation(hideTarget.id)}
+        />
+      ) : null}
       {dialogOpen ? (
         <NewConversationDialog
           onClose={() => setDialogOpen(false)}
           onCreated={(item) => {
             setDialogOpen(false);
+            setViewingHidden(false);
+            setQuery("");
+            listRequest.current += 1;
             setConversations((current) =>
               sortConversations([
                 ...current.filter((other) => other.id !== item.id),

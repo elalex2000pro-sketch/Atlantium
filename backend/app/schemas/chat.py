@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -53,6 +53,24 @@ class ChatConversationRead(BaseModel):
     last_message: ChatMessageRead | None = None
     unread_count: int = 0
     updated_at: datetime
+
+
+class ChatSearchConversation(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
+class ChatSearchMessage(BaseModel):
+    conversation: ChatSearchConversation
+    message: ChatMessageRead
+
+
+SearchResult = TypeVar("SearchResult", ChatSearchConversation, ChatSearchMessage)
+
+
+class ChatSearchPage(BaseModel, Generic[SearchResult]):
+    results: list[SearchResult]
+    next_cursor: uuid.UUID | None = None
 
 
 class ChatConversationCreate(BaseModel):

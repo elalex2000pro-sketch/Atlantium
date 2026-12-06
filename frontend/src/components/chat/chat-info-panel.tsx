@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Archive,
   Bell,
   BellOff,
   FileText,
@@ -39,6 +40,7 @@ interface ChatInfoPanelProps {
   onOpenBackground: () => void;
   messages: ChatMessage[];
   onClose: () => void;
+  onHide: () => void;
   inviteControl?: React.ReactNode;
 }
 
@@ -52,6 +54,7 @@ export function ChatInfoPanel({
   onOpenBackground,
   messages,
   onClose,
+  onHide,
   inviteControl,
 }: ChatInfoPanelProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -64,7 +67,7 @@ export function ChatInfoPanel({
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (document.querySelector(".chat-modal-overlay")) return;
+      if (document.querySelector(".chat-modal-overlay, dialog[open]")) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
@@ -214,6 +217,13 @@ export function ChatInfoPanel({
             </span>
             <span className="max-w-[112px] truncate text-xs text-muted-foreground">
               {background.label}
+            </span>
+          </button>
+
+          <button type="button" className="chat-info-row" onClick={onHide}>
+            <span className="flex items-center gap-2.5">
+              <Archive className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+              Quitar de mi lista
             </span>
           </button>
         </div>

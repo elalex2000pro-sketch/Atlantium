@@ -845,6 +845,9 @@ export const api = {
 import type {
   ChatConversation as ChatConversationModel,
   ChatMessage as ChatMessageModel,
+  ChatSearchConversation,
+  ChatSearchMessage,
+  ChatSearchPage,
   ChatUser as ChatUserModel,
   UsernameAvailability,
 } from "@/lib/types";
@@ -854,8 +857,40 @@ export const chatApi = {
     request<ChatUserModel[]>(`/api/v1/chat/conversations/${conversationId}/presence`),
   markAllDelivered: () =>
     request<void>("/api/v1/chat/delivered", { method: "POST" }),
-  conversations: (signal?: AbortSignal) =>
-    request<ChatConversationModel[]>("/api/v1/chat/conversations", { signal }),
+  conversations: (signal?: AbortSignal, include?: string) =>
+    request<ChatConversationModel[]>(
+      `/api/v1/chat/conversations${include ? `?include=${encodeURIComponent(include)}` : ""}`,
+      { signal },
+    ),
+  conversation: (id: string, signal?: AbortSignal) =>
+    request<ChatConversationModel>(`/api/v1/chat/conversations/${id}`, { signal }),
+  hiddenConversations: (signal?: AbortSignal) =>
+    request<ChatConversationModel[]>("/api/v1/chat/conversations?hidden=true", { signal }),
+  setHidden: (id: string, hidden: boolean) =>
+    request<void>(`/api/v1/chat/conversations/${id}/hidden`, {
+      method: hidden ? "PUT" : "DELETE",
+    }),
+  searchConversations: (q: string, cursor: string | null, signal: AbortSignal) => {
+    const params = new URLSearchParams({ q });
+    if (cursor) params.set("cursor", cursor);
+    return request<ChatSearchPage<ChatSearchConversation>>(
+      `/api/v1/chat/search/conversations?${params}`, { signal },
+    );
+  },
+  searchMessages: (
+    q: string, conversationId: string | undefined, cursor: string | null, signal: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ q });
+    if (conversationId) params.set("conversation_id", conversationId);
+    if (cursor) params.set("cursor", cursor);
+    return request<ChatSearchPage<ChatSearchMessage>>(
+      `/api/v1/chat/search/messages?${params}`, { signal },
+    );
+  },
+  messageContext: (conversationId: string, messageId: string, signal: AbortSignal) =>
+    request<ChatMessageModel[]>(
+      `/api/v1/chat/conversations/${conversationId}/messages/${messageId}/context`, { signal },
+    ),
   users: (q: string) =>
     request<ChatUserModel[]>(`/api/v1/chat/users?q=${encodeURIComponent(q)}`),
   createConversation: (body: {

@@ -73,6 +73,8 @@ class ChatMember(UUIDPkMixin, TimestampMixin, Base):
     last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     conversation: Mapped[ChatConversation] = relationship(back_populates="members")
     user: Mapped[User] = relationship()
 

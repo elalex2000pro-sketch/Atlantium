@@ -49,6 +49,18 @@ export function messagePreview(message: ChatMessage): string {
   return sticker ? `${sticker.emoji} ${sticker.name}` : message.content;
 }
 
+export function normalizeChatSearch(value: string): string {
+  return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+export function searchMessageExcerpt(message: ChatMessage, query: string): string {
+  const preview = messagePreview(message).trim().normalize("NFC");
+  const match = normalizeChatSearch(preview).indexOf(normalizeChatSearch(query));
+  const start = Math.max(0, match - 45);
+  const end = start + 180;
+  return `${start ? "…" : ""}${preview.slice(start, end)}${preview.length > end ? "…" : ""}`;
+}
+
 export function formatDay(iso: string): string {
   const date = new Date(iso);
   const today = new Date();

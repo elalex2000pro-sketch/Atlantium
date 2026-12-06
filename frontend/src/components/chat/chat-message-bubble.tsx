@@ -15,6 +15,7 @@ interface ChatMessageBubbleProps {
   kind: ChatConversation["kind"];
   attachment: ReactNode;
   onForward: (message: ChatMessage) => void;
+  highlighted?: boolean;
 }
 
 export function ChatMessageBubble({
@@ -24,6 +25,7 @@ export function ChatMessageBubble({
   kind,
   attachment,
   onForward,
+  highlighted,
 }: ChatMessageBubbleProps) {
   return (
     <div>
@@ -35,6 +37,9 @@ export function ChatMessageBubble({
         </p>
       ) : null}
       <div
+        id={highlighted ? `chat-hit-${message.id}` : undefined}
+        tabIndex={highlighted ? -1 : undefined}
+        aria-label={highlighted ? "Mensaje localizado" : undefined}
         className={cn(
           "chat-message-row group",
           mine && "chat-message-row-mine",
@@ -44,6 +49,7 @@ export function ChatMessageBubble({
           className={cn(
             "chat-bubble",
             mine ? "chat-bubble-mine" : "chat-bubble-received",
+            highlighted && "ring-2 ring-primary",
           )}
         >
           {!mine && kind === "group" ? (

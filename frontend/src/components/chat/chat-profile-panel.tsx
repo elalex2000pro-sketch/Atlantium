@@ -2,7 +2,8 @@
 
 import type * as React from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
-import { AtSign, Plus, Search, X } from "lucide-react";
+import { Archive, AtSign, Plus } from "lucide-react";
+import { ChatSearchInput } from "@/components/chat/chat-search";
 import { Button } from "@/components/ui/button";
 import type { User } from "@/lib/types";
 
@@ -20,6 +21,8 @@ type Props = {
   usernameRef: RefObject<HTMLInputElement>;
   usernameDraft: string;
   nameMessage: string | null;
+  viewingHidden: boolean;
+  onToggleHidden: () => void;
 };
 
 export function ChatProfilePanel({
@@ -36,6 +39,8 @@ export function ChatProfilePanel({
   usernameRef,
   usernameDraft,
   nameMessage,
+  viewingHidden,
+  onToggleHidden,
 }: Props) {
   return (
     <div className="chat-sidebar-header">
@@ -67,6 +72,16 @@ export function ChatProfilePanel({
         <button
           type="button"
           className="chat-icon-button"
+          aria-label="Conversaciones ocultas"
+          aria-pressed={viewingHidden}
+          title="Conversaciones ocultas"
+          onClick={onToggleHidden}
+        >
+          <Archive className="h-4 w-4" strokeWidth={1.6} />
+        </button>
+        <button
+          type="button"
+          className="chat-icon-button"
           onClick={() => setDialogOpen(true)}
           aria-label="Nuevo chat / Añadir contacto"
           title="Nuevo chat"
@@ -75,25 +90,9 @@ export function ChatProfilePanel({
         </button>
       </div>
 
-      <label className="chat-search">
-        <Search className="h-4 w-4 shrink-0" strokeWidth={1.6} />
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar chats o @usuario"
-          aria-label="Buscar chats abiertos"
-        />
-        {query ? (
-          <button
-            type="button"
-            aria-label="Limpiar búsqueda"
-            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-            onClick={() => setQuery("")}
-          >
-            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        ) : null}
-      </label>
+      {!viewingHidden ? (
+        <ChatSearchInput label="Buscar chats o mensajes" value={query} onChange={setQuery} />
+      ) : null}
 
       {!user?.username || editingUsername ? (
         <form

@@ -134,7 +134,7 @@ def test_upgrade_from_clean_or_legacy(database, start):
         with engine.begin() as conn:
             user = account(conn)
             seed_legacy(conn, user, start=start)
-    migrate(engine, "head")
+    migrate(engine, TARGET)
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == TARGET
         assert conn.exec_driver_sql("SELECT count(*) FROM users").scalar_one() == int(start is not None)
