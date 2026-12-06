@@ -118,3 +118,47 @@ actualizaciones**.
 - Si la web no carga, se muestra una pantalla local con un botón para reintentar.
 - Necesita internet para cargar y sincronizar. La copia local de la PWA sigue disponible para los
   datos que ya se hayan guardado.
+
+## LibreOffice experimental en Documentos (Windows)
+
+Inicia los servicios aislados de pruebas y ejecuta Electron con el frontend local.
+Ejemplo desde la raíz, con el frontend de pruebas escuchando en el puerto 3106:
+
+```powershell
+$env:AUTOPILOT_APP_URL = 'http://127.0.0.1:3106'
+$env:AUTOPILOT_LIBREOFFICE_EXPERIMENT = '1'
+npm.cmd --prefix desktop start
+```
+
+En Documentos, pulsa **Probar LibreOffice**. El proceso principal comprueba el
+registro y Program Files. También puedes elegir la carpeta de una instalación
+oficial de The Document Foundation (versión 24 o posterior, con PyUNO). La
+prueba de Base requiere la versión 26 o posterior. La selección dura lo que
+dure Electron. Elige un módulo para generar un documento
+sintético y ciérralo antes de cambiar de módulo. El archivo temporal se conserva
+fuera del almacenamiento de Atlantium. Al salir de Documentos el editor se
+oculta y al volver reaparece. El editor web sigue disponible desde el panel
+experimental.
+
+Esta ejecución usa marco opaco y desactiva DirectComposition para que Chromium
+no tape el HWND nativo. El cambio de marco y compositor solo se aplica al
+activar la prueba local. Las actualizaciones automáticas quedan inactivas
+durante esa ejecución experimental.
+
+La activación exige Windows, la variable de entorno y un frontend HTTP en
+`127.0.0.1`. El IPC exige el frame principal de Documentos en la ventana
+actual. El renderer puede solicitar detección y elegir un módulo de la lista,
+pero nunca proporcionar rutas ni argumentos de ejecución. La selección manual
+usa un diálogo del proceso principal. Solo se ejecuta PyUNO de la instalación
+seleccionada después de comprobar binarios firmados. Los archivos auxiliares de
+esa instalación se consideran de confianza. UNO escucha en un puerto efímero
+de loopback y otros procesos locales pueden alcanzarlo.
+
+El perfil desechable deshabilita comandos nativos comunes de apertura,
+importación y guardado fuera del flujo de pruebas. Esas restricciones solo se
+aplican al perfil experimental y pueden retirarse en una fase posterior. La
+lista de comandos no garantiza bloquear todas las vías de acceso a archivos.
+LibreOffice se ejecuta con los permisos del usuario de Windows. Su perfil
+separado y el sandbox del renderer de Electron no aíslan el sistema de archivos
+del proceso nativo. Usa únicamente documentos sintéticos. El empaquetado
+incluye el puente Python fuera del ASAR, sin redistribuir LibreOffice.

@@ -14,11 +14,47 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 
+const APP_URL = (
+  process.env.AUTOPILOT_APP_URL || "https://academicautopilot.vercel.app"
+).replace(/\/+$/, "");
+const APP_ORIGIN = new URL(APP_URL).origin;
+const { isLocalExperiment, registerNativeOffice } = require("./libreoffice/host.cjs");
+const NATIVE_OFFICE = isLocalExperiment(APP_URL, process.env.AUTOPILOT_LIBREOFFICE_EXPERIMENT);
+
 // Identidad de datos de las instalaciones publicadas, independiente de la marca.
-const LEGACY_USER_DATA = path.join(app.getPath("appData"), "academic-autopilot-desktop");
-fs.mkdirSync(LEGACY_USER_DATA, { recursive: true });
-app.setPath("userData", LEGACY_USER_DATA);
-app.setPath("sessionData", LEGACY_USER_DATA);
+if (NATIVE_OFFICE) {
+  const profile = fs.mkdtempSync(path.join(app.getPath("temp"), "atlantium-electron-experiment-"));
+  const sessionData = path.join(profile, "session");
+  fs.mkdirSync(sessionData);
+  app.setPath("userData", profile);
+  app.setPath("sessionData", sessionData);
+
+  // El cierre de la tubería indica que terminó el proceso principal. Los
+  // reintentos permiten que los procesos auxiliares liberen archivos en Windows.
+  const { spawn } = require("node:child_process");
+  const cleanup = spawn(process.execPath, ["-e", `
+    process.stdin.resume();
+    process.stdin.on("end", () => {
+      require("node:fs").rmSync(process.argv[1], {
+        recursive: true, force: true, maxRetries: 20, retryDelay: 100,
+      });
+    });
+  `, profile], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    detached: true,
+    windowsHide: true,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  cleanup.on("error", error => console.warn("No se pudo iniciar la limpieza del perfil experimental:", error.message));
+  cleanup.stdin.on("error", () => {});
+  cleanup.stdin.unref();
+  cleanup.unref();
+} else {
+  const LEGACY_USER_DATA = path.join(app.getPath("appData"), "academic-autopilot-desktop");
+  fs.mkdirSync(LEGACY_USER_DATA, { recursive: true });
+  app.setPath("userData", LEGACY_USER_DATA);
+  app.setPath("sessionData", LEGACY_USER_DATA);
+}
 app.setName("Atlantium");
 
 // electron-updater se carga de forma tolerante para que `npm start` siga
@@ -30,18 +66,17 @@ try {
   console.warn("electron-updater no está disponible:", error.message);
 }
 
-const APP_URL = (
-  process.env.AUTOPILOT_APP_URL || "https://academicautopilot.vercel.app"
-).replace(/\/+$/, "");
-const APP_ORIGIN = new URL(APP_URL).origin;
+// DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
+if (NATIVE_OFFICE) app.commandLine.appendSwitch("disable-direct-composition");
 const TRUSTED_ORIGINS = new Set([APP_ORIGIN, "https://academicautopilot.vercel.app", "https://atlantium.vercel.app"]);
-const PARTITION = "persist:academic-autopilot";
+const PARTITION = NATIVE_OFFICE ? "atlantium-libreoffice-experiment" : "persist:academic-autopilot";
 const SMOKE = process.env.AUTOPILOT_SMOKE === "1";
 const SMOKE_FILE = process.env.AUTOPILOT_SMOKE_FILE || "";
 const ICON_PATH = path.join(__dirname, "assets", "icon.png");
 const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 AcademicAutopilotDesktop/${app.getVersion()}`;
 
 let mainWindow = null;
+let nativeOffice = null;
 let smokeFinished = false;
 let smokeTimer = null;
 
@@ -82,11 +117,18 @@ if (!gotTheLock) {
     registerWindowControls();
     registerFileControls();
     registerUpdaterControls();
+    if (NATIVE_OFFICE) {
+      const root = app.isPackaged ? process.resourcesPath : __dirname;
+      nativeOffice = registerNativeOffice({
+        ipcMain, dialog, getWindow: () => mainWindow,
+        origin: APP_ORIGIN, bridge: path.join(root, "libreoffice", "bridge.py"),
+      });
+    }
     configureAutoUpdater();
-    createWindow({ startMinimized: shouldStartWindowMinimized() });
+    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE });
     scheduleUpdateChecks();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE });
     });
   });
 }
@@ -133,6 +175,8 @@ function createWindow(options = {}) {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
   const { useCustomTitlebar } = readWindowPreferences();
+  // El compositor de una ventana transparente no muestra el HWND hijo.
+  const transparent = useCustomTitlebar && !options.nativeOfficeEnabled;
   const { bounds, maximized = false, fullScreen = false, startMinimized = false } = options;
 
   const win = new BrowserWindow({
@@ -146,13 +190,13 @@ function createWindow(options = {}) {
     // La página pinta su propio cristal; el SO aporta el escritorio y el blur.
     // Con marco nativo la ventana debe ser opaca para que Windows dibuje bien
     // la barra de título y los bordes.
-    transparent: useCustomTitlebar,
-    backgroundColor: useCustomTitlebar
+    transparent,
+    backgroundColor: transparent
       ? "#00000000"
       : nativeTheme.shouldUseDarkColors
         ? "#10131a"
         : "#eef3fa",
-    frame: !useCustomTitlebar,
+    frame: options.nativeOfficeEnabled || !useCustomTitlebar,
     hasShadow: true,
     title: "Atlantium",
     icon: ICON_PATH,
@@ -160,7 +204,7 @@ function createWindow(options = {}) {
     ...(useCustomTitlebar && isMac
       ? { vibrancy: "under-window", visualEffectState: "active" }
       : {}),
-    ...(useCustomTitlebar && isWindows ? { backgroundMaterial: "acrylic" } : {}),
+    ...(transparent && isWindows ? { backgroundMaterial: "acrylic" } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       partition: PARTITION,
@@ -168,6 +212,7 @@ function createWindow(options = {}) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      ...(options.nativeOfficeEnabled ? { additionalArguments: ["--atlantium-libreoffice-experiment"] } : {}),
     },
   });
 
@@ -286,11 +331,10 @@ function writeWindowPreferences(patch) {
 }
 
 function isAutostartSupported() {
-  return process.platform === "win32";
+  return !NATIVE_OFFICE && process.platform === "win32";
 }
 
 function getAutostartState() {
-  const prefs = readWindowPreferences();
   if (!isAutostartSupported()) {
     return {
       supported: false,
@@ -299,6 +343,7 @@ function getAutostartState() {
     };
   }
 
+  const prefs = readWindowPreferences();
   let openAtLogin = prefs.openAtLogin;
   try {
     const loginSettings = app.getLoginItemSettings({ args: [AUTOSTART_ARG] });
@@ -324,7 +369,7 @@ function setAutostartState(payload) {
   if (!isAutostartSupported()) {
     return {
       ok: false,
-      error: "El inicio automático solo es compatible con Windows.",
+      error: NATIVE_OFFICE ? "El inicio automático está desactivado durante el experimento." : "El inicio automático solo es compatible con Windows.",
       supported: false,
       openAtLogin: false,
       startMinimized: false,
@@ -396,9 +441,12 @@ function shouldStartWindowMinimized(argv = process.argv) {
  */
 function applyCustomTitlebar(event, enabled) {
   const useCustomTitlebar = enabled !== false;
+  const current = BrowserWindow.fromWebContents(event.sender);
+  if (nativeOffice?.isActive(current)) {
+    return { ok: false, useCustomTitlebar: readWindowPreferences().useCustomTitlebar };
+  }
   writeWindowPreferences({ useCustomTitlebar });
 
-  const current = BrowserWindow.fromWebContents(event.sender);
   if (!current || current.isDestroyed()) {
     return { ok: false, useCustomTitlebar };
   }
@@ -407,6 +455,7 @@ function applyCustomTitlebar(event, enabled) {
     bounds: current.getNormalBounds(),
     maximized: current.isMaximized(),
     fullScreen: current.isFullScreen(),
+    nativeOfficeEnabled: NATIVE_OFFICE,
   });
 
   next.once("ready-to-show", () => {
@@ -606,7 +655,7 @@ function setUpdateState(patch) {
 }
 
 function configureAutoUpdater() {
-  if (!autoUpdater) {
+  if (!autoUpdater || NATIVE_OFFICE) {
     updateState = { ...updateState, status: "disabled" };
     return;
   }

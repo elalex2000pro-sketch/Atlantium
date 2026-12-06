@@ -15,9 +15,12 @@ test('el perfil legado se fija antes del actualizador, nombre y sesiones', () =>
     setName(name) { assert.equal(name, 'Atlantium'); events.push('name'); },
   };
   vm.runInNewContext(source.slice(0, source.indexOf('// electron-updater')), {
+    URL,
+    process: { env: {} },
     require(name) {
       if (name === 'electron') return { app };
       if (name === 'node:path') return path;
+      if (name === './libreoffice/host.cjs') return { isLocalExperiment: () => false };
       if (name === 'node:fs') return { mkdirSync(value) { assert.equal(value, path.join('/isolated/app-data', 'academic-autopilot-desktop')); } };
       throw Error(name);
     },
@@ -25,7 +28,7 @@ test('el perfil legado se fija antes del actualizador, nombre y sesiones', () =>
   assert.equal(paths.userData, path.join('/isolated/app-data', 'academic-autopilot-desktop'));
   assert.equal(paths.sessionData, paths.userData);
   assert.deepEqual(events, ['userData', 'sessionData', 'name']);
-  assert.match(source, /const PARTITION = "persist:academic-autopilot"/);
+  assert.match(source, /const PARTITION = NATIVE_OFFICE \? "atlantium-libreoffice-experiment" : "persist:academic-autopilot"/);
   assert.match(source, /partition: PARTITION/);
   assert.match(source, /setAppUserModelId\("com\.academicautopilot\.desktop\.iconfix1"\)/);
   assert.match(source, /process\.env\.AUTOPILOT_APP_URL \|\| "https:\/\/academicautopilot\.vercel\.app"/);

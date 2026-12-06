@@ -25,6 +25,7 @@ import NotebooksPage from "@/app/notebooks/page";
 import { AcademicOfficeView } from "@/components/academic-office-view";
 import { useAuth } from "@/components/auth-provider";
 import { CalculatorPanel } from "@/components/calculator";
+import { DocumentsLibreOffice } from "@/components/documents-libreoffice";
 import { usePreferences } from "@/components/preferences-provider";
 import { requestNewNotebook } from "@/lib/documents";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
@@ -93,6 +94,7 @@ function writeStorage(key: string, value: string): void {
  * de cálculo) y pizarras bajo un explorador sobrio con barra plegable.
  */
 export function DocumentsView() {
+  const [nativeOfficeOpen, setNativeOfficeOpen] = useState(false);
   const { user } = useAuth();
   const {
     density,
@@ -394,7 +396,8 @@ export function DocumentsView() {
       </AnimatePresence>
 
       {/* Espacio activo: nunca se remonta al plegar barras ni cambiar densidad */}
-      <div className="min-w-0">
+      <DocumentsLibreOffice onVisibilityChange={setNativeOfficeOpen} />
+      <div className="min-w-0" hidden={nativeOfficeOpen}>
         {kind === "notes" ? (
           <NotebooksPage />
         ) : kind === "formal" ? (
