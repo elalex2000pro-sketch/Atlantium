@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>LibreOffice en Atlantium</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>LibreOffice</strong>
+      <span id="status" role="status">Comprobando…</span>
+    </header>
+    <section id="controls" aria-label="Controles de LibreOffice"></section>
+    <p id="error" role="alert" hidden></p>
+    <ul id="drafts" aria-label="Copias de recuperación" hidden></ul>
+    <div data-libreoffice-experiment-slot hidden></div>
+  </main>
+</body>
+</html>

@@ -6,7 +6,7 @@ const { mkdtemp, rmdir, rm, mkdir, writeFile, readFile } = require("node:fs/prom
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { authorized, isLocalExperiment, rectangle, registerNativeOffice } = require("./host.cjs");
-const { importCopy, publish, revision, recovery } = require("./documents.cjs");
+const { importCopy, publish, recovery } = require("./documents.cjs");
 
 const origin = "http://127.0.0.1:3106";
 
@@ -91,15 +91,17 @@ test("guarda con copia, valida la revisión y conserva el original en caso de fa
     const staged = join(working, "stage.docx");
     await writeFile(staged, "edited");
     await writeFile(source, "external");
-    await assert.rejects(publish(staged, source, meta.baseline), /cambió/);
-    await assert.rejects(publish(join(root, "missing"), source, await revision(source)), /ENOENT/);
+    await assert.rejects(publish(staged, source), /cambió/);
+    await assert.rejects(publish(join(root, "missing"), join(root, "new.docx")), /ENOENT/);
     assert.equal(await readFile(source, "utf8"), "external");
     const copy = join(root, "new.docx");
-    await publish(staged, copy, null);
+    await publish(staged, copy);
     assert.equal(await readFile(copy, "utf8"), "edited");
-    await assert.rejects(publish(staged, copy, null), /cambió/);
-    await publish(staged, source, await revision(source));
-    assert.equal(await readFile(source, "utf8"), "edited");
+    await assert.rejects(publish(staged, copy), /cambió/);
+    assert.equal(await readFile(source, "utf8"), "external");
+    const results = await Promise.allSettled([publish(staged, join(root, "race.docx")), publish(staged, join(root, "race.docx"))]);
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(await readFile(join(root, "race.docx"), "utf8"), "edited");
   } finally { await rm(root, { force: true, recursive: true }); }
 });
 

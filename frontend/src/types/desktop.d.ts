@@ -37,6 +37,7 @@ declare global {
       minimize: () => void;
       toggleMaximize: () => void;
       close: () => void;
+      libreOfficePanel?: Record<"status" | "show" | "hide", () => Promise<{ enabled: boolean }>>;
       libreOffice?: {
         status: () => Promise<LibreOfficeState>;
         detect: () => Promise<LibreOfficeState>;

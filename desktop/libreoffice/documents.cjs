@@ -57,19 +57,17 @@ async function importCopy(file, folder) {
   return { source, baseline, ext, module: formats[ext] };
 }
 
-async function publish(staged, destination, baseline) {
+async function publish(staged, destination) {
   const target = await localPath(destination);
+  if (await revision(target)) throw conflict();
   const sibling = join(dirname(target), ".atlantium-" + randomUUID() + ".tmp");
   await fs.copyFile(staged, sibling, constants.COPYFILE_EXCL);
   try {
     const handle = await fs.open(sibling, "r+");
     try { await handle.sync(); } finally { await handle.close(); }
-    if (!unchanged(await revision(target), baseline)) throw conflict();
-    if (baseline) await fs.rename(sibling, target);
-    else {
-      try { await fs.link(sibling, target); }
-      catch (error) { if (error.code === "EEXIST") throw conflict(); throw error; }
-    }
+    // link publica exclusivamente si el destino sigue sin existir.
+    try { await fs.link(sibling, target); }
+    catch (error) { if (error.code === "EEXIST") throw conflict(); throw error; }
   } finally {
     await fs.rm(sibling, { force: true }).catch(() => {});
   }

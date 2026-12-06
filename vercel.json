@@ -21,6 +21,7 @@
       "feat/libreoffice-native-host": false,
       "feat/libreoffice-document-lifecycle": false,
       "feat/libreoffice-installation": false,
+      "feat/libreoffice-production-integration": false,
       "feat/classes-visual-refinement": false
     }
   }
