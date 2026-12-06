@@ -26,12 +26,14 @@ const STATE_BADGES: Record<WorkState, { label: string; className: string }> = {
 
 export function AssignmentCard({
   task,
+  hidden,
   classId,
   topics,
   isOwner,
   onChange,
 }: {
   task?: Task;
+  hidden?: boolean;
   classId: string;
   topics: Topic[];
   isOwner: boolean;
@@ -128,7 +130,7 @@ export function AssignmentCard({
   const stateBadge = task ? STATE_BADGES[task.my_state] : null;
 
   return (
-    <article className="rounded-xl border border-border/60 bg-background/60 p-3.5 transition-colors hover:border-border">
+    <article hidden={hidden} className="rounded-xl border border-border/60 bg-background/60 p-3.5 transition-colors hover:border-border">
       {error && (
         <p
           role="alert"

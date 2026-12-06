@@ -10,10 +10,12 @@ import type { Notebook } from "@/lib/types";
 
 export function ClassNotebooksTab({
   notebooks,
+  searching,
   user,
   openSharedNotebook,
 }: {
   notebooks: Notebook[];
+  searching: boolean;
   user: import("@/lib/types").User | null;
   openSharedNotebook: (notebook: Notebook) => void;
 }) {
@@ -37,7 +39,7 @@ export function ClassNotebooksTab({
         </Button>
       </CardHeader>
       <CardContent className="px-0 pb-1 pt-0">
-        {notebooks.length === 0 && (
+        {!searching && notebooks.length === 0 && (
           <p className="px-3 py-3 text-sm text-muted-foreground">
             Nadie ha compartido cuadernos todavía. En Cuadernos, elige uno y pulsa «Compartir con
             una clase».

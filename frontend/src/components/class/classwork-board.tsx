@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ClipboardCheck, FolderPlus, Kanban, List, Pencil, Trash2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -9,6 +9,7 @@ import { useRealtime } from "@/components/realtime-provider";
 import { classworkApi as api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { AssignmentCard } from "./assignment-card";
+import { ClassSearch, ClassSearchCount, normalizeClassSearch } from "./class-search";
 import type { Task, Topic, WorkState } from "./classwork-types";
 
 const BOARD_COLUMNS: { state: WorkState; label: string; accent: string }[] = [
@@ -32,6 +33,24 @@ export function ClassworkBoard({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "board">("list");
+
+  const [query, setQuery] = useState("");
+  const searchQuery = normalizeClassSearch(query);
+  const matchingIds = useMemo(() => {
+    if (!searchQuery) return null;
+    const topicTitles = new Map(topics.map((topic) => [topic.id, topic.title]));
+    const matching = tasks.filter((task) => {
+      const fields = [
+        task.title,
+        task.description ?? "",
+        topicTitles.get(task.topic_id ?? "") ?? "",
+        ...task.attachments.map((file) => file.name),
+        ...task.works.flatMap((work) => work.files.map((file) => file.name)),
+      ];
+      return fields.some((field) => normalizeClassSearch(field).includes(searchQuery));
+    });
+    return new Set(matching.map((task) => task.id));
+  }, [tasks, topics, searchQuery]);
 
   const base = `/api/v1/classes/${classId}`;
   const load = useCallback(async () => {
@@ -165,6 +184,9 @@ export function ClassworkBoard({
         </div>
       </div>
 
+      <ClassSearch label="Buscar tareas" value={query} onChange={setQuery} />
+      {matchingIds && <ClassSearchCount count={matchingIds.size} empty="No se encontraron tareas." />}
+
       {error && (
         <p
           role="alert"
@@ -186,16 +208,20 @@ export function ClassworkBoard({
           {[...topics, { id: "", title: "Sin tema", order: 0, created_by: "" }].map(
             (t) => {
               const topicTasks = tasks.filter((a) => (a.topic_id ?? "") === t.id);
+              const visibleCount = matchingIds
+                ? topicTasks.filter((task) => matchingIds.has(task.id)).length
+                : topicTasks.length;
               return (
                 <details
                   key={t.id}
+                  hidden={matchingIds !== null && visibleCount === 0}
                   open
                   className="group/topic border-b border-border/60 pb-3"
                 >
                   <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-sm font-semibold hover:text-primary [&::-webkit-details-marker]:hidden">
                     <ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 text-muted-foreground group-open/topic:rotate-0" />
                     <span className="min-w-0 break-words">{t.title}</span>
-                    <span className="text-xs font-normal tabular-nums text-muted-foreground">{topicTasks.length}</span>
+                    <span className="text-xs font-normal tabular-nums text-muted-foreground">{visibleCount}</span>
                   </summary>
                   {t.id && (isOwner || t.created_by === user?.id) && (
                     <div className="mt-2 flex flex-wrap gap-2 text-xs">
@@ -225,6 +251,7 @@ export function ClassworkBoard({
                         <AssignmentCard
                           key={task.id}
                           task={task}
+                          hidden={matchingIds !== null && !matchingIds.has(task.id)}
                           classId={classId}
                           topics={topics}
                           isOwner={isOwner}
@@ -242,6 +269,9 @@ export function ClassworkBoard({
         <div className="grid gap-3 xl:grid-cols-3">
           {BOARD_COLUMNS.map((col) => {
             const colTasks = tasks.filter((a) => a.my_state === col.state);
+            const visibleCount = matchingIds
+              ? colTasks.filter((task) => matchingIds.has(task.id)).length
+              : colTasks.length;
             return (
               <div
                 key={col.state}
@@ -255,25 +285,25 @@ export function ClassworkBoard({
                     {col.label}
                   </h3>
                   <span className="text-xs tabular-nums text-muted-foreground">
-                    {colTasks.length}
+                    {visibleCount}
                   </span>
                 </div>
-                {colTasks.length === 0 ? (
+                {visibleCount === 0 && (
                   <p className="py-1 text-xs text-muted-foreground">
-                    Sin tareas en «{col.label}».
+                    {matchingIds ? "Sin coincidencias." : `Sin tareas en «${col.label}».`}
                   </p>
-                ) : (
-                  colTasks.map((task) => (
-                    <AssignmentCard
-                      key={task.id}
-                      task={task}
-                      classId={classId}
-                      topics={topics}
-                      isOwner={isOwner}
-                      onChange={load}
-                    />
-                  ))
                 )}
+                {colTasks.map((task) => (
+                  <AssignmentCard
+                    key={task.id}
+                    task={task}
+                    hidden={matchingIds !== null && !matchingIds.has(task.id)}
+                    classId={classId}
+                    topics={topics}
+                    isOwner={isOwner}
+                    onChange={load}
+                  />
+                ))}
               </div>
             );
           })}

@@ -22,7 +22,8 @@
       "feat/libreoffice-document-lifecycle": false,
       "feat/libreoffice-installation": false,
       "feat/libreoffice-production-integration": false,
-      "feat/classes-visual-refinement": false
+      "feat/classes-visual-refinement": false,
+      "feat/classes-search-improvements": false
     }
   }
 }

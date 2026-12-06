@@ -12,11 +12,13 @@ Diseno:
 from __future__ import annotations
 
 import secrets
+import unicodedata
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from sqlalchemy import String, and_, case, cast, func, literal_column, or_, select, tuple_
+from sqlalchemy.orm import aliased
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.logging import get_logger
@@ -46,6 +48,9 @@ from app.schemas.classroom import (
     EventUpdate,
     MessageCreate,
     MessageRead,
+    MessageSearchCursor,
+    MessageSearchHit,
+    MessageSearchPage,
     MessageUpdate,
 )
 from app.schemas.file import DocumentRead
@@ -491,6 +496,120 @@ async def list_messages(
         )
         for m, full_name, email in items
     ]
+
+
+def _fold_message_search(text: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", text)
+        if not unicodedata.category(char).startswith("M")
+    ).lower()
+
+
+@router.get("/{class_id}/messages/search", response_model=MessageSearchPage)
+async def search_messages(
+    class_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+    response: Response,
+    q: str = Query(min_length=1, max_length=160),
+    limit: int = Query(20, ge=1, le=50),
+    before: datetime | None = Query(default=None),
+    before_id: uuid.UUID | None = Query(default=None),
+) -> MessageSearchPage:
+    await _require_member(db, class_id, current_user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    if (before is None) != (before_id is None):
+        raise HTTPException(422, "Cursor de búsqueda incompleto")
+
+    query = _fold_message_search(q.strip())
+    if not query:
+        return MessageSearchPage(results=[])
+
+    author = func.coalesce(func.nullif(User.full_name, ""), User.email)
+    sqlite = db.get_bind().dialect.name == "sqlite"
+    ordered_time = ClassMessage.created_at
+    if sqlite:
+        # SQLite puede guardar la misma fecha con y sin los seis decimales.
+        stored_time = cast(ClassMessage.created_at, String)
+        ordered_time = case(
+            (func.length(stored_time) == 19, stored_time.concat(".000000")),
+            else_=stored_time,
+        )
+        connection = await db.connection()
+        raw = await connection.get_raw_connection()
+        await raw.driver_connection.create_function(
+            "fold_class_message_search", 1, _fold_message_search, deterministic=True
+        )
+        matches = or_(
+            func.instr(func.fold_class_message_search(ClassMessage.content), query) > 0,
+            func.instr(func.fold_class_message_search(author), query) > 0,
+        )
+    else:
+        # PostgreSQL incluye normalización Unicode sin instalar extensiones.
+        combining_marks = (
+            "[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
+        )
+        matches = or_(
+            *(
+                func.strpos(
+                    func.lower(func.regexp_replace(
+                        func.normalize(field, literal_column("NFD")).collate("C"),
+                        combining_marks,
+                        "",
+                        "g",
+                    ).collate("default")),
+                    query,
+                ) > 0
+                for field in (ClassMessage.content, author)
+            )
+        )
+
+    publication = aliased(ClassMessage)
+    publication_author = aliased(User)
+    stmt = (
+        select(
+            ClassMessage,
+            author,
+            publication,
+            func.coalesce(func.nullif(publication_author.full_name, ""), publication_author.email),
+        )
+        .join(User, User.id == ClassMessage.user_id)
+        .outerjoin(
+            publication,
+            and_(
+                publication.id == ClassMessage.parent_id,
+                publication.class_id == class_id,
+                publication.parent_id.is_(None),
+            ),
+        )
+        .outerjoin(publication_author, publication_author.id == publication.user_id)
+        .where(
+            ClassMessage.class_id == class_id,
+            or_(ClassMessage.parent_id.is_(None), publication.id.is_not(None)),
+            matches,
+        )
+    )
+    if before is not None:
+        timestamp = before.astimezone(timezone.utc) if before.tzinfo else before.replace(tzinfo=timezone.utc)
+        cursor_time = timestamp.replace(tzinfo=None).isoformat(" ", timespec="microseconds") if sqlite else timestamp
+        stmt = stmt.where(tuple_(ordered_time, ClassMessage.id) < (cursor_time, before_id))
+    rows = (
+        await db.execute(
+            stmt.order_by(ordered_time.desc(), ClassMessage.id.desc()).limit(limit + 1)
+        )
+    ).all()
+    results = [
+        MessageSearchHit(
+            message=_message_read(message, name),
+            publication=_message_read(parent, parent_name) if parent else None,
+        )
+        for message, name, parent, parent_name in rows[:limit]
+    ]
+    last = results[-1].message if len(rows) > limit else None
+    return MessageSearchPage(
+        results=results,
+        next_cursor=MessageSearchCursor(created_at=last.created_at, id=last.id) if last else None,
+    )
 
 
 @router.post(

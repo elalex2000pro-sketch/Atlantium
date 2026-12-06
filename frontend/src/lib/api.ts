@@ -11,6 +11,8 @@ import type {
   ClassDetail,
   ClassEvent,
   ClassMessage,
+  ClassMessageSearchCursor,
+  ClassMessageSearchPage,
   Course,
   DailyAgenda,
   DocumentFile,
@@ -706,6 +708,22 @@ export const api = {
   },
   classMessages: (id: string, limit = 100) =>
     request<ClassMessage[]>(`/api/v1/classes/${id}/messages?limit=${limit}`),
+  searchClassMessages: (
+    id: string,
+    query: string,
+    cursor: ClassMessageSearchCursor | null,
+    signal: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ q: query });
+    if (cursor) {
+      params.set("before", cursor.created_at);
+      params.set("before_id", cursor.id);
+    }
+    return request<ClassMessageSearchPage>(`/api/v1/classes/${id}/messages/search?${params}`, {
+      cache: "no-store",
+      signal,
+    });
+  },
   sendClassMessage: (id: string, body: { content: string; kind?: "message" | "announcement"; parent_id?: string }) =>
     request<ClassMessage>(`/api/v1/classes/${id}/messages`, {
       method: "POST",
