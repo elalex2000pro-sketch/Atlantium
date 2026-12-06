@@ -40,7 +40,7 @@ test("IPC solo admite el frame principal de Documentos de la ventana actual", as
   sender.mainFrame.url = origin + "/documents";
   let handle;
   registerNativeOffice({
-    ipcMain: { handle: (_channel, callback) => { handle = callback; } },
+    ipcMain: { handle: (channel, callback) => { if (channel === "libreoffice:experiment") handle = callback; } },
     dialog: {}, getWindow: () => win, origin,
   });
   assert.equal((await handle(event, "status")).detection, "idle");
@@ -58,6 +58,24 @@ test("IPC solo admite el frame principal de Documentos de la ventana actual", as
   for (const operation of ["save", "saveAs", "close"]) {
     await assert.rejects(handle(event, operation), /no autorizado/);
   }
+});
+
+test("Ajustes autoriza solo su frame principal y rechaza rutas, URLs y argumentos", async () => {
+  const { win, event } = fixture(origin + "/settings");
+  const channels = new Map();
+  registerNativeOffice({
+    ipcMain: { handle: (channel, callback) => channels.set(channel, callback) },
+    dialog: {}, getWindow: () => win, origin,
+  });
+  const install = channels.get("libreoffice:installation");
+  assert.equal((await install(event, "status")).detection, "idle");
+  for (const payload of ["https://example.org", "C:\\archivo.msi", ["/quiet"]]) {
+    await assert.rejects(install(event, "install", payload), /inválida/);
+  }
+  await assert.rejects(install({ ...event, senderFrame: {} }, "install"), /no autorizado/);
+  await assert.rejects(channels.get("libreoffice:experiment")(event, "status"), /no autorizado/);
+  event.senderFrame.url = origin + "/documents";
+  await assert.rejects(install(event, "install"), /no autorizado/);
 });
 
 test("guarda con copia, valida la revisión y conserva el original en caso de fallo", async () => {
@@ -118,7 +136,7 @@ test("una carpeta sin LibreOffice se declara incompatible sin ejecutar un puente
   try {
     let handle;
     registerNativeOffice({
-      ipcMain: { handle: (_channel, callback) => { handle = callback; } },
+      ipcMain: { handle: (channel, callback) => { if (channel === "libreoffice:experiment") handle = callback; } },
       dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [folder] }) },
       getWindow: () => win, origin,
     });

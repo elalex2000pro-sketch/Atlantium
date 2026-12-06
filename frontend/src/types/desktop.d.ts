@@ -15,6 +15,21 @@ export type LibreOfficeState = {
   error?: string;
 };
 
+export type LibreOfficeInstallationState = {
+  detection: "idle" | "checking" | "missing" | "incompatible" | "available";
+  version?: string;
+  supported: boolean;
+  documentOpen: boolean;
+  busy: boolean;
+  error?: string;
+  progress: {
+    phase: "idle" | "checking" | "downloading" | "verifying" | "confirming" | "installing" | "done" | "canceled" | "error";
+    received?: number;
+    total?: number;
+    error?: string;
+  };
+};
+
 declare global {
   interface Window {
     /** Puente mínimo que expone la ventana de Electron al renderer. */
@@ -34,6 +49,8 @@ declare global {
         discardDraft: (id: string) => Promise<LibreOfficeState>;
         close: () => Promise<LibreOfficeState>;
       };
+      libreOfficeInstallation?: Record<"status" | "detect" | "choose" | "install" | "cancel",
+        () => Promise<LibreOfficeInstallationState>>;
       /** Reconstruye la ventana con marco nativo (`false`) o frameless (`true`). */
       setCustomTitlebar?: (
         enabled: boolean,

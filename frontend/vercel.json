@@ -20,6 +20,7 @@
       "feat/review-games-improvements": false,
       "feat/libreoffice-native-host": false,
       "feat/libreoffice-document-lifecycle": false,
+      "feat/libreoffice-installation": false,
       "feat/classes-visual-refinement": false
     }
   },

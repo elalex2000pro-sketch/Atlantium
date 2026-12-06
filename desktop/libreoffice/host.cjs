@@ -9,26 +9,30 @@ const { basename, join, isAbsolute, resolve, relative } = require("node:path");
 const {
   formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery,
 } = require("./documents.cjs");
+const { createInstaller, registeredVersion } = require("./installer.cjs");
 
 const run = promisify(execFile);
 const MODULES = new Set(["writer", "calc", "impress", "draw", "base", "math"]);
 const CHANNEL = "libreoffice:experiment";
+const INSTALL_CHANNEL = "libreoffice:installation";
 
 function isLocalExperiment(url, enabled, platform = process.platform) {
   const { protocol, hostname } = new URL(url);
   return enabled === "1" && platform === "win32" && protocol === "http:" && hostname === "127.0.0.1";
 }
 
-function isDocuments(url, origin) {
+function isPage(url, origin, page) {
   if (!URL.canParse(url)) return false;
   const { origin: source, pathname } = new URL(url);
-  return source === origin && pathname === "/documents";
+  return source === origin && pathname === page;
 }
 
-function authorized(event, win, origin) {
+const isDocuments = (url, origin) => isPage(url, origin, "/documents");
+
+function authorized(event, win, origin, page = "/documents") {
   return !!win && !win.isDestroyed() && event.sender === win.webContents &&
     !!event.senderFrame && event.senderFrame === win.webContents.mainFrame &&
-    isDocuments(event.senderFrame.url, origin);
+    isPage(event.senderFrame.url, origin, page);
 }
 
 function systemExecutable(...segments) {
@@ -91,16 +95,19 @@ async function verifyInstallation(directory, bridge) {
   }
 }
 
-async function locate(bridge) {
+async function locate(bridge, selected) {
   const registry = await registryPrograms();
-  const candidates = new Set([...registry,
+  const candidates = new Set([...(selected ? [selected] : []), ...registry,
     ...[process.env.ProgramW6432, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]
       .filter(Boolean).map(root => join(root, "LibreOffice", "program"))]);
   for (const candidate of candidates) {
     const install = await verifyInstallation(candidate, bridge);
-    if (install) return install;
+    if (install) return { install };
   }
-  return null;
+  const registered = await registeredVersion();
+  return { incompatible: registry.length > 0 || Boolean(registered) ||
+    [...candidates].some(candidate => existsSync(join(candidate, "soffice.exe"))),
+  version: registered === "unknown" ? undefined : registered ?? undefined };
 }
 
 // La geometría se obtiene en el proceso principal. El renderer no envía coordenadas.
@@ -125,13 +132,97 @@ function rectangle(rect, size) {
 function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, recoveryPath }) {
   const drafts = recovery(recoveryPath);
   let install = null;
+  let selectedProgram;
+  let incompatibleVersion;
   let detecting = false;
   let detection = "idle";
   let active = null;
   let selecting = false;
   let error;
+  let detectionError;
+  let incompatiblePath;
+  async function scan() {
+    try {
+      const result = await locate(bridge, selectedProgram);
+      install = result.install ?? null;
+      incompatibleVersion = result.version;
+      detection = install ? "available" : result.incompatible || incompatiblePath ? "incompatible" : "missing";
+      detectionError = undefined;
+      return detection;
+    } catch {
+      install = null;
+      detection = "incompatible";
+      detectionError = "No se pudo comprobar el registro de Windows. Vuelve a detectar antes de instalar.";
+      return detection;
+    }
+  }
+
+  const installer = createInstaller({
+    scan,
+    confirm: async version => {
+      const win = getWindow();
+      if (!win || win.isDestroyed()) return false;
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning", title: "Instalar LibreOffice",
+        message: "¿Abrir el instalador oficial de LibreOffice " + version + "?",
+        detail: "Windows mostrará el asistente de instalación y puede solicitar permisos de administrador.",
+        buttons: ["Cancelar", "Abrir instalador"], cancelId: 0, defaultId: 0,
+      });
+      return response === 1;
+    },
+  });
+  const installerBusy = () => ["checking", "downloading", "verifying", "confirming", "installing"].includes(installer.state().phase);
+  const installationState = () => ({
+    detection, version: install?.version ?? incompatibleVersion, busy: detecting || selecting,
+    supported: installer.supported, documentOpen: Boolean(active),
+    progress: installer.state(), error: detectionError,
+  });
+  async function detect(win, choose, canContinue) {
+    if (detecting || selecting || active || installerBusy()) return;
+    detecting = true;
+    const previous = detection;
+    detection = "checking";
+    detectionError = undefined;
+    try {
+      if (!choose) { await scan(); return; }
+      const picked = await dialog.showOpenDialog(win, {
+        title: "Selecciona la carpeta de LibreOffice", properties: ["openDirectory"],
+      });
+      const [folder] = picked.filePaths;
+      if (picked.canceled || !folder || !canContinue()) { detection = previous; return; }
+      const program = resolve(folder, "program");
+      const result = await verifyInstallation(folder, bridge) || await verifyInstallation(program, bridge);
+      if (!canContinue()) { detection = previous; return; }
+      if (result) {
+        selectedProgram = result.program;
+        incompatiblePath = undefined;
+        install = result;
+        detection = "available";
+      } else {
+        incompatiblePath ||= [folder, program].find(path => existsSync(join(path, "soffice.exe")));
+        detection = previous === "idle" ? "missing" : previous;
+        detectionError = "La carpeta seleccionada no contiene una instalación compatible.";
+        if (!install && incompatiblePath) detection = "incompatible";
+      }
+    } finally { detecting = false; }
+  }
+
+  ipcMain.handle(INSTALL_CHANNEL, async (event, operation, ...args) => {
+    const win = getWindow();
+    const canContinue = () => authorized(event, getWindow(), origin, "/settings") && getWindow() === win;
+    if (!canContinue()) throw new Error("Origen no autorizado");
+    if (args.length) throw new Error("Solicitud de instalación inválida");
+    if (operation === "detect" || operation === "choose") await detect(win, operation === "choose", canContinue);
+    else if (operation === "install") {
+      if (!detecting && !selecting && !active && detection === "missing") {
+        void installer.start(canContinue);
+      }
+    } else if (operation === "cancel") installer.cancel();
+    else if (operation !== "status") throw new Error("Operación de instalación desconocida");
+    return installationState();
+  });
   const state = async () => ({
-    enabled: true, detection, version: install?.version,
+    enabled: true, detection: detection === "incompatible" ? "missing" : detection, version: install?.version,
     module: active?.module, ready: active?.ready ?? false, error,
     name: active ? (active.meta.source ? basename(active.meta.source) : "Sin título") : undefined,
     dirty: active?.dirty ?? false,
@@ -374,36 +465,11 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     switch (operation) {
       case "status": break;
       case "detect":
-      case "choose": {
-        if (detecting || selecting || active) break;
-        detecting = true;
-        const previous = detection;
-        detection = "checking";
+      case "choose":
         error = undefined;
-        try {
-          let result;
-          if (operation === "detect") result = await locate(bridge);
-          else {
-            const picked = await dialog.showOpenDialog(win, {
-              title: "Selecciona la carpeta de LibreOffice", properties: ["openDirectory"],
-            });
-            if (picked.canceled || !authorized(event, getWindow(), origin)) {
-              detection = previous;
-              break;
-            }
-            const [folder] = picked.filePaths;
-            result = await verifyInstallation(folder, bridge) ||
-              await verifyInstallation(resolve(folder, "program"), bridge);
-          }
-          if (authorized(event, getWindow(), origin)) {
-            install = result;
-            detection = install ? "available" : "missing";
-          } else detection = previous;
-        } finally {
-          detecting = false;
-        }
+        await detect(win, operation === "choose", () => authorized(event, getWindow(), origin));
+        error = detectionError;
         break;
-      }
       case "create":
       case "open":
       case "recover":
