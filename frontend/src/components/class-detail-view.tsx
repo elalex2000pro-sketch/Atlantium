@@ -558,18 +558,22 @@ export default function ClassDetailView() {
         pinned: !message.pinned,
       });
       setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, ...updated } : m)));
+      return updated;
     } catch (err) {
       setError(errorMessage(err));
+      return null;
     }
   }
 
   async function removeMessage(message: ClassMessage) {
-    if (!window.confirm("¿Borrar este mensaje?")) return;
+    if (!window.confirm("¿Borrar este mensaje?")) return false;
     try {
       await api.deleteClassMessage(classId, message.id);
       setMessages((prev) => prev.filter((m) => m.id !== message.id));
+      return true;
     } catch (err) {
       setError(errorMessage(err));
+      return false;
     }
   }
 
@@ -1309,6 +1313,7 @@ export default function ClassDetailView() {
             >
               {tab === "news" && (
                 <ClassNewsTab
+                  key={`${classId}:${user?.id ?? ""}`}
                   classId={classId}
                   messages={messages}
                   isOwner={isOwner}
@@ -1362,31 +1367,34 @@ export default function ClassDetailView() {
               )}
 
               {/* ----------------------------------------------------------- Trabajo */}
-              {tab === "work" && <ClassworkBoard classId={classId} isOwner={isOwner} />}
+              {tab === "work" && <ClassworkBoard key={`${classId}:${user?.id ?? ""}`} classId={classId} isOwner={isOwner} />}
 
               {tab === "notebooks" && (
-                <ClassResourcesTab>
-                  {/* -------------------------------------------------------------- Cuadernos */}
-                  <ClassNotebooksTab
-                    notebooks={notebooks}
-                    user={user}
-                    openSharedNotebook={openSharedNotebook}
-                  />
-
-                  {/* -------------------------------------------------------------- Archivos */}
-                  <ClassFilesTab
-                    fileInputRef={fileInputRef}
-                    ACCEPT={ACCEPT}
-                    onFileChange={onFileChange}
-                    uploading={uploading}
-                    progress={progress}
-                    formatBytes={formatBytes}
-                    files={files}
-                    SharedFileRow={SharedFileRow}
-                    canDeleteFile={canDeleteFile}
-                    downloadFile={downloadFile}
-                    removeFile={removeFile}
-                  />
+                <ClassResourcesTab key={`${classId}:${user?.id ?? ""}`} notebooks={notebooks} files={files}>
+                  {(visibleNotebooks, visibleFiles, searching) => [
+                    <ClassNotebooksTab
+                      key="notebooks"
+                      notebooks={visibleNotebooks}
+                      searching={searching}
+                      user={user}
+                      openSharedNotebook={openSharedNotebook}
+                    />,
+                    <ClassFilesTab
+                      key="files"
+                      fileInputRef={fileInputRef}
+                      ACCEPT={ACCEPT}
+                      onFileChange={onFileChange}
+                      uploading={uploading}
+                      progress={progress}
+                      formatBytes={formatBytes}
+                      files={visibleFiles}
+                      searching={searching}
+                      SharedFileRow={SharedFileRow}
+                      canDeleteFile={canDeleteFile}
+                      downloadFile={downloadFile}
+                      removeFile={removeFile}
+                    />,
+                  ]}
                 </ClassResourcesTab>
               )}
 

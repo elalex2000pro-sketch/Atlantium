@@ -210,6 +210,21 @@ export interface ClassMessage {
   pending?: boolean;
 }
 
+export interface ClassMessageSearchHit {
+  message: ClassMessage;
+  publication: ClassMessage | null;
+}
+
+export interface ClassMessageSearchCursor {
+  created_at: string;
+  id: string;
+}
+
+export interface ClassMessageSearchPage {
+  results: ClassMessageSearchHit[];
+  next_cursor: ClassMessageSearchCursor | null;
+}
+
 export interface ClassEvent {
   id: string;
   class_id: string;

@@ -1,15 +1,35 @@
 "use client";
 
-import { Children, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { FolderOpen, FileText, NotebookPen } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import type { DocumentFile, Notebook } from "@/lib/types";
+import { ClassSearch, ClassSearchCount, normalizeClassSearch } from "./class-search";
 
 type ResourceFilter = "all" | "notebooks" | "files";
 
-export function ClassResourcesTab({ children }: { children: ReactNode }) {
+export function ClassResourcesTab({
+  children,
+  notebooks,
+  files,
+}: {
+  children: (notebooks: Notebook[], files: DocumentFile[], searching: boolean) => [ReactNode, ReactNode];
+  notebooks: Notebook[];
+  files: DocumentFile[];
+}) {
   const [filter, setFilter] = useState<ResourceFilter>("all");
-  const [notebooksNode, filesNode] = Children.toArray(children);
+  const [query, setQuery] = useState("");
+  const searchQuery = normalizeClassSearch(query);
+  const visibleNotebooks = useMemo(() => searchQuery
+    ? notebooks.filter((notebook) => normalizeClassSearch(notebook.title).includes(searchQuery))
+    : notebooks, [notebooks, searchQuery]);
+  const visibleFiles = useMemo(() => searchQuery
+    ? files.filter((file) => normalizeClassSearch(file.filename).includes(searchQuery))
+    : files, [files, searchQuery]);
+  const [notebooksNode, filesNode] = children(visibleNotebooks, visibleFiles, Boolean(searchQuery));
+  const resultCount = (filter !== "files" ? visibleNotebooks.length : 0)
+    + (filter !== "notebooks" ? visibleFiles.length : 0);
 
   return (
     <section aria-label="Cuadernos y archivos" className="min-w-0 space-y-3">
@@ -49,6 +69,9 @@ export function ClassResourcesTab({ children }: { children: ReactNode }) {
           ))}
         </div>
       </div>
+
+      <ClassSearch label="Buscar materiales" value={query} onChange={setQuery} />
+      {searchQuery && <ClassSearchCount count={resultCount} empty="No se encontraron materiales." />}
 
       <div
         className={cn(

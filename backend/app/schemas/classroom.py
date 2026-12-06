@@ -67,6 +67,21 @@ class MessageRead(BaseModel):
     created_at: datetime
 
 
+class MessageSearchHit(BaseModel):
+    message: MessageRead
+    publication: MessageRead | None = None
+
+
+class MessageSearchCursor(BaseModel):
+    created_at: datetime
+    id: uuid.UUID
+
+
+class MessageSearchPage(BaseModel):
+    results: list[MessageSearchHit]
+    next_cursor: MessageSearchCursor | None = None
+
+
 class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     description: str | None = Field(default=None, max_length=2000)

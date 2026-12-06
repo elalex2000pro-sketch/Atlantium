@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CalendarClock,
   MessageSquare,
@@ -13,9 +13,13 @@ import {
 } from "lucide-react";
 
 import { usePreferences } from "@/components/preferences-provider";
+import { useRealtime } from "@/components/realtime-provider";
+import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { ClassAssignment, ClassEvent, ClassMessage } from "@/lib/types";
+import type { ClassAssignment, ClassEvent, ClassMessage, ClassMessageSearchHit } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ClassNewsSearchResults } from "./class-news-search-results";
+import { ClassSearch, normalizeClassSearch } from "./class-search";
 
 export function ClassNewsTab({
   classId,
@@ -33,8 +37,8 @@ export function ClassNewsTab({
   isOwner: boolean;
   userId: string;
   onRefresh: () => Promise<void>;
-  onPin: (m: ClassMessage) => Promise<void>;
-  onDelete: (m: ClassMessage) => Promise<void>;
+  onPin: (m: ClassMessage) => Promise<ClassMessage | null>;
+  onDelete: (m: ClassMessage) => Promise<boolean>;
   assignments: ClassAssignment[];
   events: ClassEvent[];
 }) {
@@ -46,6 +50,57 @@ export function ClassNewsTab({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [upcomingOpen, setUpcomingOpen] = useState(true);
+
+  const [query, setQuery] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [focused, setFocused] = useState<ClassMessageSearchHit | null>(null);
+  const searchQuery = normalizeClassSearch(query);
+  const focusedId = focused?.message.id;
+
+  useEffect(() => {
+    if (!focusedId) return;
+    document.getElementById(`class-message-${focusedId}`)?.focus();
+  }, [focusedId]);
+
+  function updateFocusedMessage(updated: ClassMessage) {
+    setFocused((hit) => {
+      if (hit?.publication?.id === updated.id) return { ...hit, publication: updated };
+      if (hit?.message.id === updated.id) return { ...hit, message: updated };
+      return hit;
+    });
+  }
+
+  function removeFocusedMessage(id: string) {
+    setFocused((hit) => {
+      if (!hit || hit.publication?.id === id) return null;
+      if (hit.message.id !== id) return hit;
+      return hit.publication ? { message: hit.publication, publication: null } : null;
+    });
+  }
+
+  useRealtime((event) => {
+    if (event.event !== "classes" || event.data?.class_id !== classId) return;
+    const { action, message, message_id: messageId } = event.data;
+    const incoming = message as ClassMessage | undefined;
+    if (searchQuery) {
+      const matchCreated = action === "message_created" && incoming
+        && [incoming.content, incoming.author_name ?? ""].some(
+          (field) => normalizeClassSearch(field).includes(searchQuery),
+        );
+      if (matchCreated || action === "message_deleted") setRevision((value) => value + 1);
+    }
+    if (action === "message_updated" && incoming) updateFocusedMessage(incoming);
+    if (action === "message_deleted" && typeof messageId === "string") removeFocusedMessage(messageId);
+  });
+
+  async function pin(message: ClassMessage) {
+    const updated = await onPin(message);
+    if (updated) updateFocusedMessage(updated);
+  }
+
+  async function remove(message: ClassMessage) {
+    if (await onDelete(message)) removeFocusedMessage(message.id);
+  }
 
   async function send(parent?: string) {
     const content = (parent ? replies[parent] : draft)?.trim();
@@ -78,6 +133,9 @@ export function ClassNewsTab({
         Number(b.pinned) - Number(a.pinned) ||
         Date.parse(b.created_at) - Date.parse(a.created_at),
     );
+
+  const focusedPost = focused?.publication ?? focused?.message;
+  const visiblePosts = focusedPost ? [focusedPost] : posts;
 
   const now = Date.now();
   const end = now + 7 * 86400000;
@@ -124,7 +182,17 @@ export function ClassNewsTab({
           )}
         </div>
 
+        <ClassSearch
+          label="Buscar en Novedades"
+          value={query}
+          onChange={(value) => {
+            setQuery(value);
+            setFocused(null);
+          }}
+        />
+
         <form
+          hidden={Boolean(searchQuery || focused)}
           className={cn(
             "app-glass-soft rounded-xl border border-border/60",
             isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
@@ -179,18 +247,40 @@ export function ClassNewsTab({
           </p>
         )}
 
-        {!posts.length && (
+        {searchQuery && (
+          <ClassNewsSearchResults
+            key={`${searchQuery}:${revision}`}
+            classId={classId}
+            query={searchQuery}
+            onOpen={(hit) => {
+              setQuery("");
+              setFocused(hit);
+            }}
+          />
+        )}
+
+        {focused && (
+          <Button size="sm" variant="outline" onClick={() => setFocused(null)}>
+            Volver a Novedades
+          </Button>
+        )}
+
+        {!searchQuery && !visiblePosts.length && (
           <div className="border-t border-border/60 px-1 py-4 text-sm text-muted-foreground">
             Aún no hay publicaciones en esta aula.
           </div>
         )}
 
-        {posts.map((m) => {
-          const postReplies = messages
-            .filter((r) => r.parent_id === m.id)
-            .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+        {!searchQuery && visiblePosts.map((m) => {
+          const postReplies = messages.filter((r) => r.parent_id === m.id);
+          if (focused?.publication?.id === m.id && !postReplies.some((r) => r.id === focused.message.id)) {
+            postReplies.push(focused.message);
+          }
+          postReplies.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
           return (
             <article
+              id={`class-message-${m.id}`}
+              tabIndex={m.id === focusedId ? -1 : undefined}
               data-post-id={m.id}
               data-pinned={m.pinned}
               key={m.id}
@@ -227,7 +317,7 @@ export function ClassNewsTab({
                   {isOwner && (
                     <button
                       type="button"
-                      onClick={() => void onPin(m).catch((e) => setError(String(e)))}
+                      onClick={() => void pin(m)}
                       className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-muted-foreground transition-colors hover:border-border/60 hover:bg-accent hover:text-foreground"
                     >
                       {m.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
@@ -237,7 +327,7 @@ export function ClassNewsTab({
                   {(isOwner || m.user_id === userId) && (
                     <button
                       type="button"
-                      onClick={() => void onDelete(m).catch((e) => setError(String(e)))}
+                      onClick={() => void remove(m)}
                       className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -255,7 +345,9 @@ export function ClassNewsTab({
                     {postReplies.map((r) => (
                       <div
                         key={r.id}
-                        className="py-1 text-sm"
+                        id={`class-message-${r.id}`}
+                        tabIndex={r.id === focusedId ? -1 : undefined}
+                        className={cn("py-1 text-sm", r.id === focusedId && "rounded-md bg-primary/10 px-2")}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                           <span className="font-medium text-foreground/90">
@@ -268,7 +360,7 @@ export function ClassNewsTab({
                             <button
                               type="button"
                               className="text-xs text-muted-foreground transition-colors hover:text-destructive"
-                              onClick={() => void onDelete(r).catch((e) => setError(String(e)))}
+                              onClick={() => void remove(r)}
                             >
                               Borrar respuesta
                             </button>

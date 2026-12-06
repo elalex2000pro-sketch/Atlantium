@@ -16,6 +16,7 @@ export function ClassFilesTab({
   progress,
   formatBytes,
   files,
+  searching,
   SharedFileRow,
   canDeleteFile,
   downloadFile,
@@ -28,6 +29,7 @@ export function ClassFilesTab({
   progress: UploadProgress | null;
   formatBytes: (bytes: number) => string;
   files: DocumentFile[];
+  searching: boolean;
   SharedFileRow: React.NamedExoticComponent<{
     file: DocumentFile;
     canDelete: boolean;
@@ -84,7 +86,7 @@ export function ClassFilesTab({
           </div>
         )}
 
-        {files.length === 0 && !uploading && (
+        {!searching && files.length === 0 && !uploading && (
           <p className="px-3 py-3 text-sm text-muted-foreground">
             No hay archivos compartidos todavía (hasta 20 GB por archivo).
           </p>

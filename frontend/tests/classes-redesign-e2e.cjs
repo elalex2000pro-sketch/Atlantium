@@ -166,6 +166,23 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const classInfo = await request(`/classes/${createdClassId}`, owner.token);
     createdClassCode = classInfo.code;
 
+    const classPath = `/classes/${createdClassId}`;
+    const historical = await request(classPath + '/messages', owner.token, 'POST', {
+      content: 'Publicación de archivo sobre energía',
+      kind: 'announcement',
+    });
+    const historicalReply = await request(classPath + '/messages', owner.token, 'POST', {
+      content: 'Cronología histórica en una respuesta',
+      parent_id: historical.id,
+    });
+    // SQLite genera las fechas de los mensajes con precisión de un segundo.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    for (let i = 0; i < 100; i++) {
+      await request(classPath + '/messages', owner.token, 'POST', {
+        content: i < 20 ? `Cronología reciente ${i}` : `Publicación reciente ${i}`,
+      });
+    }
+
     // Share a notebook from owner into the class so Notebooks tab has real content.
     const sharedNb = await request('/notebooks', owner.token, 'POST', {
       title: 'Tema 1 · Revolución Industrial',
@@ -232,6 +249,56 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.getByRole('button', { name: 'Mostrar próximas entregas' }).click();
     assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
 
+    await memberPost.getByRole('textbox', { name: /Responder a/ }).fill('Borrador de respuesta');
+    const newsSearch = ownerPage.getByRole('searchbox', { name: 'Buscar en Novedades' });
+    assert.equal(await ownerPage.locator(`[data-post-id="${historical.id}"]`).count(), 0);
+    await newsSearch.fill('CRONOLOGIA');
+    const loadMore = ownerPage.getByRole('button', { name: 'Cargar más resultados' });
+    await loadMore.click();
+    await ownerPage.getByRole('status').filter({ hasText: '21 resultados' }).waitFor();
+    await ownerPage.getByRole('button', { name: /Cronología histórica en una respuesta/ }).click();
+    const archivedPost = ownerPage.locator(`[data-post-id="${historical.id}"]`);
+    await archivedPost.getByText('Publicación de archivo sobre energía', { exact: true }).waitFor();
+    assert.equal(await archivedPost.getAttribute('data-pinned'), 'true');
+    assert.equal(await archivedPost.locator(':focus').getAttribute('id'), `class-message-${historicalReply.id}`);
+    await ownerPage.getByRole('button', { name: 'Volver a Novedades' }).click();
+    assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
+    assert.equal(await memberPost.getByRole('textbox', { name: /Responder a/ }).inputValue(), 'Borrador de respuesta');
+
+    const searchPath = (url) => url.pathname === `/api/v1${classPath}/messages/search`;
+    const queries = [];
+    let releaseSlow;
+    const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+    await ownerPage.route(searchPath, async (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q');
+      queries.push(q);
+      if (q !== 'cronologia') return route.continue();
+      const response = await route.fetch();
+      await slowGate;
+      await route.fulfill({ response }).catch(() => undefined);
+    });
+    try {
+      const slowStarted = ownerPage.waitForRequest((req) => {
+        const url = new URL(req.url());
+        return searchPath(url) && url.searchParams.get('q') === 'cronologia';
+      });
+      await newsSearch.fill('cronología');
+      await slowStarted;
+      await newsSearch.fill('sin coincidencia');
+      const empty = ownerPage.getByRole('status').filter({ hasText: 'No se encontraron publicaciones' });
+      await empty.waitFor();
+      releaseSlow();
+      await newsSearch.fill(' SIN COINCIDÉNCIA ');
+      await empty.waitFor();
+      assert.deepEqual(queries, ['cronologia', 'sin coincidencia']);
+      assert.equal(await ownerPage.getByRole('button', { name: /Cronología reciente/ }).count(), 0);
+      await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
+      assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
+    } finally {
+      releaseSlow();
+      await ownerPage.unroute(searchPath);
+    }
+
     if (shotDir) {
       await setTheme(ownerPage, 'light');
       await ownerPage.screenshot({ path: path.join(shotDir, 'class-news-1920-light.png') });
@@ -250,6 +317,18 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.locator('summary').filter({ hasText: 'Ensayo sobre la máquina de vapor' }).waitFor({ timeout: 20000 });
     await ownerPage.locator('summary').filter({ hasText: 'Ensayo sobre la máquina de vapor' }).click();
     await ownerPage.getByLabel('Mi estado', { exact: true }).selectOption('in_progress');
+    const workSearch = ownerPage.getByRole('searchbox', { name: 'Buscar tareas' });
+    await ownerPage.getByLabel('Nota personal', { exact: true }).fill('Trabajo sin guardar');
+    await workSearch.fill('MAQUINA');
+    await ownerPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+    await workSearch.fill('EXTENSION ORIENTATIVA');
+    await ownerPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+    await workSearch.fill('Tarea inexistente');
+    await ownerPage.getByRole('status').filter({ hasText: 'No se encontraron tareas' }).waitFor();
+    await ownerPage.getByLabel('Nota personal', { exact: true }).waitFor({ state: 'hidden' });
+    await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
+    assert.equal(await ownerPage.getByLabel('Nota personal', { exact: true }).inputValue(), 'Trabajo sin guardar');
+    assert.equal(await ownerPage.getByLabel('Mi estado', { exact: true }).inputValue(), 'in_progress');
     await ownerPage.getByRole('button', { name: 'Guardar mi trabajo', exact: true }).click();
     await ownerPage.getByText('En progreso', { exact: true }).first().waitFor({ timeout: 15000 });
 
@@ -288,13 +367,35 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.locator('[data-class-tab="notebooks"]').waitFor();
     await ownerPage.getByText('Tema 1 · Revolución Industrial', { exact: true }).waitFor({ timeout: 20000 });
 
-    await ownerPage.locator('input[type="file"]').setInputFiles({
-      name: 'guia-historia.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('Guía de estudio compartida en el aula.'),
+    const materialSearch = ownerPage.getByRole('searchbox', { name: 'Buscar materiales' });
+    const uploadChunk = (url) => /\/files\/uploads\/[^/]+\/chunk$/.test(url.pathname);
+    let releaseUpload;
+    const uploadGate = new Promise((resolve) => { releaseUpload = resolve; });
+    await ownerPage.route(uploadChunk, async (route) => {
+      await uploadGate;
+      await route.continue();
     });
+    try {
+      await ownerPage.locator('input[type="file"]').setInputFiles({
+        name: 'guia-historia.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Guía de estudio compartida en el aula.'),
+      });
+      await ownerPage.getByText(/Subiendo…/).waitFor();
+      await materialSearch.fill('REVOLUCION');
+      await ownerPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+      await ownerPage.getByRole('button', { name: 'Cuadernos', exact: true }).click();
+    } finally {
+      releaseUpload();
+    }
+    await ownerPage.getByRole('button', { name: 'Archivos', exact: true }).click();
+    await ownerPage.getByRole('status').filter({ hasText: 'No se encontraron materiales' }).waitFor();
+    await materialSearch.fill('GUIA-HISTORIA');
+
     await ownerPage.getByText('guia-historia.txt', { exact: true }).waitFor({ timeout: 20000 });
     assert.equal(await ownerPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).count(), 1);
+    await ownerPage.unroute(uploadChunk);
+    await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
 
     // Filter tabs in Materials without losing uploaded file.
     await ownerPage.getByRole('button', { name: 'Cuadernos', exact: true }).click();
@@ -302,7 +403,8 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.getByText('guia-historia.txt', { exact: true }).waitFor();
     await ownerPage.getByRole('button', { name: 'Todos', exact: true }).click();
 
-    // Open shared notebook modal and save an edit.
+    // Open a filtered notebook and save an edit without resetting the search.
+    await materialSearch.fill('REVOLUCION');
     await ownerPage.getByRole('button', { name: 'Abrir', exact: true }).first().click();
     const nbDialog = ownerPage.getByRole('dialog', { name: 'Tema 1 · Revolución Industrial' });
     await nbDialog.waitFor();
@@ -315,12 +417,34 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     assert.equal(await nbDialog.locator('textarea').first().inputValue(), 'Causas económicas, demográficas y tecnológicas.');
     await nbDialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
     await nbDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    assert.equal(await materialSearch.inputValue(), 'REVOLUCION');
+    await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
 
     // Member sees file and can download, but cannot delete owner's file.
     await memberPage.reload({ waitUntil: 'domcontentloaded' });
+    const uploaded = (await request(classPath + '/files', owner.token)).find((file) => file.filename === 'guia-historia.txt');
+    const topic = await request(classPath + '/topics', owner.token, 'POST', { title: 'Revolución tecnológica', order: 0 });
+    await request(classPath + '/assignments', owner.token, 'POST', {
+      title: 'Analizar una fuente',
+      topic_id: topic.id,
+      attachment_ids: [uploaded.id],
+    });
+    await memberPage.getByRole('tab', { name: 'Trabajo de clase', exact: true }).click();
+    const memberSearch = memberPage.getByRole('searchbox', { name: 'Buscar tareas' });
+    await memberSearch.fill('REVOLUCION TECNOLOGICA');
+    await memberPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+    await memberPage.getByRole('button', { name: 'Tablero', exact: true }).click();
+    await memberSearch.fill('GUIA-HISTORIA');
+    await memberPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+    await memberPage.getByText('Analizar una fuente', { exact: true }).waitFor();
     await memberPage.getByRole('tab', { name: 'Cuadernos y archivos', exact: true }).click();
     await memberPage.getByText('guia-historia.txt', { exact: true }).waitFor({ timeout: 20000 });
-    assert.equal(await memberPage.getByRole('button', { name: 'Descargar guia-historia.txt' }).count(), 1);
+    await memberPage.getByRole('searchbox', { name: 'Buscar materiales' }).fill('GUIA');
+    const [download] = await Promise.all([
+      memberPage.waitForEvent('download'),
+      memberPage.getByRole('button', { name: 'Descargar guia-historia.txt' }).click(),
+    ]);
+    assert.equal(await fs.readFile(await download.path(), 'utf8'), 'Guía de estudio compartida en el aula.');
     assert.equal(await memberPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).count(), 0);
 
     if (shotDir) {
@@ -433,6 +557,13 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
 
         await page.getByRole('link', { name: /Historia Contemporánea/ }).click();
         await page.locator(`[data-class-detail-density="${density}"] [data-class-tab="news"]`).waitFor();
+        if (viewport.width === 390) {
+          const search = page.getByRole('searchbox', { name: 'Buscar en Novedades' });
+          await search.fill('MIEMBRO AULAS');
+          await page.getByRole('button', { name: /Recordatorio de fuentes primarias/ }).waitFor();
+          await assertNoHorizontalOverflow(page, `class-news-search-${label}`);
+          await page.getByRole('button', { name: 'Limpiar búsqueda' }).click();
+        }
         if (performanceProfile === 'efficiency') {
           const composer = page.getByRole('textbox', { name: 'Compartir algo con tu clase' }).locator('..');
           assert.equal(await composer.evaluate((el) => getComputedStyle(el).backdropFilter), 'none');
@@ -443,6 +574,13 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
           const panel = page.locator(`[data-class-tab="${id}"]`);
           await panel.waitFor();
           await assertNoHorizontalOverflow(page, `class-${id}-${label}`);
+          if (viewport.width === 390 && (id === 'work' || id === 'notebooks')) {
+            const search = panel.getByRole('searchbox');
+            await search.fill(id === 'work' ? 'MAQUINA' : 'REVOLUCION');
+            await panel.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
+            await assertNoHorizontalOverflow(page, `class-${id}-search-${label}`);
+            await panel.getByRole('button', { name: 'Limpiar búsqueda' }).click();
+          }
           if (shotDir && (id === 'news' || (id === 'calendar' && viewport.width === 390))) {
             await page.screenshot({
               path: path.join(shotDir, `class-${id}-${label}.png`),
