@@ -132,13 +132,30 @@ npm.cmd --prefix desktop start
 
 En Documentos, pulsa **Probar LibreOffice**. El proceso principal comprueba el
 registro y Program Files. También puedes elegir la carpeta de una instalación
-oficial de The Document Foundation (versión 24 o posterior, con PyUNO). La
-prueba de Base requiere la versión 26 o posterior. La selección dura lo que
-dure Electron. Elige un módulo para generar un documento
-sintético y ciérralo antes de cambiar de módulo. El archivo temporal se conserva
-fuera del almacenamiento de Atlantium. Al salir de Documentos el editor se
-oculta y al volver reaparece. El editor web sigue disponible desde el panel
-experimental.
+oficial de The Document Foundation (versión 24 o posterior, con PyUNO).
+**Crear documento** usa el módulo seleccionado. **Abrir archivo** detecta el
+módulo por extensión y carga una copia local. Se admiten ODT, ODS, ODP, ODG,
+ODB (Firebird incrustado, LibreOffice 26 o posterior) y ODF (fórmulas), además
+de DOCX, XLSX y PPTX. Al salir de Documentos el editor se oculta y al volver
+reaparece. El editor web sigue disponible desde el panel experimental.
+
+**Guardar** conserva el formato y **Guardar como** permite seleccionar otro
+compatible. Antes de reemplazar un archivo el proceso principal solicita
+confirmación. La exportación se prepara aparte y Atlantium comprueba el
+contenido y la identidad del destino antes de publicar. Si detecta cambios
+externos en el original, usa **Guardar como** con otro nombre. El reemplazo
+de un archivo existente tiene una ventana de carrera entre la última
+comprobación y la operación de Windows. La creación sin reemplazo requiere
+un volumen que admita enlaces duros. Los formatos de Office pueden cambiar
+el diseño o perder funciones en una conversión.
+
+Las copias de recuperación ODF se actualizan periódicamente en
+`%LOCALAPPDATA%\Atlantium-LibreOffice-Recovery`. Desde el panel puedes
+recuperar o descartar un borrador de una sesión anterior. Un fallo abrupto
+puede perder las ediciones posteriores a la última copia válida. Los
+borradores se conservan localmente fuera de los perfiles desechables y
+se retiran al guardar o descartar explícitamente. Ningún archivo de este
+flujo se sincroniza con Atlantium.
 
 Esta ejecución usa marco opaco y desactiva DirectComposition para que Chromium
 no tape el HWND nativo. El cambio de marco y compositor solo se aplica al
@@ -147,18 +164,19 @@ durante esa ejecución experimental.
 
 La activación exige Windows, la variable de entorno y un frontend HTTP en
 `127.0.0.1`. El IPC exige el frame principal de Documentos en la ventana
-actual. El renderer puede solicitar detección y elegir un módulo de la lista,
-pero nunca proporcionar rutas ni argumentos de ejecución. La selección manual
-usa un diálogo del proceso principal. Solo se ejecuta PyUNO de la instalación
+actual. El renderer solicita operaciones fijas y selecciona módulos de la lista
+o identificadores de borradores. La elección de archivos y destinos pertenece
+al diálogo del proceso principal. Solo se ejecuta PyUNO de la instalación
 seleccionada después de comprobar binarios firmados. Los archivos auxiliares de
 esa instalación se consideran de confianza. UNO escucha en un puerto efímero
 de loopback y otros procesos locales pueden alcanzarlo.
 
 El perfil desechable deshabilita comandos nativos comunes de apertura,
-importación y guardado fuera del flujo de pruebas. Esas restricciones solo se
+importación y guardado fuera del flujo experimental. Las cargas deshabilitan
+las macros y la actualización de enlaces. Las restricciones del perfil solo se
 aplican al perfil experimental y pueden retirarse en una fase posterior. La
 lista de comandos no garantiza bloquear todas las vías de acceso a archivos.
 LibreOffice se ejecuta con los permisos del usuario de Windows. Su perfil
 separado y el sandbox del renderer de Electron no aíslan el sistema de archivos
-del proceso nativo. Usa únicamente documentos sintéticos. El empaquetado
+del proceso nativo. Usa únicamente documentos sintéticos durante las pruebas. El empaquetado
 incluye el puente Python fuera del ASAR, sin redistribuir LibreOffice.

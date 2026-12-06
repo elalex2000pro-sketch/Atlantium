@@ -2,10 +2,11 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mkdtemp, rmdir } = require("node:fs/promises");
+const { mkdtemp, rmdir, rm, mkdir, writeFile, readFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { authorized, isLocalExperiment, rectangle, registerNativeOffice } = require("./host.cjs");
+const { importCopy, publish, revision, recovery } = require("./documents.cjs");
 
 const origin = "http://127.0.0.1:3106";
 
@@ -48,8 +49,53 @@ test("IPC solo admite el frame principal de Documentos de la ventana actual", as
   await assert.rejects(handle(event, "choose", "C:\\otra"), /inválida/);
   await assert.rejects(handle(event, "status", 1), /inválida/);
   await assert.rejects(handle(event, "exec"), /desconocida/);
-  await assert.rejects(handle(event, "open", "writer"), /no está listo/);
+  await assert.rejects(handle(event, "create", "writer"), /no está listo/);
+  await assert.rejects(handle(event, "saveAs", "C:\\otro.odt"), /inválida/);
+  await assert.rejects(handle(event, "recover", "../otro"), /inválida/);
   await assert.rejects(handle({ ...event, senderFrame: {} }, "status"), /no autorizado/);
+});
+
+test("guarda con copia, valida la revisión y conserva el original en caso de fallo", async () => {
+  const root = await mkdtemp(join(tmpdir(), "atlantium-lo-revisions-"));
+  try {
+    const source = join(root, "original.docx");
+    const working = join(root, "working");
+    await mkdir(working);
+    await writeFile(source, "original");
+    const meta = await importCopy(source, working);
+    assert.equal(meta.module, "writer");
+    assert.equal(await readFile(join(working, "input.docx"), "utf8"), "original");
+    const staged = join(working, "stage.docx");
+    await writeFile(staged, "edited");
+    await writeFile(source, "external");
+    await assert.rejects(publish(staged, source, meta.baseline), /cambió/);
+    await assert.rejects(publish(join(root, "missing"), source, await revision(source)), /ENOENT/);
+    assert.equal(await readFile(source, "utf8"), "external");
+    const copy = join(root, "new.docx");
+    await publish(staged, copy, null);
+    assert.equal(await readFile(copy, "utf8"), "edited");
+    await assert.rejects(publish(staged, copy, null), /cambió/);
+    await publish(staged, source, await revision(source));
+    assert.equal(await readFile(source, "utf8"), "edited");
+  } finally { await rm(root, { force: true, recursive: true }); }
+});
+
+test("solo lista borradores completos de sesiones terminadas", async () => {
+  const root = await mkdtemp(join(tmpdir(), "atlantium-lo-drafts-"));
+  try {
+    const drafts = recovery(root);
+    const folder = await drafts.create();
+    const meta = { module: "writer", ext: "docx" };
+    await drafts.record(folder, meta, 0);
+    assert.deepEqual(await drafts.list(), []);
+    await writeFile(join(folder, "draft.odt"), "snapshot");
+    await drafts.record(folder, meta);
+    assert.deepEqual(await drafts.list(), []);
+    await drafts.record(folder, meta, 0);
+    const [item] = await drafts.list();
+    assert.equal(item.module, "writer");
+    assert.equal((await drafts.load(item.id)).folder, folder);
+  } finally { await rm(root, { force: true, recursive: true }); }
 });
 
 test("límites nativos al 100, 125 y 150 por ciento, con rechazo de geometría inválida", () => {

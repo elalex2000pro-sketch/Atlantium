@@ -122,6 +122,7 @@ if (!gotTheLock) {
       nativeOffice = registerNativeOffice({
         ipcMain, dialog, getWindow: () => mainWindow,
         origin: APP_ORIGIN, bridge: path.join(root, "libreoffice", "bridge.py"),
+        recoveryPath: path.join(process.env.LOCALAPPDATA || app.getPath("appData"), "Atlantium-LibreOffice-Recovery"),
       });
     }
     configureAutoUpdater();
