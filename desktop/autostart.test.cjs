@@ -14,6 +14,7 @@ function createAutostartContext({
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlantium-autostart-")),
   initialLoginSettings = { openAtLogin: false, executableWillLaunchAtLogin: false },
   smoke = false,
+  nativeOffice = false,
 } = {}) {
   const loginCalls = [];
   let loginState = { ...initialLoginSettings };
@@ -43,6 +44,7 @@ function createAutostartContext({
     process: { platform, argv: ["Atlantium.exe"], versions: { chrome: "120.0.0.0" } },
     app,
     SMOKE: smoke,
+    NATIVE_OFFICE: nativeOffice,
     setLoginStateForTest: (next) => {
       loginState = { ...loginState, ...next };
     },
@@ -56,6 +58,23 @@ function createAutostartContext({
 
   return { context, userDataDir, loginCalls };
 }
+
+test("el experimento no lee ni modifica el inicio automático de Windows", () => {
+  const { context, userDataDir, loginCalls } = createAutostartContext({ nativeOffice: true });
+  try {
+    assert.deepEqual(plain(context.getAutostartState()), {
+      supported: false,
+      openAtLogin: false,
+      startMinimized: false,
+    });
+    assert.equal(context.setAutostartState({ openAtLogin: true, startMinimized: true }).ok, false);
+    assert.equal(context.shouldStartWindowMinimized(["Atlantium.exe", "--autostart"]), false);
+    assert.deepEqual(loginCalls, []);
+    assert.deepEqual(fs.readdirSync(userDataDir), []);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
 
 test("nueva instalación: autostart y startMinimized desactivados por defecto", () => {
   const { context, userDataDir } = createAutostartContext();
@@ -287,6 +306,7 @@ test("si falla la escritura en window-preferences.json, devuelve ok=false y revi
         },
       },
       SMOKE: false,
+      NATIVE_OFFICE: false,
     });
     const block = source.slice(
       source.indexOf('const AUTOSTART_ARG = "--autostart";'),

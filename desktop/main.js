@@ -14,11 +14,47 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 
+const APP_URL = (
+  process.env.AUTOPILOT_APP_URL || "https://academicautopilot.vercel.app"
+).replace(/\/+$/, "");
+const APP_ORIGIN = new URL(APP_URL).origin;
+const { isLocalExperiment, registerNativeOffice } = require("./libreoffice/host.cjs");
+const NATIVE_OFFICE = isLocalExperiment(APP_URL, process.env.AUTOPILOT_LIBREOFFICE_EXPERIMENT);
+
 // Identidad de datos de las instalaciones publicadas, independiente de la marca.
-const LEGACY_USER_DATA = path.join(app.getPath("appData"), "academic-autopilot-desktop");
-fs.mkdirSync(LEGACY_USER_DATA, { recursive: true });
-app.setPath("userData", LEGACY_USER_DATA);
-app.setPath("sessionData", LEGACY_USER_DATA);
+if (NATIVE_OFFICE) {
+  const profile = fs.mkdtempSync(path.join(app.getPath("temp"), "atlantium-electron-experiment-"));
+  const sessionData = path.join(profile, "session");
+  fs.mkdirSync(sessionData);
+  app.setPath("userData", profile);
+  app.setPath("sessionData", sessionData);
+
+  // El cierre de la tubería indica que terminó el proceso principal. Los
+  // reintentos permiten que los procesos auxiliares liberen archivos en Windows.
+  const { spawn } = require("node:child_process");
+  const cleanup = spawn(process.execPath, ["-e", `
+    process.stdin.resume();
+    process.stdin.on("end", () => {
+      require("node:fs").rmSync(process.argv[1], {
+        recursive: true, force: true, maxRetries: 20, retryDelay: 100,
+      });
+    });
+  `, profile], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    detached: true,
+    windowsHide: true,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  cleanup.on("error", error => console.warn("No se pudo iniciar la limpieza del perfil experimental:", error.message));
+  cleanup.stdin.on("error", () => {});
+  cleanup.stdin.unref();
+  cleanup.unref();
+} else {
+  const LEGACY_USER_DATA = path.join(app.getPath("appData"), "academic-autopilot-desktop");
+  fs.mkdirSync(LEGACY_USER_DATA, { recursive: true });
+  app.setPath("userData", LEGACY_USER_DATA);
+  app.setPath("sessionData", LEGACY_USER_DATA);
+}
 app.setName("Atlantium");
 
 // electron-updater se carga de forma tolerante para que `npm start` siga
@@ -30,16 +66,10 @@ try {
   console.warn("electron-updater no está disponible:", error.message);
 }
 
-const APP_URL = (
-  process.env.AUTOPILOT_APP_URL || "https://academicautopilot.vercel.app"
-).replace(/\/+$/, "");
-const APP_ORIGIN = new URL(APP_URL).origin;
-const { isLocalExperiment, registerNativeOffice } = require("./libreoffice/host.cjs");
-const NATIVE_OFFICE = isLocalExperiment(APP_URL, process.env.AUTOPILOT_LIBREOFFICE_EXPERIMENT);
 // DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
 if (NATIVE_OFFICE) app.commandLine.appendSwitch("disable-direct-composition");
 const TRUSTED_ORIGINS = new Set([APP_ORIGIN, "https://academicautopilot.vercel.app", "https://atlantium.vercel.app"]);
-const PARTITION = "persist:academic-autopilot";
+const PARTITION = NATIVE_OFFICE ? "atlantium-libreoffice-experiment" : "persist:academic-autopilot";
 const SMOKE = process.env.AUTOPILOT_SMOKE === "1";
 const SMOKE_FILE = process.env.AUTOPILOT_SMOKE_FILE || "";
 const ICON_PATH = path.join(__dirname, "assets", "icon.png");
@@ -301,11 +331,10 @@ function writeWindowPreferences(patch) {
 }
 
 function isAutostartSupported() {
-  return process.platform === "win32";
+  return !NATIVE_OFFICE && process.platform === "win32";
 }
 
 function getAutostartState() {
-  const prefs = readWindowPreferences();
   if (!isAutostartSupported()) {
     return {
       supported: false,
@@ -314,6 +343,7 @@ function getAutostartState() {
     };
   }
 
+  const prefs = readWindowPreferences();
   let openAtLogin = prefs.openAtLogin;
   try {
     const loginSettings = app.getLoginItemSettings({ args: [AUTOSTART_ARG] });
@@ -339,7 +369,7 @@ function setAutostartState(payload) {
   if (!isAutostartSupported()) {
     return {
       ok: false,
-      error: "El inicio automático solo es compatible con Windows.",
+      error: NATIVE_OFFICE ? "El inicio automático está desactivado durante el experimento." : "El inicio automático solo es compatible con Windows.",
       supported: false,
       openAtLogin: false,
       startMinimized: false,
