@@ -48,6 +48,7 @@ import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
+import { LibreOfficeSettings } from "@/components/settings/libreoffice-settings";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VerifiedTick } from "@/components/verified-tick";
@@ -735,6 +736,8 @@ export function SettingsView() {
                 )}
               </SettingsCard>
             )}
+
+            <LibreOfficeSettings />
 
             <SettingsAdvanced>
               {layoutEditing && (

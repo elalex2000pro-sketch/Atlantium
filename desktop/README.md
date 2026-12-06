@@ -182,3 +182,28 @@ LibreOffice se ejecuta con los permisos del usuario de Windows. Su perfil
 separado y el sandbox del renderer de Electron no aíslan el sistema de archivos
 del proceso nativo. Usa únicamente documentos sintéticos durante las pruebas. El empaquetado
 incluye el puente Python fuera del ASAR, sin redistribuir LibreOffice.
+
+### Instalación opcional
+
+Con el experimento activo, abre **Ajustes → General → LibreOffice experimental**.
+Puedes volver a detectar o seleccionar la carpeta de una instalación oficial.
+Si se detecta una instalación existente, incluso si es incompatible con PyUNO,
+Atlantium bloquea la instalación. Una copia portátil en una ruta personalizada
+se comprueba cuando seleccionas su carpeta.
+
+Si no hay una instalación detectada, Atlantium puede descargar el MSI oficial
+estable de Windows x64. Esta rama fija LibreOffice 26.8.3 y el
+[SHA-256 publicado por The Document Foundation](https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi.sha256).
+La versión y su checksum se revisan juntos al actualizar el paquete ofrecido.
+Windows también valida la firma Authenticode de The Document Foundation.
+Tras una confirmación explícita, se abre el asistente original de Windows
+Installer. La descarga se puede cancelar en Ajustes y el asistente dispone de
+su propio botón para cancelar. Al terminar, Atlantium vuelve a detectar la
+instalación.
+
+El flujo requiere Windows 10 2004 o posterior, o Windows 11 x64, y un procesador compatible con
+[los requisitos de LibreOffice](https://www.libreoffice.org/system-requirements/).
+El asistente puede solicitar permisos de administrador. LibreOffice es software
+libre distribuido por The Document Foundation, con código bajo MPL 2.0 y
+componentes sujetos a [sus licencias respectivas](https://www.libreoffice.org/about-us/licenses/).
+El instalador de Atlantium solo incluye la integración.

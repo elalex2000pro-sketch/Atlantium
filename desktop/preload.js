@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
     recover: (id) => ipcRenderer.invoke("libreoffice:experiment", "recover", id),
     discardDraft: (id) => ipcRenderer.invoke("libreoffice:experiment", "discardDraft", id),
     close: () => ipcRenderer.invoke("libreoffice:experiment", "close"),
+  }, libreOfficeInstallation: {
+    status: () => ipcRenderer.invoke("libreoffice:installation", "status"),
+    detect: () => ipcRenderer.invoke("libreoffice:installation", "detect"),
+    choose: () => ipcRenderer.invoke("libreoffice:installation", "choose"),
+    install: () => ipcRenderer.invoke("libreoffice:installation", "install"),
+    cancel: () => ipcRenderer.invoke("libreoffice:installation", "cancel"),
   } } : {}),
   // Reconstruye la ventana con marco nativo (false) o frameless (true).
   setCustomTitlebar: (enabled) =>
