@@ -24,13 +24,13 @@ export function ClassPeopleTab({
     <section
       aria-label="Personas del aula"
       className={cn(
-        "app-glass rounded-xl border border-border/60 shadow-sm",
-        isDetailed ? "space-y-4 p-5" : "space-y-3 p-4",
+        "min-w-0",
+        isDetailed ? "space-y-3" : "space-y-2",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
             <Users className="h-4 w-4 text-primary" />
             Personas ({detail.members.length})
           </h2>
@@ -52,13 +52,13 @@ export function ClassPeopleTab({
         </button>
       </div>
 
-      <div className="grid gap-2.5 md:grid-cols-2">
+      <div className="divide-y divide-border/60">
         {detail.members.map((m) => {
           const isAdmin = m.role === "owner";
           return (
             <div
               key={m.user_id}
-              className="flex min-w-0 items-center gap-3 rounded-lg border border-border/60 bg-background/50 p-3 transition-colors hover:border-border"
+              className={cn("flex min-w-0 items-center gap-2.5", isDetailed ? "py-3" : "py-2")}
             >
               <span
                 aria-hidden="true"
@@ -80,10 +80,9 @@ export function ClassPeopleTab({
               </div>
               <span
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium",
+                  "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
                   isAdmin
-                    ? "border-primary/25 bg-primary/10 text-primary"
-                    : "border-border/60 bg-background/70 text-muted-foreground",
+                    ? "text-primary" : "text-muted-foreground",
                 )}
               >
                 {isAdmin && <Shield className="h-3 w-3" />}

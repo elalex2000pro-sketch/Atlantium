@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, FolderPlus, Kanban, List, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardCheck, FolderPlus, Kanban, List, Pencil, Trash2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
@@ -97,8 +97,8 @@ export function ClassworkBoard({
     <section
       aria-label="Trabajo de clase"
       className={cn(
-        "app-glass min-w-0 rounded-xl border border-border/60 shadow-sm",
-        isDetailed ? "space-y-4 p-5" : "space-y-3 p-4",
+        "min-w-0",
+        isDetailed ? "space-y-4" : "space-y-3",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
@@ -106,7 +106,7 @@ export function ClassworkBoard({
           <h2 className="flex items-center gap-2 text-base font-semibold">
             <ClipboardCheck className="h-4 w-4 text-primary" />
             Trabajo de clase
-            <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+            <span className="text-xs font-normal tabular-nums text-muted-foreground">
               {tasks.length}
             </span>
           </h2>
@@ -190,12 +190,12 @@ export function ClassworkBoard({
                 <details
                   key={t.id}
                   open
-                  className="rounded-xl border border-border/60 bg-background/40 p-3.5"
+                  className="group/topic border-b border-border/60 pb-3"
                 >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
-                    <span>
-                      {t.title} ({topicTasks.length})
-                    </span>
+                  <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-sm font-semibold hover:text-primary [&::-webkit-details-marker]:hidden">
+                    <ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 text-muted-foreground group-open/topic:rotate-0" />
+                    <span className="min-w-0 break-words">{t.title}</span>
+                    <span className="text-xs font-normal tabular-nums text-muted-foreground">{topicTasks.length}</span>
                   </summary>
                   {t.id && (isOwner || t.created_by === user?.id) && (
                     <div className="mt-2 flex flex-wrap gap-2 text-xs">
@@ -239,27 +239,27 @@ export function ClassworkBoard({
           )}
         </div>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-3">
+        <div className="grid gap-3 xl:grid-cols-3">
           {BOARD_COLUMNS.map((col) => {
             const colTasks = tasks.filter((a) => a.my_state === col.state);
             return (
               <div
                 key={col.state}
                 className={cn(
-                  "flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 border-t-2 bg-background/40 p-3",
+                  "flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 border-t-2 bg-muted/35 p-3",
                   col.accent,
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h3 className="text-sm font-medium">
                     {col.label}
                   </h3>
-                  <span className="rounded-md border border-border/60 bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     {colTasks.length}
                   </span>
                 </div>
                 {colTasks.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border/60 p-3 text-xs text-muted-foreground">
+                  <p className="py-1 text-xs text-muted-foreground">
                     Sin tareas en «{col.label}».
                   </p>
                 ) : (

@@ -98,16 +98,16 @@ export function ClassNewsTab({
   return (
     <div
       className={cn(
-        "grid min-w-0 gap-4",
-        upcomingOpen ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "grid-cols-1",
+        "grid min-w-0 items-start gap-4",
+        upcomingOpen ? "xl:grid-cols-[minmax(0,1fr)_248px] 2xl:grid-cols-[minmax(0,1fr)_280px]" : "grid-cols-1",
       )}
     >
       <section className={cn("min-w-0", isDetailed ? "space-y-4" : "space-y-3")} aria-label="Publicaciones">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold">Novedades</h2>
-            <span className="rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            <h2 className="text-base font-semibold">Novedades</h2>
+            <span className="text-xs tabular-nums text-muted-foreground">
               {posts.length}
             </span>
           </div>
@@ -126,7 +126,7 @@ export function ClassNewsTab({
 
         <form
           className={cn(
-            "app-glass rounded-xl border border-border/60 shadow-sm",
+            "app-glass-soft rounded-xl border border-border/60",
             isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
           )}
           onSubmit={(e) => {
@@ -180,8 +180,8 @@ export function ClassNewsTab({
         )}
 
         {!posts.length && (
-          <div className="app-glass rounded-xl border border-border/60 p-6 text-center text-sm text-muted-foreground">
-            Comparte la primera publicación con tus compañeros.
+          <div className="border-t border-border/60 px-1 py-4 text-sm text-muted-foreground">
+            Aún no hay publicaciones en esta aula.
           </div>
         )}
 
@@ -195,9 +195,9 @@ export function ClassNewsTab({
               data-pinned={m.pinned}
               key={m.id}
               className={cn(
-                "app-glass rounded-xl border shadow-sm transition-colors",
-                m.pinned ? "border-primary/35" : "border-border/60",
-                isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
+                "border-t border-border/60",
+                m.pinned && "rounded-lg border border-primary/25 bg-primary/[0.04] px-3",
+                isDetailed ? "space-y-3 py-4" : "space-y-2.5 py-3",
               )}
             >
               <header className="flex flex-wrap items-start justify-between gap-2">
@@ -247,7 +247,7 @@ export function ClassNewsTab({
                 </div>
               </header>
 
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.content}</p>
+              <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere] leading-relaxed">{m.content}</p>
 
               <div className="space-y-2 border-t border-border/50 pt-3">
                 {postReplies.length > 0 && (
@@ -255,7 +255,7 @@ export function ClassNewsTab({
                     {postReplies.map((r) => (
                       <div
                         key={r.id}
-                        className="rounded-lg border border-border/40 bg-background/50 px-3 py-2 text-sm"
+                        className="py-1 text-sm"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                           <span className="font-medium text-foreground/90">
@@ -274,7 +274,7 @@ export function ClassNewsTab({
                             </button>
                           )}
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-sm">{r.content}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{r.content}</p>
                       </div>
                     ))}
                   </div>
@@ -314,7 +314,7 @@ export function ClassNewsTab({
       <aside
         hidden={!upcomingOpen}
         aria-label="Próximas entregas"
-        className="app-glass h-fit rounded-xl border border-border/60 p-4 shadow-sm"
+        className="min-w-0 rounded-xl border border-border/60 bg-card/60 p-3 sm:p-4"
       >
         <div className="mb-2 flex items-start justify-between gap-2">
           <div>
@@ -343,7 +343,7 @@ export function ClassNewsTab({
               <div key={a.id} className="py-2.5 text-sm first:pt-1 last:pb-0">
                 <p
                   className={cn(
-                    "font-medium leading-snug",
+                    "break-words font-medium leading-snug [overflow-wrap:anywhere]",
                     a.isExam && "text-rose-700 dark:text-rose-300",
                   )}
                 >

@@ -18,7 +18,8 @@
       "feat/manual-quiz-editor": false,
       "feat/flashcard-import": false,
       "feat/review-games-improvements": false,
-      "feat/libreoffice-native-host": false
+      "feat/libreoffice-native-host": false,
+      "feat/classes-visual-refinement": false
     }
   },
   "cleanUrls": true,

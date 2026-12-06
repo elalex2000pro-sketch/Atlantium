@@ -3,9 +3,14 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 async function assertNoHorizontalOverflow(page, label) {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
+  const overflow = await page.evaluate(() => {
+    const surfaces = [
+      document.documentElement,
+      document.querySelector('[data-classes-density], [data-class-detail-density]'),
+      document.querySelector('[data-class-tab]'),
+    ];
+    return Math.max(...surfaces.filter(Boolean).map((el) => el.scrollWidth - el.clientWidth));
+  });
   assert.ok(overflow <= 2, `${label}: horizontal overflow ${overflow}px`);
 }
 
@@ -18,29 +23,23 @@ async function setTheme(page, theme) {
   await page.waitForTimeout(140);
 }
 
-async function setDensity(page, density) {
-  await page.evaluate((nextDensity) => {
-    const key = 'academic-autopilot-preferences';
-    const current = JSON.parse(localStorage.getItem(key) ?? '{}');
-    localStorage.setItem(key, JSON.stringify({ ...current, density: nextDensity }));
-    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
-  }, density);
-  await page.waitForTimeout(140);
-}
-
-async function createAuthedContext(browser, { token, user, viewport, density = 'detailed' }) {
+async function createAuthedContext(browser, {
+  token, user, viewport, theme = 'light', density = 'detailed',
+  performanceProfile = 'quality', reducedMotion = 'no-preference',
+}) {
   const context = await browser.newContext({
     viewport,
     serviceWorkers: 'block',
-    reducedMotion: 'no-preference',
+    colorScheme: theme,
+    reducedMotion,
   });
   await context.addInitScript(
-    ({ token, user, density }) => {
+    ({ token, user, theme, density, performanceProfile }) => {
       localStorage.setItem('autopilot_token', token);
       localStorage.setItem('autopilot_user', JSON.stringify(user));
       localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       if (!localStorage.getItem('academic-autopilot-theme-v18')) {
-        localStorage.setItem('academic-autopilot-theme-v18', 'light');
+        localStorage.setItem('academic-autopilot-theme-v18', theme);
       }
       if (!localStorage.getItem('academic-autopilot-preferences')) {
         localStorage.setItem(
@@ -49,13 +48,13 @@ async function createAuthedContext(browser, { token, user, viewport, density = '
             density,
             gradients: false,
             interfaceStyle: 'glass',
-            performanceProfile: 'quality',
+            performanceProfile,
             animationLevel: 'standard',
           }),
         );
       }
     },
-    { token, user, density },
+    { token, user, theme, density, performanceProfile },
   );
   return context;
 }
@@ -87,7 +86,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     name: 'Matemáticas',
   });
 
-  const shotDir = output ? path.join(output, 'aulas-2-9') : null;
+  const shotDir = output ? path.join(output, 'aulas-3-8a') : null;
   if (shotDir) await fs.mkdir(shotDir, { recursive: true });
 
   // 1. Desktop 1920x1080: creation, uniform cards, join by code, permissions, all 5 tabs, density/collapsible persistence, screenshots.
@@ -132,10 +131,14 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.getByRole('button', { name: 'Cerrar formulario de creación' }).click();
     await ownerPage.getByRole('button', { name: 'Crear una clase' }).click();
     assert.equal(await ownerPage.getByLabel('Nombre', { exact: true }).inputValue(), 'Historia Contemporánea');
+    assert.equal(await ownerPage.getByLabel('Descripción (opcional)', { exact: true }).inputValue(), 'Apuntes, fechas y trabajos en grupo.');
 
     // Search + list/grid toggle on /classes.
     await ownerPage.getByLabel('Buscar aulas').fill('Física');
     assert.equal(await ownerPage.locator('[data-class-card]').count(), 1);
+    await ownerPage.getByLabel('Buscar aulas').fill('Sin coincidencias E2E');
+    await ownerPage.getByRole('status').filter({ hasText: 'No hay aulas que coincidan' }).waitFor();
+    assert.equal(await ownerPage.locator('[data-class-card]').count(), 0);
     await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
     await ownerPage.getByRole('button', { name: 'Vista en lista' }).click();
     await ownerPage.locator('[data-classes-list]').waitFor();
@@ -179,6 +182,9 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await memberPage.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
     await memberPage.getByLabel('Código de la clase').waitFor({ timeout: 30000 });
     await memberPage.getByLabel('Código de la clase').fill(createdClassCode);
+    await memberPage.getByRole('button', { name: 'Cerrar formulario de incorporación' }).click();
+    await memberPage.getByRole('button', { name: 'Unirse con código' }).click();
+    assert.equal(await memberPage.getByLabel('Código de la clase').inputValue(), createdClassCode);
     await Promise.all([
       memberPage.waitForURL(new RegExp(`/classes/${createdClassId}$`), { timeout: 30000 }),
       memberPage.getByRole('button', { name: 'Unirme a la clase', exact: true }).click(),
@@ -201,6 +207,9 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const navBox = await sideNav.boundingBox();
     const panelBox = await ownerPage.locator('[data-class-tab="news"]').boundingBox();
     assert.ok(navBox && panelBox && navBox.x + navBox.width <= panelBox.x + 2, 'Expanded side nav must not overlap content');
+    await ownerPage.getByRole('button', { name: 'Contraer navegación del aula' }).click();
+    await ownerPage.getByRole('heading', { name: 'Historia Contemporánea' }).click();
+    await ownerPage.locator('[data-class-nav-expanded="false"]').waitFor();
 
     // News tab: member posts, owner pins, member replies, collapsible upcoming panel preserves draft.
     await memberPage.getByLabel('Compartir algo con tu clase').fill('Recordatorio de fuentes primarias.');
@@ -210,7 +219,12 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const memberPost = ownerPage.locator('article').filter({ hasText: 'Recordatorio de fuentes primarias.' });
     await memberPost.getByRole('button', { name: 'Fijar', exact: true }).click();
     await memberPage.locator('article[data-pinned="true"]').waitFor({ timeout: 20000 });
+    const pinnedPost = memberPage.locator('article[data-pinned="true"]');
+    await pinnedPost.waitFor();
     assert.equal(await memberPage.getByRole('button', { name: 'Desfijar', exact: true }).count(), 0);
+    await memberPost.getByRole('textbox', { name: /Responder a/ }).fill('Subiré la guía de lectura esta tarde.');
+    await memberPost.getByRole('button', { name: 'Responder', exact: true }).click();
+    await pinnedPost.getByText('Subiré la guía de lectura esta tarde.', { exact: true }).waitFor();
 
     // Collapsible upcoming deliveries preserves composer draft.
     await ownerPage.getByLabel('Compartir algo con tu clase').fill('Borrador persistente');
@@ -229,7 +243,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     // Classwork tab: create task, update personal state, toggle Board/List.
     await ownerPage.getByRole('tab', { name: 'Trabajo de clase', exact: true }).click();
     await ownerPage.locator('[data-class-tab="work"]').waitFor();
-    await ownerPage.getByText('+ Nueva tarea', { exact: true }).click();
+    await ownerPage.getByRole('button', { name: '+ Nueva tarea', exact: true }).click();
     await ownerPage.getByLabel('Título de la tarea', { exact: true }).fill('Ensayo sobre la máquina de vapor');
     await ownerPage.getByLabel('Descripción', { exact: true }).fill('Extensión orientativa de dos páginas.');
     await ownerPage.getByRole('button', { name: 'Guardar tarea', exact: true }).click();
@@ -331,95 +345,114 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
       await setTheme(ownerPage, 'light');
     }
 
-    // Verify density switch to essential preserves active tab and has no overflow.
-    await setDensity(ownerPage, 'essential');
-    await ownerPage.locator('[data-class-tab="people"]').waitFor();
-    await assertNoHorizontalOverflow(ownerPage, 'class-people-essential-1920');
+    await assertNoHorizontalOverflow(ownerPage, 'class-people-detailed-1920');
   } finally {
     await ownerCtx.close();
     await memberCtx.close();
   }
 
-  // 2. Wide 2560x1440 screenshots & uniform height check in light/dark.
-  {
-    const wideCtx = await createAuthedContext(browser, {
-      token: owner.token,
-      user: owner.user,
-      viewport: { width: 2560, height: 1440 },
+  const outsiderAuth = await request('/auth/register', null, 'POST', {
+    email: `aulas-outsider-${suffix}@example.com`,
+    password: 'AulasRedesign123',
+    full_name: 'Visitante Aulas',
+  });
+  const outsiderCtx = await createAuthedContext(browser, {
+    token: outsiderAuth.access_token,
+    user: await request('/auth/me', outsiderAuth.access_token),
+    viewport: { width: 1366, height: 768 },
+  });
+  try {
+    const page = await outsiderCtx.newPage();
+    await page.route((url) => url.pathname === '/api/v1/classes', async (route) => {
+      await page.getByText('Cargando aulas…', { exact: true }).waitFor({ state: 'attached' });
+      await route.fulfill({ status: 503, json: { detail: 'Servicio temporalmente no disponible' } });
     });
-    try {
-      const page = await wideCtx.newPage();
-      page.on('pageerror', (err) => errors.push(`wide: ${err.message}`));
-      await page.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-class-card]').first().waitFor({ timeout: 30000 });
-      await assertNoHorizontalOverflow(page, 'classes-2560');
-      if (shotDir) {
-        await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, 'classes-list-2560-light.png') });
-        await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, 'classes-list-2560-dark.png') });
-        await setTheme(page, 'light');
-      }
-
-      await page.goto(`${WEB}/classes/${createdClassId}`, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-class-tab="news"]').waitFor({ timeout: 30000 });
-      await assertNoHorizontalOverflow(page, 'class-detail-2560');
-      if (shotDir) {
-        await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, 'class-detail-2560-light.png') });
-        await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, 'class-detail-2560-dark.png') });
-      }
-    } finally {
-      await wideCtx.close();
-    }
+    await page.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('alert').filter({ hasText: 'No se pudieron cargar tus aulas' }).waitFor();
+    assert.equal(await page.getByText('Aún no perteneces a ninguna aula').count(), 0);
+    await page.unrouteAll();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByText('Aún no perteneces a ninguna aula', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-class-card]').count(), 0);
+    await page.goto(`${WEB}/classes/${createdClassId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('alert').filter({ hasText: 'No eres miembro de esta clase' }).waitFor();
+    assert.equal(await page.getByRole('tablist', { name: 'Secciones de la clase' }).count(), 0);
+  } finally {
+    await outsiderCtx.close();
   }
 
-  // 3. Mobile 390x844 responsive check + light/dark screenshots.
-  {
-    const mobileCtx = await createAuthedContext(browser, {
-      token: owner.token,
-      user: owner.user,
-      viewport: { width: 390, height: 844 },
-      density: 'essential',
-    });
-    try {
-      const page = await mobileCtx.newPage();
-      page.on('pageerror', (err) => errors.push(`mobile: ${err.message}`));
-      await page.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-class-card]').first().waitFor({ timeout: 30000 });
-      await assertNoHorizontalOverflow(page, 'classes-390');
-      if (shotDir) {
-        await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, 'classes-list-390-light.png') });
-        await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, 'classes-list-390-dark.png') });
-        await setTheme(page, 'light');
-      }
+  const tabs = [
+    ['Novedades', 'news'],
+    ['Trabajo de clase', 'work'],
+    ['Personas', 'people'],
+    ['Calendario', 'calendar'],
+    ['Cuadernos y archivos', 'notebooks'],
+  ];
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ];
+  const variants = [
+    { theme: 'light', density: 'detailed', performanceProfile: 'quality', reducedMotion: 'no-preference' },
+    { theme: 'dark', density: 'essential', performanceProfile: 'efficiency', reducedMotion: 'reduce' },
+  ];
 
-      await page.goto(`${WEB}/classes/${createdClassId}`, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-class-tab="news"]').waitFor({ timeout: 30000 });
-      await assertNoHorizontalOverflow(page, 'class-detail-390');
-      for (const [name, id] of [
-        ['Trabajo de clase', 'work'],
-        ['Calendario', 'calendar'],
-        ['Cuadernos y archivos', 'notebooks'],
-        ['Personas', 'people'],
-        ['Novedades', 'news'],
-      ]) {
-        await page.getByRole('tab', { name, exact: true }).click();
-        await page.locator(`[data-class-tab="${id}"]`).waitFor({ timeout: 15000 });
-        await assertNoHorizontalOverflow(page, `class-${id}-390`);
-      }
+  for (const viewport of viewports) {
+    for (const variant of variants) {
+      const { theme, density, performanceProfile, reducedMotion } = variant;
+      const label = `${viewport.width}-${theme}-${density}`;
+      const context = await createAuthedContext(browser, { ...owner, viewport, density, performanceProfile, reducedMotion });
+      try {
+        const page = await context.newPage();
+        page.on('pageerror', (err) => errors.push(`${label}: ${err.message}`));
+        await page.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
+        await page.locator(`[data-classes-density="${density}"] [data-class-card]`).first().waitFor();
+        await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
+        await assertNoHorizontalOverflow(page, `classes-grid-${label}`);
+        if (shotDir) await page.screenshot({ path: path.join(shotDir, `classes-grid-${label}.png`) });
+        await page.getByRole('button', { name: 'Vista en lista' }).click();
+        await page.locator('[data-classes-list]').waitFor();
+        await assertNoHorizontalOverflow(page, `classes-list-${label}`);
+        if (shotDir && viewport.width === 1366) {
+          await page.screenshot({ path: path.join(shotDir, `classes-list-${label}.png`) });
+        }
+        if (viewport.width === 390) {
+          const createToggle = page.getByRole('button', { name: 'Crear una clase' });
+          await createToggle.click();
+          const nameInput = page.getByLabel('Nombre', { exact: true });
+          await nameInput.fill('Borrador móvil');
+          await createToggle.click();
+          await nameInput.waitFor({ state: 'hidden' });
+          await createToggle.click();
+          assert.equal(await nameInput.inputValue(), 'Borrador móvil');
+          await assertNoHorizontalOverflow(page, `class-create-${label}`);
+          await createToggle.click();
+        }
 
-      if (shotDir) {
-        await setTheme(page, 'light');
-        await page.screenshot({ path: path.join(shotDir, 'class-detail-390-light.png') });
-        await setTheme(page, 'dark');
-        await page.screenshot({ path: path.join(shotDir, 'class-detail-390-dark.png') });
+        await page.getByRole('link', { name: /Historia Contemporánea/ }).click();
+        await page.locator(`[data-class-detail-density="${density}"] [data-class-tab="news"]`).waitFor();
+        if (performanceProfile === 'efficiency') {
+          const composer = page.getByRole('textbox', { name: 'Compartir algo con tu clase' }).locator('..');
+          assert.equal(await composer.evaluate((el) => getComputedStyle(el).backdropFilter), 'none');
+        }
+
+        for (const [name, id] of tabs) {
+          await page.getByRole('tab', { name, exact: true }).click();
+          const panel = page.locator(`[data-class-tab="${id}"]`);
+          await panel.waitFor();
+          await assertNoHorizontalOverflow(page, `class-${id}-${label}`);
+          if (shotDir && (id === 'news' || (id === 'calendar' && viewport.width === 390))) {
+            await page.screenshot({
+              path: path.join(shotDir, `class-${id}-${label}.png`),
+              animations: 'disabled',
+            });
+          }
+        }
+      } finally {
+        await context.close();
       }
-    } finally {
-      await mobileCtx.close();
     }
   }
 
