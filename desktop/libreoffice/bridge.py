@@ -377,7 +377,47 @@ def wait_for_office(process):
         return process.wait(timeout=5)
 
 
+def contain_process_tree():
+    # El auxiliar entra en el Job antes de arrancar LibreOffice, de modo que
+    # sus descendientes se cierran aunque el auxiliar termine abruptamente.
+    class BasicLimits(c.Structure):
+        _fields_ = [
+            ("ProcessTime", c.c_int64), ("JobTime", c.c_int64),
+            ("Flags", wintypes.DWORD), ("MinWorkingSet", c.c_size_t),
+            ("MaxWorkingSet", c.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", c.c_size_t), ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(c.Structure):
+        _fields_ = [
+            ("Basic", BasicLimits), ("IoCounters", c.c_uint64 * 6),
+            ("ProcessMemoryLimit", c.c_size_t), ("JobMemoryLimit", c.c_size_t),
+            ("PeakProcessMemoryUsed", c.c_size_t), ("PeakJobMemoryUsed", c.c_size_t),
+        ]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [c.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, c.c_int, c.c_void_p, wintypes.DWORD]
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    limits = ExtendedLimits()
+    limits.Basic.Flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not job:
+        raise c.WinError(c.get_last_error())
+    if not (kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits))
+            and kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
+        error = c.WinError(c.get_last_error())
+        kernel.CloseHandle(job)
+        raise error
+    # Windows cierra el handle al salir de este proceso.
+
+
 def run(program, output, module, parent, mode, ext):
+    contain_process_tree()
     slot = Win32Slot(parent)
     try:
         messages = queue.Queue()
@@ -395,7 +435,7 @@ def run(program, output, module, parent, mode, ext):
                 "-env:UserInstallation=" + Path(directory).as_uri(),
                 "--norestore", "--nodefault", "--nofirststartwizard", "--nologo",
                 f"--accept={address};urp;StarOffice.ServiceManager",
-            ], cwd=output, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            ], cwd=program, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
             desktop = None
             try:
                 ctx = connect(address, process)

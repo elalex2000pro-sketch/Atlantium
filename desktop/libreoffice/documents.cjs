@@ -6,10 +6,8 @@ const { createHash, randomUUID } = require("node:crypto");
 const { basename, dirname, extname, isAbsolute, join } = require("node:path");
 
 const formats = {
-  odt: ["writer", "writer8"], docx: ["writer", "Office Open XML Text"],
-  ods: ["calc", "calc8"], xlsx: ["calc", "Calc MS Excel 2007 XML"],
-  odp: ["impress", "impress8"], pptx: ["impress", "Impress MS PowerPoint 2007 XML"],
-  odg: ["draw", "draw8"], odb: ["base", "StarOffice XML (Base)"], odf: ["math", "math8"],
+  odt: "writer", docx: "writer", ods: "calc", xlsx: "calc", odp: "impress", pptx: "impress",
+  odg: "draw", odb: "base", odf: "math",
 };
 const odf = { writer: "odt", calc: "ods", impress: "odp", draw: "odg", base: "odb", math: "odf" };
 const extension = file => extname(file).slice(1).toLowerCase();
@@ -56,7 +54,7 @@ async function importCopy(file, folder) {
   const copy = join(folder, "input." + ext);
   await fs.copyFile(source, copy, constants.COPYFILE_EXCL);
   if ((await revision(copy)).hash !== baseline.hash || !unchanged(baseline, await revision(source))) throw conflict();
-  return { source, baseline, ext, module: formats[ext][0] };
+  return { source, baseline, ext, module: formats[ext] };
 }
 
 async function publish(staged, destination, baseline) {
@@ -90,7 +88,7 @@ function recovery(root) {
       if (!samePath(await fs.realpath(folder), folder)) return null;
       const meta = JSON.parse(await fs.readFile(join(folder, "document.json"), "utf8"));
       if (!Object.hasOwn(odf, meta.module) || !Object.hasOwn(formats, meta.ext) ||
-          formats[meta.ext][0] !== meta.module || !Number.isSafeInteger(meta.pid) ||
+          formats[meta.ext] !== meta.module || !Number.isSafeInteger(meta.pid) ||
           (meta.source !== undefined && (typeof meta.source !== "string" || !isAbsolute(meta.source))) ||
           meta.pid < 0 || (meta.pid > 0 && alive(meta.pid)) ||
           !(await fs.lstat(join(folder, "draft." + odf[meta.module]))).isFile()) return null;

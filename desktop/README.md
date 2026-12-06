@@ -155,7 +155,9 @@ recuperar o descartar un borrador de una sesión anterior. Un fallo abrupto
 puede perder las ediciones posteriores a la última copia válida. Los
 borradores se conservan localmente fuera de los perfiles desechables y
 se retiran al guardar o descartar explícitamente. Ningún archivo de este
-flujo se sincroniza con Atlantium.
+flujo se sincroniza con Atlantium. Windows agrupa el auxiliar y sus
+descendientes para que el cierre del auxiliar también libere su instancia
+de LibreOffice.
 
 Esta ejecución usa marco opaco y desactiva DirectComposition para que Chromium
 no tape el HWND nativo. El cambio de marco y compositor solo se aplica al

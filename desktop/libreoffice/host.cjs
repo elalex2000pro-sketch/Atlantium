@@ -133,7 +133,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
   const state = async () => ({
     enabled: true, detection, version: install?.version,
     module: active?.module, ready: active?.ready ?? false, error,
-    name: active && (active.meta.source ? basename(active.meta.source) : "Sin título"),
+    name: active ? (active.meta.source ? basename(active.meta.source) : "Sin título") : undefined,
     dirty: active?.dirty ?? false,
     drafts: active ? [] : await drafts.list(),
   });
@@ -187,7 +187,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     let committed = false;
     try {
       let destination = meta.source;
-      const offered = Object.keys(formats).filter(ext => formats[ext][0] === meta.module);
+      const offered = Object.keys(formats).filter(ext => formats[ext] === meta.module);
       if (!destination || saveAs) {
         const selected = await dialog.showSaveDialog(win, {
           title: "Guardar documento de LibreOffice",
@@ -251,7 +251,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
     const handle = win.getNativeWindowHandle();
     const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
     const child = spawn(install.python, ["-s", bridge, install.program, output, module, String(hwnd), mode, meta.ext], {
-      cwd: output, env: install.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+      cwd: install.program, env: install.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
     const session = { win, child, module, output, meta, ready: false, last: "", closing: false, exportSequence: 0 };
     active = session;
@@ -440,6 +440,7 @@ function registerNativeOffice({ ipcMain, dialog, getWindow, origin, bridge, reco
           launch(win, output, meta, operation);
           output = undefined;
         } catch (problem) {
+          if (problem.code) console.warn("[LibreOffice] Preparación de documento:", problem.code);
           error = problem.code ? "No se pudo preparar el documento local." : problem.message;
         } finally {
           if (output && !draft) await fs.rm(output, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
