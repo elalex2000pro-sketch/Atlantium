@@ -25,7 +25,8 @@
       "feat/classes-visual-refinement": false,
       "feat/classes-search-improvements": false,
       "feat/chat-search-and-removal": false,
-      "feat/settings-refinement": false
+      "feat/settings-refinement": false,
+      "fix/libreoffice-restart-cache": false
     }
   },
   "cleanUrls": true,

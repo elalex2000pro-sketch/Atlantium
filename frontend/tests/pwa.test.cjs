@@ -92,6 +92,29 @@ test('recupera recursos estaticos offline y propaga fallos de red sin copia', as
   await assert.rejects(worker.request('/_next/static/missing.js'), /offline/);
 });
 
+test('la navegación y las peticiones RSC entregan la red aunque no se pueda guardar la página', async () => {
+  for (const failure of ['failPut', 'failOpen']) {
+    const worker = workerHarness();
+    worker.state[failure] = true;
+    for (const [url, options] of [['/login', { mode: 'navigate' }], ['/settings?_rsc=fixture', {}]]) {
+      const response = await worker.request(url, options);
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), 'current worker');
+    }
+  }
+});
+
+test('la navegación conserva la última página y el fallback offline disponible', async () => {
+  const worker = workerHarness();
+  await worker.dispatch('install');
+  worker.state.body = 'página visitada';
+  await worker.request('/settings', { mode: 'navigate' });
+  worker.state.offline = true;
+  assert.equal(await (await worker.request('/settings', { mode: 'navigate' })).text(), 'página visitada');
+  worker.state.failOpen = true;
+  assert.equal(await (await worker.request('/unknown', { mode: 'navigate' })).text(), 'current worker');
+});
+
 test('el worker PDF se precachea, abre offline y se renueva al volver la red', async () => {
   const worker = workerHarness();
   await worker.dispatch('install');
@@ -122,6 +145,7 @@ test('un worker nuevo se activa y la navegación obtiene la página nueva de la 
   old.state.body = 'old page';
   await old.dispatch('install');
   await old.request('/', { mode: 'navigate' });
+  old.stores.set('fixture-external-cache', new Map());
   const source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace(/const VERSION = "[^"]+"/, 'const VERSION = "test-next-deploy"');
   const next = workerHarness(old.stores, source);
   next.state.body = 'new page';
@@ -130,7 +154,8 @@ test('un worker nuevo se activa y la navegación obtiene la página nueva de la 
   await next.dispatch('message', { data: { type: 'SKIP_WAITING' } });
   assert.equal(next.state.skipped, 2);
   assert.equal(next.state.claimed, 1);
-  assert.ok([...next.stores.keys()].every(name => name.endsWith('test-next-deploy')));
+  assert.ok(next.stores.has('fixture-external-cache'));
+  assert.ok([...next.stores.keys()].filter(name => name.startsWith('autopilot-')).every(name => name.endsWith('test-next-deploy')));
   assert.equal(await (await next.request('/', { mode: 'navigate' })).text(), 'new page');
 });
 
