@@ -19,10 +19,28 @@ const phaseLabels: Partial<Record<LibreOfficeInstallationState["progress"]["phas
 };
 
 export function LibreOfficeSettings() {
-  return <>
-    <LibreOfficeDock settings />
-    <ExperimentalLibreOfficeSettings />
-  </>;
+  const [capability, setCapability] = useState<"panel" | "experimental" | null>(null);
+
+  useEffect(() => {
+    const bridge = window.autopilotDesktop;
+    if (bridge?.libreOfficePanel) setCapability("panel");
+    else if (bridge?.libreOfficeInstallation) setCapability("experimental");
+  }, []);
+
+  return (
+    <SettingsCard icon={FileText} title="LibreOffice" id="setting-libreoffice">
+      {capability === "panel" ? (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Activa LibreOffice y consulta su instalación desde el panel local.</p>
+          <LibreOfficeDock settings />
+        </div>
+      ) : capability === "experimental" ? (
+        <ExperimentalLibreOfficeSettings />
+      ) : (
+        <p className="text-sm text-muted-foreground">La integración local está disponible en Atlantium para Windows.</p>
+      )}
+    </SettingsCard>
+  );
 }
 
 function ExperimentalLibreOfficeSettings() {
@@ -34,16 +52,39 @@ function ExperimentalLibreOfficeSettings() {
     const bridge = window.autopilotDesktop?.libreOfficeInstallation;
     if (!bridge) return;
     let mounted = true;
-    const refresh = (action: "detect" | "status") => {
-      void bridge[action]().then(value => {
-        if (mounted) setState(value);
-      }).catch(() => {});
-    };
-    refresh("status");
-    refresh("detect");
-    const timer = window.setInterval(() => refresh("status"), 500);
-    return () => { mounted = false; window.clearInterval(timer); };
+    void bridge.status().then(async (value) => {
+      if (!mounted) return;
+      const current = value.detection === "idle" && !value.busy && !value.documentOpen &&
+        !active.includes(value.progress.phase) ? await bridge.detect() : value;
+      if (mounted) setState(current);
+    }).catch(() => {
+      if (mounted) setProblem("No se pudo consultar la instalación de LibreOffice.");
+    });
+    return () => { mounted = false; };
   }, []);
+
+  const working = state ? active.includes(state.progress.phase) : false;
+  const refreshing = pending || working || state?.busy;
+
+  useEffect(() => {
+    const bridge = window.autopilotDesktop?.libreOfficeInstallation;
+    if (!bridge || !refreshing) return;
+    const { status } = bridge;
+    let disposed = false;
+    let timer: number;
+    async function refresh() {
+      try {
+        const next = await status();
+        if (!disposed) setState(next);
+      } catch {
+        if (!disposed) setProblem("No se pudo consultar el progreso de LibreOffice.");
+      } finally {
+        if (!disposed) timer = window.setTimeout(refresh, 500);
+      }
+    }
+    timer = window.setTimeout(refresh, 500);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [refreshing]);
 
   async function act(action: "detect" | "choose" | "install" | "cancel") {
     const bridge = window.autopilotDesktop?.libreOfficeInstallation;
@@ -55,9 +96,8 @@ function ExperimentalLibreOfficeSettings() {
     finally { setPending(false); }
   }
 
-  if (!state) return null;
+  if (!state) return <p className="text-sm" role={problem ? "alert" : "status"}>{problem || "Consultando la instalación…"}</p>;
   const { progress } = state;
-  const working = active.includes(progress.phase);
   const disabled = pending || working || state.busy || state.documentOpen;
   const percent = progress.total ? Math.min(100, Math.floor((progress.received ?? 0) * 100 / progress.total)) : undefined;
   const status = {
@@ -69,7 +109,6 @@ function ExperimentalLibreOfficeSettings() {
   }[state.detection];
 
   return (
-    <SettingsCard icon={FileText} title="LibreOffice experimental" id="setting-libreoffice">
       <div className="space-y-3">
         <p className="text-sm" role="status">{status}{state.version && ` · ${state.version}`}</p>
         {state.detection === "available" && state.version && Number.parseInt(state.version, 10) < 26 && (
@@ -97,6 +136,5 @@ function ExperimentalLibreOfficeSettings() {
         )}
         {(problem || state.error || progress.error) && <p role="alert" className="text-xs">{problem || state.error || progress.error}</p>}
       </div>
-    </SettingsCard>
   );
 }

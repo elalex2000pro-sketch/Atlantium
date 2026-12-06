@@ -30,7 +30,9 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
     install: () => ipcRenderer.invoke("libreoffice:installation", "install"),
     cancel: () => ipcRenderer.invoke("libreoffice:installation", "cancel"),
   } } : {}),
-  // Reconstruye la ventana con marco nativo (false) o frameless (true).
+  // Guarda el marco para la próxima apertura de Atlantium.
+  setWindowTitlebarPreference: (enabled) =>
+    ipcRenderer.invoke("window:set-custom-titlebar", Boolean(enabled)),
   setCustomTitlebar: (enabled) =>
     ipcRenderer.invoke("window:set-custom-titlebar", Boolean(enabled)),
   // Alias explícito para integraciones que llaman a setFrameless.

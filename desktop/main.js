@@ -187,15 +187,13 @@ function createWindow(options = {}) {
   const { useCustomTitlebar } = readWindowPreferences();
   // El compositor de una ventana transparente no muestra el HWND hijo.
   const transparent = useCustomTitlebar && !options.nativeOfficeEnabled;
-  const { bounds, maximized = false, fullScreen = false, startMinimized = false } = options;
+  const { startMinimized = false } = options;
 
   const win = new BrowserWindow({
-    width: bounds?.width ?? 1360,
-    height: bounds?.height ?? 900,
-    ...(Number.isFinite(bounds?.x) ? { x: bounds.x } : {}),
-    ...(Number.isFinite(bounds?.y) ? { y: bounds.y } : {}),
-    minWidth: 1024,
-    minHeight: 680,
+    width: 1360,
+    height: 900,
+    minWidth: isWindows && !transparent ? 480 : 1024,
+    minHeight: isWindows && !transparent ? 440 : 680,
     show: false,
     // La página pinta su propio cristal; el SO aporta el escritorio y el blur.
     // Con marco nativo la ventana debe ser opaca para que Windows dibuje bien
@@ -227,6 +225,7 @@ function createWindow(options = {}) {
     },
   });
 
+  windowFrames.set(win, { effectiveCustomTitlebar: transparent, requiresNativeFrame: Boolean(options.nativeOfficeEnabled) });
   mainWindow = win;
   win.setMenuBarVisibility(false);
   Menu.setApplicationMenu(null);
@@ -238,8 +237,6 @@ function createWindow(options = {}) {
       win.minimize();
       return;
     }
-    if (maximized) win.maximize();
-    if (fullScreen) win.setFullScreen(true);
     win.show();
   });
 
@@ -304,6 +301,7 @@ function createWindow(options = {}) {
 }
 
 const AUTOSTART_ARG = "--autostart";
+const windowFrames = new WeakMap();
 
 function windowPreferencesPath() {
   return path.join(app.getPath("userData"), "window-preferences.json");
@@ -445,35 +443,31 @@ function shouldStartWindowMinimized(argv = process.argv) {
   return Boolean(startMinimized);
 }
 
-/**
- * `frame` no se puede cambiar en caliente en Electron. Guardamos la
- * preferencia y creamos una ventana nueva con el marco correcto; la anterior
- * se destruye cuando la nueva ya está lista para mostrarse.
- */
-function applyCustomTitlebar(event, enabled) {
-  const useCustomTitlebar = enabled !== false;
+function getWindowFrame(event) {
+  if (!isTrustedRenderer(event) || event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("Origen no autorizado");
+  }
   const current = BrowserWindow.fromWebContents(event.sender);
-  if (nativeOffice?.isActive(current)) {
-    return { ok: false, useCustomTitlebar: readWindowPreferences().useCustomTitlebar };
-  }
-  writeWindowPreferences({ useCustomTitlebar });
+  const frame = windowFrames.get(current);
+  if (!frame) throw new Error("Ventana no disponible");
+  return frame;
+}
 
-  if (!current || current.isDestroyed()) {
-    return { ok: false, useCustomTitlebar };
-  }
+function getWindowTitlebarState(event) {
+  const frame = getWindowFrame(event);
+  const { useCustomTitlebar: preferredCustomTitlebar } = readWindowPreferences();
+  return { ...frame, preferredCustomTitlebar, useCustomTitlebar: frame.effectiveCustomTitlebar };
+}
 
-  const next = createWindow({
-    bounds: current.getNormalBounds(),
-    maximized: current.isMaximized(),
-    fullScreen: current.isFullScreen(),
-    nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED,
-  });
-
-  next.once("ready-to-show", () => {
-    if (!current.isDestroyed()) current.destroy();
-  });
-
-  return { ok: true, useCustomTitlebar };
+function saveCustomTitlebar(event, enabled) {
+  const state = getWindowTitlebarState(event);
+  if (typeof enabled !== "boolean") return { ...state, ok: false };
+  // El marco efectivo pertenece a la ventana abierta. Guardar la preferencia
+  // nunca cierra el renderer ni interrumpe los documentos activos.
+  if (enabled === state.preferredCustomTitlebar) return { ...state, ok: true };
+  const saved = writeWindowPreferences({ useCustomTitlebar: enabled });
+  return { ...state, ok: Boolean(saved), preferredCustomTitlebar: saved?.useCustomTitlebar ?? state.preferredCustomTitlebar };
 }
 
 function registerWindowControls() {
@@ -490,13 +484,13 @@ function registerWindowControls() {
     BrowserWindow.fromWebContents(event.sender)?.close();
   });
 
-  ipcMain.handle("window:get-preferences", () => readWindowPreferences());
+  ipcMain.handle("window:get-preferences", getWindowTitlebarState);
   ipcMain.handle("window:set-custom-titlebar", (event, enabled) =>
-    applyCustomTitlebar(event, enabled),
+    saveCustomTitlebar(event, enabled),
   );
   // Alias con el nombre que usa la integración (setFrameless).
   ipcMain.handle("window:set-frameless", (event, enabled) =>
-    applyCustomTitlebar(event, enabled),
+    saveCustomTitlebar(event, enabled),
   );
   ipcMain.handle("autostart:get", (event) => {
     if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");

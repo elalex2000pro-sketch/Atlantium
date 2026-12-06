@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Minus, Plus, X, type LucideIcon } from "lucide-react";
 
 import { usePreferences } from "@/components/preferences-provider";
@@ -79,18 +78,11 @@ function TrafficLight({
  * Semáforos de macOS. En Electron controlan la ventana frameless mediante el
  * puente de `desktop/preload.js`; en el navegador son decorativos.
  *
- * Si el usuario desactiva «Modo Marco Transparente» se ocultan por completo:
- * la ventana vuelve a usar la barra de título nativa del sistema.
+ * La visibilidad usa el marco efectivo de la ventana abierta.
  */
 export function WindowControls({ compact = false }: { compact?: boolean }) {
-  const { useCustomTitlebar } = usePreferences();
-  const [desktop, setDesktop] = useState(false);
-
-  useEffect(() => {
-    setDesktop(Boolean(window.autopilotDesktop));
-  }, []);
-
-  if (!useCustomTitlebar) return null;
+  const { useCustomTitlebar, desktopTitlebar, isDesktop: desktop } = usePreferences();
+  if (!(desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar)) return null;
 
   const lights = [
     {

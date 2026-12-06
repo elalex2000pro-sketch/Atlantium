@@ -4,10 +4,10 @@
   --settings-line: hsl(var(--border));
   --settings-label: hsl(var(--muted-foreground));
   display: grid;
-  gap: 1rem;
-  width: min(100%, 88rem);
+  gap: 0.875rem;
+  width: min(100%, 78rem);
   margin-inline: auto;
-  padding: 1rem 0.875rem 4rem;
+  padding: 0.75rem 0.75rem 2rem;
 }
 
 
@@ -18,8 +18,8 @@
 .settings-sidebar {
   align-self: start;
   display: grid;
-  gap: 0.875rem;
-  padding: 0.875rem;
+  gap: 0.625rem;
+  padding: 0.75rem;
   border-radius: 0.875rem;
 }
 
@@ -94,6 +94,11 @@
   text-align: left;
 }
 
+.settings-tab > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings-tab[aria-selected="true"] {
   font-weight: 600;
   color: var(--settings-accent-text);
@@ -114,7 +119,7 @@
 
 .settings-main, .settings-stack, .settings-panel, .settings-advanced-body {
   display: grid;
-  gap: 0.875rem;
+  gap: 0.75rem;
   align-content: start;
 }
 
@@ -126,7 +131,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.625rem;
-  padding: 0.375rem 0 0.25rem;
+  padding: 0.25rem 0;
 }
 
 .settings-page-header p {
@@ -168,6 +173,23 @@
   padding: 0.875rem;
 }
 
+.settings-window-status {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.625rem 0.875rem 0.875rem;
+  border-top: 1px solid var(--settings-line);
+  color: var(--settings-label);
+  font-size: 0.8125rem;
+}
+
+.settings-availability-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+
+.settings-availability-form > * {
+  min-width: 0;
+}
+
 .settings-group-flush > .settings-body {
   padding: 0;
 }
@@ -191,6 +213,7 @@
 .settings-row-label {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .settings-row-description {
@@ -435,14 +458,26 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
 
 @media (min-width: 64rem) {
   .settings-layout {
-    grid-template-columns: minmax(13.25rem, 16.75rem) minmax(0, 1fr);
-    gap: 1.125rem;
-    padding: 1.5rem 1.25rem 4rem;
+    grid-template-columns: minmax(12.75rem, 15rem) minmax(0, 1fr);
+    gap: 1rem;
+    padding: 1rem 1.25rem 2rem;
   }
 
   .settings-sidebar {
     position: sticky;
     top: 1rem;
+  }
+}
+
+@media (width < 64rem) {
+  .settings-tabs {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: 0.25rem;
+  }
+
+  .settings-tab {
+    gap: 0.375rem;
+    font-size: 0.8125rem;
   }
 }
 
@@ -464,6 +499,17 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
 
   .setting-row:has(.settings-segments, .settings-select) .settings-row-label {
     flex-basis: 100%;
+  }
+
+  .settings-row-control:has(.settings-segments, .settings-select) {
+    width: 100%;
+  }
+
+  .settings-layout :is(.settings-body, .settings-row-control) :is(button, a):not([role="switch"], [aria-label]) {
+    max-width: 100%;
+    height: auto;
+    min-height: 2rem;
+    white-space: normal;
   }
 
   .settings-status {

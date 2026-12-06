@@ -24,7 +24,8 @@
       "feat/libreoffice-production-integration": false,
       "feat/classes-visual-refinement": false,
       "feat/classes-search-improvements": false,
-      "feat/chat-search-and-removal": false
+      "feat/chat-search-and-removal": false,
+      "feat/settings-refinement": false
     }
   },
   "cleanUrls": true,

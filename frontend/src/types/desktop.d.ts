@@ -2,6 +2,12 @@ import type { DesktopUpdaterBridge } from "@/lib/desktop-updater";
 
 export {};
 
+export type DesktopTitlebarState = {
+  effectiveCustomTitlebar: boolean;
+  preferredCustomTitlebar: boolean;
+  requiresNativeFrame: boolean;
+};
+
 export type LibreOfficeModule = "writer" | "calc" | "impress" | "draw" | "base" | "math";
 export type LibreOfficeState = {
   enabled: boolean;
@@ -52,7 +58,9 @@ declare global {
       };
       libreOfficeInstallation?: Record<"status" | "detect" | "choose" | "install" | "cancel",
         () => Promise<LibreOfficeInstallationState>>;
-      /** Reconstruye la ventana con marco nativo (`false`) o frameless (`true`). */
+      /** Persiste el marco de futuras ventanas sin reconstruir la actual. */
+      setWindowTitlebarPreference?: (enabled: boolean) => Promise<DesktopTitlebarState & { ok: boolean }>;
+      /** Compatibilidad con versiones anteriores del renderer. */
       setCustomTitlebar?: (
         enabled: boolean,
       ) => Promise<{ ok: boolean; useCustomTitlebar: boolean }>;
@@ -60,8 +68,8 @@ declare global {
       setFrameless?: (
         enabled: boolean,
       ) => Promise<{ ok: boolean; useCustomTitlebar: boolean }>;
-      /** Preferencia que el proceso principal aplicó al crear la ventana. */
-      getWindowPreferences?: () => Promise<{ useCustomTitlebar: boolean }>;
+      /** Marco efectivo y preferencia guardada, si el puente los distingue. */
+      getWindowPreferences?: () => Promise<{ useCustomTitlebar: boolean } & Partial<DesktopTitlebarState>>;
       /** Inicio automático con Windows e inicio minimizado. */
       autostart?: {
         get: () => Promise<{
