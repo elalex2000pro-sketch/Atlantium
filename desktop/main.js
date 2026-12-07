@@ -144,6 +144,8 @@ if (!gotTheLock) {
 }
 
 function attachLoadFailureHandlers(win) {
+  const startupUrl = new URL(APP_URL).href;
+  let starting = true;
   let offlineRequested = false;
   let minimalRequested = false;
   const showOffline = (description) => {
@@ -160,10 +162,21 @@ function attachLoadFailureHandlers(win) {
     }
   });
   win.webContents.on("did-navigate", (_event, url, status) => {
+    starting = false;
     if (isAppUrl(url) && status >= 400) showOffline(`HTTP ${status}`);
   });
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || win.isDestroyed()) return;
+    const retryStartup = starting && code === -2 && url === startupUrl;
+    starting = false;
+    if (retryStartup) {
+      // Un service worker anterior puede rechazar la navegación si falla Cache Storage.
+      // La recarga fuerte omite ese worker y permite que la página lo actualice.
+      setImmediate(() => {
+        if (!win.isDestroyed()) win.webContents.reloadIgnoringCache();
+      });
+      return;
+    }
     if (SMOKE) {
       finishSmoke(false, `No se pudo cargar ${url}: ${description}`);
       return;

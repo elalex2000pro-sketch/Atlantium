@@ -6,27 +6,47 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
 const origins = ['https://academicautopilot.vercel.app', 'https://atlantium.vercel.app'];
-const context = vm.createContext({ URL, Set, path, __dirname, APP_URL: origins[0], SMOKE: false, TRUSTED_ORIGINS: new Set(origins) });
+const context = vm.createContext({ URL, Set, path, setImmediate, __dirname, APP_URL: origins[0], SMOKE: false, TRUSTED_ORIGINS: new Set(origins) });
 vm.runInContext(source.slice(source.indexOf('function isAppUrl('), source.indexOf('function openExternal(')), context);
 vm.runInContext(source.slice(source.indexOf('function attachLoadFailureHandlers('), source.indexOf('function createWindow(')), context);
 vm.runInContext(source.slice(source.indexOf('function isTrustedRenderer('), source.indexOf('function registerUpdaterControls(')), context);
 
 function windowFixture() {
-  const files = [], urls = [], webContents = new EventEmitter();
+  const files = [], urls = [], reloads = [], webContents = new EventEmitter();
+  webContents.reloadIgnoringCache = () => reloads.push(true);
   const win = { webContents, isDestroyed: () => false, loadFile: async (...args) => files.push(args), loadURL: async url => urls.push(url) };
   context.attachLoadFailureHandlers(win);
-  return { files, urls, webContents };
+  return { files, urls, reloads, webContents };
 }
-test('HTTP 404 o ERR_FAILED muestran offline una sola vez y permiten reintento manual', () => {
+test('HTTP 404 o un fallo de red normal muestran offline una sola vez y permiten reintento manual', () => {
   for (const kind of ['http', 'network']) {
     const w = windowFixture();
-    const fail = () => kind === 'http' ? w.webContents.emit('did-navigate', {}, origins[0], 404) : w.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', origins[0], true);
+    const fail = () => kind === 'http' ? w.webContents.emit('did-navigate', {}, origins[0], 404) : w.webContents.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', origins[0], true);
     fail(); fail(); fail();
     assert.equal(w.files.length, 1);
     w.webContents.emit('did-start-navigation', {}, origins[0], false, true);
     fail();
     assert.equal(w.files.length, 2);
   }
+});
+test('ERR_FAILED al abrir la URL inicial reintenta una vez sin limpiar el perfil', async () => {
+  const w = windowFixture();
+  const url = origins[0] + '/';
+  const fail = () => w.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', url, true);
+  fail();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  fail();
+  assert.equal(w.files.length, 1);
+});
+test('ERR_FAILED después de arrancar mantiene el tratamiento habitual', () => {
+  const w = windowFixture();
+  const url = origins[0] + '/';
+  w.webContents.emit('did-navigate', {}, url, 200);
+  w.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', url, true);
+  assert.equal(w.reloads.length, 0);
+  assert.equal(w.files.length, 1);
 });
 test('si falla offline, el mensaje mínimo se intenta una sola vez, incluso si también falla', () => {
   const w = windowFixture();

@@ -55,7 +55,8 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const allowed = new Set([PRECACHE, STATIC_CACHE, PAGES_CACHE]);
       const names = await caches.keys();
-      await Promise.all(names.filter((name) => !allowed.has(name)).map((name) => caches.delete(name)));
+      const obsolete = names.filter((name) => /^autopilot-(precache|static|pages)-/.test(name) && !allowed.has(name));
+      await Promise.all(obsolete.map((name) => caches.delete(name)));
       await self.clients.claim();
     })(),
   );
@@ -98,22 +99,22 @@ async function networkFirstPdfWorker(request) {
 }
 
 async function networkFirstPage(request) {
-  const cache = await caches.open(PAGES_CACHE);
+  let response;
   try {
-    const response = await fetch(request);
-    if (response.ok) {
-      await cache.put(request, response.clone());
-      return response;
-    }
-    throw new Error(`HTTP ${response.status}`);
+    response = await fetch(request);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
   } catch {
-    return (
-      (await cache.match(request)) ||
-      (await caches.match(request)) ||
-      (await caches.match("/")) ||
-      (await caches.match("/offline.html"))
-    );
+    const cachedPage = await caches.open(PAGES_CACHE).then((cache) => cache.match(request)).catch(() => undefined);
+    const findCached = (key) => caches.match(key).catch(() => undefined);
+    return cachedPage || await findCached(request) || await findCached("/") || await findCached("/offline.html");
   }
+  try {
+    const cache = await caches.open(PAGES_CACHE);
+    await cache.put(request, response.clone());
+  } catch {
+    // Si Cache Storage falla, la respuesta de red sigue siendo válida.
+  }
+  return response;
 }
 
 async function cacheFirstStatic(request) {
