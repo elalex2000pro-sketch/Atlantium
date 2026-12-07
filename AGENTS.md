@@ -28,6 +28,14 @@ El proyecto es un monorepo con tres partes:
 - Haz cambios mínimos y localizados. No borres ni reescribas componentes enteros.
 - No modifiques migraciones ya aplicadas. Crea nuevas migraciones con Alembic.
 
+## Memoria compartida
+
+- **Acceso según entorno:** accede a la memoria compartida de Atlantium mediante la bóveda local de Obsidian o Google Drive autorizado, según corresponda al entorno.
+- **Consulta previa obligatoria:** antes de iniciar cada tarea, lee obligatoriamente `00-INDICE.md`, `12-HANDOFF.md`, `10-PREFERENCIAS-USUARIO.md` y `13-INSTRUCCIONES-IA.md`. Consulta `16-PROTOCOLO-MULTI-IA.md` al colaborar y `15-CODIGO-PROTEGIDO.md` antes de planificar cambios de código, rendimiento o dependencias. Carga únicamente las notas pertinentes.
+- **Memoria inaccesible:** si la memoria vigente no está accesible en el entorno actual, informa al usuario de inmediato y no inicies modificaciones sin su autorización expresa.
+- **Registro al finalizar:** al concluir la tarea, actualiza `12-HANDOFF.md`, `14-HISTORIAL.md` y las notas afectadas con los avances, las decisiones tomadas y las pruebas confirmadas, siempre dentro de la autorización concedida por el usuario.
+- **Respeto de autoría y reglas permanentes:** no sobrescribas cambios ajenos ni modifiques reglas permanentes sin autorización expresa.
+- **Despliegues, fusiones y publicaciones:** cualquier despliegue, fusión o publicación requiere autorización específica del usuario.
 
 ## Mapa de secciones
 
