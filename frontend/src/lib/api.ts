@@ -516,7 +516,7 @@ export const api = {
 
   // --- Cuadernos de notas ---
   notebookMessages: (id: string) => request<NotebookChatMessage[]>(`/api/v1/notebooks/${id}/messages`),
-  notebook: (id: string) => request<Notebook>(`/api/v1/notebooks/${id}`),
+  notebook: (id: string, cache?: RequestCache) => request<Notebook>(`/api/v1/notebooks/${id}`, { cache }),
   notebooks: () => request<Notebook[]>("/api/v1/notebooks"),
   createNotebook: (body: { title?: string; color?: string; content?: string }) =>
     request<Notebook>("/api/v1/notebooks", { method: "POST", body: JSON.stringify(body) }),

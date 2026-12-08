@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useRouter } from "next/navigation";
 
 import { ApiError, api, tokenStore } from "@/lib/api";
-import { clearLocalAppData } from "@/lib/local-cache";
+import { clearSessionCache } from "@/lib/local-cache";
 import { clearTaskExclusions } from "@/lib/task-store";
 import type { User } from "@/lib/types";
 
@@ -113,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           tokenStore.clear();
           clearCachedUser();
           clearTaskExclusions();
-          void clearLocalAppData();
+          void clearSessionCache();
           setUser(null);
         }
       })
@@ -123,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const { access_token } = await api.login({ email, password });
-      await clearLocalAppData();
+      await clearSessionCache();
       clearTaskExclusions();
       tokenStore.set(access_token);
       const profile = await fetchCurrentProfile();
@@ -149,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         recovery_question: recovery?.question,
         recovery_answer: recovery?.answer,
       });
-      await clearLocalAppData();
+      await clearSessionCache();
       clearTaskExclusions();
       tokenStore.set(access_token);
       const profile = await fetchCurrentProfile();
@@ -167,7 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         answer,
         new_password: newPassword,
       });
-      await clearLocalAppData();
+      await clearSessionCache();
       clearTaskExclusions();
       tokenStore.set(access_token);
       const profile = await fetchCurrentProfile();
@@ -188,7 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     tokenStore.clear();
     clearCachedUser();
     clearTaskExclusions();
-    void clearLocalAppData();
+    void clearSessionCache();
     setUser(null);
     router.push("/login");
   }, [router]);
