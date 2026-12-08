@@ -232,7 +232,35 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
       await page.getByText('Examen Sync Prueba').first().waitFor({ timeout: 15000 });
 
       await page.goto(WEB + '/planner');
-      await page.getByText('Examen Sync Prueba').first().waitFor({ timeout: 15000 });
+      await page.locator('[data-planner-week-grid]').waitFor({ timeout: 15000 });
+      for (let step = 0; step < 8; step++) {
+        if ((await page.locator(`[data-week-day="${examDate}"]`).count()) > 0) break;
+        const visibleDays = await page
+          .locator('[data-planner-week-grid] [data-week-day]')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('data-week-day')).filter(Boolean));
+        if (visibleDays.length === 0) break;
+        const firstVisible = visibleDays[0];
+        const lastVisible = visibleDays[visibleDays.length - 1];
+        const navButtonName =
+          examDate < firstVisible
+            ? 'Periodo anterior'
+            : examDate > lastVisible
+              ? 'Periodo siguiente'
+              : null;
+        if (!navButtonName) break;
+        await page.getByRole('button', { name: navButtonName, exact: true }).click();
+        await page.waitForFunction(
+          (prevFirst) => {
+            const first = document
+              .querySelector('[data-planner-week-grid] [data-week-day]')
+              ?.getAttribute('data-week-day');
+            return Boolean(first && first !== prevFirst);
+          },
+          firstVisible,
+        );
+      }
+      await page.locator(`[data-week-day="${examDate}"]`).waitFor({ timeout: 15000 });
+      await page.locator(`[data-week-day="${examDate}"]`).getByText('Examen Sync Prueba').first().waitFor({ timeout: 15000 });
 
       assert.deepEqual(errors, []);
     } finally {
