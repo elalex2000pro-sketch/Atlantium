@@ -80,6 +80,11 @@ async function main() {
   await guest.getByRole('tab', { name: 'Entrar', exact: true }).click();
   assert.equal(await guestCookie.count(), 0);
   await guest.close();
+  if (process.argv.includes('--notebooks-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./notebook-drafts-e2e.cjs').verifyNotebookDrafts(browser, { WEB, request });
+    console.log('PASS Cuadernos: borradores por cuenta, cuota, cierre de sesión, versiones antiguas y sincronización');
+    if (process.argv.includes('--notebooks-only')) return;
+  }
   if (process.argv.includes('--focus-only')) {
     await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
     console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');

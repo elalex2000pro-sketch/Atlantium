@@ -1,13 +1,15 @@
 // Cache local (IndexedDB) para que la app instalada siga teniendo tus datos a mano.
 //
 // No sustituye al servidor: guarda una copia de las respuestas que ya has
-// consultado y de los borradores de cuaderno. Al volver la conexion, la app
-// vuelve a sincronizar. La copia se borra al cerrar sesion o desde Ajustes.
+// consultado. La caché de respuestas se borra al cerrar sesión o desde Ajustes.
+// Los borradores pendientes usan almacenamiento separado por cuenta.
 
 const DB_NAME = "academic-autopilot-local";
 const DB_VERSION = 1;
 const RESPONSES = "responses";
-const DRAFTS = "drafts";
+const DRAFTS = "drafts"; // Registros antiguos sin cuenta identificable.
+const NOTEBOOK_DRAFT_DB = "academic-autopilot-notebook-drafts";
+const PENDING_NOTEBOOKS = "pending";
 const BACKUP_AT_KEY = "autopilot_local_backup_at";
 
 export const LOCAL_CACHE_EVENT = "autopilot-local-cache";
@@ -19,12 +21,16 @@ export interface CachedResponse<T = unknown> {
 }
 
 export interface NotebookDraft {
-  id: string;
+  accountId: string;
+  notebookId: string;
+  version: string;
+  baseUpdatedAt: string;
   title: string;
   color: string;
   content: string;
-  savedAt: string;
 }
+
+export type NotebookDraftContent = Pick<NotebookDraft, "title" | "color" | "content">;
 
 export interface LocalCacheStats {
   entries: number;
@@ -34,6 +40,38 @@ export interface LocalCacheStats {
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+let draftDbPromise: Promise<IDBDatabase | null> | null = null;
+const pendingDrafts = new Map<string, { draft: NotebookDraft; persisted: boolean }>();
+const persistedVersions = new Map<string, string>();
+
+function openDraftDatabase(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (!draftDbPromise) {
+    draftDbPromise = new Promise<IDBDatabase | null>((resolve) => {
+      try {
+        const request = indexedDB.open(NOTEBOOK_DRAFT_DB, 1);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore(PENDING_NOTEBOOKS, {
+            keyPath: ["accountId", "notebookId"],
+          }).createIndex("account", "accountId");
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    }).then((db) => {
+      if (!db) draftDbPromise = null;
+      return db;
+    });
+  }
+  return draftDbPromise;
+}
+
+function draftKey(accountId: string, notebookId: string): string {
+  return JSON.stringify([accountId, notebookId]);
+}
 
 function openDatabase(): Promise<IDBDatabase | null> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") {
@@ -105,51 +143,100 @@ export async function readCachedApiResponse<T>(
   }
 }
 
-export async function saveNotebookDraft(
-  id: string,
-  draft: Pick<NotebookDraft, "title" | "color" | "content">,
-): Promise<void> {
-  const db = await openDatabase();
-  if (!db) return;
+export function rememberNotebookDraft(
+  accountId: string,
+  notebookId: string,
+  content: NotebookDraftContent,
+  baseUpdatedAt: string,
+): NotebookDraft {
+  const draft: NotebookDraft = {
+    ...content,
+    accountId,
+    notebookId,
+    baseUpdatedAt,
+    version: crypto.randomUUID(),
+  };
+  pendingDrafts.set(draftKey(accountId, notebookId), { draft, persisted: false });
+  return draft;
+}
+
+export async function persistNotebookDraft(draft: NotebookDraft): Promise<boolean> {
+  const key = draftKey(draft.accountId, draft.notebookId);
+  const db = await openDraftDatabase();
+  const pending = pendingDrafts.get(key);
+  if (!db || pending?.draft !== draft) return false;
+  if (pending.persisted) return true;
   try {
-    const tx = db.transaction(DRAFTS, "readwrite");
-    tx.objectStore(DRAFTS).put({
-      id,
-      ...draft,
-      savedAt: new Date().toISOString(),
-    } satisfies NotebookDraft);
+    const tx = db.transaction(PENDING_NOTEBOOKS, "readwrite");
+    tx.objectStore(PENDING_NOTEBOOKS).put(draft);
     await transactionDone(tx);
-    markLocalBackupNow();
+    pending.persisted = true;
+    persistedVersions.set(key, draft.version);
+    return true;
   } catch {
-    // Sin almacenamiento local disponible: el guardado del servidor sigue igual.
+    return false;
   }
 }
 
-export async function getNotebookDraft(id: string): Promise<NotebookDraft | null> {
-  const db = await openDatabase();
+export async function getNotebookDraft(accountId: string, notebookId: string) {
+  const key = draftKey(accountId, notebookId);
+  const db = await openDraftDatabase();
+  const inMemory = pendingDrafts.get(key);
+  if (inMemory) return inMemory;
   if (!db) return null;
   try {
-    const tx = db.transaction(DRAFTS, "readonly");
-    const request = tx.objectStore(DRAFTS).get(id);
-    const value = await new Promise<NotebookDraft | undefined>((resolve, reject) => {
+    const tx = db.transaction(PENDING_NOTEBOOKS, "readonly");
+    const request = tx.objectStore(PENDING_NOTEBOOKS).get([accountId, notebookId]);
+    const draft = await new Promise<NotebookDraft | undefined>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result as NotebookDraft | undefined);
       request.onerror = () => reject(request.error);
     });
-    return value ?? null;
+    const latest = pendingDrafts.get(key);
+    if (latest) return latest;
+    if (!draft) return null;
+    const saved = { draft, persisted: true };
+    pendingDrafts.set(key, saved);
+    persistedVersions.set(key, draft.version);
+    return saved;
   } catch {
-    return null;
+    return pendingDrafts.get(key) ?? null;
   }
 }
 
-export async function deleteNotebookDraft(id: string): Promise<void> {
-  const db = await openDatabase();
+export function isNotebookDraftPersisted(draft: NotebookDraft): boolean {
+  return persistedVersions.get(draftKey(draft.accountId, draft.notebookId)) === draft.version;
+}
+
+export async function deleteNotebookDraft(
+  accountId: string,
+  notebookId: string,
+  expectedVersion?: string,
+): Promise<void> {
+  const key = draftKey(accountId, notebookId);
+  const pending = pendingDrafts.get(key);
+  const isCurrent = !expectedVersion || pending?.draft.version === expectedVersion;
+  const previous = isCurrent ? persistedVersions.get(key) : undefined;
+  if (isCurrent) pendingDrafts.delete(key);
+
+  const db = await openDraftDatabase();
   if (!db) return;
   try {
-    const tx = db.transaction(DRAFTS, "readwrite");
-    tx.objectStore(DRAFTS).delete(id);
+    const tx = db.transaction(PENDING_NOTEBOOKS, "readwrite");
+    const store = tx.objectStore(PENDING_NOTEBOOKS);
+    const storageKey = [accountId, notebookId];
+    if (expectedVersion) {
+      const current = store.get(storageKey);
+      current.onsuccess = () => {
+        const version = current.result?.version;
+        if (version && (version === expectedVersion || version === previous)) store.delete(storageKey);
+      };
+    } else {
+      store.delete(storageKey);
+    }
     await transactionDone(tx);
+    if (isCurrent && persistedVersions.get(key) === previous) persistedVersions.delete(key);
   } catch {
-    // Nada que limpiar.
+    // Conservamos la copia hasta el siguiente acceso.
   }
 }
 
@@ -189,20 +276,21 @@ export async function deleteCachedApiResponsesByPrefix(prefix: string): Promise<
   }
 }
 
-export async function clearLocalAppData(): Promise<void> {
+export async function clearSessionCache(): Promise<void> {
   try {
     const db = await openDatabase();
     if (db) {
-      const tx = db.transaction([RESPONSES, DRAFTS], "readwrite");
+      const tx = db.transaction(RESPONSES, "readwrite");
       tx.objectStore(RESPONSES).clear();
-      tx.objectStore(DRAFTS).clear();
       await transactionDone(tx);
     }
   } catch {
     // La sesion se cierra igualmente.
   }
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(BACKUP_AT_KEY);
+  try {
+    if (typeof window !== "undefined") window.localStorage.removeItem(BACKUP_AT_KEY);
+  } catch {
+    // La sesión se cierra aunque el navegador bloquee localStorage.
   }
 }
 
@@ -219,7 +307,7 @@ export function getLastLocalBackup(): string | null {
   return window.localStorage.getItem(BACKUP_AT_KEY);
 }
 
-export async function getLocalCacheStats(): Promise<LocalCacheStats> {
+export async function getLocalCacheStats(accountId?: string): Promise<LocalCacheStats> {
   const empty: LocalCacheStats = {
     entries: 0,
     drafts: 0,
@@ -230,22 +318,16 @@ export async function getLocalCacheStats(): Promise<LocalCacheStats> {
   if (!db) return empty;
 
   try {
-    const tx = db.transaction([RESPONSES, DRAFTS], "readonly");
-    const responses = tx.objectStore(RESPONSES);
-    const drafts = tx.objectStore(DRAFTS);
-    // Se lanzan las dos peticiones antes de esperar para que la transacción
-    // siga activa hasta que ambas terminen.
-    const entriesPromise = new Promise<number>((resolve, reject) => {
-      const request = responses.count();
+    const count = (request: IDBRequest<number>) => new Promise<number>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const draftsPromise = new Promise<number>((resolve, reject) => {
-      const request = drafts.count();
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const [entries, draftCount] = await Promise.all([entriesPromise, draftsPromise]);
+    const entries = await count(db.transaction(RESPONSES).objectStore(RESPONSES).count());
+    const draftDb = accountId ? await openDraftDatabase() : null;
+    const draftCount = draftDb
+      ? await count(draftDb.transaction(PENDING_NOTEBOOKS).objectStore(PENDING_NOTEBOOKS)
+          .index("account").count(accountId))
+      : 0;
 
     let usageBytes: number | null = null;
     if (navigator.storage?.estimate) {

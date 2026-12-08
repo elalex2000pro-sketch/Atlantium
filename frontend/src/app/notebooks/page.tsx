@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,14 +28,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { NotebookHistory } from "@/components/notebook-history";
 import { useAuth } from "@/components/auth-provider";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, tokenStore } from "@/lib/api";
 import { NEW_NOTEBOOK_EVENT } from "@/lib/documents";
 import {
   deleteNotebookDraft,
   getNotebookDraft,
-  saveNotebookDraft,
+  isNotebookDraftPersisted,
+  persistNotebookDraft,
+  rememberNotebookDraft,
+  type NotebookDraft,
 } from "@/lib/local-cache";
-import type { Book, DocumentFile, Notebook, NotebookSource, SharedClass } from "@/lib/types";
+import type { Book, DocumentFile, Notebook, NotebookSource, SharedClass, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const COLORS = [
@@ -115,7 +118,24 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function sessionAccount(token: string | null): string | null {
+  try {
+    const encoded = token?.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return encoded ? JSON.parse(atob(encoded)).sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function NotebooksPage() {
+  const { user } = useAuth();
+  const token = useSyncExternalStore(tokenStore.subscribe, tokenStore.get, () => null);
+  if (!user || sessionAccount(token) !== user.id) return null;
+  return <NotebookWorkspace key={user.id} user={user} />;
+}
+
+function NotebookWorkspace({ user }: { user: User }) {
+  const accountId = user.id;
   const router = useRouter();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -144,12 +164,17 @@ export default function NotebooksPage() {
   const [pickedBook, setPickedBook] = useState("");
   const [pickedDocument, setPickedDocument] = useState("");
   const [addingSource, setAddingSource] = useState(false);
-  const { user } = useAuth();
+  const [readyNotebookId, setReadyNotebookId] = useState<string | null>(null);
+  const [restoreSync, setRestoreSync] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const pendingRef = useRef<NotebookDraft | null>(null);
+  const baseUpdatedAt = useRef("");
+  const savingRef = useRef(false);
+  const attempted = useRef<string | null>(null);
+  const revalidate = useRef(new Set<string>());
 
   const draftRef = useRef<Draft>(draft);
   draftRef.current = draft;
-  const selectedIdRef = useRef<string | null>(selectedId);
-  selectedIdRef.current = selectedId;
 
   // Documentos puede pedir un apunte nuevo sin salir de la sección.
   useEffect(() => {
@@ -164,7 +189,7 @@ export default function NotebooksPage() {
   );
 
   const load = useCallback(async () => {
-    const data = await api.notebooks();
+    const data = (await api.notebooks()).filter((notebook) => notebook.user_id === accountId);
     setNotebooks(data);
     const sourceNotebook = new URLSearchParams(window.location.search).get("addSource");
     if (sourceNotebook && data.some((item) => item.id === sourceNotebook)) {
@@ -175,7 +200,7 @@ export default function NotebooksPage() {
     if (data.length > 0) {
       setSelectedId((current) => current ?? data[0].id);
     }
-  }, []);
+  }, [accountId]);
 
   useEffect(() => {
     load().catch((error) => setNotice(errorMessage(error)));
@@ -185,47 +210,54 @@ export default function NotebooksPage() {
       .catch(() => setClasses([]));
   }, [load]);
 
-  // Al cambiar de cuaderno, se carga su contenido en el editor. Si hay una
-  // copia local más reciente (por ejemplo, editada sin conexión), se recupera.
+  // Recuperar el borrador antes de habilitar la edición del cuaderno.
   useEffect(() => {
     if (!selected) return;
+    const id = selected.id;
     const base = toDraft(selected);
+    let cancelled = false;
+    pendingRef.current = null;
+    baseUpdatedAt.current = selected.updated_at;
+    revalidate.current.add(id);
     setDraft(base);
     setDirty(false);
     setLocalOnly(false);
+    setConflict(false);
+    setRestoreSync(null);
     setSavedAt(null);
     setShareClassId(selected.shared_class_id ?? "");
     setSharePermission(selected.share_permission === "edit" ? "edit" : "read");
 
-    let cancelled = false;
-    getNotebookDraft(selected.id)
-      .then((saved) => {
-        if (cancelled || !saved) return;
-        const local = { title: saved.title, color: saved.color, content: saved.content };
-        if (JSON.stringify(local) === JSON.stringify(base)) {
-          void deleteNotebookDraft(selected.id);
-          return;
-        }
-        setDraft(local);
-        setDirty(false);
-        setLocalOnly(true);
-        setSavedAt(
-          new Date(saved.savedAt).toLocaleTimeString("es-ES", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        );
-        setNotice(
-          "Recuperados cambios guardados en este dispositivo. Se sincronizarán al volver la conexión.",
-        );
-      })
-      .catch(() => {
-        // Sin IndexedDB se usa directamente la copia del servidor.
-      });
+    void getNotebookDraft(accountId, id).then((saved) => {
+      if (cancelled) return;
+      setReadyNotebookId(id);
+      if (!saved) return;
+      const { title, color, content, version } = saved.draft;
+      const local = { title, color, content };
+      if (JSON.stringify(local) === JSON.stringify(base)) {
+        void deleteNotebookDraft(accountId, id, version);
+        return;
+      }
+      pendingRef.current = saved.draft;
+      baseUpdatedAt.current = saved.draft.baseUpdatedAt;
+      const changedRemotely = selected.updated_at !== saved.draft.baseUpdatedAt;
+      setDraft(local);
+      setDirty(!saved.persisted);
+      setLocalOnly(saved.persisted);
+      setConflict(changedRemotely);
+      setNotice(changedRemotely
+        ? "El cuaderno cambió en el servidor. Tu borrador sigue disponible. Revisa antes de guardarlo."
+        : saved.persisted
+          ? "Recuperados cambios guardados en este dispositivo."
+          : "Recuperados cambios pendientes en esta pestaña. Vuelve a intentar guardarlos.");
+      if (!changedRemotely && navigator.onLine) setRestoreSync(version);
+    });
     return () => {
       cancelled = true;
+      const pending = pendingRef.current;
+      if (pending?.notebookId === id) void persistNotebookDraft(pending);
     };
-  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [accountId, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!selectedId) {
@@ -285,109 +317,154 @@ export default function NotebooksPage() {
     return sourceFiles.filter((file) => file.filename.toLowerCase().includes(term));
   }, [sourceFiles, sourceSearch]);
 
-  const save = useCallback(
-    async (id: string, payload: Draft) => {
-      setSaving(true);
-      setNotice(null);
-      try {
-        const updated = await api.updateNotebook(id, payload);
-        const isCurrent = JSON.stringify(draftRef.current) === JSON.stringify(payload);
-        if (isCurrent) {
-          await deleteNotebookDraft(id);
-          if (selectedIdRef.current === id) setLocalOnly(false);
+  const save = useCallback(async (pending: NotebookDraft, replaceRemote = false) => {
+    const isAccountActive = () => sessionAccount(tokenStore.get()) === accountId;
+    if (savingRef.current || !isAccountActive()) return;
+    const id = pending.notebookId;
+    const isCurrent = () => isAccountActive() && pendingRef.current === pending;
+    const { title, color, content } = pending;
+    attempted.current = pending.version;
+    savingRef.current = true;
+    setSaving(true);
+    setNotice(null);
+    const localWrite = persistNotebookDraft(pending);
+    try {
+      const payload = { title, color, content };
+      const remote = !replaceRemote && revalidate.current.has(id)
+        ? await api.notebook(id, "no-store")
+        : null;
+      if (!isAccountActive()) return;
+      const alreadySaved = remote && JSON.stringify(toDraft(remote)) === JSON.stringify(payload);
+      if (remote && !alreadySaved && remote.updated_at !== pending.baseUpdatedAt) {
+        const persisted = await localWrite;
+        if (isCurrent()) {
+          setConflict(true);
+          setLocalOnly(persisted);
+          setDirty(!persisted);
+          setNotice(persisted
+            ? "El cuaderno cambió en el servidor. Tu borrador sigue disponible. Revisa antes de guardarlo."
+            : "El cuaderno cambió en el servidor. El borrador sigue abierto, pero no se pudo guardar en este dispositivo.");
         }
-        setNotebooks((prev) =>
-          prev.map((notebook) => (notebook.id === id ? updated : notebook)),
-        );
-        if (isCurrent && selectedIdRef.current === id) {
-          setDirty(false);
-          setSavedAt(
-            new Date().toLocaleTimeString("es-ES", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          );
-        }
-      } catch (error) {
-        const offline =
-          error instanceof ApiError &&
-          (error.status === 0 || [502, 503, 504].includes(error.status));
-        if (offline) {
-          // Sin red (o con el servidor caído): los apuntes se guardan en el
-          // dispositivo y se reintenta la sincronización al recuperar la conexión.
-          await saveNotebookDraft(id, payload);
-          const isCurrent = JSON.stringify(draftRef.current) === JSON.stringify(payload);
-          if (isCurrent && selectedIdRef.current === id) {
-            setDirty(false);
-            setSavedAt(
-              new Date().toLocaleTimeString("es-ES", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-            );
-            setLocalOnly(true);
-            setNotice(
-              "No hay conexión con el servidor: los cambios están guardados en este dispositivo. Se sincronizarán cuando vuelva internet.",
-            );
-          }
-        } else if (selectedIdRef.current === id) {
-          setNotice(errorMessage(error));
-        }
-      } finally {
-        setSaving(false);
+        return;
       }
-    },
-    [],
-  );
+      const updated = alreadySaved ? remote : await api.updateNotebook(id, payload);
+      revalidate.current.delete(id);
+      const latest = pendingRef.current;
+      if (isCurrent()) {
+        pendingRef.current = null;
+        baseUpdatedAt.current = updated.updated_at;
+        setDirty(false);
+        setLocalOnly(false);
+        setConflict(false);
+        setSavedAt(new Date().toLocaleTimeString("es-ES", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }));
+      } else if (latest?.notebookId === id && latest !== pending &&
+        latest.baseUpdatedAt === pending.baseUpdatedAt) {
+        // El siguiente guardado parte de la versión que acaba de confirmar la API.
+        baseUpdatedAt.current = updated.updated_at;
+        pendingRef.current = rememberNotebookDraft(accountId, id, latest, updated.updated_at);
+        void persistNotebookDraft(pendingRef.current);
+      }
+      await deleteNotebookDraft(accountId, id, pending.version);
+      if (isAccountActive()) {
+        setNotebooks((prev) => prev.map((notebook) => notebook.id === id ? updated : notebook));
+      }
+    } catch (error) {
+      revalidate.current.add(id);
+      const persisted = await localWrite;
+      if (!isCurrent()) return;
+      setLocalOnly(persisted);
+      setDirty(!persisted);
+      const offline = error instanceof ApiError && [0, 502, 503, 504].includes(error.status);
+      setNotice(!persisted
+        ? "No se pudo guardar en este dispositivo. Los cambios siguen abiertos. Vuelve a intentar guardarlos."
+        : offline
+          ? "Sin conexión con el servidor. El borrador está guardado en este dispositivo."
+          : errorMessage(error));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [accountId]);
 
-  // Guarda también una copia en IndexedDB mientras se escribe. Así no se
-  // pierden los apuntes si la conexión cae antes del autoguardado del servidor.
-  useEffect(() => {
-    if (!selectedId || !dirty) return;
-    const timeout = setTimeout(() => {
-      void saveNotebookDraft(selectedId, draft);
-    }, 300);
-    return () => clearTimeout(timeout);
-  }, [draft, dirty, selectedId]);
-
-  // Al volver la conexión se reintenta guardar lo que quedó solo en local.
+  // Reintentar al recuperar la red. Una versión en conflicto requiere una decisión explícita.
   useEffect(() => {
     const retry = () => {
-      if (selectedId && (dirty || localOnly)) {
-        void save(selectedId, draftRef.current);
-      }
+      if (pendingRef.current && !conflict) void save(pendingRef.current);
     };
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
-  }, [dirty, localOnly, save, selectedId]);
+  }, [conflict, save]);
 
-  // Si al abrir la app ya hay internet, sincroniza los cambios recuperados de
-  // IndexedDB sin obligar a pulsar "Sincronizar".
   useEffect(() => {
-    if (!selectedId || !localOnly || dirty || !navigator.onLine) return;
-    const timeout = setTimeout(() => {
-      void save(selectedId, draftRef.current);
-    }, 900);
-    return () => clearTimeout(timeout);
-  }, [dirty, localOnly, save, selectedId]);
+    const pending = pendingRef.current;
+    if (!pending || pending.notebookId !== selectedId) return;
+    const local = dirty ? setTimeout(() => {
+      void persistNotebookDraft(pending).then((persisted) => {
+        if (!persisted && pendingRef.current === pending) {
+          setNotice("No se pudo guardar en este dispositivo. Los cambios siguen abiertos.");
+        }
+      });
+    }, 300) : undefined;
+    const sync = !conflict && !saving && (dirty || restoreSync === pending.version) &&
+      attempted.current !== pending.version
+      ? setTimeout(() => {
+          if (pendingRef.current === pending) void save(pending);
+        }, 1200)
+      : undefined;
+    return () => {
+      clearTimeout(local);
+      clearTimeout(sync);
+    };
+  }, [conflict, dirty, draft, restoreSync, save, saving, selectedId]);
 
-  // Autoguardado con retardo para no escribir en cada pulsacion.
   useEffect(() => {
-    if (!selectedId || !dirty) return;
-    const timeout = setTimeout(() => {
-      void save(selectedId, draft);
-    }, 1200);
-    return () => clearTimeout(timeout);
-  }, [draft, dirty, selectedId, save]);
+    const flush = () => {
+      if (pendingRef.current) void persistNotebookDraft(pendingRef.current);
+    };
+    const warn = (event: BeforeUnloadEvent) => {
+      const pending = pendingRef.current;
+      if (!pending || isNotebookDraftPersisted(pending)) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("pagehide", flush);
+    if (dirty) window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [dirty]);
 
   function updateDraft(patch: Partial<Draft>) {
-    setDraft((current) => ({ ...current, ...patch }));
+    if (!selectedId || readyNotebookId !== selectedId || sessionAccount(tokenStore.get()) !== accountId) return;
+    const next = { ...draftRef.current, ...patch };
+    if (!navigator.onLine) revalidate.current.add(selectedId);
+    pendingRef.current = rememberNotebookDraft(accountId, selectedId, next, baseUpdatedAt.current);
+    draftRef.current = next;
+    setDraft(next);
     setDirty(true);
+    setLocalOnly(false);
+  }
+
+  function saveSelectedNotebook() {
+    const pending = pendingRef.current;
+    if (!pending) return;
+    if (conflict && !window.confirm("El cuaderno cambió en el servidor. ¿Guardar tu borrador en su lugar?")) return;
+    void save(pending, conflict);
   }
 
   function selectNotebook(id: string) {
     if (id === selectedId) return;
-    if (dirty && selectedId) void save(selectedId, draft);
+    const pending = pendingRef.current;
+    if (pending) {
+      void persistNotebookDraft(pending);
+      if (dirty && !conflict) void save(pending);
+    }
+    setNotice(null);
+    setReadyNotebookId(null);
     setSelectedId(id);
   }
 
@@ -402,6 +479,7 @@ export default function NotebooksPage() {
         content: template.content,
       });
       setNotebooks((prev) => [created, ...prev]);
+      setReadyNotebookId(null);
       setSelectedId(created.id);
       setLocalOnly(false);
       setShowTemplates(false);
@@ -460,9 +538,11 @@ export default function NotebooksPage() {
     if (!window.confirm(`¿Eliminar el cuaderno "${selected.title}"?`)) return;
     try {
       await api.deleteNotebook(selected.id);
-      await deleteNotebookDraft(selected.id);
+      if (pendingRef.current?.notebookId === selected.id) pendingRef.current = null;
+      await deleteNotebookDraft(accountId, selected.id);
       const rest = notebooks.filter((notebook) => notebook.id !== selected.id);
       setNotebooks(rest);
+      setReadyNotebookId(null);
       setSelectedId(rest[0]?.id ?? null);
       setDraft({ title: "", color: "#6366f1", content: "" });
       setLocalOnly(false);
@@ -628,6 +708,7 @@ export default function NotebooksPage() {
                 <div className="space-y-2">
                   <input
                     value={draft.title}
+                    readOnly={readyNotebookId !== selected.id}
                     onChange={(event) => updateDraft({ title: event.target.value })}
                     className="w-full bg-transparent px-1 py-1 text-[24px] font-semibold tracking-[-0.035em] text-slate-900 outline-none placeholder:text-slate-300 dark:text-white/90 dark:placeholder:text-white/20"
                     placeholder="Cuaderno sin título"
@@ -824,6 +905,7 @@ export default function NotebooksPage() {
 
                 <textarea
                   value={draft.content}
+                  readOnly={readyNotebookId !== selected.id}
                   onChange={(event) => updateDraft({ content: event.target.value })}
                   placeholder={
                     "Escribe aquí tus apuntes...\n\n# Título de sección\n## Subtítulo\n- Idea o dato clave"
@@ -856,7 +938,7 @@ export default function NotebooksPage() {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => save(selected.id, draft)}
+                      onClick={saveSelectedNotebook}
                       disabled={saving || (!dirty && !localOnly)}
                     >
                       <Check className="h-4 w-4" /> {localOnly ? "Sincronizar" : "Guardar"}

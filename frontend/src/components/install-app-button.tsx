@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import {
@@ -23,7 +24,7 @@ import {
   WEB_APP_VERSION,
 } from "@/lib/app-update";
 import {
-  clearLocalAppData,
+  clearSessionCache,
   getLocalCacheStats,
   markLocalBackupNow,
   requestPersistentLocalStorage,
@@ -96,9 +97,10 @@ export function InstallAppButton({
   const [stats, setStats] = useState<LocalCacheStats>(EMPTY_STATS);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const accountId = useAuth().user?.id;
   const refreshStats = useCallback(async () => {
-    setStats(await getLocalCacheStats());
-  }, []);
+    setStats(await getLocalCacheStats(accountId));
+  }, [accountId]);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -258,9 +260,9 @@ export function InstallAppButton({
     setClearing(true);
     setNotice(null);
     try {
-      await clearLocalAppData();
+      await clearSessionCache();
       await refreshStats();
-      setNotice("Copia local borrada. Los datos de tu cuenta no se han tocado.");
+      setNotice("Caché borrada. Se conservaron los borradores de Cuadernos.");
     } finally {
       setClearing(false);
     }
