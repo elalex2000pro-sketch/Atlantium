@@ -20,8 +20,8 @@ from app.core.text import normalize_filename
 from app.models.course import Course
 from app.models.document import Document
 from app.models.shared_class import ClassMembership, SharedClass
-from app.schemas.file import DocumentRead
-from app.services import class_service, object_lifecycle, storage_service, upload_service
+from app.schemas.file import DocumentRead, StorageModuleUsage, StorageUsageRead
+from app.services import class_service, object_lifecycle, quota_service, storage_service, upload_service
 from app.services.realtime import notify
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -47,6 +47,33 @@ async def list_files(
     stmt = stmt.order_by(Document.created_at.desc())
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+@router.get("/usage", response_model=StorageUsageRead)
+async def storage_usage(current_user: CurrentUser, db: DbSession) -> StorageUsageRead:
+    """Cuota efectiva y consumo de la cuenta autenticada (solo lectura)."""
+    limits = quota_service.get_storage_limits()
+    snapshot = await quota_service.get_usage_snapshot(db, current_user.id)
+    breakdown = await quota_service.get_usage_breakdown(db, current_user.id)
+    total = snapshot.user_total_bytes
+    project_room = max(0, limits.max_project_bytes - snapshot.project_total_bytes)
+    # El espacio global puede reducir lo que la cuenta puede usar de verdad.
+    project_limits = total + project_room < limits.max_user_bytes
+    limit = total + project_room if project_limits else limits.max_user_bytes
+    return StorageUsageRead(
+        used_bytes=snapshot.user_committed_bytes,
+        reserved_bytes=snapshot.user_reserved_bytes,
+        available_bytes=max(0, limit - total),
+        limit_bytes=limit,
+        max_file_bytes=limits.max_file_bytes,
+        limiting_scope="project" if project_limits else "user",
+        over_quota=total > limit,
+        modules=StorageModuleUsage(
+            documents_bytes=breakdown.documents_bytes,
+            chat_bytes=breakdown.chat_bytes,
+            classes_bytes=breakdown.classes_bytes,
+        ),
+    )
 
 
 @router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
