@@ -116,6 +116,11 @@ jobs:
         run: |
           python -m pytest tests/test_storage_postgres.py -q --junitxml=storage-results.xml
           python -c "import xml.etree.ElementTree as E; s=E.parse('storage-results.xml').getroot().find('testsuite'); assert int(s.get('tests')) >= 7 and all(int(s.get(k)) == 0 for k in ('skipped', 'failures', 'errors'))"
+      - name: Validar consistencia de uso en PostgreSQL
+        working-directory: backend
+        run: |
+          python -m pytest tests/test_storage_usage_postgres.py -q --junitxml=storage-usage-results.xml
+          python -c "import xml.etree.ElementTree as E; s=E.parse('storage-usage-results.xml').getroot().find('testsuite'); assert int(s.get('tests')) >= 1 and all(int(s.get(k)) == 0 for k in ('skipped', 'failures', 'errors'))"
   frontend:
     runs-on: ubuntu-24.04
     env:
@@ -145,6 +150,8 @@ jobs:
         working-directory: frontend
       - run: node --test tests/pwa.test.cjs
         working-directory: frontend
+      - run: node tests/storage-usage.test.cjs
+        working-directory: frontend
       - run: npm run typecheck
         working-directory: frontend
       - run: npm run lint
@@ -152,6 +159,8 @@ jobs:
       - run: npm exec --no -- playwright-core install --with-deps chromium
         working-directory: frontend
       - run: node tests/studio-recovery-e2e.cjs
+        working-directory: frontend
+      - run: node tests/storage-usage-e2e.cjs
         working-directory: frontend
       - run: npm run build
         working-directory: frontend

@@ -27,7 +27,8 @@
       "feat/chat-search-and-removal": false,
       "feat/settings-refinement": false,
       "fix/libreoffice-restart-cache": false,
-      "fix/upload-quota-reservation": false
+      "fix/upload-quota-reservation": false,
+      "feat/atl135-storage-management-v2": false
     }
   },
   "cleanUrls": true,
