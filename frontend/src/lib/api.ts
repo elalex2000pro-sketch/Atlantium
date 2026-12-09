@@ -16,6 +16,7 @@ import type {
   Course,
   DailyAgenda,
   DocumentFile,
+  StorageUsage,
   Flashcard,
   FlashcardStats,
   FlashcardsGenerated,
@@ -481,6 +482,8 @@ export const api = {
     });
     return normalizeDocumentFilename(document);
   },
+  // Datos vivos del servidor: nunca se sirven desde la caché sin conexión.
+  storageUsage: () => request<StorageUsage>("/api/v1/files/usage", { cache: "no-store" }),
   deleteFile: (id: string) =>
     request<void>(`/api/v1/files/${id}`, { method: "DELETE" }),
   // Descarga autenticada en memoria. Se usa para renderizar PDFs en canvas.
