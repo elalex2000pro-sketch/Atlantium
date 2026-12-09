@@ -160,6 +160,18 @@ export interface DocumentFile {
   created_at: string;
 }
 
+// Cuota efectiva y consumo de la propia cuenta (GET /files/usage).
+export interface StorageUsage {
+  used_bytes: number;
+  reserved_bytes: number;
+  available_bytes: number;
+  limit_bytes: number;
+  max_file_bytes: number;
+  limiting_scope: "user" | "project";
+  over_quota: boolean;
+  modules: { documents_bytes: number; chat_bytes: number; classes_bytes: number };
+}
+
 // --- Subidas por trozos (archivos grandes) ---
 export interface UploadSession {
   id: string;
