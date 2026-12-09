@@ -29,6 +29,7 @@ import { currentStudioUserKey } from "@/lib/studio-pending";
 import { normalizeFilename } from "@/lib/filename";
 import {
   checkUploadFits,
+  createCoalescedRunner,
   formatBytes,
   sortFiles,
   type SortDirection,
@@ -69,32 +70,45 @@ export default function FilesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
-  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  // Cada dato de cuota va etiquetado con la cuenta que lo pidió; nunca se muestra el de otra.
+  const [usageEntry, setUsageEntry] = useState<{ owner: string; data: StorageUsage } | null>(null);
+  const [usageFailure, setUsageFailure] = useState<{ owner: string; message: string } | null>(null);
   const [usageLoading, setUsageLoading] = useState(true);
-  const [usageError, setUsageError] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const inputRef = useRef<HTMLInputElement>(null);
-  const usageRequest = useRef(0);
+  const uploadLock = useRef(false);
+  const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const usage = usageEntry && usageEntry.owner === sessionUserId ? usageEntry.data : null;
+  const usageError = usageFailure && usageFailure.owner === sessionUserId ? usageFailure.message : null;
 
-  // Consulta la cuota real del servidor; ignora respuestas antiguas si hay varias en vuelo.
-  const refreshUsage = useCallback(async (): Promise<StorageUsage | null> => {
-    const id = ++usageRequest.current;
-    setUsageLoading(true);
-    try {
-      const fresh = await api.storageUsage();
-      if (id === usageRequest.current) {
-        setUsage(fresh);
-        setUsageError(null);
-      }
-      return fresh;
-    } catch (e) {
-      if (id === usageRequest.current) setUsageError(errorMessage(e));
-      return null;
-    } finally {
-      if (id === usageRequest.current) setUsageLoading(false);
-    }
-  }, []);
+  // Consulta la cuota real del servidor. Las llamadas simultáneas se fusionan en una
+  // ejecución posterior y se descartan las respuestas de una sesión que ya no está activa.
+  const refreshUsage = useMemo(
+    () =>
+      createCoalescedRunner(async (): Promise<StorageUsage | null> => {
+        if (realtimeTimer.current) {
+          clearTimeout(realtimeTimer.current);
+          realtimeTimer.current = null;
+        }
+        const owner = getSessionUserId();
+        if (!owner) return null;
+        setUsageLoading(true);
+        try {
+          const fresh = await api.storageUsage();
+          if (getSessionUserId() !== owner) return null;
+          setUsageEntry({ owner, data: fresh });
+          setUsageFailure(null);
+          return fresh;
+        } catch (e) {
+          if (getSessionUserId() === owner) setUsageFailure({ owner, message: errorMessage(e) });
+          return null;
+        } finally {
+          if (getSessionUserId() === owner) setUsageLoading(false);
+        }
+      }),
+    [],
+  );
 
   const load = useCallback(async () => {
     const [cs, fs] = await Promise.all([api.courses(), api.files()]);
@@ -109,13 +123,25 @@ export default function FilesPage() {
   }, [load]);
 
   useEffect(() => {
-    void refreshUsage();
-  }, [refreshUsage]);
+    if (sessionUserId) void refreshUsage();
+  }, [sessionUserId, refreshUsage]);
+
+  useEffect(
+    () => () => {
+      if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
+    },
+    [],
+  );
 
   useRealtime((event) => {
     if (event.event === "files" || event.event === "courses") {
       load().catch(() => undefined);
-      void refreshUsage();
+      // Los eventos suelen llegar en ráfagas: se agrupan en una sola consulta de cuota.
+      if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
+      realtimeTimer.current = setTimeout(() => {
+        realtimeTimer.current = null;
+        void refreshUsage();
+      }, 300);
     }
   });
 
@@ -142,18 +168,21 @@ export default function FilesPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setError(null);
-    // Comprueba con datos frescos del servidor; si no responde, decide el backend.
-    const current = (await refreshUsage()) ?? usage;
-    const problem = current ? checkUploadFits(file, current) : null;
-    if (problem) {
-      setError(problem);
-      return;
-    }
+    // Bloqueo síncrono: evita subidas simultáneas mientras se comprueba el espacio.
+    if (uploadLock.current) return;
+    uploadLock.current = true;
     setUploading(true);
-    setProgress({ uploadedBytes: 0, totalBytes: file.size, percent: 0 });
     setError(null);
     try {
+      // Datos frescos del servidor. Si la consulta falla no se bloquea la subida con
+      // cifras antiguas: la decisión definitiva es siempre del backend.
+      const fresh = await refreshUsage();
+      const problem = fresh ? checkUploadFits(file, fresh) : null;
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      setProgress({ uploadedBytes: 0, totalBytes: file.size, percent: 0 });
       // Subida por trozos reanudable; el limite por archivo lo fija el servidor.
       await uploadFileInChunks(file, {
         courseId: selected,
@@ -163,6 +192,7 @@ export default function FilesPage() {
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      uploadLock.current = false;
       setUploading(false);
       setProgress(null);
       void refreshUsage();

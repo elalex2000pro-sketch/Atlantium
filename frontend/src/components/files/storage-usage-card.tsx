@@ -110,7 +110,8 @@ function UsageDetails({
   const percent = percentLabel(usage);
   const ratio = usageRatio(usage);
   const scale = Math.max(total, usage.limit_bytes, 1);
-  const usedWidth = Math.min(100, (usage.used_bytes / scale) * 100);
+  // Sin espacio efectivo (límite 0) la barra se muestra completa.
+  const usedWidth = usage.limit_bytes <= 0 ? 100 : Math.min(100, (usage.used_bytes / scale) * 100);
   const reservedWidth = Math.min(100 - usedWidth, (usage.reserved_bytes / scale) * 100);
   const modules = [
     { key: "documents", label: "Documentos", bytes: usage.modules.documents_bytes },
@@ -127,15 +128,15 @@ function UsageDetails({
             {formatBytes(total)} de {formatBytes(usage.limit_bytes)}
           </span>
           <span className="text-xs text-muted-foreground">
-            {Number.isFinite(ratio) ? `${percent} %` : "Sin espacio asignado"}
+            {Number.isFinite(ratio) ? `${percent} %` : "Sin espacio disponible"}
           </span>
         </div>
         <div
           role="progressbar"
           aria-label="Almacenamiento usado"
           aria-valuemin={0}
-          aria-valuemax={usage.limit_bytes}
-          aria-valuenow={Math.min(total, usage.limit_bytes)}
+          aria-valuemax={Math.max(usage.limit_bytes, 1)}
+          aria-valuenow={usage.limit_bytes <= 0 ? 1 : Math.min(total, usage.limit_bytes)}
           aria-valuetext={`${formatBytes(total)} de ${formatBytes(usage.limit_bytes)} (${percent} %)`}
           className="flex h-2.5 w-full overflow-hidden rounded-full bg-secondary"
         >
@@ -167,7 +168,9 @@ function UsageDetails({
         <h3 className="text-xs font-medium text-muted-foreground">Consumo por módulo</h3>
         {total === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Aún no has usado almacenamiento. Sube un archivo para empezar.
+            {usage.available_bytes > 0
+              ? "Aún no has usado almacenamiento. Sube un archivo para empezar."
+              : "Aún no has usado almacenamiento."}
           </p>
         ) : (
           <ul className="space-y-1.5">

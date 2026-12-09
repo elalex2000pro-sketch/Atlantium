@@ -1,12 +1,18 @@
 "use client";
 
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { FileText, Loader2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { api, tokenStore } from "@/lib/api";
+import { currentStudioUserKey } from "@/lib/studio-pending";
 import type { DocumentFile } from "@/lib/types";
 import { type UploadProgress } from "@/lib/upload";
+
+const getSessionUserId = () => currentStudioUserKey(tokenStore.get());
+const getServerSessionUserId = () => null;
 
 export function ClassFilesTab({
   fileInputRef,
@@ -40,6 +46,32 @@ export function ClassFilesTab({
   downloadFile: (file: DocumentFile) => Promise<void>;
   removeFile: (file: DocumentFile) => Promise<void>;
 }) {
+  const sessionUserId = useSyncExternalStore(
+    tokenStore.subscribe,
+    getSessionUserId,
+    getServerSessionUserId,
+  );
+  // Límite por archivo efectivo según el servidor; aislado por cuenta.
+  const [limitEntry, setLimitEntry] = useState<{ owner: string; maxFileBytes: number } | null>(null);
+  const maxFileBytes =
+    limitEntry && limitEntry.owner === sessionUserId ? limitEntry.maxFileBytes : null;
+
+  useEffect(() => {
+    if (!sessionUserId) return;
+    let active = true;
+    api
+      .storageUsage()
+      .then((usage) => {
+        if (active && getSessionUserId() === sessionUserId) {
+          setLimitEntry({ owner: sessionUserId, maxFileBytes: usage.max_file_bytes });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [sessionUserId]);
+
   return (
     <Card className="min-w-0 rounded-xl border-border/60 bg-card/65 shadow-none">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border/50 p-3 sm:px-4">
@@ -88,7 +120,8 @@ export function ClassFilesTab({
 
         {!searching && files.length === 0 && !uploading && (
           <p className="px-3 py-3 text-sm text-muted-foreground">
-            No hay archivos compartidos todavía (hasta 20 GB por archivo).
+            No hay archivos compartidos todavía
+            {maxFileBytes !== null ? ` (hasta ${formatBytes(maxFileBytes)} por archivo)` : ""}.
           </p>
         )}
 

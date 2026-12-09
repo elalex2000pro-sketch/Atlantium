@@ -53,8 +53,8 @@ async def list_files(
 async def storage_usage(current_user: CurrentUser, db: DbSession) -> StorageUsageRead:
     """Cuota efectiva y consumo de la cuenta autenticada (solo lectura)."""
     limits = quota_service.get_storage_limits()
-    snapshot = await quota_service.get_usage_snapshot(db, current_user.id)
-    breakdown = await quota_service.get_usage_breakdown(db, current_user.id)
+    # Una sola sentencia: total y desglose proceden del mismo estado de la base de datos.
+    snapshot, breakdown = await quota_service.get_usage_report(db, current_user.id)
     total = snapshot.user_total_bytes
     project_room = max(0, limits.max_project_bytes - snapshot.project_total_bytes)
     # El espacio global puede reducir lo que la cuenta puede usar de verdad.

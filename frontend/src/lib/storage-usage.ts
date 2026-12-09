@@ -18,14 +18,15 @@ export function usedTotal(usage: StorageUsage): number {
 
 // Fracción real (sin recortar) de la cuota efectiva en uso, incluidas las reservas.
 export function usageRatio(usage: StorageUsage): number {
-  if (usage.limit_bytes <= 0) return usedTotal(usage) > 0 ? Infinity : 0;
+  // Límite efectivo 0 (p. ej. almacenamiento global agotado): no hay espacio aunque la cuenta esté a 0 B.
+  if (usage.limit_bytes <= 0) return Infinity;
   return usedTotal(usage) / usage.limit_bytes;
 }
 
 export function quotaLevel(usage: StorageUsage): QuotaLevel {
   if (usage.over_quota) return "over";
   const ratio = usageRatio(usage);
-  if (ratio >= 1 || (usage.available_bytes <= 0 && usedTotal(usage) > 0)) return "full";
+  if (ratio >= 1 || usage.available_bytes <= 0) return "full";
   if (ratio >= 0.95) return "warn95";
   if (ratio >= 0.8) return "warn80";
   return "ok";
@@ -121,4 +122,31 @@ export function sortFiles(
   return [...files].sort(
     (a, b) => sign * compare(a, b) || byName(a, b) || a.id.localeCompare(b.id),
   );
+}
+
+// Ejecuta `task` de una en una y fusiona las peticiones simultáneas: si llega una
+// llamada mientras hay otra en curso, se programa UNA sola ejecución posterior que
+// empieza después de esa llamada (así no se pierde ninguna actualización necesaria).
+export function createCoalescedRunner<T>(task: () => Promise<T>): () => Promise<T> {
+  let current: Promise<T> | null = null;
+  let next: Promise<T> | null = null;
+  const start = (): Promise<T> => {
+    const promise: Promise<T> = task().finally(() => {
+      if (current === promise) current = null;
+    });
+    current = promise;
+    return promise;
+  };
+  return () => {
+    if (!current) return start();
+    if (!next) {
+      next = current
+        .catch(() => undefined)
+        .then(() => {
+          next = null;
+          return start();
+        });
+    }
+    return next;
+  };
 }

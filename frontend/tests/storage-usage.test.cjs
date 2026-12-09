@@ -56,7 +56,12 @@ assert.equal(lib.percentLabel(usage(250 * MB)), 50);
 assert.equal(lib.percentLabel(usage(500 * MB - 1)), 99);
 assert.equal(lib.percentLabel(usage(500 * MB)), 100);
 assert.equal(lib.percentLabel(usage(600 * MB, { over_quota: true })), 120);
-assert.equal(lib.percentLabel(usage(0, { limit_bytes: 0, available_bytes: 0 })), 0);
+// Almacenamiento global agotado con la cuenta a 0 B: sin espacio, no «0 %».
+const exhausted = usage(0, { limit_bytes: 0, limiting_scope: 'project' });
+assert.equal(lib.percentLabel(exhausted), 100);
+assert.equal(lib.quotaLevel(exhausted), 'full');
+assert.match(lib.quotaNotice(exhausted).message, /global/);
+assert.match(lib.checkUploadFits({ name: 'a.pdf', size: 1 }, exhausted), /almacenamiento global/);
 
 // Validación previa con límites del servidor, no con cifras fijas.
 const file = (size) => ({ name: 'a.pdf', size });
@@ -92,4 +97,40 @@ assert.equal(lib.formatBytes(0), '0 B');
 assert.equal(lib.formatBytes(500 * MB), '500.0 MB');
 assert.equal(lib.formatBytes(4096 * MB), '4.00 GB');
 
-console.log('storage-usage: ok');
+// Ejecutor coalescente: sin consultas redundantes y sin perder actualizaciones.
+(async () => {
+  let started = 0;
+  const gates = [];
+  const runner = lib.createCoalescedRunner(() => {
+    const index = started++;
+    return new Promise((resolve) => gates.push(() => resolve(index)));
+  });
+  const first = runner();
+  const second = runner();
+  const third = runner(); // varias llamadas durante una en curso → una sola posterior
+  assert.equal(started, 1);
+  assert.equal(second, third);
+  gates[0]();
+  assert.equal(await first, 0);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(started, 2, 'la posterior empieza después de la llamada que la pidió');
+  gates[1]();
+  assert.equal(await second, 1);
+  assert.equal(await third, 1);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(started, 2, 'sin llamadas nuevas no hay consultas extra');
+  const again = runner();
+  assert.equal(started, 3);
+  gates[2]();
+  assert.equal(await again, 2);
+  // Un fallo no bloquea ejecuciones posteriores.
+  let fail = true;
+  const flaky = lib.createCoalescedRunner(async () => {
+    if (fail) throw new Error('boom');
+    return 'ok';
+  });
+  await assert.rejects(flaky());
+  fail = false;
+  assert.equal(await flaky(), 'ok');
+  console.log('storage-usage: ok');
+})();

@@ -206,3 +206,59 @@ def test_project_space_reduces_effective_limit(client, limits):
     assert body["over_quota"] is False
     # No se filtran cifras del proyecto ni de otras cuentas.
     assert "project" not in "".join(k for k in body if k != "limiting_scope")
+
+
+def test_exhausted_project_with_zero_account_usage(client, limits):
+    limits(file=5000, user=2000, project=1000)
+    full, _, _ = account(client, "ivan")
+    empty, _, _ = account(client, "julia")
+    upload(client, full, "a.txt", 1000)
+    body = client.get(URL, headers=empty).json()
+    # Cuenta a 0 bytes pero sin espacio global: el limite efectivo es 0, no 2000.
+    assert body["used_bytes"] == 0
+    assert (body["limit_bytes"], body["available_bytes"]) == (0, 0)
+    assert body["limiting_scope"] == "project"
+    assert body["over_quota"] is False
+
+
+@pytest.mark.asyncio
+async def test_usage_report_is_one_statement_and_matches_snapshot():
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import StaticPool
+
+    from app.db.base import Base
+    from app.models.user import User
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    async with sessions() as db:
+        user = User(email="r@test.local", hashed_password="x", username="report_user")
+        db.add(user)
+        await db.commit()
+        db.add_all([
+            Document(user_id=user.id, filename="a", size_bytes=10, storage_path="k/a",
+                     storage_backend="local"),
+            Document(user_id=user.id, filename="dup", size_bytes=10, storage_path="k/a",
+                     storage_backend="local"),
+            Document(user_id=user.id, filename="b", size_bytes=5, storage_path="k/b",
+                     storage_backend="local"),
+        ])
+        await db.commit()
+        statements: list[str] = []
+        event.listen(
+            engine.sync_engine, "before_cursor_execute",
+            lambda *args: statements.append(args[2]),
+        )
+        snapshot, breakdown = await quota_service.get_usage_report(db, user.id)
+        assert len(statements) == 1
+        assert snapshot == await quota_service.get_usage_snapshot(db, user.id)
+        assert snapshot.user_committed_bytes == 15
+        assert breakdown.documents_bytes + breakdown.chat_bytes + breakdown.classes_bytes == 15
+    await engine.dispose()
