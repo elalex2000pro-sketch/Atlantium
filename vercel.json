@@ -26,7 +26,8 @@
       "feat/classes-search-improvements": false,
       "feat/chat-search-and-removal": false,
       "feat/settings-refinement": false,
-      "fix/libreoffice-restart-cache": false
+      "fix/libreoffice-restart-cache": false,
+      "fix/upload-quota-reservation": false
     }
   }
 }

@@ -38,6 +38,7 @@ export async function uploadFileInChunks(
   let received = session.received_bytes;
   const chunkSize = session.chunk_size;
   let failures = 0;
+  let canAbort = true;
 
   try {
     while (received < file.size) {
@@ -71,11 +72,24 @@ export async function uploadFileInChunks(
       }
     }
 
-    const document = await api.completeUpload(session.id);
+    if (options.signal?.aborted) throw new ApiError(0, "Subida cancelada");
+
+    canAbort = false;
+    const document = await api.completeUpload(session.id).catch((error: unknown) => {
+      // El backend comprueba la pertenencia a la clase antes de publicar.
+      if (error instanceof ApiError && error.status === 403) {
+        canAbort = true;
+        throw error;
+      }
+      // El objeto puede haberse finalizado aunque se pierda la respuesta.
+      // Complete es idempotente para esta sesión, incluso en S3.
+      if (options.signal?.aborted) throw error;
+      return api.completeUpload(session.id);
+    });
     reportProgress(options, file.size, file.size);
     return document;
   } catch (error) {
-    if (options.signal?.aborted) {
+    if (canAbort) {
       await api.abortUpload(session.id).catch(() => undefined);
     }
     throw error;
@@ -141,7 +155,7 @@ function sendChunk(
 
     if (signal) {
       if (signal.aborted) {
-        xhr.abort();
+        reject(new ApiError(0, "Subida cancelada"));
         return;
       }
       signal.addEventListener("abort", () => xhr.abort(), { once: true });
