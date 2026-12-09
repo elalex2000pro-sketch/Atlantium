@@ -151,3 +151,29 @@ test("cancelar antes de finalizar evita el envío de complete y libera la reserv
   assert.deepEqual(calls.abort, ["1"]);
   assert.equal(reserved.size, 0);
 });
+
+test("una denegación definitiva antes de publicar libera la reserva", async () => {
+  const { upload, reserved, calls } = setupUpload({
+    completeUpload() {
+      throw new ApiError(403, "No eres miembro de esta clase");
+    },
+  });
+
+  await assert.rejects(upload(), /No eres miembro de esta clase/);
+  assert.deepEqual(calls.complete, ["1"]);
+  assert.deepEqual(calls.abort, ["1"]);
+  assert.equal(reserved.size, 0);
+});
+
+test("si la finalización sigue siendo incierta, se conserva la sesión", async () => {
+  const { upload, reserved, calls } = setupUpload({
+    completeUpload() {
+      throw new ApiError(409, "La subida no tiene datos en el almacenamiento");
+    },
+  });
+
+  await assert.rejects(upload(), /no tiene datos/);
+  assert.deepEqual(calls.complete, ["1", "1"]);
+  assert.deepEqual(calls.abort, []);
+  assert.equal(reserved.size, 1);
+});
