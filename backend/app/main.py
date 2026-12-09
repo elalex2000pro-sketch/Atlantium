@@ -11,7 +11,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.logging import configure_logging, get_logger
+from app.core.logging import configure_logging, get_logger, install_log_redaction
 from app.core.rate_limit import limiter
 from app.workers.scheduler import start_scheduler, stop_scheduler
 
@@ -22,6 +22,7 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Arranca el scheduler de sincronizacion al iniciar y lo detiene al cerrar."""
+    install_log_redaction()
     logger.info("Arrancando %s (%s)", settings.app_name, settings.environment)
     start_scheduler()
     try:
