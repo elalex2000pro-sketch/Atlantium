@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from weakref import WeakValueDictionary
 
-from sqlalchemy import case, func, literal, select, text, union_all
+from sqlalchemy import case, func, select, text, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -37,11 +37,6 @@ from app.models.upload_session import UploadSession
 from app.models.user import User
 
 _MB = 1024 * 1024
-# Rango de atribucion: un objeto compartido entre modulos se cuenta una sola vez
-# y se asigna al modulo de menor rango (Documentos < Chat < Aulas).
-MODULE_DOCUMENTS = 0
-MODULE_CHAT = 1
-MODULE_CLASSES = 2
 _PROJECT_QUOTA_ADVISORY_LOCK_KEY = 748_291_038_471
 _sqlite_quota_locks: WeakValueDictionary = WeakValueDictionary()
 
@@ -144,7 +139,7 @@ def _effective_reserved_expr():
 
 
 def _committed_objects():
-    def columns(model, owner, path, size, module):
+    def columns(model, owner, path, size):
         bucket = case(
             (model.storage_backend == "s3", func.coalesce(model.storage_bucket, settings.s3_bucket)),
             else_="",
@@ -155,22 +150,17 @@ def _committed_objects():
             bucket.label("bucket"),
             func.replace(func.trim(path), chr(92), "/").label("key"),
             size.label("size"),
-            module.label("module"),
         )
 
     docs = select(*columns(
         Document, Document.user_id, func.coalesce(Document.storage_key, Document.storage_path),
         Document.size_bytes,
-        # Documentos de aula cuentan como Aulas; el resto, como Documentos.
-        case((Document.class_id.is_(None), MODULE_DOCUMENTS), else_=MODULE_CLASSES),
     ))
     chat = select(*columns(
         ChatMessage, ChatMessage.sender_id, ChatMessage.attachment_path, ChatMessage.attachment_size,
-        literal(MODULE_CHAT),
     )).where(ChatMessage.attachment_path.is_not(None))
     work = select(*columns(
         ClassWorkFile, ClassAssignmentCompletion.user_id, ClassWorkFile.storage_path, ClassWorkFile.size,
-        literal(MODULE_CLASSES),
     )).join(ClassAssignmentCompletion, ClassWorkFile.work_id == ClassAssignmentCompletion.id)
     return union_all(docs, chat, work).cte("committed_storage")
 
@@ -206,39 +196,6 @@ async def get_usage_snapshot(
         reserved.scalar_subquery(),
     ))).one()
     return UsageSnapshot(*(int(value) for value in usage))
-
-
-@dataclass(frozen=True, slots=True)
-class UsageBreakdown:
-    """Bytes confirmados del usuario por modulo; la suma coincide con la cuota real."""
-
-    documents_bytes: int
-    chat_bytes: int
-    classes_bytes: int
-
-
-async def get_usage_breakdown(db: AsyncSession, user_id: uuid.UUID) -> UsageBreakdown:
-    """Desglosa el uso confirmado con la misma deduplicacion que `get_usage_snapshot`."""
-    objects = _committed_objects()
-    unique_objects = (
-        select(
-            func.max(objects.c.size).label("size"),
-            func.min(objects.c.module).label("module"),
-        )
-        .where(objects.c.owner == user_id)
-        .group_by(objects.c.backend, objects.c.bucket, objects.c.key)
-        .subquery()
-    )
-    rows = await db.execute(
-        select(unique_objects.c.module, func.coalesce(func.sum(unique_objects.c.size), 0))
-        .group_by(unique_objects.c.module)
-    )
-    totals = {int(module): int(size) for module, size in rows.all()}
-    return UsageBreakdown(
-        documents_bytes=totals.get(MODULE_DOCUMENTS, 0),
-        chat_bytes=totals.get(MODULE_CHAT, 0),
-        classes_bytes=totals.get(MODULE_CLASSES, 0),
-    )
 
 
 def validate_quota(

@@ -10,14 +10,12 @@ import {
   Folder,
   FolderOpen,
   Loader2,
-  ArrowDownUp,
   Trash2,
   Upload,
 } from "lucide-react";
 
 import { HistoricalMaterials } from "@/components/files/historical-materials";
 import { PendingStudioRecovery } from "@/components/files/pending-studio-recovery";
-import { StorageUsageCard } from "@/components/files/storage-usage-card";
 import { useAuth } from "@/components/auth-provider";
 import { AddToNotebookButton } from "@/components/add-to-notebook";
 import { Button } from "@/components/ui/button";
@@ -27,15 +25,8 @@ import { useRealtime } from "@/components/realtime-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
 import { currentStudioUserKey } from "@/lib/studio-pending";
 import { normalizeFilename } from "@/lib/filename";
-import {
-  checkUploadFits,
-  formatBytes,
-  sortFiles,
-  type SortDirection,
-  type SortKey,
-} from "@/lib/storage-usage";
 import { uploadFileInChunks, type UploadProgress } from "@/lib/upload";
-import type { Course, DocumentFile, StorageUsage } from "@/lib/types";
+import type { Course, DocumentFile } from "@/lib/types";
 
 const ACCEPT =
   ".pdf,.epub,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif";
@@ -56,6 +47,13 @@ function errorMessage(error: unknown): string {
   return "Error inesperado";
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 export default function FilesPage() {
   const router = useRouter();
   const { user } = useAuth();
@@ -69,32 +67,7 @@ export default function FilesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
-  const [usage, setUsage] = useState<StorageUsage | null>(null);
-  const [usageLoading, setUsageLoading] = useState(true);
-  const [usageError, setUsageError] = useState<string | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("date");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const inputRef = useRef<HTMLInputElement>(null);
-  const usageRequest = useRef(0);
-
-  // Consulta la cuota real del servidor; ignora respuestas antiguas si hay varias en vuelo.
-  const refreshUsage = useCallback(async (): Promise<StorageUsage | null> => {
-    const id = ++usageRequest.current;
-    setUsageLoading(true);
-    try {
-      const fresh = await api.storageUsage();
-      if (id === usageRequest.current) {
-        setUsage(fresh);
-        setUsageError(null);
-      }
-      return fresh;
-    } catch (e) {
-      if (id === usageRequest.current) setUsageError(errorMessage(e));
-      return null;
-    } finally {
-      if (id === usageRequest.current) setUsageLoading(false);
-    }
-  }, []);
 
   const load = useCallback(async () => {
     const [cs, fs] = await Promise.all([api.courses(), api.files()]);
@@ -108,14 +81,9 @@ export default function FilesPage() {
       .finally(() => setLoading(false));
   }, [load]);
 
-  useEffect(() => {
-    void refreshUsage();
-  }, [refreshUsage]);
-
   useRealtime((event) => {
     if (event.event === "files" || event.event === "courses") {
       load().catch(() => undefined);
-      void refreshUsage();
     }
   });
 
@@ -129,8 +97,8 @@ export default function FilesPage() {
   }, [files]);
 
   const visibleFiles = useMemo(
-    () => sortFiles(files.filter((f) => (f.course_id ?? null) === selected), sortKey, sortDirection),
-    [files, selected, sortKey, sortDirection],
+    () => files.filter((f) => (f.course_id ?? null) === selected),
+    [files, selected],
   );
 
   const selectedCourse = useMemo(
@@ -142,19 +110,11 @@ export default function FilesPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setError(null);
-    // Comprueba con datos frescos del servidor; si no responde, decide el backend.
-    const current = (await refreshUsage()) ?? usage;
-    const problem = current ? checkUploadFits(file, current) : null;
-    if (problem) {
-      setError(problem);
-      return;
-    }
     setUploading(true);
     setProgress({ uploadedBytes: 0, totalBytes: file.size, percent: 0 });
     setError(null);
     try {
-      // Subida por trozos reanudable; el limite por archivo lo fija el servidor.
+      // Subida por trozos: vale para archivos pequenos y de hasta 20 GB.
       await uploadFileInChunks(file, {
         courseId: selected,
         onProgress: setProgress,
@@ -165,7 +125,6 @@ export default function FilesPage() {
     } finally {
       setUploading(false);
       setProgress(null);
-      void refreshUsage();
     }
   }
 
@@ -176,11 +135,9 @@ export default function FilesPage() {
         await load();
       } catch (e) {
         setError(errorMessage(e));
-      } finally {
-        void refreshUsage();
       }
     },
-    [load, refreshUsage],
+    [load],
   );
 
   const download = useCallback(async (file: DocumentFile) => {
@@ -221,8 +178,7 @@ export default function FilesPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Archivos</h1>
         <p className="text-sm text-muted-foreground">
-          Sube PDFs y apuntes ({usage ? `hasta ${formatBytes(usage.max_file_bytes)} por archivo, ` : ""}con subida
-          reanudable). Cada asignatura
+          Sube PDFs y apuntes (hasta 20 GB por archivo, con subida reanudable). Cada asignatura
           tiene su propia carpeta; lo que no asignes va a &quot;General&quot;. Desde aquí puedes
           añadir cualquier archivo como fuente de un cuaderno o convertirlo en libro.
         </p>
@@ -235,13 +191,6 @@ export default function FilesPage() {
           {error}
         </div>
       )}
-
-      <StorageUsageCard
-        usage={usage}
-        loading={usageLoading}
-        error={usageError}
-        onRetry={() => void refreshUsage()}
-      />
 
       <div className="grid gap-6 md:grid-cols-[260px_1fr]">
         {/* Carpetas */}
@@ -283,27 +232,7 @@ export default function FilesPage() {
             <CardTitle className="text-base">
               {selectedCourse ? selectedCourse.name : "General"}
             </CardTitle>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1">
-                <ArrowDownUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <select
-                  aria-label="Ordenar archivos por"
-                  value={`${sortKey}:${sortDirection}`}
-                  onChange={(event) => {
-                    const [key, direction] = event.target.value.split(":");
-                    setSortKey(key as SortKey);
-                    setSortDirection(direction as SortDirection);
-                  }}
-                  className="h-9 rounded-xl border border-border/60 bg-background/40 px-2 text-sm backdrop-blur focus-visible:outline focus-visible:outline-2"
-                >
-                  <option value="date:desc">Más recientes</option>
-                  <option value="date:asc">Más antiguos</option>
-                  <option value="name:asc">Nombre (A-Z)</option>
-                  <option value="name:desc">Nombre (Z-A)</option>
-                  <option value="size:desc">Tamaño (mayor)</option>
-                  <option value="size:asc">Tamaño (menor)</option>
-                </select>
-              </div>
+            <div>
               <input
                 ref={inputRef}
                 type="file"

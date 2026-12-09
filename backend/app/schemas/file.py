@@ -25,23 +25,3 @@ class DocumentRead(BaseModel):
     @classmethod
     def _normalize_filename(cls, value: str) -> str:
         return normalize_filename(value)
-
-
-class StorageModuleUsage(BaseModel):
-    documents_bytes: int
-    chat_bytes: int
-    classes_bytes: int
-
-
-class StorageUsageRead(BaseModel):
-    """Cuota y consumo de la propia cuenta (sin datos de otros usuarios)."""
-
-    used_bytes: int
-    reserved_bytes: int
-    available_bytes: int
-    limit_bytes: int
-    max_file_bytes: int
-    # Quien fija el limite efectivo: "user" (cuota de cuenta) o "project" (espacio global).
-    limiting_scope: str
-    over_quota: bool
-    modules: StorageModuleUsage
