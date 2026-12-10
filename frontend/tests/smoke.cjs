@@ -91,6 +91,11 @@ async function main() {
     console.log('PASS Biblioteca AUD-04: aislamiento por cuenta, lector, anotaciones, cambio de sesión y datos antiguos intactos');
     if (process.argv.includes('--library-isolation-only')) return;
   }
+  if (process.argv.includes('--canvas-isolation-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./documents-canvas-e2e.cjs').verifyCanvasIsolation(browser, { WEB, request });
+    console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
+    if (process.argv.includes('--canvas-isolation-only')) return;
+  }
   if (process.argv.includes('--focus-only')) {
     await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
     console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
