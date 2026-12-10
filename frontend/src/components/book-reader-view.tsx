@@ -803,6 +803,7 @@ export default function BookReaderView() {
         setFile(blob);
       } catch (caught) {
         if (!cancelled && activeAccountIdRef.current === accountId) {
+          setLoadedOwnerId(accountId);
           setError(
             caught instanceof Error
               ? caught.message

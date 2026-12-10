@@ -212,6 +212,7 @@ export default function LibraryView() {
     [isAccountSynced, booksState.items],
   );
   const effectiveLoading = authLoading || loading || (Boolean(accountId) && !isAccountSynced);
+  const isImportingForAccount = isAccountSynced && importing;
 
   const userScope = accountId ?? "local";
   const isDetailed = density === "detailed";
@@ -667,15 +668,15 @@ export default function LibraryView() {
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            disabled={importing}
+            disabled={isImportingForAccount}
             className={cn(controlClass, primaryActionClass)}
           >
-            {importing ? (
+            {isImportingForAccount ? (
               <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
             ) : (
               <Plus className={iconClass} strokeWidth={1.7} />
             )}
-            {importing ? "Importando…" : "Importar PDF"}
+            {isImportingForAccount ? "Importando…" : "Importar PDF"}
           </button>
         </div>
       </header>
@@ -885,7 +886,7 @@ export default function LibraryView() {
                     : "relative flex flex-col divide-y divide-foreground/10 border-y border-foreground/10"
                 }
               >
-                <AnimatePresence mode="popLayout" initial={false}>
+                <AnimatePresence key={accountId ?? "signed-out"} mode="popLayout" initial={false}>
                   {visibleBooks.map((book) => {
                     const percent = progressPercent(book);
                     const readingText =
@@ -1070,7 +1071,7 @@ export default function LibraryView() {
           </div>
 
           {/* Panel único de Lecturas recientes (integrado en el lienzo) */}
-          <AnimatePresence initial={false}>
+          <AnimatePresence key={`recents-${accountId ?? "signed-out"}`} initial={false}>
             {!recentsCollapsed && recentBooks.length > 0 ? (
               <motion.aside
                 key="library-recents"
@@ -1137,7 +1138,7 @@ export default function LibraryView() {
         </div>
       )}
 
-      {importing ? (
+      {isImportingForAccount ? (
         <div
           role="status"
           aria-live="polite"
@@ -1148,7 +1149,7 @@ export default function LibraryView() {
         </div>
       ) : null}
 
-      <AnimatePresence>
+      <AnimatePresence key={`menu-${accountId ?? "signed-out"}`}>
         {isAccountSynced && menu ? (
           <motion.div
             key="library-category-menu-overlay"
@@ -1204,7 +1205,7 @@ export default function LibraryView() {
         ) : null}
       </AnimatePresence>
 
-      <AnimatePresence>
+      <AnimatePresence key={`delete-${accountId ?? "signed-out"}`}>
         {isAccountSynced && pendingDelete ? (
           <motion.div
             key="library-delete-overlay"

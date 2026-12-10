@@ -324,6 +324,63 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     assert.equal(legacyAfter.blobSize, legacyPdf.length, 'Tamaño de PDF antiguo preservado íntegro');
     assert.deepEqual(legacyAfter.highlights, legacyHighlights, 'Subrayados antiguos preservados íntegros');
 
+    // 6. Error de IndexedDB en getBook/getBookFile: debe renderizar estado de error y no quedar bloqueado en carga.
+    const errorPage = await context.newPage();
+    const errorPageErrors = [];
+    errorPage.on('pageerror', (err) => errorPageErrors.push(err.message));
+    await errorPage.addInitScript(() => {
+      const originalGet = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (...args) {
+        if (this.name === 'library_books') {
+          throw new DOMException('Fallo sintético de IndexedDB', 'UnknownError');
+        }
+        return originalGet.apply(this, args);
+      };
+    });
+    await errorPage.goto(`${WEB}/library/${bookAId}`, { waitUntil: 'domcontentloaded' });
+    await errorPage.getByText('No se pudo abrir el PDF').waitFor({ timeout: 30000 });
+    await errorPage.getByText('Fallo sintético de IndexedDB').waitFor({ timeout: 10000 });
+    assert.equal(await errorPage.getByText('Abriendo tu PDF local…').count(), 0, 'No queda bloqueado en isAccountPending');
+    assert.deepEqual(errorPageErrors, [], 'Sin errores no controlados al fallar getBook');
+    await errorPage.close();
+
+    // 7. AnimatePresence no retiene contenido privado (diálogo de borrado) durante cierre de sesión real.
+    const animContext = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: 'no-preference',
+      serviceWorkers: 'block',
+    });
+    const animPage = await animContext.newPage();
+    try {
+      await animPage.goto(WEB + '/login', { waitUntil: 'networkidle' });
+      await animPage.locator('input[type=email]').fill(accA.email);
+      await animPage.locator('input[type=password]').fill(password);
+      await animPage.getByRole('button', { name: 'Entrar', exact: true }).click();
+      await animPage.waitForURL(WEB + '/', { timeout: 30000 });
+      await animPage.evaluate(() => localStorage.setItem('hasCompletedOnboarding_v1', 'true'));
+      await animPage.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
+      await animPage.locator('[data-library-view]').waitFor({ timeout: 30000 });
+      await animPage.locator('input[type=file]').setInputFiles({
+        name: 'Secreto Animacion A.pdf',
+        mimeType: 'application/pdf',
+        buffer: buildPdf('Secreto Animacion A', 2),
+      });
+      await animPage.getByText('Secreto Animacion A').first().waitFor({ timeout: 45000 });
+      // Abrir diálogo de borrado (dentro de AnimatePresence) y disparar cierre de sesión real sin cerrarlo antes.
+      await animPage.getByRole('button', { name: /Eliminar Secreto Animacion A/i }).click();
+      await animPage.getByRole('dialog').waitFor({ timeout: 5000 });
+      await animPage.getByRole('button', { name: 'Cerrar sesión', exact: true }).evaluate((el) => el.click());
+      // Verificar de inmediato (sin esperar animación de salida) que el diálogo y el título privado desaparecen del DOM.
+      await animPage.waitForFunction(
+        () => document.querySelector('[role="dialog"]') === null && !document.body.innerText.includes('Secreto Animacion A'),
+        null,
+        { timeout: 5000 },
+      );
+      await animPage.waitForURL('**/login', { timeout: 30000 });
+    } finally {
+      await animContext.close();
+    }
+
     assert.deepEqual(errors, [], 'Sin errores de página durante aislamiento de biblioteca');
   } finally {
     await context.close();
