@@ -267,6 +267,225 @@ export async function listBooks(accountId: string | null | undefined): Promise<L
   return books.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+const BOOKS_STORE_NAME = "library_books";
+
+let cachedLibraryDb: IDBDatabase | null = null;
+let openingLibraryDb: Promise<IDBDatabase> | null = null;
+
+function detachCachedLibraryDb(db?: IDBDatabase) {
+  if (!db || cachedLibraryDb === db) {
+    cachedLibraryDb = null;
+  }
+}
+
+async function openLibraryIdb(): Promise<IDBDatabase> {
+  if (
+    cachedLibraryDb &&
+    cachedLibraryDb.objectStoreNames.contains(BOOKS_STORE_NAME)
+  ) {
+    return cachedLibraryDb;
+  }
+  if (openingLibraryDb) return openingLibraryDb;
+
+  openingLibraryDb = (async () => {
+    await booksStore.ready();
+    if (booksStore.driver() !== localforage.INDEXEDDB) {
+      throw new Error("IndexedDB no está disponible para la biblioteca local.");
+    }
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(LIBRARY_DB_NAME);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () =>
+        reject(
+          request.error ??
+            new Error("No se pudo abrir IndexedDB para la biblioteca local."),
+        );
+      request.onblocked = () =>
+        reject(new Error("IndexedDB está bloqueado por otra pestaña."));
+    });
+    if (!db.objectStoreNames.contains(BOOKS_STORE_NAME)) {
+      db.close();
+      throw new Error("El almacén de libros de IndexedDB no está disponible.");
+    }
+    db.onversionchange = () => {
+      detachCachedLibraryDb(db);
+      db.close();
+    };
+    db.onclose = () => {
+      detachCachedLibraryDb(db);
+    };
+    cachedLibraryDb = db;
+    return db;
+  })().finally(() => {
+    openingLibraryDb = null;
+  });
+
+  return openingLibraryDb;
+}
+
+function warmLibraryIdb(): void {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") return;
+  if (booksStore.driver() !== localforage.INDEXEDDB) return;
+  void openLibraryIdb().catch(() => undefined);
+}
+
+function executeAtomicBookTransaction(
+  db: IDBDatabase,
+  ownerId: string,
+  id: string,
+  transform: (current: LocalBook) => LocalBook | null,
+  options?: LibraryWriteOptions,
+): Promise<LocalBook | null> {
+  const storageKey = scopedLibraryKey(ownerId, id);
+  const tx = db.transaction([BOOKS_STORE_NAME], "readwrite");
+  const objectStore = tx.objectStore(BOOKS_STORE_NAME);
+
+  return new Promise<LocalBook | null>((resolve, reject) => {
+    let settled = false;
+    let updatedBook: LocalBook | null = null;
+    const fail = (reason: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(
+        reason instanceof Error
+          ? reason
+          : new Error(String(reason ?? "Error al guardar los cambios en IndexedDB.")),
+      );
+    };
+    const abortWith = (reason: unknown) => {
+      try {
+        tx.abort();
+      } catch {
+        // La transacción ya pudo quedar abortada o cerrada.
+      }
+      fail(reason);
+    };
+
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(updatedBook);
+    };
+    tx.onerror = () =>
+      fail(tx.error ?? new Error("Error al guardar los cambios en IndexedDB."));
+    tx.onabort = () =>
+      fail(tx.error ?? new Error("Transacción de IndexedDB abortada."));
+
+    try {
+      const getReq = objectStore.get(storageKey);
+      getReq.onerror = () =>
+        abortWith(getReq.error ?? new Error("No se pudo leer el libro en IndexedDB."));
+      getReq.onsuccess = () => {
+        try {
+          if (!isWriteAllowed(options)) {
+            updatedBook = null;
+            return;
+          }
+          const raw = getReq.result as StoredLocalBook | undefined;
+          if (!raw) {
+            updatedBook = null;
+            return;
+          }
+          if (raw.accountId && raw.accountId !== ownerId) {
+            updatedBook = null;
+            return;
+          }
+          const current = toPublicBook(raw);
+          const next = transform(current);
+          if (!next) {
+            updatedBook = null;
+            return;
+          }
+          updatedBook = next;
+          const putReq = objectStore.put(
+            { ...next, accountId: ownerId } satisfies StoredLocalBook,
+            storageKey,
+          );
+          putReq.onerror = () =>
+            abortWith(
+              putReq.error ??
+                new Error("No se pudieron guardar los cambios en IndexedDB."),
+            );
+        } catch (err) {
+          abortWith(err);
+        }
+      };
+    } catch (err) {
+      abortWith(err);
+    }
+  });
+}
+
+async function mutateBookViaLocalforage(
+  ownerId: string,
+  id: string,
+  transform: (current: LocalBook) => LocalBook | null,
+  options?: LibraryWriteOptions,
+): Promise<LocalBook | null> {
+  const current = await getBook(ownerId, id);
+  if (!current || !isWriteAllowed(options)) return null;
+  const next = transform(current);
+  if (!next || !isWriteAllowed(options)) return null;
+  await booksStore.setItem<StoredLocalBook>(scopedLibraryKey(ownerId, id), {
+    ...next,
+    accountId: ownerId,
+  });
+  return next;
+}
+
+/**
+ * Ejecuta lectura + mezcla de parche + escritura en una única transacción
+ * `readwrite` de IndexedDB para evitar sobrescrituras entre pestañas (AUD-07-04)
+ * y poder iniciar el volcado de inmediato al cerrar o recargar (AUD-07-03).
+ */
+function mutateBookAtomically(
+  accountId: string | null | undefined,
+  id: string,
+  transform: (current: LocalBook) => LocalBook | null,
+  options?: LibraryWriteOptions,
+): Promise<LocalBook | null> {
+  const ownerId = normalizeAccountId(accountId);
+  if (!ownerId || !id || !isWriteAllowed(options)) {
+    return Promise.resolve(null);
+  }
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return mutateBookViaLocalforage(ownerId, id, transform, options);
+  }
+
+  if (
+    cachedLibraryDb &&
+    cachedLibraryDb.objectStoreNames.contains(BOOKS_STORE_NAME)
+  ) {
+    try {
+      return executeAtomicBookTransaction(
+        cachedLibraryDb,
+        ownerId,
+        id,
+        transform,
+        options,
+      );
+    } catch (err) {
+      const isClosedDb =
+        err instanceof DOMException && err.name === "InvalidStateError";
+      if (!isClosedDb) {
+        return Promise.reject(
+          err instanceof Error ? err : new Error(String(err)),
+        );
+      }
+      detachCachedLibraryDb();
+    }
+  }
+
+  return (async () => {
+    await booksStore.ready();
+    if (booksStore.driver() !== localforage.INDEXEDDB) {
+      return mutateBookViaLocalforage(ownerId, id, transform, options);
+    }
+    const db = await openLibraryIdb();
+    return executeAtomicBookTransaction(db, ownerId, id, transform, options);
+  })();
+}
+
 export async function getBook(
   accountId: string | null | undefined,
   id: string,
@@ -276,6 +495,7 @@ export async function getBook(
   const value = await booksStore.getItem<StoredLocalBook>(scopedLibraryKey(ownerId, id));
   if (!value) return null;
   if (value.accountId && value.accountId !== ownerId) return null;
+  warmLibraryIdb();
   return toPublicBook(value);
 }
 
@@ -289,49 +509,42 @@ export async function getBookFile(
   return value instanceof Blob ? value : null;
 }
 
-export async function updateBook(
+export function updateBook(
   accountId: string | null | undefined,
   id: string,
   patch: Partial<Omit<LocalBook, "id" | "updatedAt">>,
   options?: LibraryWriteOptions,
 ): Promise<LocalBook | null> {
-  const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !id || !isWriteAllowed(options)) return null;
-  const current = await getBook(ownerId, id);
-  if (!current || !isWriteAllowed(options)) return null;
-  const next: LocalBook = {
-    ...current,
-    ...patch,
+  return mutateBookAtomically(
+    accountId,
     id,
-    updatedAt: Date.now(),
-  };
-  await booksStore.setItem<StoredLocalBook>(scopedLibraryKey(ownerId, id), {
-    ...next,
-    accountId: ownerId,
-  });
-  return next;
+    (current) => ({
+      ...current,
+      ...patch,
+      id,
+      updatedAt: Date.now(),
+    }),
+    options,
+  );
 }
 
 /**
  * Cambia de sección sin tocar `updatedAt`: mover un PDF no debe reordenar la
  * biblioteca ni falsear el orden por última lectura.
  */
-export async function updateBookCategory(
+export function updateBookCategory(
   accountId: string | null | undefined,
   id: string,
   category: LibraryCategoryId,
   options?: LibraryWriteOptions,
 ): Promise<LocalBook | null> {
-  const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !id || !isWriteAllowed(options)) return null;
-  const current = await getBook(ownerId, id);
-  if (!current || !isWriteAllowed(options)) return null;
-  const next: LocalBook = { ...current, category: normalizeCategory(category), id };
-  await booksStore.setItem<StoredLocalBook>(scopedLibraryKey(ownerId, id), {
-    ...next,
-    accountId: ownerId,
-  });
-  return next;
+  const normalized = normalizeCategory(category);
+  return mutateBookAtomically(
+    accountId,
+    id,
+    (current) => ({ ...current, category: normalized, id }),
+    options,
+  );
 }
 
 export async function deleteBook(
@@ -354,15 +567,15 @@ export async function markBookOpened(
   id: string,
   options?: LibraryWriteOptions,
 ): Promise<void> {
-  const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !id || !isWriteAllowed(options)) return;
-  const current = await getBook(ownerId, id);
-  if (!current || !isWriteAllowed(options)) return;
-  await booksStore.setItem<StoredLocalBook>(scopedLibraryKey(ownerId, id), {
-    ...current,
-    lastOpenedAt: Date.now(),
-    accountId: ownerId,
-  });
+  await mutateBookAtomically(
+    accountId,
+    id,
+    (current) => ({
+      ...current,
+      lastOpenedAt: Date.now(),
+    }),
+    options,
+  );
 }
 
 export interface ContinueReadingBook {
