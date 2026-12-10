@@ -86,8 +86,11 @@ export default function DashboardPage() {
   const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
   const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
   // Continuar leyendo sale de la biblioteca local (IndexedDB), no de /books.
-  const [continueBook, setContinueBook] = useState<ContinueReadingBook | null>(null);
-  const [hasLocalBooks, setHasLocalBooks] = useState(false);
+  const [continueState, setContinueState] = useState<{
+    accountId: string | null;
+    book: ContinueReadingBook | null;
+    hasBooks: boolean;
+  }>({ accountId: null, book: null, hasBooks: false });
   const [courses, setCourses] = useState<Course[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(null);
@@ -193,22 +196,39 @@ export default function DashboardPage() {
     load();
   }, [load]);
 
-  // Lectura local: se consulta al montar y al volver a la pestaña/ventana, sin
-  // polling. Un fallo de IndexedDB deja el acceso genérico a Biblioteca.
+  // Lectura local: se consulta al montar, al cambiar de cuenta y al volver a
+  // la pestaña/ventana, sin polling. Sin sesión falla cerrado y un fallo de
+  // IndexedDB deja el acceso genérico a Biblioteca.
+  const continueAccountId = user?.id ? String(user.id) : null;
+  const continueBook =
+    continueAccountId && continueState.accountId === continueAccountId
+      ? continueState.book
+      : null;
+  const hasLocalBooks =
+    Boolean(continueAccountId) && continueState.accountId === continueAccountId
+      ? continueState.hasBooks
+      : false;
+
   useEffect(() => {
     let cancelled = false;
+    setContinueState({ accountId: continueAccountId, book: null, hasBooks: false });
+    if (!continueAccountId) {
+      return;
+    }
     const refreshContinue = () => {
       import("@/lib/local-library")
-        .then((library) => library.getContinueReading())
+        .then((library) => library.getContinueReading(continueAccountId))
         .then((result) => {
           if (cancelled) return;
-          setContinueBook(result.book);
-          setHasLocalBooks(result.hasBooks);
+          setContinueState({
+            accountId: continueAccountId,
+            book: result.book,
+            hasBooks: result.hasBooks,
+          });
         })
         .catch(() => {
           if (cancelled) return;
-          setContinueBook(null);
-          setHasLocalBooks(false);
+          setContinueState({ accountId: continueAccountId, book: null, hasBooks: false });
         });
     };
     const onVisible = () => {
@@ -222,7 +242,7 @@ export default function DashboardPage() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", refreshContinue);
     };
-  }, []);
+  }, [continueAccountId]);
 
   useEffect(() => {
     const timer = setInterval(() => setTick((tick) => tick + 1), 30000);

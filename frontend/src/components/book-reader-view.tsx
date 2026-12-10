@@ -47,6 +47,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import type { ReaderHighlightRect } from "@/lib/reader-highlights";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
+import { useAuth } from "@/components/auth-provider";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
 import {
@@ -600,8 +601,14 @@ function ReaderState({
 export default function BookReaderView() {
   const params = useParams();
   const bookId = String(params.id);
+  const { user, loading: authLoading } = useAuth();
+  const accountId = user?.id ? String(user.id) : null;
+  const activeAccountIdRef = useRef<string | null>(accountId);
+  activeAccountIdRef.current = accountId;
+  const loadedAccountIdRef = useRef<string | null>(null);
 
   const [book, setBook] = useState<LocalBook | null>(null);
+  const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null);
   const [file, setFile] = useState<Blob | null>(null);
   const [loadingBook, setLoadingBook] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -671,25 +678,36 @@ export default function BookReaderView() {
   }, []);
 
   const flushSave = useCallback(async () => {
-    if (!bookRef.current || Object.keys(pendingPatchRef.current).length === 0) return;
+    const targetAccountId = loadedAccountIdRef.current;
+    const targetBookId = bookRef.current?.id;
+    if (
+      !targetBookId ||
+      !targetAccountId ||
+      Object.keys(pendingPatchRef.current).length === 0
+    ) {
+      pendingPatchRef.current = {};
+      return;
+    }
     const patch = pendingPatchRef.current;
     pendingPatchRef.current = {};
-    // Serializa las escrituras para que una lectura anterior no pueda pisar
-    // la página exacta que se guarda al cerrar el lector.
+    // Serializa las escrituras en la partición aislada de la cuenta propietaria
+    // para que un cierre de sesión o cambio de cuenta no pierda ediciones
+    // pendientes ni pueda contaminar otra cuenta.
     const write = saveQueueRef.current.then(async () => {
       try {
-        await updateBook(bookId, patch);
+        await updateBook(targetAccountId, targetBookId, patch);
       } catch {
         // IndexedDB puede fallar en modo privado; la lectura continúa en memoria.
       }
     });
     saveQueueRef.current = write;
     await write;
-  }, [bookId]);
+  }, []);
 
   const persist = useCallback(
     (patch: Partial<LocalBook>) => {
-      if (!bookRef.current) return;
+      if (!bookRef.current || !loadedAccountIdRef.current) return;
+      if (activeAccountIdRef.current !== loadedAccountIdRef.current) return;
       bookRef.current = {
         ...bookRef.current,
         ...patch,
@@ -710,6 +728,7 @@ export default function BookReaderView() {
     let cancelled = false;
     setLoadingBook(true);
     setBook(null);
+    setLoadedOwnerId(null);
     setFile(null);
     setError(null);
     setPdfDocument(null);
@@ -719,9 +738,9 @@ export default function BookReaderView() {
     setBookmarks([]);
     setNotes("");
     setHighlightMode(false);
-    const session = { bookId, marks: loadHighlights(bookId), undoIds: [] };
-    highlightSessionRef.current = session;
-    setHighlightSession(session);
+    const emptySession = { bookId, marks: [], undoIds: [] };
+    highlightSessionRef.current = emptySession;
+    setHighlightSession(emptySession);
     dragRef.current = null;
     setDragDraft(null);
     setOutline([]);
@@ -730,21 +749,44 @@ export default function BookReaderView() {
     setSearchResults([]);
     setSearchDone(false);
     setSidebarTab("pages");
+    pageRefs.current.clear();
     bookRef.current = null;
+    loadedAccountIdRef.current = null;
     pendingPatchRef.current = {};
     lastObservedPageRef.current = 1;
     scrollReadyRef.current = false;
 
+    if (authLoading) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!accountId) {
+      setError("Inicia sesión para abrir este PDF local.");
+      setLoadingBook(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     async function load() {
       try {
-        const metadata = await getBook(bookId);
+        const metadata = await getBook(accountId, bookId);
+        if (cancelled || activeAccountIdRef.current !== accountId) return;
         if (!metadata) {
-          if (!cancelled) setError("Este PDF no está guardado en este dispositivo.");
+          setLoadedOwnerId(accountId);
+          setError("Este PDF no está guardado en este dispositivo.");
           return;
         }
-        const blob = await getBookFile(bookId);
-        if (cancelled) return;
+        const blob = await getBookFile(accountId, bookId);
+        if (cancelled || activeAccountIdRef.current !== accountId) return;
+        const session = { bookId, marks: loadHighlights(accountId, bookId), undoIds: [] };
+        highlightSessionRef.current = session;
+        setHighlightSession(session);
+        loadedAccountIdRef.current = accountId;
         bookRef.current = metadata;
+        setLoadedOwnerId(accountId);
         setBook(metadata);
         setBookmarks(metadata.bookmarks ?? []);
         setNotes(metadata.notes ?? "");
@@ -760,7 +802,8 @@ export default function BookReaderView() {
         }
         setFile(blob);
       } catch (caught) {
-        if (!cancelled) {
+        if (!cancelled && activeAccountIdRef.current === accountId) {
+          setLoadedOwnerId(accountId);
           setError(
             caught instanceof Error
               ? caught.message
@@ -768,7 +811,9 @@ export default function BookReaderView() {
           );
         }
       } finally {
-        if (!cancelled) setLoadingBook(false);
+        if (!cancelled && activeAccountIdRef.current === accountId) {
+          setLoadingBook(false);
+        }
       }
     }
 
@@ -780,8 +825,16 @@ export default function BookReaderView() {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
+      if (bookRef.current && loadedAccountIdRef.current) {
+        const current = clamp(currentPageRef.current, bookRef.current.pages);
+        pendingPatchRef.current = {
+          ...pendingPatchRef.current,
+          lastPage: current,
+        };
+        void flushSave();
+      }
     };
-  }, [bookId, flushSave, setReaderPage]);
+  }, [accountId, authLoading, bookId, flushSave, setReaderPage]);
 
   const saveCurrentPage = useCallback(() => {
     if (!bookRef.current) return;
@@ -921,9 +974,11 @@ export default function BookReaderView() {
   }, [book?.id, file]);
 
   const commitHighlights = useCallback((session: HighlightSession) => {
+    const targetAccountId = loadedAccountIdRef.current;
+    if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
     // Esta referencia ya contiene el último cambio aunque React agrupe eventos.
     highlightSessionRef.current = session;
-    saveHighlights(session.bookId, session.marks);
+    saveHighlights(targetAccountId, session.bookId, session.marks);
     setHighlightSession(session);
   }, []);
 
@@ -1164,10 +1219,14 @@ export default function BookReaderView() {
       setError(null);
       // Apertura correcta: se registra aunque no se cambie de página y se
       // serializa con el guardado de lectura.
-      if (bookRef.current) {
-        saveQueueRef.current = saveQueueRef.current.then(() =>
-          markBookOpened(bookId).catch(() => undefined),
-        );
+      const targetAccountId = loadedAccountIdRef.current;
+      if (bookRef.current && targetAccountId && activeAccountIdRef.current === targetAccountId) {
+        saveQueueRef.current = saveQueueRef.current.then(() => {
+          if (activeAccountIdRef.current !== targetAccountId) return;
+          return markBookOpened(targetAccountId, bookId, {
+            isCurrentAccount: () => activeAccountIdRef.current === targetAccountId,
+          }).catch(() => undefined);
+        });
       }
       const initial = clamp(currentPageRef.current, pdf.numPages);
       lastObservedPageRef.current = initial;
@@ -1412,7 +1471,9 @@ export default function BookReaderView() {
     });
   }
 
-  if (loadingBook) {
+  const isAccountPending = Boolean(accountId) && loadedOwnerId !== accountId;
+
+  if (authLoading || loadingBook || isAccountPending) {
     return (
       <ReaderState>
         <Loader2 className="mx-auto h-8 w-8 animate-spin text-[color:var(--reader-secondary)]" />
@@ -1421,7 +1482,7 @@ export default function BookReaderView() {
     );
   }
 
-  if (error || !book) {
+  if (!accountId || loadedOwnerId !== accountId || error || !book) {
     return (
       <ReaderState error>
         <AlertCircle className="mx-auto h-9 w-9 text-rose-300" />

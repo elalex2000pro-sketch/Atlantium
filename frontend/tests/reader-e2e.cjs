@@ -1,4 +1,4 @@
-﻿const assert = require('node:assert/strict');
+const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -80,9 +80,11 @@ const pageField = (page) => page.getByRole('spinbutton', { name: 'Ir a la págin
 const sidebar = (page) => page.getByRole('complementary', { name: 'Panel del documento' });
 const reader = (page) => page.getByRole('region', { name: 'Páginas del PDF' });
 const undoButton = (page) => page.getByRole('button', { name: 'Deshacer subrayado', exact: true });
-const readMarks = (page) => page.evaluate(() =>
-  JSON.parse(localStorage.getItem('autopilot_reader_highlights_v1') || '{}'),
-);
+const readMarks = (page) => page.evaluate(() => {
+  const user = JSON.parse(localStorage.getItem('autopilot_user') || 'null');
+  const key = 'autopilot_reader_highlights_v2:' + encodeURIComponent(String(user?.id || ''));
+  return JSON.parse(localStorage.getItem(key) || '{}');
+});
 const waitForPage = (page, number) => page.waitForFunction(
   (value) => document.querySelector('input[aria-label="Ir a la página"]')?.value === String(value), number,
 );
@@ -158,12 +160,15 @@ async function verifyReader(browser, { WEB, request, output }) {
       [largeId]: [{ id: 'other-existing', page: 2, rects: [{ x: 0.1, y: 0.2, w: 0.18, h: 0.019 }], createdAt: 2 }],
     };
     const savedOrder = ['select', 'highlight', 'bookmark', 'notes', 'width', 'height', 'studio'];
-    await page.evaluate(({ oldMarks, savedOrder }) => {
-      localStorage.setItem('autopilot_reader_highlights_v1', JSON.stringify(oldMarks));
+    await page.evaluate(({ oldMarks, savedOrder, userId }) => {
+      localStorage.setItem(
+        'autopilot_reader_highlights_v2:' + encodeURIComponent(String(userId)),
+        JSON.stringify(oldMarks),
+      );
       localStorage.setItem('atlantium:reader-toolbar', JSON.stringify({
         order: savedOrder, hidden: ['studio'], navigationRight: false, collapsed: false,
       }));
-    }, { oldMarks, savedOrder });
+    }, { oldMarks, savedOrder, userId: user.id });
     await page.goto(WEB + smallHref);
     const first = pdfPage(page, 1);
     const marks = first.locator('.pdf-highlight:not(.pdf-highlight-draft)');

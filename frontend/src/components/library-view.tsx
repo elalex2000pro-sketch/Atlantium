@@ -43,13 +43,16 @@ import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
   deleteBook,
   formatBytes,
+  hasLegacyLibraryData,
   importPdf,
+  LibrarySessionChangedError,
   listBooks,
   progressPercent,
   updateBookCategory,
   type ImportStage,
   type LocalBook,
 } from "@/lib/local-library";
+import { deleteHighlights, hasLegacyHighlights } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
 
 function errorMessage(error: unknown): string {
@@ -162,7 +165,7 @@ function ReadingProgress({ percent, className }: { percent: number; className?: 
 }
 
 export default function LibraryView() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const {
     density,
     animationLevel,
@@ -173,7 +176,10 @@ export default function LibraryView() {
     animationSpeed,
   } = usePreferences();
 
-  const [books, setBooks] = useState<LocalBook[]>([]);
+  const [booksState, setBooksState] = useState<{
+    accountId: string | null;
+    items: LocalBook[];
+  }>({ accountId: null, items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -186,6 +192,8 @@ export default function LibraryView() {
   const [menu, setMenu] = useState<{ book: LocalBook; x: number; y: number } | null>(null);
   const [viewMode, setViewMode] = useState<LibraryViewMode>("grid");
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  const [hasLegacyData, setHasLegacyData] = useState(false);
+  const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -194,7 +202,19 @@ export default function LibraryView() {
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const userScope = user?.id ? String(user.id) : "local";
+  const accountId = user?.id ? String(user.id) : null;
+  const activeAccountIdRef = useRef<string | null>(accountId);
+  activeAccountIdRef.current = accountId;
+
+  const isAccountSynced = Boolean(accountId) && booksState.accountId === accountId;
+  const books = useMemo(
+    () => (isAccountSynced ? booksState.items : []),
+    [isAccountSynced, booksState.items],
+  );
+  const effectiveLoading = authLoading || loading || (Boolean(accountId) && !isAccountSynced);
+  const isImportingForAccount = isAccountSynced && importing;
+
+  const userScope = accountId ?? "local";
   const isDetailed = density === "detailed";
 
   const allowEntryMotion = motionAllowed(
@@ -246,21 +266,58 @@ export default function LibraryView() {
     });
   }, [userScope]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetAccountId: string | null = activeAccountIdRef.current) => {
+    if (!targetAccountId) {
+      setBooksState({ accountId: null, items: [] });
+      setError(null);
+      setLoading(false);
+      return;
+    }
     try {
-      const localBooks = await listBooks();
-      setBooks(localBooks);
+      const localBooks = await listBooks(targetAccountId);
+      if (activeAccountIdRef.current !== targetAccountId) return;
+      setBooksState({ accountId: targetAccountId, items: localBooks });
       setError(null);
     } catch (caught) {
+      if (activeAccountIdRef.current !== targetAccountId) return;
+      setBooksState({ accountId: targetAccountId, items: [] });
       setError(errorMessage(caught));
     } finally {
-      setLoading(false);
+      if (activeAccountIdRef.current === targetAccountId) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    setBooksState({ accountId: null, items: [] });
+    setPendingDelete(null);
+    setMenu(null);
+    setError(null);
+    setImporting(false);
+    setImportLabel("");
+    setDeleting(false);
+    setHasLegacyData(false);
+    setLegacyNoticeDismissed(false);
+    if (authLoading) {
+      setLoading(true);
+      return;
+    }
+    setLoading(Boolean(accountId));
+    const targetAccountId = accountId;
+    void load(targetAccountId).finally(() => {
+      if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
+      void hasLegacyLibraryData()
+        .then((hasLegacyBooks) => {
+          if (activeAccountIdRef.current !== targetAccountId) return;
+          setHasLegacyData(hasLegacyBooks || hasLegacyHighlights());
+        })
+        .catch(() => {
+          if (activeAccountIdRef.current !== targetAccountId) return;
+          setHasLegacyData(hasLegacyHighlights());
+        });
+    });
+  }, [accountId, authLoading, load]);
 
   const closeDeleteDialog = useCallback(() => {
     setPendingDelete(null);
@@ -324,45 +381,69 @@ export default function LibraryView() {
 
   async function handleFiles(fileList: FileList | null) {
     const files = Array.from(fileList ?? []);
-    if (files.length === 0 || importing) return;
+    const targetAccountId = activeAccountIdRef.current;
+    if (files.length === 0 || importing || !targetAccountId) return;
     setImporting(true);
     setError(null);
     const failures: string[] = [];
+    const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
 
     for (let index = 0; index < files.length; index += 1) {
+      if (!isCurrentAccount()) break;
       const file = files[index];
       try {
         await importPdf(
+          targetAccountId,
           file,
           (stage) => {
+            if (!isCurrentAccount()) return;
             setImportLabel(
               `${stageLabel(stage)}: ${file.name} (${index + 1}/${files.length})`,
             );
           },
           importCategory,
+          { isCurrentAccount },
         );
       } catch (caught) {
+        if (caught instanceof LibrarySessionChangedError || !isCurrentAccount()) {
+          break;
+        }
         failures.push(`${file.name}: ${errorMessage(caught)}`);
       }
     }
 
-    await load();
-    setImporting(false);
-    setImportLabel("");
-    if (failures.length > 0) setError(failures.join(" "));
+    if (isCurrentAccount()) {
+      await load(targetAccountId);
+      if (failures.length > 0 && isCurrentAccount()) {
+        setError(failures.join(" "));
+      }
+      if (isCurrentAccount()) {
+        setImporting(false);
+        setImportLabel("");
+      }
+    }
   }
 
   async function confirmDelete() {
-    if (!pendingDelete || deleting) return;
+    const targetAccountId = activeAccountIdRef.current;
+    if (!pendingDelete || deleting || !targetAccountId) return;
+    const bookId = pendingDelete.id;
+    const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
     setDeleting(true);
     try {
-      await deleteBook(pendingDelete.id);
-      setBooks((current) => current.filter((book) => book.id !== pendingDelete.id));
+      await deleteBook(targetAccountId, bookId, { isCurrentAccount });
+      if (!isCurrentAccount()) return;
+      deleteHighlights(targetAccountId, bookId);
+      setBooksState((current) =>
+        current.accountId === targetAccountId
+          ? { ...current, items: current.items.filter((book) => book.id !== bookId) }
+          : current,
+      );
       closeDeleteDialog();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (isCurrentAccount()) setError(errorMessage(caught));
     } finally {
-      setDeleting(false);
+      if (isCurrentAccount()) setDeleting(false);
     }
   }
 
@@ -381,15 +462,24 @@ export default function LibraryView() {
   const moveBook = useCallback(
     async (book: LocalBook, next: LibraryCategoryId) => {
       closeMenu();
-      if (book.category === next) return;
+      const targetAccountId = activeAccountIdRef.current;
+      if (book.category === next || !targetAccountId) return;
+      const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
       try {
-        const updated = await updateBookCategory(book.id, next);
-        if (!updated) return;
-        setBooks((current) =>
-          current.map((item) => (item.id === updated.id ? updated : item)),
+        const updated = await updateBookCategory(targetAccountId, book.id, next, {
+          isCurrentAccount,
+        });
+        if (!updated || !isCurrentAccount()) return;
+        setBooksState((current) =>
+          current.accountId === targetAccountId
+            ? {
+                ...current,
+                items: current.items.map((item) => (item.id === updated.id ? updated : item)),
+              }
+            : current,
         );
       } catch (caught) {
-        setError(errorMessage(caught));
+        if (isCurrentAccount()) setError(errorMessage(caught));
       }
     },
     [closeMenu],
@@ -578,20 +668,20 @@ export default function LibraryView() {
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            disabled={importing}
+            disabled={isImportingForAccount}
             className={cn(controlClass, primaryActionClass)}
           >
-            {importing ? (
+            {isImportingForAccount ? (
               <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
             ) : (
               <Plus className={iconClass} strokeWidth={1.7} />
             )}
-            {importing ? "Importando…" : "Importar PDF"}
+            {isImportingForAccount ? "Importando…" : "Importar PDF"}
           </button>
         </div>
       </header>
 
-      {error ? (
+      {isAccountSynced && error ? (
         <div
           role="alert"
           className="mt-4 flex items-center gap-3 rounded-[10px] bg-rose-500/10 p-2 pl-3 text-[0.8125rem] text-rose-700 dark:text-rose-300"
@@ -608,7 +698,29 @@ export default function LibraryView() {
         </div>
       ) : null}
 
-      {loading ? (
+      {isAccountSynced && hasLegacyData && !legacyNoticeDismissed ? (
+        <div
+          role="status"
+          data-legacy-library-notice
+          className="mt-4 flex items-start gap-3 rounded-[10px] border border-foreground/10 bg-card/60 p-3 text-[0.8125rem] text-muted-foreground backdrop-blur-md"
+        >
+          <span className="min-w-0 flex-1 break-words leading-relaxed">
+            Hay PDFs o anotaciones locales de una versión anterior sin cuenta asignada en este
+            dispositivo. Se conservan intactos y separados por privacidad; no se han asignado
+            automáticamente y podrán recuperarse de forma segura más adelante.
+          </span>
+          <button
+            type="button"
+            onClick={() => setLegacyNoticeDismissed(true)}
+            aria-label="Ocultar aviso de datos anteriores"
+            className={cn(controlClass, iconControlClass, "shrink-0")}
+          >
+            <X className={iconClass} strokeWidth={1.7} />
+          </button>
+        </div>
+      ) : null}
+
+      {effectiveLoading ? (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
           <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
           Leyendo tu biblioteca local…
@@ -774,7 +886,7 @@ export default function LibraryView() {
                     : "relative flex flex-col divide-y divide-foreground/10 border-y border-foreground/10"
                 }
               >
-                <AnimatePresence mode="popLayout" initial={false}>
+                <AnimatePresence key={accountId ?? "signed-out"} mode="popLayout" initial={false}>
                   {visibleBooks.map((book) => {
                     const percent = progressPercent(book);
                     const readingText =
@@ -959,7 +1071,7 @@ export default function LibraryView() {
           </div>
 
           {/* Panel único de Lecturas recientes (integrado en el lienzo) */}
-          <AnimatePresence initial={false}>
+          <AnimatePresence key={`recents-${accountId ?? "signed-out"}`} initial={false}>
             {!recentsCollapsed && recentBooks.length > 0 ? (
               <motion.aside
                 key="library-recents"
@@ -1026,7 +1138,7 @@ export default function LibraryView() {
         </div>
       )}
 
-      {importing ? (
+      {isImportingForAccount ? (
         <div
           role="status"
           aria-live="polite"
@@ -1037,8 +1149,8 @@ export default function LibraryView() {
         </div>
       ) : null}
 
-      <AnimatePresence>
-        {menu ? (
+      <AnimatePresence key={`menu-${accountId ?? "signed-out"}`}>
+        {isAccountSynced && menu ? (
           <motion.div
             key="library-category-menu-overlay"
             initial={allowPanelMotion ? { opacity: 0 } : false}
@@ -1093,8 +1205,8 @@ export default function LibraryView() {
         ) : null}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {pendingDelete ? (
+      <AnimatePresence key={`delete-${accountId ?? "signed-out"}`}>
+        {isAccountSynced && pendingDelete ? (
           <motion.div
             key="library-delete-overlay"
             initial={allowPanelMotion ? { opacity: 0 } : false}

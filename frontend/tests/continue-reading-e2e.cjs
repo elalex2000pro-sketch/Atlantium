@@ -24,27 +24,31 @@ function pdf(label, pages) {
   return Buffer.from(out, 'latin1');
 }
 
-// Operaciones directas sobre IndexedDB (mismo almacén que local-library.ts).
+// Operaciones directas sobre IndexedDB (mismo almacén aislado por cuenta que local-library.ts).
 const dbGet = (page, store, id) => page.evaluate(({ store, id }) => new Promise((resolve, reject) => {
-  const open = indexedDB.open('academic-autopilot');
+  const user = JSON.parse(localStorage.getItem('autopilot_user') || 'null');
+  const scopedKey = `${encodeURIComponent(String(user?.id || ''))}::${id}`;
+  const open = indexedDB.open('academic-autopilot-library-v2');
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const req = open.result.transaction(store, 'readonly').objectStore(store).get(id);
+    const req = open.result.transaction(store, 'readonly').objectStore(store).get(scopedKey);
     req.onsuccess = () => resolve(req.result ?? null);
     req.onerror = () => reject(req.error);
   };
 }), { store, id });
 
 const dbMutate = (page, store, id, patch) => page.evaluate(({ store, id, patch }) => new Promise((resolve, reject) => {
-  const open = indexedDB.open('academic-autopilot');
+  const user = JSON.parse(localStorage.getItem('autopilot_user') || 'null');
+  const scopedKey = `${encodeURIComponent(String(user?.id || ''))}::${id}`;
+  const open = indexedDB.open('academic-autopilot-library-v2');
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
     const tx = open.result.transaction(store, 'readwrite');
     const os = tx.objectStore(store);
-    if (patch === null) os.delete(id);
+    if (patch === null) os.delete(scopedKey);
     else {
-      const req = os.get(id);
-      req.onsuccess = () => os.put({ ...req.result, ...patch }, id);
+      const req = os.get(scopedKey);
+      req.onsuccess = () => os.put({ ...req.result, ...patch }, scopedKey);
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
