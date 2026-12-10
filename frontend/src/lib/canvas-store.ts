@@ -120,14 +120,6 @@ async function readIndex(ownerId: string): Promise<CanvasBoardMeta[]> {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-async function writeIndex(ownerId: string, meta: CanvasBoardMeta): Promise<void> {
-  const current = await readIndex(ownerId);
-  const next = [meta, ...current.filter((item) => item.id !== meta.id)]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 120);
-  await store.setItem(scopedCanvasIndexKey(ownerId), next);
-}
-
 function starterBoard(name: string): CanvasBoard {
   return {
     id: crypto.randomUUID(),
@@ -149,18 +141,21 @@ function starterBoard(name: string): CanvasBoard {
   };
 }
 
+const ATOMIC_TX_UNAVAILABLE_ERROR =
+  "No se pudo iniciar una transacción atómica en IndexedDB para las pizarras locales.";
+
 async function runAtomicCanvasTransaction(
   mutate: (
     objectStore: IDBObjectStore,
     abortWith: (reason: unknown) => void,
   ) => void,
-): Promise<boolean> {
+): Promise<void> {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") {
-    return false;
+    throw new Error(ATOMIC_TX_UNAVAILABLE_ERROR);
   }
   await store.ready();
   if (store.driver() !== localforage.INDEXEDDB) {
-    return false;
+    throw new Error(ATOMIC_TX_UNAVAILABLE_ERROR);
   }
   const db = await new Promise<IDBDatabase | null>((resolve) => {
     const request = indexedDB.open(CANVAS_DB_NAME);
@@ -168,20 +163,29 @@ async function runAtomicCanvasTransaction(
     request.onerror = () => resolve(null);
     request.onblocked = () => resolve(null);
   });
-  if (!db) return false;
+  if (!db) {
+    throw new Error(ATOMIC_TX_UNAVAILABLE_ERROR);
+  }
   try {
     if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
-      return false;
+      throw new Error(ATOMIC_TX_UNAVAILABLE_ERROR);
     }
     await new Promise<void>((resolve, reject) => {
       let settled = false;
-      const tx = db.transaction([LEGACY_STORE_NAME], "readwrite");
-      const objectStore = tx.objectStore(LEGACY_STORE_NAME);
       const fail = (reason: unknown) => {
         if (settled) return;
         settled = true;
         reject(reason instanceof Error ? reason : new Error(String(reason ?? "Error en IndexedDB.")));
       };
+      let tx: IDBTransaction;
+      let objectStore: IDBObjectStore;
+      try {
+        tx = db.transaction([LEGACY_STORE_NAME], "readwrite");
+        objectStore = tx.objectStore(LEGACY_STORE_NAME);
+      } catch (err) {
+        fail(err);
+        return;
+      }
       const abortWith = (reason: unknown) => {
         try {
           tx.abort();
@@ -203,7 +207,6 @@ async function runAtomicCanvasTransaction(
         abortWith(err);
       }
     });
-    return true;
   } finally {
     db.close();
   }
@@ -212,7 +215,7 @@ async function runAtomicCanvasTransaction(
 async function saveBoardAtomically(
   ownerId: string,
   snapshot: StoredCanvasBoard,
-): Promise<boolean> {
+): Promise<void> {
   const boardKey = scopedCanvasBoardKey(ownerId, snapshot.id);
   const indexKey = scopedCanvasIndexKey(ownerId);
   const meta: CanvasBoardMeta = {
@@ -221,7 +224,7 @@ async function saveBoardAtomically(
     updatedAt: snapshot.updatedAt,
     nodeCount: snapshot.nodes.length,
   };
-  return runAtomicCanvasTransaction((objectStore, abortWith) => {
+  await runAtomicCanvasTransaction((objectStore, abortWith) => {
     const putBoardReq = objectStore.put(snapshot, boardKey);
     putBoardReq.onerror = () => abortWith(putBoardReq.error ?? new Error("Error al guardar la pizarra."));
     const getReq = objectStore.get(indexKey);
@@ -246,10 +249,10 @@ async function saveBoardAtomically(
   });
 }
 
-async function deleteBoardAtomically(ownerId: string, id: string): Promise<boolean> {
+async function deleteBoardAtomically(ownerId: string, id: string): Promise<void> {
   const boardKey = scopedCanvasBoardKey(ownerId, id);
   const indexKey = scopedCanvasIndexKey(ownerId);
-  return runAtomicCanvasTransaction((objectStore, abortWith) => {
+  await runAtomicCanvasTransaction((objectStore, abortWith) => {
     const deleteReq = objectStore.delete(boardKey);
     deleteReq.onerror = () => abortWith(deleteReq.error ?? new Error("Error al eliminar la pizarra."));
     const getReq = objectStore.get(indexKey);
@@ -292,26 +295,7 @@ export async function createCanvasBoard(
     }
     const board = starterBoard(name);
     const stored: StoredCanvasBoard = { ...board, accountId: ownerId };
-    const savedAtomically = await saveBoardAtomically(ownerId, stored);
-    if (!savedAtomically) {
-      const key = scopedCanvasBoardKey(ownerId, board.id);
-      await store.setItem(key, stored);
-      try {
-        await writeIndex(ownerId, {
-          id: board.id,
-          name: board.name,
-          updatedAt: board.updatedAt,
-          nodeCount: board.nodes.length,
-        });
-      } catch (err) {
-        try {
-          await store.removeItem(key);
-        } catch {
-          // Mejor esfuerzo para evitar huérfanos en drivers alternativos.
-        }
-        throw err;
-      }
-    }
+    await saveBoardAtomically(ownerId, stored);
     return board;
   });
 }
@@ -346,16 +330,7 @@ export async function saveCanvasBoard(
       edges: Array.isArray(board.edges) ? board.edges : [],
       accountId: ownerId,
     };
-    const savedAtomically = await saveBoardAtomically(ownerId, snapshot);
-    if (!savedAtomically) {
-      await store.setItem(scopedCanvasBoardKey(ownerId, snapshot.id), snapshot);
-      await writeIndex(ownerId, {
-        id: snapshot.id,
-        name: snapshot.name,
-        updatedAt: snapshot.updatedAt,
-        nodeCount: snapshot.nodes.length,
-      });
-    }
+    await saveBoardAtomically(ownerId, snapshot);
   });
 }
 
@@ -370,15 +345,7 @@ export async function deleteCanvasBoard(
     if (!isWriteAllowed(options)) {
       throw new CanvasSessionChangedError();
     }
-    const deletedAtomically = await deleteBoardAtomically(ownerId, id);
-    if (!deletedAtomically) {
-      const current = await readIndex(ownerId);
-      await store.setItem(
-        scopedCanvasIndexKey(ownerId),
-        current.filter((item) => item.id !== id),
-      );
-      await store.removeItem(scopedCanvasBoardKey(ownerId, id));
-    }
+    await deleteBoardAtomically(ownerId, id);
   });
 }
 

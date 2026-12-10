@@ -476,6 +476,48 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     );
     assert.equal(afterFailedDeleteB.boards[boardKeyB]?.name, 'Pizarra B con fallo IDB');
 
+    // 6b.4 Indisponibilidad de transacción atómica -> rechaza creación, guardado y borrado
+    // antes de modificar el tablero o su índice (sin fallback no atómico).
+    const installTxUnavailable = () =>
+      page.evaluate(() => {
+        window.__origIdbTransaction = IDBDatabase.prototype.transaction;
+        IDBDatabase.prototype.transaction = function (storeNames, mode) {
+          if (mode === 'readwrite') {
+            throw new DOMException('Transacción atómica no disponible', 'InvalidStateError');
+          }
+          return window.__origIdbTransaction.call(this, storeNames, mode);
+        };
+      });
+    const restoreTxUnavailable = () =>
+      page.evaluate(() => {
+        if (window.__origIdbTransaction) {
+          IDBDatabase.prototype.transaction = window.__origIdbTransaction;
+          delete window.__origIdbTransaction;
+        }
+      });
+
+    await installTxUnavailable();
+    await page.getByRole('button', { name: 'Nueva pizarra', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /No se pudo crear la pizarra/ }).waitFor();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Eliminar Pizarra B con fallo IDB', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /No se pudo eliminar la pizarra/ }).waitFor();
+    // La lectura sigue funcionando aunque las escrituras atómicas no estén disponibles.
+    await page.getByRole('button', { name: 'Abrir pizarra', exact: true }).click();
+    await nameInput.waitFor();
+    await nameInput.fill('Pizarra B sin transacción');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.locator('[data-canvas-save-error]').waitFor();
+    await restoreTxUnavailable();
+
+    const afterTxUnavailableB = await readV2CanvasForAccount(page, accB.user.id);
+    assert.equal(afterTxUnavailableB.index.length, 1, 'Unavailable tx must not change index');
+    assert.equal(Object.keys(afterTxUnavailableB.boards).length, 1, 'Unavailable tx must not add/remove boards');
+    assert.equal(afterTxUnavailableB.index[0].name, 'Pizarra B con fallo IDB');
+    assert.equal(afterTxUnavailableB.boards[boardKeyB]?.name, 'Pizarra B con fallo IDB');
+    await page.getByRole('button', { name: 'Salir sin guardar', exact: true }).click();
+    await page.getByText('Pizarra B con fallo IDB').waitFor();
+
     const unhandledAfterFaults = await page.evaluate(() => window.__unhandledRejections || []);
     assert.deepEqual(
       unhandledAfterFaults,
