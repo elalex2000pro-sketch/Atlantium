@@ -182,6 +182,15 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
   const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    window.__unhandledRejections = [];
+    window.addEventListener('unhandledrejection', (event) => {
+      const reason = event.reason;
+      window.__unhandledRejections.push(
+        reason instanceof Error ? reason.message : String(reason),
+      );
+    });
+  });
 
   async function loginViaUi(email) {
     if (!page.url().includes('/login')) {
@@ -393,6 +402,86 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     assert.equal(await page.locator('[data-canvas-save-error]').count(), 0);
     await page.getByRole('button', { name: 'Pizarras', exact: true }).click();
     await page.getByText('Pizarra B con fallo IDB').waitFor();
+
+    // 6b. Atomicidad en IndexedDB: un fallo al actualizar el índice durante creación,
+    // guardado o eliminación debe abortar la transacción completa sin dejar huérfanos
+    // ni índices inconsistentes, y sin provocar unhandledrejection en enqueueAccountWrite.
+    const installIndexWriteFailure = () =>
+      page.evaluate(() => {
+        window.__origIdbPutIndex = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (value, key) {
+          if (String(key).includes('autopilot:canvas:index')) {
+            throw new DOMException('Fallo atómico de índice simulado', 'QuotaExceededError');
+          }
+          return window.__origIdbPutIndex.call(this, value, key);
+        };
+      });
+    const restoreIndexWriteFailure = () =>
+      page.evaluate(() => {
+        if (window.__origIdbPutIndex) {
+          IDBObjectStore.prototype.put = window.__origIdbPutIndex;
+          delete window.__origIdbPutIndex;
+        }
+      });
+
+    // 6b.1 Creación fallida en el índice -> sin registro huérfano en v2.
+    await installIndexWriteFailure();
+    await page.getByRole('button', { name: 'Nueva pizarra', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /No se pudo crear la pizarra/ }).waitFor();
+    await restoreIndexWriteFailure();
+    const afterFailedCreateB = await readV2CanvasForAccount(page, accB.user.id);
+    assert.equal(afterFailedCreateB.index.length, 1, 'Failed create must not alter index');
+    assert.equal(
+      Object.keys(afterFailedCreateB.boards).length,
+      1,
+      'Failed create must not leave an orphan board record in IndexedDB',
+    );
+    const boardIdB = afterFailedCreateB.index[0].id;
+    const boardKeyB = `${encodeURIComponent(String(accB.user.id))}::autopilot:canvas:board:${boardIdB}`;
+
+    // 6b.2 Guardado fallido en el índice -> rollback completo del tablero e índice.
+    await page.getByRole('button', { name: 'Abrir pizarra', exact: true }).click();
+    await nameInput.waitFor();
+    await installIndexWriteFailure();
+    await nameInput.fill('Pizarra B fallo parcial');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.locator('[data-canvas-save-error]').waitFor();
+    await restoreIndexWriteFailure();
+    const afterFailedSaveB = await readV2CanvasForAccount(page, accB.user.id);
+    assert.equal(
+      afterFailedSaveB.index[0].name,
+      'Pizarra B con fallo IDB',
+      'Failed save must keep previous index name',
+    );
+    assert.equal(
+      afterFailedSaveB.boards[boardKeyB]?.name,
+      'Pizarra B con fallo IDB',
+      'Failed save must roll back board record atomically',
+    );
+    await page.getByRole('button', { name: 'Salir sin guardar', exact: true }).click();
+    await page.getByText('Pizarra B con fallo IDB').waitFor();
+
+    // 6b.3 Eliminación fallida en el índice -> rollback completo (el tablero no se borra).
+    await installIndexWriteFailure();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Eliminar Pizarra B con fallo IDB', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: /No se pudo eliminar la pizarra/ }).waitFor();
+    await restoreIndexWriteFailure();
+    const afterFailedDeleteB = await readV2CanvasForAccount(page, accB.user.id);
+    assert.equal(afterFailedDeleteB.index.length, 1, 'Failed delete must keep index entry');
+    assert.equal(
+      Object.keys(afterFailedDeleteB.boards).length,
+      1,
+      'Failed delete must roll back board removal atomically',
+    );
+    assert.equal(afterFailedDeleteB.boards[boardKeyB]?.name, 'Pizarra B con fallo IDB');
+
+    const unhandledAfterFaults = await page.evaluate(() => window.__unhandledRejections || []);
+    assert.deepEqual(
+      unhandledAfterFaults,
+      [],
+      `Expected zero unhandled rejections after IDB faults, got: ${unhandledAfterFaults.join('; ')}`,
+    );
 
     // 7. Regresar a Cuenta A: comprobar que el autosave pendiente se guardó en A y B no aparece.
     await logoutViaUi();
