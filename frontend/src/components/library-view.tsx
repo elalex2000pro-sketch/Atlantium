@@ -176,7 +176,10 @@ export default function LibraryView() {
     animationSpeed,
   } = usePreferences();
 
-  const [books, setBooks] = useState<LocalBook[]>([]);
+  const [booksState, setBooksState] = useState<{
+    accountId: string | null;
+    items: LocalBook[];
+  }>({ accountId: null, items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -202,6 +205,13 @@ export default function LibraryView() {
   const accountId = user?.id ? String(user.id) : null;
   const activeAccountIdRef = useRef<string | null>(accountId);
   activeAccountIdRef.current = accountId;
+
+  const isAccountSynced = Boolean(accountId) && booksState.accountId === accountId;
+  const books = useMemo(
+    () => (isAccountSynced ? booksState.items : []),
+    [isAccountSynced, booksState.items],
+  );
+  const effectiveLoading = authLoading || loading || (Boolean(accountId) && !isAccountSynced);
 
   const userScope = accountId ?? "local";
   const isDetailed = density === "detailed";
@@ -257,7 +267,7 @@ export default function LibraryView() {
 
   const load = useCallback(async (targetAccountId: string | null = activeAccountIdRef.current) => {
     if (!targetAccountId) {
-      setBooks([]);
+      setBooksState({ accountId: null, items: [] });
       setError(null);
       setLoading(false);
       return;
@@ -265,10 +275,11 @@ export default function LibraryView() {
     try {
       const localBooks = await listBooks(targetAccountId);
       if (activeAccountIdRef.current !== targetAccountId) return;
-      setBooks(localBooks);
+      setBooksState({ accountId: targetAccountId, items: localBooks });
       setError(null);
     } catch (caught) {
       if (activeAccountIdRef.current !== targetAccountId) return;
+      setBooksState({ accountId: targetAccountId, items: [] });
       setError(errorMessage(caught));
     } finally {
       if (activeAccountIdRef.current === targetAccountId) {
@@ -278,7 +289,7 @@ export default function LibraryView() {
   }, []);
 
   useEffect(() => {
-    setBooks([]);
+    setBooksState({ accountId: null, items: [] });
     setPendingDelete(null);
     setMenu(null);
     setError(null);
@@ -422,7 +433,11 @@ export default function LibraryView() {
       await deleteBook(targetAccountId, bookId, { isCurrentAccount });
       if (!isCurrentAccount()) return;
       deleteHighlights(targetAccountId, bookId);
-      setBooks((current) => current.filter((book) => book.id !== bookId));
+      setBooksState((current) =>
+        current.accountId === targetAccountId
+          ? { ...current, items: current.items.filter((book) => book.id !== bookId) }
+          : current,
+      );
       closeDeleteDialog();
     } catch (caught) {
       if (isCurrentAccount()) setError(errorMessage(caught));
@@ -454,8 +469,13 @@ export default function LibraryView() {
           isCurrentAccount,
         });
         if (!updated || !isCurrentAccount()) return;
-        setBooks((current) =>
-          current.map((item) => (item.id === updated.id ? updated : item)),
+        setBooksState((current) =>
+          current.accountId === targetAccountId
+            ? {
+                ...current,
+                items: current.items.map((item) => (item.id === updated.id ? updated : item)),
+              }
+            : current,
         );
       } catch (caught) {
         if (isCurrentAccount()) setError(errorMessage(caught));
@@ -660,7 +680,7 @@ export default function LibraryView() {
         </div>
       </header>
 
-      {error ? (
+      {isAccountSynced && error ? (
         <div
           role="alert"
           className="mt-4 flex items-center gap-3 rounded-[10px] bg-rose-500/10 p-2 pl-3 text-[0.8125rem] text-rose-700 dark:text-rose-300"
@@ -677,7 +697,7 @@ export default function LibraryView() {
         </div>
       ) : null}
 
-      {hasLegacyData && !legacyNoticeDismissed ? (
+      {isAccountSynced && hasLegacyData && !legacyNoticeDismissed ? (
         <div
           role="status"
           data-legacy-library-notice
@@ -699,7 +719,7 @@ export default function LibraryView() {
         </div>
       ) : null}
 
-      {loading ? (
+      {effectiveLoading ? (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
           <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
           Leyendo tu biblioteca local…
@@ -1129,7 +1149,7 @@ export default function LibraryView() {
       ) : null}
 
       <AnimatePresence>
-        {menu ? (
+        {isAccountSynced && menu ? (
           <motion.div
             key="library-category-menu-overlay"
             initial={allowPanelMotion ? { opacity: 0 } : false}
@@ -1185,7 +1205,7 @@ export default function LibraryView() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {pendingDelete ? (
+        {isAccountSynced && pendingDelete ? (
           <motion.div
             key="library-delete-overlay"
             initial={allowPanelMotion ? { opacity: 0 } : false}

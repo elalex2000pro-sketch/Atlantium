@@ -608,6 +608,7 @@ export default function BookReaderView() {
   const loadedAccountIdRef = useRef<string | null>(null);
 
   const [book, setBook] = useState<LocalBook | null>(null);
+  const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null);
   const [file, setFile] = useState<Blob | null>(null);
   const [loadingBook, setLoadingBook] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -727,6 +728,7 @@ export default function BookReaderView() {
     let cancelled = false;
     setLoadingBook(true);
     setBook(null);
+    setLoadedOwnerId(null);
     setFile(null);
     setError(null);
     setPdfDocument(null);
@@ -773,6 +775,7 @@ export default function BookReaderView() {
         const metadata = await getBook(accountId, bookId);
         if (cancelled || activeAccountIdRef.current !== accountId) return;
         if (!metadata) {
+          setLoadedOwnerId(accountId);
           setError("Este PDF no está guardado en este dispositivo.");
           return;
         }
@@ -783,6 +786,7 @@ export default function BookReaderView() {
         setHighlightSession(session);
         loadedAccountIdRef.current = accountId;
         bookRef.current = metadata;
+        setLoadedOwnerId(accountId);
         setBook(metadata);
         setBookmarks(metadata.bookmarks ?? []);
         setNotes(metadata.notes ?? "");
@@ -1466,7 +1470,9 @@ export default function BookReaderView() {
     });
   }
 
-  if (loadingBook) {
+  const isAccountPending = Boolean(accountId) && loadedOwnerId !== accountId;
+
+  if (authLoading || loadingBook || isAccountPending) {
     return (
       <ReaderState>
         <Loader2 className="mx-auto h-8 w-8 animate-spin text-[color:var(--reader-secondary)]" />
@@ -1475,7 +1481,7 @@ export default function BookReaderView() {
     );
   }
 
-  if (error || !book) {
+  if (!accountId || loadedOwnerId !== accountId || error || !book) {
     return (
       <ReaderState error>
         <AlertCircle className="mx-auto h-9 w-9 text-rose-300" />
