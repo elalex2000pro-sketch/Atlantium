@@ -184,21 +184,29 @@ export async function importPdf(
   }
 
   onStage?.("reading");
+  // pdf.js transfiere el ArrayBuffer al worker y lo deja detached. Usamos una
+  // porción del File original para persistir en IndexedDB sin duplicar el
+  // Uint8Array en memoria.
+  const storedFile = file.slice(0, file.size, "application/pdf");
+  if (storedFile.size === 0) {
+    throw new Error("El PDF está vacío o no se pudo leer.");
+  }
   const data = new Uint8Array(await file.arrayBuffer());
   if (!isWriteAllowed(options)) {
     throw new LibrarySessionChangedError();
   }
-  // pdf.js transfiere el ArrayBuffer al worker y lo deja detached. Guardamos
-  // una copia en un Blob antes de entregarle otra copia al documento.
-  const storedFile = new Blob([data], { type: "application/pdf" });
-  if (storedFile.size === 0) {
+  if (data.byteLength === 0) {
     throw new Error("El PDF está vacío o no se pudo leer.");
   }
   const pdfjs = await loadPdfjs();
-  const loadingTask = pdfjs.getDocument({ data: data.slice() });
-  const pdf = await loadingTask.promise;
+  if (!isWriteAllowed(options)) {
+    throw new LibrarySessionChangedError();
+  }
+  const loadingTask = pdfjs.getDocument({ data });
+  let pdf: PDFDocumentProxy | null = null;
 
   try {
+    pdf = await loadingTask.promise;
     const metadata = await pdf.getMetadata().catch(() => null);
     const info = (metadata?.info ?? {}) as { Title?: unknown; Author?: unknown };
     const metaTitle = typeof info.Title === "string" ? info.Title.trim() : "";
@@ -249,7 +257,11 @@ export async function importPdf(
     }
     return book;
   } finally {
-    await pdf.destroy().catch(() => undefined);
+    if (pdf) {
+      await pdf.destroy().catch(() => undefined);
+    } else {
+      await loadingTask.destroy().catch(() => undefined);
+    }
   }
 }
 

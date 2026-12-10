@@ -113,6 +113,11 @@ async function main() {
     console.log('PASS Lector PDF AUD-07: cuota/IndexedDB, JSON corrupto, volcado <400ms y doble pestaña');
     if (process.argv.includes('--reader-safety-only')) return;
   }
+  if (process.argv.includes('--reader-lifecycle-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./reader-lifecycle-e2e.cjs').verifyReaderLifecycle(browser, { WEB, request });
+    console.log('PASS Lector PDF AUD-08: ciclo de carga, miniaturas, cambio rápido de libro y medición de memoria');
+    if (process.argv.includes('--reader-lifecycle-only')) return;
+  }
   if (process.argv.includes('--reader-only')) {
     await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
     console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');

@@ -282,20 +282,30 @@ interface RawOutlineItem {
 async function mapOutline(
   pdf: PDFDocumentProxy,
   items: RawOutlineItem[],
+  isCancelled: () => boolean,
 ): Promise<OutlineNode[]> {
-  return Promise.all(
-    items.map(async (item) => ({
-      title: item.title,
-      page: await resolveDestPage(pdf, item.dest),
-      children: item.items?.length ? await mapOutline(pdf, item.items) : [],
-    })),
-  );
+  if (isCancelled()) return [];
+  const nodes: OutlineNode[] = [];
+  for (const item of items) {
+    if (isCancelled()) return [];
+    const page = await resolveDestPage(pdf, item.dest);
+    if (isCancelled()) return [];
+    const children = item.items?.length
+      ? await mapOutline(pdf, item.items, isCancelled)
+      : [];
+    nodes.push({ title: item.title, page, children });
+  }
+  return nodes;
 }
 
-async function buildOutline(pdf: PDFDocumentProxy): Promise<OutlineNode[]> {
+async function buildOutline(
+  pdf: PDFDocumentProxy,
+  isCancelled: () => boolean,
+): Promise<OutlineNode[]> {
+  if (isCancelled()) return [];
   const outline = await pdf.getOutline();
-  if (!outline || outline.length === 0) return [];
-  return mapOutline(pdf, outline as RawOutlineItem[]);
+  if (isCancelled() || !outline || outline.length === 0) return [];
+  return mapOutline(pdf, outline as RawOutlineItem[], isCancelled);
 }
 
 async function searchDocument(
@@ -359,6 +369,11 @@ async function searchDocument(
   return hits;
 }
 
+function isRenderingCancelledError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (error as { name?: unknown }).name === "RenderingCancelledException";
+}
+
 function PdfThumbnail({
   pdfDocument,
   pageNumber,
@@ -374,6 +389,10 @@ function PdfThumbnail({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [pageNumber, pdfDocument]);
 
   useEffect(() => {
     if (visible) return;
@@ -392,12 +411,24 @@ function PdfThumbnail({
   useEffect(() => {
     if (!pdfDocument || !visible) return;
     let cancelled = false;
+    let cleanedUp = false;
     let task: RenderTask | null = null;
     let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | null = null;
 
+    const cleanupPage = () => {
+      if (cleanedUp || !page) return;
+      cleanedUp = true;
+      try {
+        page.cleanup();
+      } catch {
+        /* La página o el documento ya fueron liberados. */
+      }
+    };
+
     const render = async () => {
       try {
-        page = await pdfDocument.getPage(pageNumber);
+        const resolvedPage = await pdfDocument.getPage(pageNumber);
+        page = resolvedPage;
         if (cancelled) return;
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: 112 / base.width });
@@ -411,8 +442,12 @@ function PdfThumbnail({
         context.setTransform(ratio, 0, 0, ratio, 0, 0);
         task = page.render({ canvasContext: context, viewport });
         await task.promise;
-      } catch {
-        if (!cancelled) setFailed(true);
+      } catch (caught) {
+        if (!cancelled && !isRenderingCancelledError(caught)) {
+          setFailed(true);
+        }
+      } finally {
+        cleanupPage();
       }
     };
 
@@ -424,7 +459,7 @@ function PdfThumbnail({
       } catch {
         /* La tarea ya terminó o pdf.js la canceló. */
       }
-      page?.cleanup();
+      cleanupPage();
     };
   }, [pageNumber, pdfDocument, visible]);
 
@@ -716,6 +751,9 @@ export default function BookReaderView() {
   const pendingHighlightOpsRef = useRef<HighlightChangeOp[]>([]);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const searchTokenRef = useRef<SearchToken>({ cancelled: true });
+  const outlineTokenRef = useRef<{ cancelled: boolean }>({ cancelled: true });
+  const [loadGeneration, setLoadGeneration] = useState(0);
+  const loadGenerationRef = useRef(0);
   const initialPageRef = useRef(1);
   const pageRestoreTimerRef = useRef<number | null>(null);
   const scrollReadyRef = useRef(false);
@@ -729,6 +767,21 @@ export default function BookReaderView() {
   const setReaderPage = useCallback((page: number) => {
     currentPageRef.current = page;
     setPageNumber(page);
+  }, []);
+
+  const cancelPageRestore = useCallback(() => {
+    if (pageRestoreTimerRef.current === null) return;
+    window.clearTimeout(pageRestoreTimerRef.current);
+    pageRestoreTimerRef.current = null;
+  }, []);
+
+  const clearPageLock = useCallback(() => {
+    if (pageLockTimerRef.current !== null) {
+      window.clearTimeout(pageLockTimerRef.current);
+      pageLockTimerRef.current = null;
+    }
+    zoomAnchorRef.current = null;
+    pageLockRef.current = false;
   }, []);
 
   const flushPendingHighlights = useCallback(() => {
@@ -912,6 +965,12 @@ export default function BookReaderView() {
 
   useEffect(() => {
     let cancelled = false;
+    const generation = loadGenerationRef.current + 1;
+    loadGenerationRef.current = generation;
+    setLoadGeneration(generation);
+    outlineTokenRef.current.cancelled = true;
+    cancelPageRestore();
+    clearPageLock();
     setLoadingBook(true);
     setBook(null);
     setLoadedOwnerId(null);
@@ -935,6 +994,7 @@ export default function BookReaderView() {
     dragRef.current = null;
     setDragDraft(null);
     setOutline([]);
+    setOutlineLoading(false);
     setSearchInput("");
     setSearchQuery("");
     setSearchResults([]);
@@ -950,6 +1010,10 @@ export default function BookReaderView() {
     if (authLoading) {
       return () => {
         cancelled = true;
+        loadGenerationRef.current += 1;
+        outlineTokenRef.current.cancelled = true;
+        cancelPageRestore();
+        clearPageLock();
       };
     }
 
@@ -958,6 +1022,10 @@ export default function BookReaderView() {
       setLoadingBook(false);
       return () => {
         cancelled = true;
+        loadGenerationRef.current += 1;
+        outlineTokenRef.current.cancelled = true;
+        cancelPageRestore();
+        clearPageLock();
       };
     }
 
@@ -1019,7 +1087,11 @@ export default function BookReaderView() {
     void load();
     return () => {
       cancelled = true;
+      loadGenerationRef.current += 1;
       searchTokenRef.current.cancelled = true;
+      outlineTokenRef.current.cancelled = true;
+      cancelPageRestore();
+      clearPageLock();
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -1041,7 +1113,16 @@ export default function BookReaderView() {
         }
       }
     };
-  }, [accountId, authLoading, bookId, flushPendingHighlights, flushSave, setReaderPage]);
+  }, [
+    accountId,
+    authLoading,
+    bookId,
+    cancelPageRestore,
+    clearPageLock,
+    flushPendingHighlights,
+    flushSave,
+    setReaderPage,
+  ]);
 
   const saveCurrentPage = useCallback(() => {
     if (!bookRef.current || !loadedAccountIdRef.current) return;
@@ -1061,24 +1142,20 @@ export default function BookReaderView() {
     }
   }, [flushPendingHighlights, flushSave]);
 
-  const cancelPageRestore = useCallback(() => {
-    if (pageRestoreTimerRef.current === null) return;
-    window.clearTimeout(pageRestoreTimerRef.current);
-    pageRestoreTimerRef.current = null;
-  }, []);
-
   useEffect(() => {
     closingRef.current = false;
     return () => {
       closingRef.current = true;
+      outlineTokenRef.current.cancelled = true;
       cancelPageRestore();
+      clearPageLock();
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
       saveCurrentPage();
     };
-  }, [cancelPageRestore, saveCurrentPage]);
+  }, [cancelPageRestore, clearPageLock, saveCurrentPage]);
 
   // AUD-07-03: vuelca cambios pendientes al ocultar, recargar o cerrar la pestaña/ventana.
   useEffect(() => {
@@ -1624,13 +1701,22 @@ export default function BookReaderView() {
 
   const handleLoadSuccess = useCallback(
     (pdf: PDFDocumentProxy) => {
+      const targetAccountId = loadedOwnerId;
+      const isCurrentLoad = () =>
+        loadGenerationRef.current === loadGeneration &&
+        targetAccountId !== null &&
+        loadedAccountIdRef.current === targetAccountId &&
+        activeAccountIdRef.current === targetAccountId &&
+        bookRef.current?.id === bookId;
+
+      if (!isCurrentLoad()) return;
+
       setPdfDocument(pdf);
       setNumPages(pdf.numPages);
       setError(null);
       // Apertura correcta: se registra aunque no se cambie de página y se
       // serializa con el guardado de lectura.
-      const targetAccountId = loadedAccountIdRef.current;
-      if (bookRef.current && targetAccountId && activeAccountIdRef.current === targetAccountId) {
+      if (bookRef.current && targetAccountId) {
         saveQueueRef.current = saveQueueRef.current.then(() => {
           if (activeAccountIdRef.current !== targetAccountId) return;
           return markBookOpened(targetAccountId, bookId, {
@@ -1642,20 +1728,61 @@ export default function BookReaderView() {
       lastObservedPageRef.current = initial;
       setReaderPage(initial);
       setPageDraft(String(initial));
+
+      outlineTokenRef.current.cancelled = true;
+      const outlineToken = { cancelled: false };
+      outlineTokenRef.current = outlineToken;
+      const isOutlineCancelled = () => outlineToken.cancelled || !isCurrentLoad();
       setOutlineLoading(true);
-      void buildOutline(pdf)
-        .then((nodes) => setOutline(nodes))
-        .catch(() => setOutline([]))
-        .finally(() => setOutlineLoading(false));
+      void buildOutline(pdf, isOutlineCancelled)
+        .then((nodes) => {
+          if (!isOutlineCancelled()) setOutline(nodes);
+        })
+        .catch(() => {
+          if (!isOutlineCancelled()) setOutline([]);
+        })
+        .finally(() => {
+          if (!isOutlineCancelled()) setOutlineLoading(false);
+        });
+
       cancelPageRestore();
       pageRestoreTimerRef.current = window.setTimeout(() => {
         pageRestoreTimerRef.current = null;
+        if (!isCurrentLoad()) return;
         pageRefs.current
           .get(initial)
           ?.scrollIntoView({ behavior: "auto", block: "start" });
       }, 250);
     },
-    [bookId, cancelPageRestore, setReaderPage],
+    [bookId, cancelPageRestore, loadGeneration, loadedOwnerId, setReaderPage],
+  );
+
+  const handleDocumentError = useCallback(
+    (reason: unknown) => {
+      const targetAccountId = loadedOwnerId;
+      if (
+        loadGenerationRef.current !== loadGeneration ||
+        targetAccountId === null ||
+        loadedAccountIdRef.current !== targetAccountId ||
+        activeAccountIdRef.current !== targetAccountId ||
+        bookRef.current?.id !== bookId
+      ) {
+        return;
+      }
+      outlineTokenRef.current.cancelled = true;
+      cancelPageRestore();
+      clearPageLock();
+      setPdfDocument(null);
+      setNumPages(0);
+      setOutline([]);
+      setOutlineLoading(false);
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "No se pudo procesar el PDF.",
+      );
+    },
+    [bookId, cancelPageRestore, clearPageLock, loadGeneration, loadedOwnerId],
   );
 
   const toggleBookmark = useCallback(() => {
@@ -2451,15 +2578,11 @@ export default function BookReaderView() {
         >
           {file && (
             <Document
+              key={`${loadedOwnerId}:${book.id}`}
               file={file}
               onLoadSuccess={handleLoadSuccess}
-              onLoadError={(reason) => {
-                setError(
-                  reason instanceof Error
-                    ? reason.message
-                    : "No se pudo procesar el PDF.",
-                );
-              }}
+              onLoadError={handleDocumentError}
+              onSourceError={handleDocumentError}
               loading={
                 <div className="flex min-h-[60vh] flex-col items-center justify-center gap-2 text-[color:var(--reader-muted)]">
                   <Loader2 className="h-6 w-6 animate-spin text-[color:var(--reader-secondary)]" />
