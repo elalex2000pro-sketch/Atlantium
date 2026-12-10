@@ -43,7 +43,7 @@ function buildPdfFixture(label = 'Atlantium Biblioteca', pages = 3) {
 async function readIndexedDbBooks(page) {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open('academic-autopilot');
+      const req = indexedDB.open('academic-autopilot-library-v2');
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -65,11 +65,19 @@ async function readIndexedDbBooks(page) {
     const books = await readStore('library_books');
     const files = await readStore('library_files');
     db.close();
+    const stripPrefix = (key) => {
+      const text = String(key);
+      const sep = text.indexOf('::');
+      return sep >= 0 ? text.slice(sep + 2) : text;
+    };
     return {
       books: books.map((entry) => entry.value),
-      fileKeys: files.map((entry) => entry.key),
+      fileKeys: files.map((entry) => stripPrefix(entry.key)),
       fileSizes: Object.fromEntries(
-        files.map((entry) => [entry.key, entry.value instanceof Blob ? entry.value.size : 0]),
+        files.map((entry) => [
+          stripPrefix(entry.key),
+          entry.value instanceof Blob ? entry.value.size : 0,
+        ]),
       ),
     };
   });
@@ -78,12 +86,15 @@ async function readIndexedDbBooks(page) {
 async function seedExistingBookInIndexedDb(page, book, pdfBytesArray) {
   await page.evaluate(
     async ({ bookData, bytes }) => {
+      const user = JSON.parse(localStorage.getItem('autopilot_user') || 'null');
+      const ownerId = String(user?.id || '');
+      const scopedKey = `${encodeURIComponent(ownerId)}::${bookData.id}`;
       const openDb = (version) =>
         new Promise((resolve, reject) => {
           const req =
             typeof version === 'number'
-              ? indexedDB.open('academic-autopilot', version)
-              : indexedDB.open('academic-autopilot');
+              ? indexedDB.open('academic-autopilot-library-v2', version)
+              : indexedDB.open('academic-autopilot-library-v2');
           req.onupgradeneeded = () => {
             const d = req.result;
             if (!d.objectStoreNames.contains('library_books')) d.createObjectStore('library_books');
@@ -105,10 +116,10 @@ async function seedExistingBookInIndexedDb(page, book, pdfBytesArray) {
 
       await new Promise((resolve, reject) => {
         const tx = db.transaction(['library_books', 'library_files'], 'readwrite');
-        tx.objectStore('library_books').put(bookData, bookData.id);
+        tx.objectStore('library_books').put({ ...bookData, accountId: ownerId }, scopedKey);
         tx.objectStore('library_files').put(
           new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }),
-          bookData.id,
+          scopedKey,
         );
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -411,8 +422,8 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
       assert.ok(offlineDb.fileSizes[preExistingBookId] > 0, 'Pre-existing PDF blob must be intact');
       await context.setOffline(false);
 
-      // Verify per-user isolation: switch to user2 -> defaults to grid & expanded recents,
-      // while user1's keys remain stored separately.
+      // Verify per-user isolation: switch to user2 -> must NOT see user1's books,
+      // and should read its own view-mode preference once it has a book.
       await page.evaluate(
         ({ token2, user2 }) => {
           localStorage.setItem('autopilot_token', token2);
@@ -420,6 +431,18 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
           localStorage.setItem(`atlantium:library:view-mode:${user2.id}`, 'list');
         },
         { token2, user2 },
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('[data-library-view]').waitFor({ timeout: 30000 });
+      assert.equal(
+        await page.getByText('Manual previo de Redes').count(),
+        0,
+        'User 2 must NOT see User 1 books (AUD-04)',
+      );
+      await seedExistingBookInIndexedDb(
+        page,
+        { ...preExistingBook, id: 'user2-book', title: 'Libro propio User 2' },
+        Array.from(preExistingPdf),
       );
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('[data-library-view]').waitFor({ timeout: 30000 });

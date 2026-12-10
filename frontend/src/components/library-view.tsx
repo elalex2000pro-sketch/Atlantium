@@ -44,12 +44,14 @@ import {
   deleteBook,
   formatBytes,
   importPdf,
+  LibrarySessionChangedError,
   listBooks,
   progressPercent,
   updateBookCategory,
   type ImportStage,
   type LocalBook,
 } from "@/lib/local-library";
+import { deleteHighlights } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
 
 function errorMessage(error: unknown): string {
@@ -162,7 +164,7 @@ function ReadingProgress({ percent, className }: { percent: number; className?: 
 }
 
 export default function LibraryView() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const {
     density,
     animationLevel,
@@ -194,7 +196,11 @@ export default function LibraryView() {
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const userScope = user?.id ? String(user.id) : "local";
+  const accountId = user?.id ? String(user.id) : null;
+  const activeAccountIdRef = useRef<string | null>(accountId);
+  activeAccountIdRef.current = accountId;
+
+  const userScope = accountId ?? "local";
   const isDetailed = density === "detailed";
 
   const allowEntryMotion = motionAllowed(
@@ -246,21 +252,40 @@ export default function LibraryView() {
     });
   }, [userScope]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetAccountId: string | null = activeAccountIdRef.current) => {
+    if (!targetAccountId) {
+      setBooks([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     try {
-      const localBooks = await listBooks();
+      const localBooks = await listBooks(targetAccountId);
+      if (activeAccountIdRef.current !== targetAccountId) return;
       setBooks(localBooks);
       setError(null);
     } catch (caught) {
+      if (activeAccountIdRef.current !== targetAccountId) return;
       setError(errorMessage(caught));
     } finally {
-      setLoading(false);
+      if (activeAccountIdRef.current === targetAccountId) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    setBooks([]);
+    setPendingDelete(null);
+    setMenu(null);
+    setError(null);
+    if (authLoading) {
+      setLoading(true);
+      return;
+    }
+    setLoading(Boolean(accountId));
+    void load(accountId);
+  }, [accountId, authLoading, load]);
 
   const closeDeleteDialog = useCallback(() => {
     setPendingDelete(null);
@@ -324,43 +349,61 @@ export default function LibraryView() {
 
   async function handleFiles(fileList: FileList | null) {
     const files = Array.from(fileList ?? []);
-    if (files.length === 0 || importing) return;
+    const targetAccountId = activeAccountIdRef.current;
+    if (files.length === 0 || importing || !targetAccountId) return;
     setImporting(true);
     setError(null);
     const failures: string[] = [];
+    const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
 
     for (let index = 0; index < files.length; index += 1) {
+      if (!isCurrentAccount()) break;
       const file = files[index];
       try {
         await importPdf(
+          targetAccountId,
           file,
           (stage) => {
+            if (!isCurrentAccount()) return;
             setImportLabel(
               `${stageLabel(stage)}: ${file.name} (${index + 1}/${files.length})`,
             );
           },
           importCategory,
+          { isCurrentAccount },
         );
       } catch (caught) {
+        if (caught instanceof LibrarySessionChangedError || !isCurrentAccount()) {
+          break;
+        }
         failures.push(`${file.name}: ${errorMessage(caught)}`);
       }
     }
 
-    await load();
+    if (isCurrentAccount()) {
+      await load(targetAccountId);
+      if (failures.length > 0 && isCurrentAccount()) {
+        setError(failures.join(" "));
+      }
+    }
     setImporting(false);
     setImportLabel("");
-    if (failures.length > 0) setError(failures.join(" "));
   }
 
   async function confirmDelete() {
-    if (!pendingDelete || deleting) return;
+    const targetAccountId = activeAccountIdRef.current;
+    if (!pendingDelete || deleting || !targetAccountId) return;
+    const bookId = pendingDelete.id;
+    const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
     setDeleting(true);
     try {
-      await deleteBook(pendingDelete.id);
-      setBooks((current) => current.filter((book) => book.id !== pendingDelete.id));
+      await deleteBook(targetAccountId, bookId, { isCurrentAccount });
+      if (!isCurrentAccount()) return;
+      deleteHighlights(targetAccountId, bookId);
+      setBooks((current) => current.filter((book) => book.id !== bookId));
       closeDeleteDialog();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (isCurrentAccount()) setError(errorMessage(caught));
     } finally {
       setDeleting(false);
     }
@@ -381,15 +424,19 @@ export default function LibraryView() {
   const moveBook = useCallback(
     async (book: LocalBook, next: LibraryCategoryId) => {
       closeMenu();
-      if (book.category === next) return;
+      const targetAccountId = activeAccountIdRef.current;
+      if (book.category === next || !targetAccountId) return;
+      const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
       try {
-        const updated = await updateBookCategory(book.id, next);
-        if (!updated) return;
+        const updated = await updateBookCategory(targetAccountId, book.id, next, {
+          isCurrentAccount,
+        });
+        if (!updated || !isCurrentAccount()) return;
         setBooks((current) =>
           current.map((item) => (item.id === updated.id ? updated : item)),
         );
       } catch (caught) {
-        setError(errorMessage(caught));
+        if (isCurrentAccount()) setError(errorMessage(caught));
       }
     },
     [closeMenu],

@@ -193,13 +193,20 @@ export default function DashboardPage() {
     load();
   }, [load]);
 
-  // Lectura local: se consulta al montar y al volver a la pestaña/ventana, sin
-  // polling. Un fallo de IndexedDB deja el acceso genérico a Biblioteca.
+  // Lectura local: se consulta al montar, al cambiar de cuenta y al volver a
+  // la pestaña/ventana, sin polling. Sin sesión falla cerrado y un fallo de
+  // IndexedDB deja el acceso genérico a Biblioteca.
+  const continueAccountId = user?.id ? String(user.id) : null;
   useEffect(() => {
     let cancelled = false;
+    if (!continueAccountId) {
+      setContinueBook(null);
+      setHasLocalBooks(false);
+      return;
+    }
     const refreshContinue = () => {
       import("@/lib/local-library")
-        .then((library) => library.getContinueReading())
+        .then((library) => library.getContinueReading(continueAccountId))
         .then((result) => {
           if (cancelled) return;
           setContinueBook(result.book);
@@ -222,7 +229,7 @@ export default function DashboardPage() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", refreshContinue);
     };
-  }, []);
+  }, [continueAccountId]);
 
   useEffect(() => {
     const timer = setInterval(() => setTick((tick) => tick + 1), 30000);

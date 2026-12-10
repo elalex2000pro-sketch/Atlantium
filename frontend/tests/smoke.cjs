@@ -86,6 +86,11 @@ async function main() {
     console.log('PASS Cuadernos: borradores por cuenta, cuota, cierre de sesión, versiones antiguas y sincronización');
     if (process.argv.includes('--notebooks-only')) return;
   }
+  if (process.argv.includes('--library-isolation-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./library-isolation-e2e.cjs').verifyLibraryIsolation(browser, { WEB, request });
+    console.log('PASS Biblioteca AUD-04: aislamiento por cuenta, lector, anotaciones, cambio de sesión y datos antiguos intactos');
+    if (process.argv.includes('--library-isolation-only')) return;
+  }
   if (process.argv.includes('--focus-only')) {
     await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
     console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
