@@ -91,6 +91,12 @@ export interface TimetableEntry {
   start_time: string;
   end_time: string;
   location: string | null;
+  updated_at?: string;
+}
+
+export interface TimetableEntrySnapshot {
+  id: string;
+  updated_at: string;
 }
 
 export type AiOutputKind = "summary" | "infographic" | "mindmap";

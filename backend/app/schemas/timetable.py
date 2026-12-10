@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 import uuid
-from datetime import time
+from datetime import datetime, time
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class TimetableEntrySnapshot(BaseModel):
+    id: uuid.UUID
+    updated_at: datetime
 
 
 class TimetableImportRequest(BaseModel):
     document_id: uuid.UUID
     replace: bool = False
+    expected_entries: list[TimetableEntrySnapshot] | None = None
 
 
 class TimetableImportResult(BaseModel):
@@ -44,12 +50,19 @@ class TimetableEntryUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     course_id: uuid.UUID | None = None
     location: str | None = Field(default=None, max_length=200)
+    expected_updated_at: datetime | None = None
+
+
+class TimetableReplaceRequest(BaseModel):
+    entries: list[TimetableEntryCreate] = Field(default_factory=list, max_length=200)
+    expected_entries: list[TimetableEntrySnapshot] | None = None
 
 
 class TimetableEntryRead(TimetableEntryBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    updated_at: datetime
 
 
 TimetableImportResult.model_rebuild()

@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useAuth } from "@/components/auth-provider";
 import { ExamDialog, type ExamDialogMode } from "@/components/exam-dialog";
 import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
@@ -35,9 +36,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import {
-  CUSTOM_TIMETABLE_EVENT,
+  TIMETABLE_CACHE_EVENT,
   hydrateTimetableCourses,
-  loadCustomTimetable,
+  loadTimetableCache,
+  saveTimetableCache,
+  timetableCacheKey,
 } from "@/lib/custom-timetable";
 import {
   GRADE_CHANGE_EVENT,
@@ -466,45 +469,80 @@ export function AcademicsView() {
   const [gradeError, setGradeError] = useState<string | null>(null);
   const [deletingGradeId, setDeletingGradeId] = useState<string | null>(null);
 
+  const { user } = useAuth();
+  const currentUserId = user?.id ?? null;
+  const activeUserIdRef = useRef<string | null>(currentUserId);
+  activeUserIdRef.current = currentUserId;
+  const loadSeqRef = useRef(0);
+  const [loadedTimetableOwnerId, setLoadedTimetableOwnerId] = useState<string | null>(null);
+
   const load = useCallback(async (silent = false) => {
+    const requestUserId = activeUserIdRef.current;
+    const seq = ++loadSeqRef.current;
+    if (!requestUserId) {
+      setCourses([]);
+      setGrades([]);
+      setSummary(null);
+      setTimetable([]);
+      setLoadedTimetableOwnerId(null);
+      if (!silent) setLoading(false);
+      return;
+    }
+
     if (!silent) {
       setLoading(true);
       setNotice(null);
     }
     try {
-      // El planificador guarda su horario personalizado en este dispositivo.
-      // Se usa el mismo para que "Por Orden del Horario" coincida con lo que
-      // el usuario ve en su calendario.
-      const customTimetable = loadCustomTimetable();
-      const [courseList, gradeList, gradeSummary, timetableList] = await Promise.all([
+      const timetablePromise = api
+        .timetable()
+        .then((items) => ({ items, fromServer: true as const }))
+        .catch(() => ({
+          items: loadTimetableCache(requestUserId) ?? ([] as TimetableEntry[]),
+          fromServer: false as const,
+        }));
+      const [courseList, gradeList, gradeSummary, timetableResult] = await Promise.all([
         api.courses(),
         api.grades(),
         api.gradeSummary(),
-        customTimetable
-          ? Promise.resolve([] as TimetableEntry[])
-          : api.timetable().catch(() => [] as TimetableEntry[]),
+        timetablePromise,
       ]);
+      if (activeUserIdRef.current !== requestUserId || loadSeqRef.current !== seq) return;
+
+      const hydratedTimetable = hydrateTimetableCourses(timetableResult.items, courseList);
+      if (timetableResult.fromServer) {
+        saveTimetableCache(requestUserId, hydratedTimetable, false);
+      }
       setCourses(courseList);
       setGrades(gradeList);
       setSummary(gradeSummary);
-      setTimetable(
-        customTimetable
-          ? hydrateTimetableCourses(customTimetable, courseList)
-          : timetableList,
-      );
+      setTimetable(hydratedTimetable);
+      setLoadedTimetableOwnerId(requestUserId);
     } catch (error) {
+      if (activeUserIdRef.current !== requestUserId || loadSeqRef.current !== seq) return;
       setNotice({ tone: "error", text: errorMessage(error) });
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && activeUserIdRef.current === requestUserId && loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    setTimetable([]);
+    setLoadedTimetableOwnerId(null);
     void load();
-  }, [load]);
+  }, [currentUserId, load]);
 
   useRealtime((event) => {
-    if (event.event === "courses" || event.event === "grades") void load(true);
+    if (
+      event.event === "courses" ||
+      event.event === "grades" ||
+      event.event === "timetable" ||
+      event.event === "reconnected"
+    ) {
+      void load(true);
+    }
   });
 
   // El planificador avisa al registrar o borrar la nota de un examen. Se
@@ -525,12 +563,27 @@ export function AcademicsView() {
   }, [load]);
 
   useEffect(() => {
-    const handleTimetableChange = () => {
+    const cacheKey = timetableCacheKey(currentUserId);
+    const handleTimetableChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ accountId?: string }>).detail;
+      if (!currentUserId || (detail?.accountId && detail.accountId !== currentUserId)) return;
       void load(true);
     };
-    window.addEventListener(CUSTOM_TIMETABLE_EVENT, handleTimetableChange);
-    return () => window.removeEventListener(CUSTOM_TIMETABLE_EVENT, handleTimetableChange);
-  }, [load]);
+    const handleStorage = (event: StorageEvent) => {
+      if (cacheKey && event.key === cacheKey) void load(true);
+    };
+    const handleOnline = () => {
+      if (activeUserIdRef.current) void load(true);
+    };
+    window.addEventListener(TIMETABLE_CACHE_EVENT, handleTimetableChange);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener(TIMETABLE_CACHE_EVENT, handleTimetableChange);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [currentUserId, load]);
 
   // El orden y la forma de ordenar se guardan solo en este dispositivo: no
   // forman parte de los datos academicos del backend.
@@ -645,7 +698,9 @@ export function AcademicsView() {
       nameToId.set(course.name.trim().toLowerCase(), course.id);
     }
     const map = new Map<string, number>();
-    for (const entry of timetable) {
+    const activeTimetable =
+      currentUserId && loadedTimetableOwnerId === currentUserId ? timetable : [];
+    for (const entry of activeTimetable) {
       const courseId =
         entry.course_id ??
         nameToId.get((entry.title ?? "").trim().toLowerCase());
@@ -655,7 +710,7 @@ export function AcademicsView() {
       if (current === undefined || value < current) map.set(courseId, value);
     }
     return map;
-  }, [courses, timetable]);
+  }, [courses, currentUserId, loadedTimetableOwnerId, timetable]);
 
   const visibleCourses = useMemo(() => {
     const list = [...filteredCourses];

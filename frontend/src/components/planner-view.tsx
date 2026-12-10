@@ -33,15 +33,16 @@ import { useRealtime } from "@/components/realtime-provider";
 import { TaskDialog } from "@/components/task-dialog";
 import { Button } from "@/components/ui/button";
 import { useTaskManager } from "@/hooks/use-task-manager";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import {
-  CUSTOM_TIMETABLE_EVENT,
-  CUSTOM_TIMETABLE_KEY,
-  createLocalTimetableEntry,
+  TIMETABLE_CACHE_EVENT,
+  buildOfficialTimetableInputs,
+  buildTimetableSnapshots,
   hydrateTimetableCourses,
-  isLocalTimetableEntry,
-  loadCustomTimetable,
-  saveCustomTimetable,
+  loadTimetableCache,
+  saveTimetableCache,
+  sortTimetableEntries,
+  timetableCacheKey,
 } from "@/lib/custom-timetable";
 import { examDateKey, sortExams } from "@/lib/exams";
 import {
@@ -200,7 +201,18 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [replace, setReplace] = useState(false);
+  const [restoringOfficial, setRestoringOfficial] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const currentUserId = user?.id ?? null;
+  const activeUserIdRef = useRef<string | null>(currentUserId);
+  activeUserIdRef.current = currentUserId;
+  const loadSeqRef = useRef(0);
+  const timetableSeqRef = useRef(0);
+  const editingBaselineUpdatedAtRef = useRef<string | null>(null);
+  const coursesRef = useRef<Course[]>([]);
+  coursesRef.current = courses;
+  const [loadedTimetableOwnerId, setLoadedTimetableOwnerId] = useState<string | null>(null);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const quickAddTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -214,40 +226,111 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [deletingImportantId, setDeletingImportantId] = useState<string | null>(null);
   const quickTitleRef = useRef<HTMLInputElement>(null);
 
-  // Mantiene la copia local y el estado sincronizados. `persist = false` se usa
-  // al leer del servidor para no crear una personalización sin que el usuario
-  // haya tocado nada.
-  const applyEntries = useCallback((next: TimetableEntry[], persist = true) => {
-    entriesRef.current = next;
-    setEntries(next);
-    if (persist) saveCustomTimetable(next);
-  }, []);
+  const isOffline = () =>
+    typeof navigator !== "undefined" && navigator.onLine === false;
+
+  // Mantiene el estado y la caché de solo lectura sincronizados para la cuenta activa.
+  const applyEntries = useCallback(
+    (
+      next: TimetableEntry[],
+      options: { ownerId: string; persistCache?: boolean; notifyCache?: boolean },
+    ) => {
+      if (activeUserIdRef.current !== options.ownerId) return;
+      const sorted = sortTimetableEntries(next);
+      entriesRef.current = sorted;
+      setEntries(sorted);
+      setLoadedTimetableOwnerId(options.ownerId);
+      if (options.persistCache) {
+        saveTimetableCache(options.ownerId, sorted, options.notifyCache ?? true);
+      }
+    },
+    [],
+  );
+
+  const refreshTimetableOnly = useCallback(async (): Promise<TimetableEntry[] | null> => {
+    const requestUserId = activeUserIdRef.current;
+    const seq = ++timetableSeqRef.current;
+    if (!requestUserId) return null;
+    try {
+      const fresh = await api.timetable();
+      if (activeUserIdRef.current !== requestUserId || timetableSeqRef.current !== seq) {
+        return null;
+      }
+      const hydrated = hydrateTimetableCourses(fresh, coursesRef.current);
+      applyEntries(hydrated, {
+        ownerId: requestUserId,
+        persistCache: true,
+        notifyCache: false,
+      });
+      return hydrated;
+    } catch {
+      if (activeUserIdRef.current !== requestUserId || timetableSeqRef.current !== seq) {
+        return null;
+      }
+      const cached = loadTimetableCache(requestUserId);
+      if (cached) {
+        applyEntries(hydrateTimetableCourses(cached, coursesRef.current), {
+          ownerId: requestUserId,
+          persistCache: false,
+        });
+      }
+      return null;
+    }
+  }, [applyEntries]);
 
   const load = useCallback(
     async (silent = false) => {
+      const requestUserId = activeUserIdRef.current;
+      const seq = ++loadSeqRef.current;
+      const timetableSeq = ++timetableSeqRef.current;
+      if (!requestUserId) {
+        entriesRef.current = [];
+        setEntries([]);
+        setCourses([]);
+        setEvents([]);
+        setGrades([]);
+        setImportantDates([]);
+        setLoadedTimetableOwnerId(null);
+        if (!silent) setLoading(false);
+        return;
+      }
+
       if (!silent) setLoading(true);
       try {
-        const customTimetable = loadCustomTimetable();
-        const [, courseList, timetableList, classList, gradeList, importantList] =
+        const timetablePromise = api
+          .timetable()
+          .then((items) => ({ items, fromServer: true as const }))
+          .catch(() => ({
+            items: loadTimetableCache(requestUserId) ?? ([] as TimetableEntry[]),
+            fromServer: false as const,
+          }));
+
+        const [, courseList, timetableResult, classList, gradeList, importantList] =
           await Promise.all([
             refreshTasks({ silent: true }),
             api.courses(),
-            customTimetable ? Promise.resolve([] as TimetableEntry[]) : api.timetable(),
+            timetablePromise,
             api.classes().catch(() => []),
             // Si falla la red se conservan los examenes ya cargados.
             api.grades().catch(() => null),
             api.importantDates().catch(() => [] as ImportantDate[]),
           ]);
 
+        if (activeUserIdRef.current !== requestUserId || loadSeqRef.current !== seq) {
+          return;
+        }
+
         setCourses(courseList);
         if (Array.isArray(gradeList)) setGrades(gradeList);
         if (Array.isArray(importantList)) setImportantDates(importantList);
-        applyEntries(
-          customTimetable
-            ? hydrateTimetableCourses(customTimetable, courseList)
-            : timetableList,
-          false,
-        );
+        if (timetableSeqRef.current === timetableSeq) {
+          const hydrated = hydrateTimetableCourses(timetableResult.items, courseList);
+          applyEntries(hydrated, {
+            ownerId: requestUserId,
+            persistCache: timetableResult.fromServer,
+            notifyCache: false,
+          });
+        }
 
         if (classList.length === 0) {
           setEvents([]);
@@ -261,31 +344,62 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
               }));
             }),
           );
+          if (activeUserIdRef.current !== requestUserId || loadSeqRef.current !== seq) {
+            return;
+          }
           setEvents(
             results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
           );
         }
       } catch (error) {
+        if (activeUserIdRef.current !== requestUserId || loadSeqRef.current !== seq) {
+          return;
+        }
+        const cached = loadTimetableCache(requestUserId);
+        if (cached && timetableSeqRef.current === timetableSeq) {
+          applyEntries(hydrateTimetableCourses(cached, coursesRef.current), {
+            ownerId: requestUserId,
+            persistCache: false,
+          });
+        }
         setNotice({ tone: "error", text: errorMessage(error) });
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && activeUserIdRef.current === requestUserId && loadSeqRef.current === seq) {
+          setLoading(false);
+        }
       }
     },
     [refreshTasks, applyEntries],
   );
 
   const refreshGrades = useCallback(async () => {
+    const requestUserId = activeUserIdRef.current;
+    if (!requestUserId) return;
     try {
       const gradeList = await api.grades();
+      if (activeUserIdRef.current !== requestUserId) return;
       if (Array.isArray(gradeList)) setGrades(gradeList);
     } catch {
       // Si falla la red se conserva la ultima lista conocida.
     }
   }, []);
 
+  // Al cambiar de cuenta o cerrar sesión, limpia de inmediato el estado del horario
+  // y cancela cualquier edición pendiente para evitar fugas entre sesiones.
   useEffect(() => {
+    entriesRef.current = [];
+    setEntries([]);
+    setLoadedTimetableOwnerId(null);
+    setEditingClassId(null);
+    editingBaselineUpdatedAtRef.current = null;
+    setSelectedClassId(null);
+    setConfirmDeleteClassId(null);
+    setDeletingClassId(null);
+    setSavingClass(false);
+    setImporting(false);
+    setRestoringOfficial(false);
     load().catch(() => undefined);
-  }, [load]);
+  }, [currentUserId, load]);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -330,26 +444,38 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     classFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [focusClassForm]);
 
-  // Si Ajustes restaura el horario oficial (u otra pestaña lo cambia), la vista
-  // se actualiza sin necesidad de recargar.
-  const syncFromLocal = useCallback(() => {
-    const stored = loadCustomTimetable();
-    if (stored === null) return;
-    applyEntries(hydrateTimetableCourses(stored, courses), false);
-  }, [applyEntries, courses]);
-
+  // Al recuperar la conexión o recibir cambios en otra pestaña de la misma cuenta,
+  // refresca el horario desde la API.
   useEffect(() => {
-    const handleCustomChange = () => syncFromLocal();
+    const cacheKey = timetableCacheKey(currentUserId);
+    const handleCacheEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ accountId?: string }>).detail;
+      if (!currentUserId || (detail?.accountId && detail.accountId !== currentUserId)) return;
+      const stored = loadTimetableCache(currentUserId);
+      if (stored) {
+        applyEntries(hydrateTimetableCourses(stored, coursesRef.current), {
+          ownerId: currentUserId,
+          persistCache: false,
+        });
+      }
+    };
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === CUSTOM_TIMETABLE_KEY) syncFromLocal();
+      if (cacheKey && event.key === cacheKey) {
+        void refreshTimetableOnly();
+      }
     };
-    window.addEventListener(CUSTOM_TIMETABLE_EVENT, handleCustomChange);
+    const handleOnline = () => {
+      if (activeUserIdRef.current) void refreshTimetableOnly();
+    };
+    window.addEventListener(TIMETABLE_CACHE_EVENT, handleCacheEvent);
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("online", handleOnline);
     return () => {
-      window.removeEventListener(CUSTOM_TIMETABLE_EVENT, handleCustomChange);
+      window.removeEventListener(TIMETABLE_CACHE_EVENT, handleCacheEvent);
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("online", handleOnline);
     };
-  }, [syncFromLocal]);
+  }, [currentUserId, applyEntries, refreshTimetableOnly]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -361,10 +487,14 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       void refreshGrades();
       return;
     }
+    if (event.event === "timetable") {
+      void refreshTimetableOnly();
+      return;
+    }
     if (
+      event.event === "reconnected" ||
       event.event === "tasks" ||
       event.event === "courses" ||
-      event.event === "timetable" ||
       event.event === "classes" ||
       event.event === "class_events" ||
       event.event === "important_dates"
@@ -404,11 +534,16 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     return events;
   }, [events, filters.source, filters.courseId]);
 
+  const visibleEntries = useMemo(
+    () => (currentUserId && loadedTimetableOwnerId === currentUserId ? entries : []),
+    [currentUserId, loadedTimetableOwnerId, entries],
+  );
+
   const filteredEntries = useMemo(() => {
     if (filters.source === "classes") return [];
-    if (!filters.courseId) return entries;
-    return entries.filter((entry) => entry.course_id === filters.courseId);
-  }, [entries, filters.source, filters.courseId]);
+    if (!filters.courseId) return visibleEntries;
+    return visibleEntries.filter((entry) => entry.course_id === filters.courseId);
+  }, [visibleEntries, filters.source, filters.courseId]);
 
   const tasksByDay = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -891,6 +1026,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   function clearClassForm() {
     setEditingClassId(null);
+    editingBaselineUpdatedAtRef.current = null;
     setClassCourseId("");
     setClassTitle("");
     setClassLocation("");
@@ -912,6 +1048,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   function startEditClass(entry: TimetableEntry) {
     const course = entry.course_id ? courseById.get(entry.course_id) : undefined;
     setEditingClassId(entry.id);
+    editingBaselineUpdatedAtRef.current = entry.updated_at ?? null;
     setSelectedClassId(entry.id);
     setConfirmDeleteClassId(null);
     setClassCourseId(entry.course_id ?? "");
@@ -923,7 +1060,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setActiveSection("timetable");
     setNotice({
       tone: "info",
-      text: `Editando ${subjectName(entry, course)}. Los cambios se guardan en este dispositivo.`,
+      text: `Editando ${subjectName(entry, course)}. Los cambios se guardan en tu cuenta.`,
     });
     setFocusClassForm((value) => value + 1);
   }
@@ -937,6 +1074,8 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   async function saveClass(event: React.FormEvent) {
     event.preventDefault();
     if (savingClass) return;
+    const requestUserId = activeUserIdRef.current;
+    if (!requestUserId) return;
 
     if (timeToMinutes(classStart) >= timeToMinutes(classEnd)) {
       setNotice({ tone: "error", text: "La hora de inicio debe ser anterior a la de fin." });
@@ -946,6 +1085,13 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       setNotice({
         tone: "error",
         text: "Indica una asignatura o una etiqueta para la clase.",
+      });
+      return;
+    }
+    if (isOffline()) {
+      setNotice({
+        tone: "error",
+        text: "Sin conexión a internet. No se pueden guardar cambios en el horario; se conservan los datos del formulario.",
       });
       return;
     }
@@ -960,121 +1106,248 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       location: classLocation.trim() || null,
     };
 
+    setSavingClass(true);
+    setNotice(null);
+
     if (editingClassId) {
-      if (!entriesRef.current.some((entry) => entry.id === editingClassId)) {
+      const targetId = editingClassId;
+      try {
+        const saved = await api.updateTimetableEntry(targetId, {
+          ...base,
+          expected_updated_at: editingBaselineUpdatedAtRef.current,
+        });
+        if (activeUserIdRef.current !== requestUserId) return;
+        const next = entriesRef.current.some((entry) => entry.id === targetId)
+          ? entriesRef.current.map((entry) => (entry.id === targetId ? saved : entry))
+          : [...entriesRef.current, saved];
+        applyEntries(hydrateTimetableCourses(next, coursesRef.current), {
+          ownerId: requestUserId,
+          persistCache: true,
+        });
+        setSelectedClassId(saved.id);
         clearClassForm();
-        setNotice({ tone: "info", text: "La franja que editabas ya no existe." });
-        return;
+        setNotice({ tone: "success", text: "Asignatura actualizada y sincronizada." });
+      } catch (error) {
+        if (activeUserIdRef.current !== requestUserId) return;
+        if (error instanceof ApiError && error.status === 409) {
+          const fresh = await refreshTimetableOnly();
+          if (activeUserIdRef.current !== requestUserId) return;
+          const latest = fresh?.find((entry) => entry.id === targetId);
+          if (latest) {
+            editingBaselineUpdatedAtRef.current = latest.updated_at ?? null;
+          } else {
+            setEditingClassId(null);
+            editingBaselineUpdatedAtRef.current = null;
+          }
+          setNotice({
+            tone: "error",
+            text: "Esta clase cambió en otro dispositivo. Se ha actualizado el horario; revisa los cambios y vuelve a guardar si deseas aplicarlos.",
+          });
+        } else if (error instanceof ApiError && error.status === 404) {
+          await refreshTimetableOnly();
+          if (activeUserIdRef.current !== requestUserId) return;
+          setEditingClassId(null);
+          editingBaselineUpdatedAtRef.current = null;
+          setNotice({
+            tone: "error",
+            text: "Esta clase fue eliminada en otro dispositivo. Se ha actualizado el horario y se conservan los datos del formulario.",
+          });
+        } else {
+          setNotice({ tone: "error", text: errorMessage(error) });
+        }
+      } finally {
+        if (activeUserIdRef.current === requestUserId) setSavingClass(false);
       }
-      applyEntries(
-        entriesRef.current.map((entry) =>
-          entry.id === editingClassId ? { ...entry, ...base } : entry,
-        ),
-      );
-      setSelectedClassId(editingClassId);
-      clearClassForm();
-      setNotice({ tone: "success", text: "Asignatura actualizada en el horario." });
       return;
     }
 
-    const localEntry = createLocalTimetableEntry(base);
-    applyEntries([...entriesRef.current, localEntry]);
-    setSelectedClassId(localEntry.id);
-    clearClassForm();
-    setSavingClass(true);
-    setNotice({ tone: "success", text: "Asignatura añadida al horario." });
-
     try {
       const saved = await api.createTimetableEntry(base);
+      if (activeUserIdRef.current !== requestUserId) return;
       if (!saved || typeof saved.id !== "string" || saved.id.length === 0) {
         throw new Error("El servidor no devolvió la clase creada.");
       }
-
-      const current = entriesRef.current;
-      if (!current.some((entry) => entry.id === localEntry.id)) {
-        // Se eliminó mientras se sincronizaba: limpia también la copia del servidor.
-        await api.deleteTimetableEntry(saved.id).catch(() => undefined);
-        return;
-      }
-
-      // Conserva los campos locales (incluidas posibles ediciones) y adopta el
-      // id del servidor para que el borrado posterior también sincronice.
       applyEntries(
-        current.map((entry) =>
-          entry.id === localEntry.id ? { ...entry, id: saved.id } : entry,
-        ),
+        hydrateTimetableCourses([...entriesRef.current, saved], coursesRef.current),
+        { ownerId: requestUserId, persistCache: true },
       );
-      setSelectedClassId((currentId) => (currentId === localEntry.id ? saved.id : currentId));
-    } catch {
-      setNotice({
-        tone: "info",
-        text: "Asignatura guardada en este dispositivo. No se pudo sincronizar con el servidor.",
-      });
+      setSelectedClassId(saved.id);
+      clearClassForm();
+      setNotice({ tone: "success", text: "Asignatura añadida y sincronizada." });
+    } catch (error) {
+      if (activeUserIdRef.current !== requestUserId) return;
+      setNotice({ tone: "error", text: errorMessage(error) });
     } finally {
-      setSavingClass(false);
+      if (activeUserIdRef.current === requestUserId) setSavingClass(false);
     }
   }
 
   async function removeClass(id: string) {
+    const requestUserId = activeUserIdRef.current;
+    if (!requestUserId) return;
     const entry = entriesRef.current.find((item) => item.id === id);
     if (!entry) return;
 
+    if (isOffline()) {
+      setNotice({
+        tone: "error",
+        text: "Sin conexión a internet. No se puede eliminar la asignatura del horario.",
+      });
+      return;
+    }
+
     setDeletingClassId(id);
     setNotice(null);
-    applyEntries(entriesRef.current.filter((item) => item.id !== id));
-    if (selectedClassId === id) setSelectedClassId(null);
-    if (editingClassId === id) clearClassForm();
-    setConfirmDeleteClassId(null);
-    setNotice({ tone: "success", text: "Asignatura eliminada del horario." });
 
     try {
-      // Las franjas oficiales y las creadas en local no existen en el servidor.
-      if (!isLocalTimetableEntry(entry)) {
-        await api.deleteTimetableEntry(id);
+      await api.deleteTimetableEntry(id, entry.updated_at ?? null);
+      if (activeUserIdRef.current !== requestUserId) return;
+      applyEntries(
+        entriesRef.current.filter((item) => item.id !== id),
+        { ownerId: requestUserId, persistCache: true },
+      );
+      if (selectedClassId === id) setSelectedClassId(null);
+      if (editingClassId === id) clearClassForm();
+      setConfirmDeleteClassId(null);
+      setNotice({ tone: "success", text: "Asignatura eliminada y sincronizada." });
+    } catch (error) {
+      if (activeUserIdRef.current !== requestUserId) return;
+      if (error instanceof ApiError && error.status === 409) {
+        await refreshTimetableOnly();
+        if (activeUserIdRef.current !== requestUserId) return;
+        setNotice({
+          tone: "error",
+          text: "Esta clase cambió en otro dispositivo. Se ha actualizado el horario; vuelve a confirmar si deseas eliminarla.",
+        });
+      } else if (error instanceof ApiError && error.status === 404) {
+        await refreshTimetableOnly();
+        if (activeUserIdRef.current !== requestUserId) return;
+        if (selectedClassId === id) setSelectedClassId(null);
+        if (editingClassId === id) clearClassForm();
+        setNotice({
+          tone: "info",
+          text: "La asignatura ya había sido eliminada en otro dispositivo.",
+        });
+      } else {
+        setNotice({ tone: "error", text: errorMessage(error) });
       }
-    } catch {
-      setNotice({
-        tone: "info",
-        text: "Asignatura eliminada en este dispositivo. No se pudo borrar en el servidor.",
-      });
     } finally {
-      setDeletingClassId((current) => (current === id ? null : current));
+      if (activeUserIdRef.current === requestUserId) {
+        setDeletingClassId((current) => (current === id ? null : current));
+      }
     }
   }
 
   async function importSchedule() {
+    const requestUserId = activeUserIdRef.current;
+    if (!requestUserId) return;
     if (!importFile) {
       setNotice({ tone: "error", text: "Selecciona un archivo con el texto de tu horario." });
       return;
     }
+    if (isOffline()) {
+      setNotice({
+        tone: "error",
+        text: "Sin conexión a internet. No se puede importar el horario; se conserva el archivo seleccionado.",
+      });
+      return;
+    }
+
     setImporting(true);
     setNotice(null);
+    const expectedEntries = replace ? buildTimetableSnapshots(entriesRef.current) : undefined;
     try {
       const document = await api.uploadFile(importFile);
-      const result = await api.importTimetable(document.id, replace);
+      if (activeUserIdRef.current !== requestUserId) return;
+      const result = await api.importTimetable(document.id, replace, expectedEntries);
+      if (activeUserIdRef.current !== requestUserId) return;
 
       let imported: TimetableEntry[] | null = null;
       try {
         imported = await api.timetable();
       } catch {
-        imported = null;
+        imported = replace ? result.entries : null;
       }
-      if (imported) applyEntries(imported);
+      if (activeUserIdRef.current !== requestUserId) return;
+      if (imported) {
+        applyEntries(hydrateTimetableCourses(imported, coursesRef.current), {
+          ownerId: requestUserId,
+          persistCache: true,
+        });
+      }
 
       setNotice({
         tone: "success",
-        text: `${result.created} clases importadas. ${
-          imported
-            ? "El horario importado queda guardado en este dispositivo."
-            : "No se pudo leer el horario importado; recarga cuando recuperes la conexión."
-        }`,
+        text: `${result.created} clases importadas y sincronizadas con tu cuenta.`,
       });
       setImportFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (error) {
-      setNotice({ tone: "error", text: errorMessage(error) });
+      if (activeUserIdRef.current !== requestUserId) return;
+      if (error instanceof ApiError && error.status === 409) {
+        await refreshTimetableOnly();
+        if (activeUserIdRef.current !== requestUserId) return;
+        setNotice({
+          tone: "error",
+          text: "El horario cambió en otro dispositivo. Se ha actualizado tu vista; vuelve a pulsar Importar si deseas reemplazarlo.",
+        });
+      } else {
+        setNotice({ tone: "error", text: errorMessage(error) });
+      }
     } finally {
-      setImporting(false);
+      if (activeUserIdRef.current === requestUserId) setImporting(false);
+    }
+  }
+
+  async function restoreOfficialTimetable() {
+    const requestUserId = activeUserIdRef.current;
+    if (!requestUserId || restoringOfficial) return;
+    if (isOffline()) {
+      setNotice({
+        tone: "error",
+        text: "Sin conexión a internet. No se puede restaurar el horario oficial.",
+      });
+      return;
+    }
+    if (
+      !window.confirm(
+        "¿Restaurar el horario oficial de 1.º SMR? Esto reemplazará tu horario actual en tu cuenta.",
+      )
+    ) {
+      return;
+    }
+
+    setRestoringOfficial(true);
+    setNotice(null);
+    const expectedEntries = buildTimetableSnapshots(entriesRef.current);
+    try {
+      const restored = await api.replaceTimetable(
+        buildOfficialTimetableInputs(coursesRef.current),
+        expectedEntries,
+      );
+      if (activeUserIdRef.current !== requestUserId) return;
+      applyEntries(hydrateTimetableCourses(restored, coursesRef.current), {
+        ownerId: requestUserId,
+        persistCache: true,
+      });
+      clearClassForm();
+      setSelectedClassId(null);
+      setConfirmDeleteClassId(null);
+      setNotice({ tone: "success", text: "Horario oficial restaurado y sincronizado." });
+    } catch (error) {
+      if (activeUserIdRef.current !== requestUserId) return;
+      if (error instanceof ApiError && error.status === 409) {
+        await refreshTimetableOnly();
+        if (activeUserIdRef.current !== requestUserId) return;
+        setNotice({
+          tone: "error",
+          text: "El horario cambió en otro dispositivo. Se ha actualizado tu vista; vuelve a pulsar Restaurar horario oficial si deseas reemplazarlo.",
+        });
+      } else {
+        setNotice({ tone: "error", text: errorMessage(error) });
+      }
+    } finally {
+      if (activeUserIdRef.current === requestUserId) setRestoringOfficial(false);
     }
   }
 
@@ -1610,7 +1883,9 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
               importSchedule={importSchedule}
               importing={importing}
               importFile={importFile}
-              entries={entries}
+              restoreOfficialTimetable={restoreOfficialTimetable}
+              restoringOfficial={restoringOfficial}
+              entries={visibleEntries}
               selectedClassId={selectedClassId}
               setSelectedClassId={setSelectedClassId}
               setConfirmDeleteClassId={setConfirmDeleteClassId}

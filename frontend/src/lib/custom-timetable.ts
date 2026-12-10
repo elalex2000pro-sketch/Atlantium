@@ -1,16 +1,17 @@
 import type { Course, TimetableEntry } from "@/lib/types";
 
 /**
- * Horario personalizado del planificador.
+ * Caché de lectura del horario semanal aislada por cuenta.
  *
- * El backend sigue siendo el origen de los datos sincronizados, pero la vista
- * permite editar las franjas sin un endpoint PATCH. Por eso el horario
- * personalizado vive en localStorage y tiene prioridad sobre la copia del
- * servidor. La importación de horarios sigue usando la API y, al terminar,
- * vuelca el resultado en esta misma copia local.
+ * La API (`/api/v1/timetable`) es la fuente principal de verdad sincronizada
+ * entre dispositivos. `localStorage` se usa exclusivamente como caché de
+ * lectura aislada por `userId` (`autopilot_timetable_cache_v2:<userId>`) para
+ * consultas sin conexión. La clave heredada `customTimetable` se conserva
+ * intacta (ni se lee, ni se escribe, ni se borra) hasta la fase D.
  */
-export const CUSTOM_TIMETABLE_KEY = "customTimetable";
-export const CUSTOM_TIMETABLE_EVENT = "autopilot-custom-timetable";
+export const LEGACY_CUSTOM_TIMETABLE_KEY = "customTimetable";
+export const TIMETABLE_CACHE_KEY_PREFIX = "autopilot_timetable_cache_v2:";
+export const TIMETABLE_CACHE_EVENT = "autopilot-timetable-cache";
 
 /** Asignaturas oficiales de 1.º SMR (mismas que backend/seed_horario.py). */
 export const OFFICIAL_SMR_SUBJECTS = [
@@ -69,7 +70,7 @@ export const OFFICIAL_SMR_SCHEDULE: ReadonlyArray<
   [4, "13:45", "14:45", "Sistemas Operativos Monopuesto"],
 ];
 
-export interface LocalTimetableInput {
+export interface TimetableWriteInput {
   course_id: string | null;
   title: string | null;
   day_of_week: number;
@@ -77,6 +78,8 @@ export interface LocalTimetableInput {
   end_time: string;
   location: string | null;
 }
+
+export type LocalTimetableInput = TimetableWriteInput;
 
 function toMinutes(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
@@ -105,6 +108,17 @@ function cleanText(value: unknown): string | null {
   return text.length > 0 ? text : null;
 }
 
+function normalizeAccountId(accountId: string | null | undefined): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function timetableCacheKey(accountId: string | null | undefined): string | null {
+  const normalized = normalizeAccountId(accountId);
+  return normalized ? `${TIMETABLE_CACHE_KEY_PREFIX}${normalized}` : null;
+}
+
 function normalizeEntry(value: unknown): TimetableEntry | null {
   if (!isRecord(value)) return null;
 
@@ -122,6 +136,7 @@ function normalizeEntry(value: unknown): TimetableEntry | null {
     return null;
   }
 
+  const updatedAt = cleanText(value.updated_at);
   return {
     id,
     course_id: cleanText(value.course_id),
@@ -130,23 +145,17 @@ function normalizeEntry(value: unknown): TimetableEntry | null {
     start_time: start,
     end_time: end,
     location: cleanText(value.location),
+    ...(updatedAt ? { updated_at: updatedAt } : {}),
   };
 }
 
-function sortEntries(entries: TimetableEntry[]): TimetableEntry[] {
+export function sortTimetableEntries(entries: TimetableEntry[]): TimetableEntry[] {
   return [...entries].sort(
     (a, b) =>
       a.day_of_week - b.day_of_week ||
       toMinutes(a.start_time) - toMinutes(b.start_time) ||
       toMinutes(a.end_time) - toMinutes(b.end_time),
   );
-}
-
-function createLocalId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `local-${crypto.randomUUID()}`;
-  }
-  return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function courseIdForSubject(subject: string, courses: Course[]): string | null {
@@ -156,14 +165,17 @@ function courseIdForSubject(subject: string, courses: Course[]): string | null {
 }
 
 /**
- * Devuelve el horario guardado en este navegador o `null` si nunca se ha
- * personalizado. Un array vacío es válido: significa que el usuario borró
- * todas las franjas y no debe recuperarse el horario del servidor.
+ * Lee la caché de solo lectura del horario para la cuenta indicada.
+ * Fallo cerrado: sin `accountId` válido devuelve `null`.
  */
-export function loadCustomTimetable(): TimetableEntry[] | null {
+export function loadTimetableCache(
+  accountId: string | null | undefined,
+): TimetableEntry[] | null {
   if (typeof window === "undefined") return null;
+  const key = timetableCacheKey(accountId);
+  if (!key) return null;
   try {
-    const raw = window.localStorage.getItem(CUSTOM_TIMETABLE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -172,49 +184,48 @@ export function loadCustomTimetable(): TimetableEntry[] | null {
       .map(normalizeEntry)
       .filter((entry): entry is TimetableEntry => entry !== null);
 
-    // Si había datos pero ninguno es válido, es preferible volver al servidor
-    // antes que mostrar un horario vacío por un JSON corrupto.
     if (parsed.length > 0 && entries.length === 0) return null;
-    return sortEntries(entries);
+    return sortTimetableEntries(entries);
   } catch {
-    // localStorage puede estar bloqueado o contener JSON corrupto.
     return null;
   }
 }
 
-/** Guarda el horario completo. Devuelve false si el navegador no lo permite. */
-export function saveCustomTimetable(entries: TimetableEntry[], notify = true): boolean {
+/**
+ * Actualiza la caché de solo lectura de la cuenta indicada con datos ya
+ * confirmados por el servidor. Fallo cerrado sin `accountId`.
+ */
+export function saveTimetableCache(
+  accountId: string | null | undefined,
+  entries: TimetableEntry[],
+  notify = true,
+): boolean {
   if (typeof window === "undefined") return false;
+  const normalizedId = normalizeAccountId(accountId);
+  const key = timetableCacheKey(normalizedId);
+  if (!normalizedId || !key) return false;
 
   let stored = false;
   try {
-    window.localStorage.setItem(CUSTOM_TIMETABLE_KEY, JSON.stringify(sortEntries(entries)));
+    window.localStorage.setItem(key, JSON.stringify(sortTimetableEntries(entries)));
     stored = true;
   } catch {
     // Cuota llena o almacenamiento bloqueado: la sesión actual sigue en memoria.
   }
 
   if (stored && notify) {
-    window.dispatchEvent(new CustomEvent(CUSTOM_TIMETABLE_EVENT));
+    window.dispatchEvent(
+      new CustomEvent(TIMETABLE_CACHE_EVENT, { detail: { accountId: normalizedId } }),
+    );
   }
   return stored;
 }
 
-/** Elimina la personalización para volver al horario que sirve la API. */
-export function clearCustomTimetable(notify = true): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(CUSTOM_TIMETABLE_KEY);
-    if (notify) window.dispatchEvent(new CustomEvent(CUSTOM_TIMETABLE_EVENT));
-  } catch {
-    // Nada que limpiar.
-  }
-}
-
-/** Construye las 30 franjas oficiales de 1.º SMR. */
-export function buildOfficialTimetable(courses: Course[] = []): TimetableEntry[] {
-  return OFFICIAL_SMR_SCHEDULE.map(([day, start, end, subject], index) => ({
-    id: `official-${index}`,
+/** Construye los 30 bloques oficiales de 1.º SMR listos para `PUT /api/v1/timetable`. */
+export function buildOfficialTimetableInputs(
+  courses: Course[] = [],
+): TimetableWriteInput[] {
+  return OFFICIAL_SMR_SCHEDULE.map(([day, start, end, subject]) => ({
     course_id: courseIdForSubject(subject, courses),
     title: subject,
     day_of_week: day,
@@ -224,36 +235,20 @@ export function buildOfficialTimetable(courses: Course[] = []): TimetableEntry[]
   }));
 }
 
-/** Restaura y persiste el horario oficial de 1.º SMR. */
-export function resetCustomTimetable(courses: Course[] = []): TimetableEntry[] {
-  const entries = buildOfficialTimetable(courses);
-  if (!saveCustomTimetable(entries)) {
-    throw new Error("No se pudo guardar el horario en este navegador.");
-  }
-  return entries;
-}
-
-/** Crea una franja nueva con un id local estable. */
-export function createLocalTimetableEntry(input: LocalTimetableInput): TimetableEntry {
-  return {
-    id: createLocalId(),
-    course_id: input.course_id,
-    title: input.title,
-    day_of_week: input.day_of_week,
-    start_time: input.start_time,
-    end_time: input.end_time,
-    location: input.location,
-  };
-}
-
-/** Las franjas oficiales y las creadas en local no existen en el backend. */
-export function isLocalTimetableEntry(entry: Pick<TimetableEntry, "id">): boolean {
-  return entry.id.startsWith("local-") || entry.id.startsWith("official-");
+/** Instantáneas `(id, updated_at)` para detección optimista de conflictos en reemplazos. */
+export function buildTimetableSnapshots(
+  entries: TimetableEntry[],
+): Array<{ id: string; updated_at: string }> {
+  return entries
+    .filter((entry): entry is TimetableEntry & { updated_at: string } =>
+      typeof entry.updated_at === "string" && entry.updated_at.length > 0,
+    )
+    .map((entry) => ({ id: entry.id, updated_at: entry.updated_at }));
 }
 
 /**
- * Rellena `course_id` cuando la franja se guardó solo con el nombre (por
- * ejemplo, al restablecer el horario desde Ajustes sin conexión).
+ * Rellena `course_id` en memoria cuando una franja solo tiene nombre y coincide
+ * con una asignatura de la cuenta actual.
  */
 export function hydrateTimetableCourses(
   entries: TimetableEntry[],
