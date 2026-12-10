@@ -35,6 +35,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RotateCw,
   Search,
   Settings2,
   Trash2,
@@ -44,7 +45,6 @@ import {
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
-import type { ReaderHighlightRect } from "@/lib/reader-highlights";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
 import { useAuth } from "@/components/auth-provider";
@@ -59,9 +59,12 @@ import {
   type LocalBook,
 } from "@/lib/local-library";
 import {
-  loadHighlights,
-  saveHighlights,
+  applyHighlightChanges,
+  loadHighlightsWithStatus,
+  readerHighlightsStorageKey,
+  type HighlightChangeOp,
   type ReaderHighlight,
+  type ReaderHighlightRect,
 } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
 
@@ -128,6 +131,49 @@ const DEFAULT_TOOLBAR_OPTIONS: ReaderToolbarOptions = {
   collapsed: false,
   navigationRight: false,
 };
+
+const BOOK_SYNC_CHANNEL = "atlantium:library-book-sync";
+
+type BookSyncMessage = {
+  accountId: string;
+  bookId: string;
+  fields: string[];
+};
+
+function isStorageQuotaError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; code?: unknown };
+  return (
+    candidate.name === "QuotaExceededError" ||
+    candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    candidate.code === 22 ||
+    candidate.code === 1014
+  );
+}
+
+function formatMetadataSaveError(error: unknown): string {
+  if (isStorageQuotaError(error)) {
+    return "No hay espacio suficiente en este dispositivo para guardar notas, marcapáginas o progreso.";
+  }
+  return "No se pudieron guardar los cambios del PDF en el almacenamiento local.";
+}
+
+function applyPendingHighlightOps(
+  baseMarks: ReaderHighlight[],
+  ops: HighlightChangeOp[],
+): ReaderHighlight[] {
+  let next = baseMarks;
+  for (const op of ops) {
+    if (op.type === "add") {
+      if (!next.some((mark) => mark.id === op.mark.id)) {
+        next = [...next, op.mark];
+      }
+    } else if (op.type === "remove") {
+      next = next.filter((mark) => mark.id !== op.id);
+    }
+  }
+  return next;
+}
 
 function readToolbarOptions(): ReaderToolbarOptions {
   try {
@@ -630,6 +676,9 @@ export default function BookReaderView() {
   const [highlightMode, setHighlightMode] = useState(false);
   const [highlightSession, setHighlightSession] = useState<HighlightSession | null>(null);
   const highlightSessionRef = useRef<HighlightSession | null>(null);
+  const [metadataSaveError, setMetadataSaveError] = useState<string | null>(null);
+  const [highlightSaveError, setHighlightSaveError] = useState<string | null>(null);
+  const [retryingSave, setRetryingSave] = useState(false);
   const [dragDraft, setDragDraft] = useState<{ page: number; rect: ReaderHighlightRect } | null>(null);
   const dragRef = useRef<HighlightDrag | null>(null);
   const [searchInput, setSearchInput] = useState("");
@@ -660,7 +709,12 @@ export default function BookReaderView() {
   const closingRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const inFlightMetadataWritesRef = useRef(0);
   const pendingPatchRef = useRef<Partial<LocalBook>>({});
+  const metadataSaveErrorRef = useRef<string | null>(null);
+  const highlightSaveErrorRef = useRef<string | null>(null);
+  const pendingHighlightOpsRef = useRef<HighlightChangeOp[]>([]);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const searchTokenRef = useRef<SearchToken>({ cancelled: true });
   const initialPageRef = useRef(1);
   const pageRestoreTimerRef = useRef<number | null>(null);
@@ -677,7 +731,53 @@ export default function BookReaderView() {
     setPageNumber(page);
   }, []);
 
-  const flushSave = useCallback(async () => {
+  const flushPendingHighlights = useCallback(() => {
+    const targetAccountId = loadedAccountIdRef.current;
+    const targetBookId = bookRef.current?.id ?? bookId;
+    if (
+      !targetAccountId ||
+      !targetBookId ||
+      pendingHighlightOpsRef.current.length === 0
+    ) {
+      return { ok: true };
+    }
+    const result = applyHighlightChanges(
+      targetAccountId,
+      targetBookId,
+      pendingHighlightOpsRef.current,
+    );
+    const stillSameBook =
+      loadedAccountIdRef.current === targetAccountId &&
+      (bookRef.current?.id ?? bookId) === targetBookId;
+    if (result.ok) {
+      pendingHighlightOpsRef.current = [];
+      if (stillSameBook) {
+        highlightSaveErrorRef.current = null;
+        setHighlightSaveError(null);
+        const currentSession = highlightSessionRef.current;
+        if (currentSession && currentSession.bookId === targetBookId && result.marks) {
+          const persistedIds = new Set(result.marks.map((mark) => mark.id));
+          const synced: HighlightSession = {
+            bookId: targetBookId,
+            marks: result.marks,
+            undoIds: currentSession.undoIds.filter((id) => persistedIds.has(id)),
+          };
+          highlightSessionRef.current = synced;
+          setHighlightSession(synced);
+        }
+      }
+      return result;
+    }
+    if (stillSameBook) {
+      const message =
+        result.error ?? "No se pudieron guardar los subrayados en este dispositivo.";
+      highlightSaveErrorRef.current = message;
+      setHighlightSaveError(message);
+    }
+    return result;
+  }, [bookId]);
+
+  const flushSave = useCallback(async (): Promise<boolean> => {
     const targetAccountId = loadedAccountIdRef.current;
     const targetBookId = bookRef.current?.id;
     if (
@@ -685,23 +785,69 @@ export default function BookReaderView() {
       !targetAccountId ||
       Object.keys(pendingPatchRef.current).length === 0
     ) {
-      pendingPatchRef.current = {};
-      return;
+      return true;
+    }
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
     const patch = pendingPatchRef.current;
     pendingPatchRef.current = {};
+
     // Serializa las escrituras en la partición aislada de la cuenta propietaria
     // para que un cierre de sesión o cambio de cuenta no pierda ediciones
     // pendientes ni pueda contaminar otra cuenta.
-    const write = saveQueueRef.current.then(async () => {
+    const runWrite = async (): Promise<boolean> => {
+      inFlightMetadataWritesRef.current += 1;
       try {
         await updateBook(targetAccountId, targetBookId, patch);
-      } catch {
-        // IndexedDB puede fallar en modo privado; la lectura continúa en memoria.
+        const stillSameBook =
+          loadedAccountIdRef.current === targetAccountId &&
+          bookRef.current?.id === targetBookId;
+        if (stillSameBook && Object.keys(pendingPatchRef.current).length === 0) {
+          metadataSaveErrorRef.current = null;
+          setMetadataSaveError(null);
+        }
+        try {
+          syncChannelRef.current?.postMessage({
+            accountId: targetAccountId,
+            bookId: targetBookId,
+            fields: Object.keys(patch),
+          } satisfies BookSyncMessage);
+        } catch {
+          // Canal cerrado o no disponible.
+        }
+        return true;
+      } catch (caught) {
+        const stillSameBook =
+          loadedAccountIdRef.current === targetAccountId &&
+          bookRef.current?.id === targetBookId;
+        if (stillSameBook) {
+          // Conserva los campos fallidos debajo de cualquier edición posterior.
+          pendingPatchRef.current = { ...patch, ...pendingPatchRef.current };
+          const message = formatMetadataSaveError(caught);
+          metadataSaveErrorRef.current = message;
+          setMetadataSaveError(message);
+        }
+        return false;
+      } finally {
+        inFlightMetadataWritesRef.current = Math.max(
+          0,
+          inFlightMetadataWritesRef.current - 1,
+        );
       }
-    });
-    saveQueueRef.current = write;
-    await write;
+    };
+
+    const writePromise =
+      inFlightMetadataWritesRef.current === 0
+        ? runWrite()
+        : saveQueueRef.current.then(runWrite, runWrite);
+
+    saveQueueRef.current = writePromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    return writePromise;
   }, []);
 
   const persist = useCallback(
@@ -724,6 +870,46 @@ export default function BookReaderView() {
     [flushSave],
   );
 
+  const retrySave = useCallback(async () => {
+    if (retryingSave) return;
+    setRetryingSave(true);
+    try {
+      const targetAccountId = loadedAccountIdRef.current;
+      const targetBookId = bookRef.current?.id;
+      if (pendingHighlightOpsRef.current.length > 0) {
+        flushPendingHighlights();
+      } else if (highlightSaveErrorRef.current && targetAccountId && targetBookId) {
+        const status = loadHighlightsWithStatus(targetAccountId, targetBookId);
+        if (!status.corrupted && !status.errorCode) {
+          highlightSaveErrorRef.current = null;
+          setHighlightSaveError(null);
+          const currentSession = highlightSessionRef.current;
+          if (currentSession && currentSession.bookId === targetBookId) {
+            const persistedIds = new Set(status.highlights.map((mark) => mark.id));
+            const synced: HighlightSession = {
+              bookId: targetBookId,
+              marks: status.highlights,
+              undoIds: currentSession.undoIds.filter((id) => persistedIds.has(id)),
+            };
+            highlightSessionRef.current = synced;
+            setHighlightSession(synced);
+          }
+        } else if (status.error) {
+          highlightSaveErrorRef.current = status.error;
+          setHighlightSaveError(status.error);
+        }
+      }
+      if (Object.keys(pendingPatchRef.current).length > 0) {
+        await flushSave();
+      } else if (metadataSaveErrorRef.current) {
+        metadataSaveErrorRef.current = null;
+        setMetadataSaveError(null);
+      }
+    } finally {
+      setRetryingSave(false);
+    }
+  }, [flushPendingHighlights, flushSave, retryingSave]);
+
   useEffect(() => {
     let cancelled = false;
     setLoadingBook(true);
@@ -731,6 +917,11 @@ export default function BookReaderView() {
     setLoadedOwnerId(null);
     setFile(null);
     setError(null);
+    metadataSaveErrorRef.current = null;
+    setMetadataSaveError(null);
+    highlightSaveErrorRef.current = null;
+    setHighlightSaveError(null);
+    pendingHighlightOpsRef.current = [];
     setPdfDocument(null);
     setNumPages(0);
     setPageNumber(1);
@@ -781,9 +972,17 @@ export default function BookReaderView() {
         }
         const blob = await getBookFile(accountId, bookId);
         if (cancelled || activeAccountIdRef.current !== accountId) return;
-        const session = { bookId, marks: loadHighlights(accountId, bookId), undoIds: [] };
+        const loadedHighlights = loadHighlightsWithStatus(accountId, bookId);
+        const session = { bookId, marks: loadedHighlights.highlights, undoIds: [] };
         highlightSessionRef.current = session;
         setHighlightSession(session);
+        if (loadedHighlights.corrupted) {
+          const message =
+            loadedHighlights.error ??
+            "Los subrayados guardados en este dispositivo están dañados. No se sobrescribieron para evitar perder los de otros libros.";
+          highlightSaveErrorRef.current = message;
+          setHighlightSaveError(message);
+        }
         loadedAccountIdRef.current = accountId;
         bookRef.current = metadata;
         setLoadedOwnerId(accountId);
@@ -826,25 +1025,41 @@ export default function BookReaderView() {
         saveTimerRef.current = null;
       }
       if (bookRef.current && loadedAccountIdRef.current) {
+        if (pendingHighlightOpsRef.current.length > 0) {
+          flushPendingHighlights();
+        }
         const current = clamp(currentPageRef.current, bookRef.current.pages);
-        pendingPatchRef.current = {
-          ...pendingPatchRef.current,
-          lastPage: current,
-        };
-        void flushSave();
+        if (
+          current !== bookRef.current.lastPage ||
+          Object.keys(pendingPatchRef.current).length > 0
+        ) {
+          pendingPatchRef.current = {
+            ...pendingPatchRef.current,
+            lastPage: current,
+          };
+          void flushSave();
+        }
       }
     };
-  }, [accountId, authLoading, bookId, flushSave, setReaderPage]);
+  }, [accountId, authLoading, bookId, flushPendingHighlights, flushSave, setReaderPage]);
 
   const saveCurrentPage = useCallback(() => {
-    if (!bookRef.current) return;
+    if (!bookRef.current || !loadedAccountIdRef.current) return;
+    if (pendingHighlightOpsRef.current.length > 0) {
+      flushPendingHighlights();
+    }
     const current = clamp(currentPageRef.current, bookRef.current.pages);
-    pendingPatchRef.current = {
-      ...pendingPatchRef.current,
-      lastPage: current,
-    };
-    void flushSave();
-  }, [flushSave]);
+    if (
+      current !== bookRef.current.lastPage ||
+      Object.keys(pendingPatchRef.current).length > 0
+    ) {
+      pendingPatchRef.current = {
+        ...pendingPatchRef.current,
+        lastPage: current,
+      };
+      void flushSave();
+    }
+  }, [flushPendingHighlights, flushSave]);
 
   const cancelPageRestore = useCallback(() => {
     if (pageRestoreTimerRef.current === null) return;
@@ -864,6 +1079,164 @@ export default function BookReaderView() {
       saveCurrentPage();
     };
   }, [cancelPageRestore, saveCurrentPage]);
+
+  // AUD-07-03: vuelca cambios pendientes al ocultar, recargar o cerrar la pestaña/ventana.
+  useEffect(() => {
+    const flushPendingOnExit = () => {
+      if (!loadedAccountIdRef.current || !bookRef.current) return;
+      if (pendingHighlightOpsRef.current.length > 0) {
+        flushPendingHighlights();
+      }
+      if (Object.keys(pendingPatchRef.current).length > 0) {
+        void flushSave();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushPendingOnExit();
+      }
+    };
+
+    const onPageHide = () => {
+      flushPendingOnExit();
+    };
+
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const hadFailedMetadataSave =
+        metadataSaveErrorRef.current !== null &&
+        Object.keys(pendingPatchRef.current).length > 0;
+      flushPendingOnExit();
+      const hasFailedHighlightSave = pendingHighlightOpsRef.current.length > 0;
+      if (hadFailedMetadataSave || hasFailedHighlightSave) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [flushPendingHighlights, flushSave]);
+
+  // AUD-07-04: sincroniza subrayados (storage) y metadatos no sucios (BroadcastChannel)
+  // entre pestañas abiertas del mismo PDF manteniendo el aislamiento por cuenta.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      const targetAccountId = loadedAccountIdRef.current;
+      if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
+      if (bookRef.current?.id !== bookId) return;
+      const expectedKey = readerHighlightsStorageKey(targetAccountId);
+      if (event.key !== null && event.key !== expectedKey) return;
+
+      const loaded = loadHighlightsWithStatus(targetAccountId, bookId);
+      if (loaded.corrupted) {
+        const message =
+          loaded.error ??
+          "Los subrayados guardados en este dispositivo están dañados. No se sobrescribieron para evitar perder los de otros libros.";
+        highlightSaveErrorRef.current = message;
+        setHighlightSaveError(message);
+        return;
+      }
+      if (loaded.errorCode === "unavailable") return;
+
+      const currentSession = highlightSessionRef.current;
+      if (!currentSession || currentSession.bookId !== bookId) return;
+      const reconciledMarks = applyPendingHighlightOps(
+        loaded.highlights,
+        pendingHighlightOpsRef.current,
+      );
+      const reconciledIds = new Set(reconciledMarks.map((mark) => mark.id));
+      const nextSession: HighlightSession = {
+        bookId,
+        marks: reconciledMarks,
+        undoIds: currentSession.undoIds.filter((id) => reconciledIds.has(id)),
+      };
+      highlightSessionRef.current = nextSession;
+      setHighlightSession(nextSession);
+      if (pendingHighlightOpsRef.current.length === 0) {
+        highlightSaveErrorRef.current = null;
+        setHighlightSaveError(null);
+      }
+    };
+
+    window.addEventListener("storage", onStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel(BOOK_SYNC_CHANNEL);
+        syncChannelRef.current = channel;
+        channel.onmessage = (event: MessageEvent<BookSyncMessage>) => {
+          const payload = event.data;
+          if (!payload || typeof payload !== "object") return;
+          const targetAccountId = loadedAccountIdRef.current;
+          if (
+            !targetAccountId ||
+            activeAccountIdRef.current !== targetAccountId ||
+            payload.accountId !== targetAccountId ||
+            payload.bookId !== bookId ||
+            bookRef.current?.id !== bookId
+          ) {
+            return;
+          }
+          const fields = Array.isArray(payload.fields) ? payload.fields : [];
+          if (!fields.includes("bookmarks") && !fields.includes("notes")) return;
+          void getBook(targetAccountId, bookId)
+            .then((fresh) => {
+              if (
+                !fresh ||
+                loadedAccountIdRef.current !== targetAccountId ||
+                activeAccountIdRef.current !== targetAccountId ||
+                bookRef.current?.id !== bookId
+              ) {
+                return;
+              }
+              const patch: Partial<LocalBook> = {};
+              if (
+                fields.includes("bookmarks") &&
+                pendingPatchRef.current.bookmarks === undefined
+              ) {
+                patch.bookmarks = fresh.bookmarks ?? [];
+                setBookmarks(fresh.bookmarks ?? []);
+              }
+              if (
+                fields.includes("notes") &&
+                pendingPatchRef.current.notes === undefined &&
+                document.activeElement?.getAttribute("aria-label") !==
+                  "Notas del libro"
+              ) {
+                patch.notes = fresh.notes ?? "";
+                setNotes(fresh.notes ?? "");
+              }
+              if (Object.keys(patch).length > 0 && bookRef.current) {
+                bookRef.current = { ...bookRef.current, ...patch };
+                setBook((current) => (current ? { ...current, ...patch } : current));
+              }
+            })
+            .catch(() => undefined);
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      if (channel) {
+        if (syncChannelRef.current === channel) {
+          syncChannelRef.current = null;
+        }
+        channel.close();
+      }
+    };
+  }, [bookId]);
 
   const attachContent = useCallback((element: HTMLDivElement | null) => {
     setContentElement(element);
@@ -973,42 +1346,79 @@ export default function BookReaderView() {
     // sin estas dependencias el efecto se quedaba con las referencias vacías.
   }, [book?.id, file]);
 
-  const commitHighlights = useCallback((session: HighlightSession) => {
-    const targetAccountId = loadedAccountIdRef.current;
-    if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
-    // Esta referencia ya contiene el último cambio aunque React agrupe eventos.
-    highlightSessionRef.current = session;
-    saveHighlights(targetAccountId, session.bookId, session.marks);
-    setHighlightSession(session);
-  }, []);
-
-  const addHighlight = useCallback((page: number, rects: ReaderHighlightRect[]) => {
-    const session = highlightSessionRef.current;
-    if (!session || session.bookId !== bookId) return;
-    const mark: ReaderHighlight = {
-      id:
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      page,
-      rects,
-      createdAt: Date.now(),
-    };
-    commitHighlights({ bookId, marks: [...session.marks, mark], undoIds: [...session.undoIds, mark.id] });
-  }, [bookId, commitHighlights]);
+  const addHighlight = useCallback(
+    (page: number, rects: ReaderHighlightRect[]) => {
+      const targetAccountId = loadedAccountIdRef.current;
+      if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
+      const session = highlightSessionRef.current;
+      if (!session || session.bookId !== bookId) return;
+      const mark: ReaderHighlight = {
+        id:
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        page,
+        rects,
+        createdAt: Date.now(),
+      };
+      const optimistic: HighlightSession = {
+        bookId,
+        marks: [...session.marks, mark],
+        undoIds: [...session.undoIds, mark.id],
+      };
+      highlightSessionRef.current = optimistic;
+      setHighlightSession(optimistic);
+      pendingHighlightOpsRef.current = [
+        ...pendingHighlightOpsRef.current,
+        { type: "add", mark },
+      ];
+      flushPendingHighlights();
+    },
+    [bookId, flushPendingHighlights],
+  );
 
   const undoHighlight = useCallback(() => {
+    const targetAccountId = loadedAccountIdRef.current;
+    if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return false;
     const session = highlightSessionRef.current;
     if (!session || session.bookId !== bookId) return false;
     const id = session.undoIds.at(-1);
     if (id === undefined) return false;
-    commitHighlights({
+
+    const optimistic: HighlightSession = {
       bookId,
       marks: session.marks.filter((mark) => mark.id !== id),
       undoIds: session.undoIds.slice(0, -1),
-    });
+    };
+    highlightSessionRef.current = optimistic;
+    setHighlightSession(optimistic);
+
+    const unsavedAddIndex = pendingHighlightOpsRef.current.findIndex(
+      (op) => op.type === "add" && op.mark.id === id,
+    );
+    if (unsavedAddIndex >= 0) {
+      pendingHighlightOpsRef.current = pendingHighlightOpsRef.current.filter(
+        (_, index) => index !== unsavedAddIndex,
+      );
+      if (pendingHighlightOpsRef.current.length === 0) {
+        const status = loadHighlightsWithStatus(targetAccountId, bookId);
+        if (!status.corrupted && !status.errorCode) {
+          highlightSaveErrorRef.current = null;
+          setHighlightSaveError(null);
+        }
+      } else {
+        flushPendingHighlights();
+      }
+      return true;
+    }
+
+    pendingHighlightOpsRef.current = [
+      ...pendingHighlightOpsRef.current,
+      { type: "remove", id },
+    ];
+    flushPendingHighlights();
     return true;
-  }, [bookId, commitHighlights]);
+  }, [bookId, flushPendingHighlights]);
 
   useEffect(() => {
     const onUndoKey = (event: KeyboardEvent) => {
@@ -1709,6 +2119,39 @@ export default function BookReaderView() {
           </div>
           {toolbar.navigationRight && !compactToolbar && pageNavigation}
         </div>
+        {(metadataSaveError || highlightSaveError) && (
+          <div
+            role="alert"
+            data-reader-save-error
+            className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3 py-2 text-[11.5px] text-rose-900 backdrop-blur-md dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-100"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-300"
+                aria-hidden
+              />
+              <div className="min-w-0 space-y-0.5 leading-4">
+                {highlightSaveError && <p>{highlightSaveError}</p>}
+                {metadataSaveError && <p>{metadataSaveError}</p>}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void retrySave()}
+                disabled={retryingSave}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-rose-400/30 bg-white/50 px-2.5 text-[11px] font-semibold text-rose-900 transition-colors hover:bg-white/75 disabled:opacity-50 dark:border-rose-300/25 dark:bg-rose-400/15 dark:text-rose-100 dark:hover:bg-rose-400/25"
+              >
+                {retryingSave ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <RotateCw className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Reintentar
+              </button>
+            </div>
+          </div>
+        )}
         <div className="pdf-reader-progress" aria-hidden="true">
           <span style={{ width: `${progress}%` }} />
         </div>
@@ -1868,7 +2311,9 @@ export default function BookReaderView() {
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--reader-muted)]">
                       Notas del libro
                     </p>
-                    <span className="text-[9px] text-[color:var(--reader-muted)]">Autoguardado</span>
+                    <span className="text-[9px] text-[color:var(--reader-muted)]">
+                      {metadataSaveError ? "Error al guardar" : "Autoguardado"}
+                    </span>
                   </div>
                   <textarea
                     aria-label="Notas del libro"

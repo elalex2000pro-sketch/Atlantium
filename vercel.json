@@ -33,7 +33,8 @@
       "fix/aud04-library-account-isolation": false,
       "fix/aud04-canvas-account-isolation": false,
       "fix/aud04-timetable-account-sync": false,
-      "feat/aud04-legacy-recovery": false
+      "feat/aud04-legacy-recovery": false,
+      "fix/aud07-pdf-annotations-safety": false
     }
   }
 }

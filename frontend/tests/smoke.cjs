@@ -108,9 +108,16 @@ async function main() {
     console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
     return;
   }
+  if (process.argv.includes('--reader-safety-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./reader-annotations-safety-e2e.cjs').verifyReaderAnnotationsSafety(browser, { WEB, request });
+    console.log('PASS Lector PDF AUD-07: cuota/IndexedDB, JSON corrupto, volcado <400ms y doble pestaña');
+    if (process.argv.includes('--reader-safety-only')) return;
+  }
   if (process.argv.includes('--reader-only')) {
     await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
     console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');
+    await require('./reader-annotations-safety-e2e.cjs').verifyReaderAnnotationsSafety(browser, { WEB, request });
+    console.log('PASS Lector PDF AUD-07: cuota/IndexedDB, JSON corrupto, volcado <400ms y doble pestaña');
     return;
   }
   if (process.argv.includes('--documents-only')) {

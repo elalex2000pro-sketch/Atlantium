@@ -25,9 +25,44 @@ export interface ReaderHighlight {
   createdAt: number;
 }
 
+export type HighlightStorageErrorCode =
+  | "corrupted"
+  | "quota"
+  | "unavailable"
+  | "invalid_input";
+
+export interface SaveHighlightsResult {
+  ok: boolean;
+  errorCode?: HighlightStorageErrorCode;
+  error?: string;
+  marks?: ReaderHighlight[];
+}
+
+export interface LoadHighlightsResult {
+  highlights: ReaderHighlight[];
+  corrupted: boolean;
+  errorCode?: HighlightStorageErrorCode;
+  error?: string;
+}
+
+export type HighlightChangeOp =
+  | { type: "add"; mark: ReaderHighlight }
+  | { type: "remove"; id: string };
+
 const STORAGE_KEY_PREFIX = "autopilot_reader_highlights_v2:";
 
+const CORRUPTED_STORE_ERROR =
+  "Los subrayados guardados en este dispositivo están dañados. No se sobrescribieron para evitar perder los de otros libros.";
+const QUOTA_ERROR =
+  "No hay espacio suficiente en el almacenamiento local para guardar los subrayados.";
+const UNAVAILABLE_ERROR =
+  "No se pudieron guardar los subrayados en el almacenamiento local.";
+
 type HighlightStore = Record<string, ReaderHighlight[]>;
+
+type ReadStoreResult =
+  | { ok: true; store: HighlightStore }
+  | { ok: false; errorCode: "corrupted" | "unavailable"; error: string };
 
 function normalizeAccountId(accountId: string | null | undefined): string | null {
   if (typeof accountId !== "string") return null;
@@ -39,20 +74,62 @@ export function readerHighlightsStorageKey(accountId: string): string {
   return `${STORAGE_KEY_PREFIX}${encodeURIComponent(accountId)}`;
 }
 
-function readStore(accountId: string): HighlightStore {
-  if (typeof window === "undefined") return {};
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; code?: unknown };
+  return (
+    candidate.name === "QuotaExceededError" ||
+    candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    candidate.code === 22 ||
+    candidate.code === 1014
+  );
+}
+
+function sanitizeHighlights(value: unknown): ReaderHighlight[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (mark): mark is ReaderHighlight =>
+      Boolean(mark) &&
+      typeof mark === "object" &&
+      typeof (mark as ReaderHighlight).id === "string" &&
+      Number.isFinite((mark as ReaderHighlight).page) &&
+      Array.isArray((mark as ReaderHighlight).rects) &&
+      (mark as ReaderHighlight).rects.length > 0,
+  );
+}
+
+function readStoreStrict(accountId: string): ReadStoreResult {
+  if (typeof window === "undefined") {
+    return { ok: false, errorCode: "unavailable", error: UNAVAILABLE_ERROR };
+  }
+  let raw: string | null;
   try {
-    const raw = window.localStorage.getItem(readerHighlightsStorageKey(accountId));
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as HighlightStore) : {};
+    raw = window.localStorage.getItem(readerHighlightsStorageKey(accountId));
   } catch {
-    return {};
+    return { ok: false, errorCode: "unavailable", error: UNAVAILABLE_ERROR };
+  }
+  if (raw === null || raw.trim() === "") {
+    return { ok: true, store: {} };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) {
+      return { ok: false, errorCode: "corrupted", error: CORRUPTED_STORE_ERROR };
+    }
+    return { ok: true, store: parsed as HighlightStore };
+  } catch {
+    return { ok: false, errorCode: "corrupted", error: CORRUPTED_STORE_ERROR };
   }
 }
 
-function writeStore(accountId: string, store: HighlightStore): void {
-  if (typeof window === "undefined") return;
+function writeStoreStrict(accountId: string, store: HighlightStore): SaveHighlightsResult {
+  if (typeof window === "undefined") {
+    return { ok: false, errorCode: "unavailable", error: UNAVAILABLE_ERROR };
+  }
   try {
     const key = readerHighlightsStorageKey(accountId);
     if (Object.keys(store).length === 0) {
@@ -60,47 +137,124 @@ function writeStore(accountId: string, store: HighlightStore): void {
     } else {
       window.localStorage.setItem(key, JSON.stringify(store));
     }
-  } catch {
-    // Sin espacio o en modo privado: el subrayado sigue visible en memoria.
+    return { ok: true };
+  } catch (caught) {
+    if (isQuotaExceededError(caught)) {
+      return { ok: false, errorCode: "quota", error: QUOTA_ERROR };
+    }
+    return { ok: false, errorCode: "unavailable", error: UNAVAILABLE_ERROR };
   }
+}
+
+export function loadHighlightsWithStatus(
+  accountId: string | null | undefined,
+  bookId: string,
+): LoadHighlightsResult {
+  const ownerId = normalizeAccountId(accountId);
+  if (!ownerId || !bookId) {
+    return { highlights: [], corrupted: false };
+  }
+  const result = readStoreStrict(ownerId);
+  if (!result.ok) {
+    return {
+      highlights: [],
+      corrupted: result.errorCode === "corrupted",
+      errorCode: result.errorCode,
+      error: result.error,
+    };
+  }
+  return {
+    highlights: sanitizeHighlights(result.store[bookId]),
+    corrupted: false,
+  };
 }
 
 export function loadHighlights(
   accountId: string | null | undefined,
   bookId: string,
 ): ReaderHighlight[] {
-  const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !bookId) return [];
-  const stored = readStore(ownerId)[bookId];
-  if (!Array.isArray(stored)) return [];
-  return stored.filter(
-    (mark) =>
-      mark &&
-      typeof mark.id === "string" &&
-      Number.isFinite(mark.page) &&
-      Array.isArray(mark.rects) &&
-      mark.rects.length > 0,
-  );
+  return loadHighlightsWithStatus(accountId, bookId).highlights;
 }
 
 export function saveHighlights(
   accountId: string | null | undefined,
   bookId: string,
   highlights: ReaderHighlight[],
-): void {
+): SaveHighlightsResult {
   const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !bookId) return;
-  const store = readStore(ownerId);
-  if (highlights.length > 0) store[bookId] = highlights;
-  else delete store[bookId];
-  writeStore(ownerId, store);
+  if (!ownerId || !bookId) {
+    return {
+      ok: false,
+      errorCode: "invalid_input",
+      error: "No se pudo identificar la cuenta o el libro para guardar los subrayados.",
+    };
+  }
+  const existing = readStoreStrict(ownerId);
+  if (!existing.ok) {
+    // Nunca sobrescribir un almacenamiento corrupto: preserva los datos de otros libros.
+    return {
+      ok: false,
+      errorCode: existing.errorCode,
+      error: existing.error,
+    };
+  }
+  const nextStore: HighlightStore = { ...existing.store };
+  if (highlights.length > 0) nextStore[bookId] = highlights;
+  else delete nextStore[bookId];
+  const written = writeStoreStrict(ownerId, nextStore);
+  if (!written.ok) return written;
+  return { ok: true, marks: highlights };
+}
+
+/**
+ * Aplica operaciones incrementales (añadir/eliminar subrayados) sobre la lectura
+ * más reciente de `localStorage` para evitar que dos pestañas sobre el mismo
+ * PDF sobrescriban mutuamente sus subrayados (AUD-07-04).
+ */
+export function applyHighlightChanges(
+  accountId: string | null | undefined,
+  bookId: string,
+  ops: HighlightChangeOp[],
+): SaveHighlightsResult {
+  const ownerId = normalizeAccountId(accountId);
+  if (!ownerId || !bookId) {
+    return {
+      ok: false,
+      errorCode: "invalid_input",
+      error: "No se pudo identificar la cuenta o el libro para guardar los subrayados.",
+    };
+  }
+  const existing = readStoreStrict(ownerId);
+  if (!existing.ok) {
+    return {
+      ok: false,
+      errorCode: existing.errorCode,
+      error: existing.error,
+    };
+  }
+  let nextMarks = sanitizeHighlights(existing.store[bookId]);
+  for (const op of ops) {
+    if (op.type === "add") {
+      if (!nextMarks.some((mark) => mark.id === op.mark.id)) {
+        nextMarks = [...nextMarks, op.mark];
+      }
+    } else if (op.type === "remove") {
+      nextMarks = nextMarks.filter((mark) => mark.id !== op.id);
+    }
+  }
+  const nextStore: HighlightStore = { ...existing.store };
+  if (nextMarks.length > 0) nextStore[bookId] = nextMarks;
+  else delete nextStore[bookId];
+  const written = writeStoreStrict(ownerId, nextStore);
+  if (!written.ok) return written;
+  return { ok: true, marks: nextMarks };
 }
 
 export function deleteHighlights(
   accountId: string | null | undefined,
   bookId: string,
-): void {
-  saveHighlights(accountId, bookId, []);
+): SaveHighlightsResult {
+  return saveHighlights(accountId, bookId, []);
 }
 
 /**
