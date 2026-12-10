@@ -12,6 +12,9 @@ _CONFIGURED = False
 _QUERY_SECRET_RE = re.compile(
     r"(?i)((?:token|access_token|refresh_token|id_token|jwt|auth_token|ws_token|ticket|secret|api_key|apikey|password)(?:=|%3D))(?!\[REDACTED\])([^&\s\"'`\)]+)"
 )
+_JSON_SECRET_RE = re.compile(
+    r"""(?i)(["'](?:token|access_token|refresh_token|id_token|jwt|auth_token|ws_token|ticket|secret|api_key|apikey|password)["']\s*:\s*["'])(?!\[REDACTED\])([^"']+)(["'])"""
+)
 _AUTH_SCHEME_RE = re.compile(
     r"(?i)((?:Bearer|Basic)\s+)(?!\[REDACTED\])([A-Za-z0-9\-._~+/=:]+)"
 )
@@ -21,6 +24,7 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{
 def redact_sensitive_text(value: str) -> str:
     """Enmascara tokens y credenciales en cadenas de log conservando el contexto."""
     redacted = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", value)
+    redacted = _JSON_SECRET_RE.sub(r"\1[REDACTED]\3", redacted)
     redacted = _AUTH_SCHEME_RE.sub(r"\1[REDACTED]", redacted)
     redacted = _JWT_RE.sub("[REDACTED_JWT]", redacted)
     return redacted

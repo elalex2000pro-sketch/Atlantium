@@ -94,7 +94,7 @@ export function apiBase(): string {
 // backend (NEXT_PUBLIC_API_URL) cuando esta configurado, porque los proxies
 // HTTP no garantizan el reenvio de conexiones WebSocket de larga duracion;
 // sin URL configurada se usa el mismo origen (dev/Caddy).
-export function realtimeUrl(token: string): string {
+export function realtimeUrl(): string {
   if (typeof window === "undefined") return "";
   const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
   const base =
@@ -104,7 +104,7 @@ export function realtimeUrl(token: string): string {
       ? configured
       : resolveApiBase();
   const origin = (base || window.location.origin).replace(/^http/, "ws");
-  return `${origin}/api/v1/ws?token=${encodeURIComponent(token)}`;
+  return `${origin}/api/v1/ws`;
 }
 
 export const tokenStore = {
