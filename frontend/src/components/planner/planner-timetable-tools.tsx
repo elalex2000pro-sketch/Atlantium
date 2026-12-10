@@ -2,7 +2,7 @@
 
 import type * as React from "react";
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
-import { CalendarDays, Check, FileUp, Loader2, Pencil, Plus, X } from "lucide-react";
+import { CalendarDays, Check, FileUp, Loader2, Pencil, Plus, RotateCcw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +39,8 @@ type Props = {
   importSchedule: () => Promise<void>;
   importing: boolean;
   importFile: File | null;
+  restoreOfficialTimetable: () => Promise<void>;
+  restoringOfficial: boolean;
   entries: TimetableEntry[];
   selectedClassId: string | null;
   setSelectedClassId: Dispatch<SetStateAction<string | null>>;
@@ -77,6 +79,8 @@ export function PlannerTimetableTools({
   importSchedule,
   importing,
   importFile,
+  restoreOfficialTimetable,
+  restoringOfficial,
   entries,
   selectedClassId,
   setSelectedClassId,
@@ -100,7 +104,7 @@ export function PlannerTimetableTools({
               </h2>
               {isDetailed && (
                 <p className="mt-0.5 text-[12px] text-[#787774] dark:text-[#8f8e8a]">
-                  Tu horario semanal. Pulsa una franja para editarla o quitarla.
+                  Tu horario semanal sincronizado con tu cuenta. Pulsa una franja para editarla o quitarla.
                 </p>
               )}
             </div>
@@ -109,6 +113,22 @@ export function PlannerTimetableTools({
             <span className="inline-flex h-8 items-center rounded-[7px] border border-[var(--ws-border)] px-2.5 font-mono text-[11.5px] font-medium tabular-nums text-[#787774] dark:text-[#8f8e8a]">
               {entries.length} franja{entries.length === 1 ? "" : "s"}
             </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-touch-compact=""
+              disabled={restoringOfficial}
+              onClick={() => void restoreOfficialTimetable()}
+              className="h-8 rounded-[7px] px-3 text-[12px] font-medium"
+            >
+              {restoringOfficial ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              Restaurar horario oficial
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -168,7 +188,7 @@ export function PlannerTimetableTools({
           </div>
           {editingClassId && isDetailed && (
             <p className="mt-1 text-[11.5px] text-[#787774] dark:text-[#8f8e8a]">
-              Los cambios se guardan en este dispositivo y sustituyen a la franja actual.
+              Los cambios se guardan en tu cuenta y se sincronizan entre dispositivos.
             </p>
           )}
           <div className="mt-3.5 grid gap-3 md:grid-cols-2">
@@ -280,7 +300,7 @@ export function PlannerTimetableTools({
                 Escribe una clase por línea, por ejemplo, «Lunes 08:00-10:00 Matemáticas Aula 3».
               </p>
               <p className="mt-1 text-[11px] leading-4 text-[#787774]/80 dark:text-[#8f8e8a]/80">
-                El resultado se guarda como tu horario personalizado en este dispositivo.
+                El resultado se guarda en tu cuenta y se sincroniza entre dispositivos.
               </p>
             </>
           )}

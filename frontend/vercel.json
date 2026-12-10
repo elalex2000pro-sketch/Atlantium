@@ -31,7 +31,8 @@
       "feat/atl135-storage-management-v2": false,
       "feat/atl139-ws-first-message-auth": false,
       "fix/aud04-library-account-isolation": false,
-      "fix/aud04-canvas-account-isolation": false
+      "fix/aud04-canvas-account-isolation": false,
+      "fix/aud04-timetable-account-sync": false
     }
   },
   "cleanUrls": true,

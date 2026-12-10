@@ -44,6 +44,7 @@ import type {
   TaskPriority,
   TaskStatus,
   TimetableEntry,
+  TimetableEntrySnapshot,
   TimetableImportResult,
   UploadSession,
   User,
@@ -380,7 +381,7 @@ export const api = {
     request<void>(`/api/v1/important-dates/${id}`, { method: "DELETE" }),
 
   // --- Horario ---
-  timetable: () => request<TimetableEntry[]>("/api/v1/timetable"),
+  timetable: () => request<TimetableEntry[]>("/api/v1/timetable", { cache: "no-store" }),
   createTimetableEntry: (body: {
     day_of_week: number;
     start_time: string;
@@ -393,8 +394,46 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  deleteTimetableEntry: (id: string) =>
-    request<void>(`/api/v1/timetable/${id}`, { method: "DELETE" }),
+  updateTimetableEntry: (
+    id: string,
+    body: {
+      day_of_week?: number;
+      start_time?: string;
+      end_time?: string;
+      title?: string | null;
+      course_id?: string | null;
+      location?: string | null;
+      expected_updated_at?: string | null;
+    },
+  ) =>
+    request<TimetableEntry>(`/api/v1/timetable/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  replaceTimetable: (
+    entries: Array<{
+      day_of_week: number;
+      start_time: string;
+      end_time: string;
+      title?: string | null;
+      course_id?: string | null;
+      location?: string | null;
+    }>,
+    expectedEntries?: TimetableEntrySnapshot[],
+  ) =>
+    request<TimetableEntry[]>("/api/v1/timetable", {
+      method: "PUT",
+      body: JSON.stringify({
+        entries,
+        ...(expectedEntries !== undefined ? { expected_entries: expectedEntries } : {}),
+      }),
+    }),
+  deleteTimetableEntry: (id: string, expectedUpdatedAt?: string | null) => {
+    const query = expectedUpdatedAt
+      ? `?expected_updated_at=${encodeURIComponent(expectedUpdatedAt)}`
+      : "";
+    return request<void>(`/api/v1/timetable/${id}${query}`, { method: "DELETE" });
+  },
   tasks: (params?: { status?: string; course_id?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
     return request<Task[]>(`/api/v1/tasks${query ? `?${query}` : ""}`);
@@ -639,10 +678,20 @@ export const api = {
     }),
 
   // --- Importar horario y transcribir ---
-  importTimetable: (documentId: string, replace = false) =>
+  importTimetable: (
+    documentId: string,
+    replace = false,
+    expectedEntries?: TimetableEntrySnapshot[],
+  ) =>
     request<TimetableImportResult>("/api/v1/timetable/import", {
       method: "POST",
-      body: JSON.stringify({ document_id: documentId, replace }),
+      body: JSON.stringify({
+        document_id: documentId,
+        replace,
+        ...(replace && expectedEntries !== undefined
+          ? { expected_entries: expectedEntries }
+          : {}),
+      }),
     }),
 
   // --- Subidas por trozos (archivos grandes, reanudables) ---

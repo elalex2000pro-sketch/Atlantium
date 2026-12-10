@@ -3,28 +3,85 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import time
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, DbSession
+from app.db.base import utcnow
+from app.models.course import Course
 from app.models.document import Document
 from app.models.timetable_entry import TimetableEntry
 from app.schemas.timetable import (
     TimetableEntryCreate,
     TimetableEntryRead,
+    TimetableEntrySnapshot,
     TimetableEntryUpdate,
     TimetableImportRequest,
     TimetableImportResult,
+    TimetableReplaceRequest,
 )
 from app.services import document_text
 from app.services.realtime import notify
 
 router = APIRouter(prefix="/timetable", tags=["timetable"])
 _TIMETABLE_MAX_TEXT_CHARS = 12_000
+_CONFLICT_DETAIL = (
+    "El horario cambió en otro dispositivo. Actualiza la vista antes de guardar."
+)
+
+
+def _to_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _next_updated_at(previous: datetime | None) -> datetime:
+    now = utcnow()
+    if previous is None:
+        return now
+    prev_utc = _to_utc(previous)
+    if now <= prev_utc:
+        return prev_utc + timedelta(microseconds=1)
+    return now
+
+
+async def _ensure_owned_courses(
+    db: DbSession, user_id: uuid.UUID, course_ids: list[uuid.UUID | None]
+) -> None:
+    unique_ids = {course_id for course_id in course_ids if course_id is not None}
+    if not unique_ids:
+        return
+    result = await db.execute(
+        select(Course.id).where(Course.user_id == user_id, Course.id.in_(unique_ids))
+    )
+    owned = set(result.scalars().all())
+    if owned != unique_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asignatura no encontrada"
+        )
+
+
+async def _check_collection_concurrency(
+    db: DbSession,
+    user_id: uuid.UUID,
+    expected_entries: list[TimetableEntrySnapshot] | None,
+) -> None:
+    if expected_entries is None:
+        return
+    result = await db.execute(
+        select(TimetableEntry.id, TimetableEntry.updated_at).where(
+            TimetableEntry.user_id == user_id
+        )
+    )
+    current = {(row_id, _to_utc(row_updated)) for row_id, row_updated in result.all()}
+    expected = {(item.id, _to_utc(item.updated_at)) for item in expected_entries}
+    if current != expected:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CONFLICT_DETAIL)
 
 
 @router.get("", response_model=list[TimetableEntryRead])
@@ -41,12 +98,51 @@ async def list_entries(current_user: CurrentUser, db: DbSession) -> list[Timetab
 async def create_entry(
     payload: TimetableEntryCreate, current_user: CurrentUser, db: DbSession
 ) -> TimetableEntry:
-    entry = TimetableEntry(user_id=current_user.id, **payload.model_dump())
+    await _ensure_owned_courses(db, current_user.id, [payload.course_id])
+    now = utcnow()
+    entry = TimetableEntry(
+        user_id=current_user.id,
+        created_at=now,
+        updated_at=now,
+        **payload.model_dump(),
+    )
     db.add(entry)
     await db.commit()
     await db.refresh(entry)
     notify(current_user.id, "timetable", {"action": "created", "id": str(entry.id)})
     return entry
+
+
+@router.put("", response_model=list[TimetableEntryRead])
+async def replace_entries(
+    payload: TimetableReplaceRequest, current_user: CurrentUser, db: DbSession
+) -> list[TimetableEntry]:
+    """Reemplaza el horario completo del usuario en una única transacción atómica."""
+    await _ensure_owned_courses(
+        db, current_user.id, [item.course_id for item in payload.entries]
+    )
+    await _check_collection_concurrency(db, current_user.id, payload.expected_entries)
+
+    await db.execute(
+        delete(TimetableEntry).where(TimetableEntry.user_id == current_user.id)
+    )
+    now = utcnow()
+    created: list[TimetableEntry] = []
+    for item in payload.entries:
+        entry = TimetableEntry(
+            user_id=current_user.id,
+            created_at=now,
+            updated_at=now,
+            **item.model_dump(),
+        )
+        db.add(entry)
+        created.append(entry)
+    await db.commit()
+    for entry in created:
+        await db.refresh(entry)
+    created.sort(key=lambda e: (e.day_of_week, e.start_time, e.end_time))
+    notify(current_user.id, "timetable", {"action": "replaced", "count": len(created)})
+    return created
 
 
 @router.patch("/{entry_id}", response_model=TimetableEntryRead)
@@ -57,8 +153,26 @@ async def update_entry(
     db: DbSession,
 ) -> TimetableEntry:
     entry = await _get_owned_entry(db, current_user.id, entry_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    if payload.expected_updated_at is not None and _to_utc(
+        payload.expected_updated_at
+    ) != _to_utc(entry.updated_at):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CONFLICT_DETAIL)
+
+    updates = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+    if "course_id" in updates and updates["course_id"] is not None:
+        await _ensure_owned_courses(db, current_user.id, [updates["course_id"]])
+
+    resulting_start = updates.get("start_time", entry.start_time)
+    resulting_end = updates.get("end_time", entry.end_time)
+    if resulting_start >= resulting_end:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="start_time debe ser anterior a end_time",
+        )
+
+    for field, value in updates.items():
         setattr(entry, field, value)
+    entry.updated_at = _next_updated_at(entry.updated_at)
     await db.commit()
     await db.refresh(entry)
     notify(current_user.id, "timetable", {"action": "updated", "id": str(entry.id)})
@@ -67,9 +181,16 @@ async def update_entry(
 
 @router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def delete_entry(
-    entry_id: uuid.UUID, current_user: CurrentUser, db: DbSession
+    entry_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+    expected_updated_at: datetime | None = Query(default=None),
 ) -> None:
     entry = await _get_owned_entry(db, current_user.id, entry_id)
+    if expected_updated_at is not None and _to_utc(expected_updated_at) != _to_utc(
+        entry.updated_at
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CONFLICT_DETAIL)
     await db.delete(entry)
     await db.commit()
     notify(current_user.id, "timetable", {"action": "deleted", "id": str(entry_id)})
@@ -126,13 +247,20 @@ async def import_timetable(
         )
 
     if payload.replace:
+        await _check_collection_concurrency(db, current_user.id, payload.expected_entries)
         await db.execute(
             delete(TimetableEntry).where(TimetableEntry.user_id == current_user.id)
         )
 
+    now = utcnow()
     created: list[TimetableEntry] = []
     for item in entries:
-        entry = TimetableEntry(user_id=current_user.id, **item)
+        entry = TimetableEntry(
+            user_id=current_user.id,
+            created_at=now,
+            updated_at=now,
+            **item,
+        )
         db.add(entry)
         created.append(entry)
     await db.commit()
