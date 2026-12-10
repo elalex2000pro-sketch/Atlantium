@@ -60,6 +60,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let stopped = false;
     let retry = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let authTimer: ReturnType<typeof setTimeout> | undefined;
     let lastActivity = Date.now();
     let observedToken = tokenStore.get();
     setConnected(false);
@@ -69,7 +70,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       timer = undefined;
     };
 
+    const clearAuthTimer = () => {
+      if (authTimer !== undefined) clearTimeout(authTimer);
+      authTimer = undefined;
+    };
+
     const closeSocket = () => {
+      clearAuthTimer();
       const socket = ws;
       ws = null;
       if (!socket) return;
@@ -90,29 +97,46 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       clearRetry();
       closeSocket();
       setConnected(false);
-      const socket = new WebSocket(realtimeUrl(token));
+      const socket = new WebSocket(realtimeUrl());
       const isCurrent = () => !stopped && ws === socket && tokenStore.get() === token;
+      let authenticated = false;
       ws = socket;
       lastActivity = Date.now();
       socket.onopen = () => {
         if (!isCurrent()) return;
         lastActivity = Date.now();
-        setConnected(true);
-        retry = 0;
-        // Un dispositivo conectado confirma entrega incluso fuera de /chat.
-        void chatApi.markAllDelivered().catch(() => undefined);
-        listeners.current.forEach((listener) => {
-          try { listener({ event: "reconnected" }); } catch (error) {
-            console.error("Error en listener realtime", error);
-          }
-        });
+        clearAuthTimer();
+        authTimer = setTimeout(() => {
+          if (isCurrent() && !authenticated) socket.close();
+        }, 6_000);
+        try {
+          socket.send(JSON.stringify({ type: "auth", token }));
+        } catch {
+          clearAuthTimer();
+          socket.close();
+        }
       };
       socket.onmessage = (message) => {
         if (!isCurrent()) return;
         lastActivity = Date.now();
         try {
           const parsed = JSON.parse(message.data) as RealtimeEvent;
-          if (parsed.event === "ping") return;
+          if (!authenticated) {
+            if (parsed.event !== "authenticated") return;
+            authenticated = true;
+            clearAuthTimer();
+            setConnected(true);
+            retry = 0;
+            // Un dispositivo conectado confirma entrega incluso fuera de /chat.
+            void chatApi.markAllDelivered().catch(() => undefined);
+            listeners.current.forEach((listener) => {
+              try { listener({ event: "reconnected" }); } catch (error) {
+                console.error("Error en listener realtime", error);
+              }
+            });
+            return;
+          }
+          if (parsed.event === "ping" || parsed.event === "authenticated") return;
           if (parsed.event === "chat" && parsed.data?.action === "message") {
             const message = parsed.data.message as { sender_id?: string } | undefined;
             const conversationId = parsed.data.conversation_id;
@@ -137,6 +161,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       };
       socket.onclose = (event) => {
         if (!isCurrent()) return;
+        clearAuthTimer();
         setConnected(false);
         if (event.code === 1008) {
           rejectedToken.current = token;

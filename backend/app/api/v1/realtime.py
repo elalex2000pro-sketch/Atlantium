@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -20,6 +22,67 @@ from app.services.realtime import manager
 router = APIRouter(tags=["realtime"])
 
 _KEEPALIVE_SECONDS = 15
+_AUTH_TIMEOUT_SECONDS = 5.0
+_MAX_AUTH_MESSAGE_BYTES = 4096
+
+
+async def _safe_close(websocket: WebSocket, code: int = 1008) -> None:
+    try:
+        await websocket.close(code=code)
+    except (RuntimeError, WebSocketDisconnect):
+        pass
+
+
+async def _authenticate_token(raw_token: str) -> tuple[uuid.UUID, int, float] | None:
+    if not raw_token or not raw_token.strip():
+        return None
+    try:
+        payload = decode_access_token(raw_token)
+        user_id = uuid.UUID(str(payload.get("sub")))
+        token_version = int(payload.get("ver", 0) or 0)
+        exp_raw = payload.get("exp")
+        if exp_raw is None:
+            return None
+        expires_at = float(exp_raw)
+    except Exception:  # noqa: BLE001
+        return None
+
+    if time.time() >= expires_at:
+        return None
+
+    async with AsyncSessionLocal() as session:
+        user = await session.get(User, user_id)
+    # Igual que en las rutas REST: un reset de contrasena invalida los tokens
+    # anteriores tambien para el WebSocket.
+    if user is None or token_version != int(user.token_version or 0):
+        return None
+    return user_id, token_version, expires_at
+
+
+async def _receive_auth_token(websocket: WebSocket) -> str | None:
+    try:
+        message = await asyncio.wait_for(
+            websocket.receive(), timeout=_AUTH_TIMEOUT_SECONDS
+        )
+    except (TimeoutError, WebSocketDisconnect, RuntimeError):
+        return None
+    if message.get("type") != "websocket.receive":
+        return None
+    raw_text = message.get("text")
+    if not isinstance(raw_text, str):
+        return None
+    if len(raw_text.encode("utf-8")) > _MAX_AUTH_MESSAGE_BYTES:
+        return None
+    try:
+        data = json.loads(raw_text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or data.get("type") != "auth":
+        return None
+    raw_token = data.get("token")
+    if not isinstance(raw_token, str) or not raw_token.strip():
+        return None
+    return raw_token
 
 
 async def _presence_changed(
@@ -63,64 +126,81 @@ async def _presence_changed(
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)) -> None:
+async def websocket_endpoint(
+    websocket: WebSocket, token: str | None = Query(default=None)
+) -> None:
     """Sincroniza la UI de todos los dispositivos ante cualquier cambio de datos."""
     if not settings.realtime_enabled:
         await websocket.close(code=1008)
         return
 
-    # Autenticacion por token (el navegador no envia cabeceras de autorizacion en WS).
-    try:
-        payload = decode_access_token(token)
-        user_id = uuid.UUID(str(payload.get("sub")))
-        token_version = int(payload.get("ver", 0) or 0)
-    except Exception:  # noqa: BLE001
-        await websocket.close(code=1008)
-        return
+    # Compatibilidad temporal (fase 2A): los clientes antiguos envian ?token=... en la URL;
+    # los nuevos se autentican mediante el primer mensaje JSON sin exponer JWT en la URL.
+    used_first_message_auth = token is None
+    if not used_first_message_auth:
+        auth = await _authenticate_token(token or "")
+        if auth is None:
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+    else:
+        await websocket.accept()
+        raw_token = await _receive_auth_token(websocket)
+        if raw_token is None:
+            await _safe_close(websocket, code=1008)
+            return
+        auth = await _authenticate_token(raw_token)
+        if auth is None:
+            await _safe_close(websocket, code=1008)
+            return
 
-    async with AsyncSessionLocal() as session:
-        user = await session.get(User, user_id)
-    # Igual que en las rutas REST: un reset de contrasena invalida los tokens
-    # anteriores tambien para el WebSocket.
-    if user is None or token_version != int(user.token_version or 0):
-        await websocket.close(code=1008)
-        return
-
-    await websocket.accept()
+    user_id, token_version, expires_at = auth
     connection = manager.connect(user_id, token_version)
     receiver = None
     queued = None
     try:
         # The initial presence read also covers rotation during the handshake.
-        if not await _presence_changed(user_id, token_version=token_version):
-            await websocket.close(code=1008)
+        if time.time() >= expires_at or not await _presence_changed(
+            user_id, token_version=token_version
+        ):
+            await _safe_close(websocket, code=1008)
             return
+        if used_first_message_auth:
+            await websocket.send_text('{"event":"authenticated"}')
         receiver = asyncio.create_task(websocket.receive_text())
         queued = asyncio.create_task(connection.queue.get())
         loop = asyncio.get_running_loop()
         heartbeat_at = loop.time() + _KEEPALIVE_SECONDS
         while True:
+            remaining_expiry = expires_at - time.time()
+            if remaining_expiry <= 0 or connection.revoked:
+                await _safe_close(websocket, code=1008)
+                return
+            wait_timeout = max(0.0, min(heartbeat_at - loop.time(), remaining_expiry))
             done, _ = await asyncio.wait(
                 {receiver, queued},
-                timeout=max(0, heartbeat_at - loop.time()),
+                timeout=wait_timeout,
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            if connection.revoked:
-                await websocket.close(code=1008)
+            if connection.revoked or time.time() >= expires_at:
+                await _safe_close(websocket, code=1008)
                 return
             if receiver in done:
                 receiver.result()  # observes disconnect immediately, not only on next ping
                 receiver = asyncio.create_task(websocket.receive_text())
             # Traffic must not extend the deadline for checking other workers' commits.
             if loop.time() >= heartbeat_at:
+                if time.time() >= expires_at or connection.revoked:
+                    await _safe_close(websocket, code=1008)
+                    return
                 valid = await _presence_changed(user_id, broadcast=False, token_version=token_version)
-                if not valid or connection.revoked:
-                    await websocket.close(code=1008)
+                if not valid or connection.revoked or time.time() >= expires_at:
+                    await _safe_close(websocket, code=1008)
                     return
                 heartbeat_at = loop.time() + _KEEPALIVE_SECONDS
                 await websocket.send_text('{"event":"ping"}')
-            if connection.revoked:
-                await websocket.close(code=1008)
+            if connection.revoked or time.time() >= expires_at:
+                await _safe_close(websocket, code=1008)
                 return
             if queued in done:
                 payload = queued.result()

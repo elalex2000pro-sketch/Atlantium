@@ -88,13 +88,26 @@ async function main() {
         super(...args);
         const url = new URL(this.url);
         if (url.pathname !== '/api/v1/ws') return;
+        if (url.searchParams.has('token')) {
+          throw new Error('WebSocket URL must not include token query parameter');
+        }
         window.lastChatSocket = this;
         this.addEventListener('close', event => { window.lastChatClose = event.code; });
-        const currentToken = localStorage.getItem('autopilot_token');
-        if (window.checkRotationBeforeReload && currentToken &&
-            currentToken !== window.tokenBeforeRotation && url.searchParams.get('token') === currentToken) {
-          sessionStorage.setItem('chat-rotated-before-reload', '1');
+      }
+      send(data) {
+        const url = new URL(this.url);
+        if (url.pathname === '/api/v1/ws' && typeof data === 'string') {
+          try {
+            const parsed = JSON.parse(data);
+            const currentToken = localStorage.getItem('autopilot_token');
+            if (window.checkRotationBeforeReload && currentToken &&
+                currentToken !== window.tokenBeforeRotation &&
+                parsed?.type === 'auth' && parsed?.token === currentToken) {
+              sessionStorage.setItem('chat-rotated-before-reload', '1');
+            }
+          } catch {}
         }
+        return super.send(data);
       }
     };
   });

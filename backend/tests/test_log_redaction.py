@@ -209,6 +209,38 @@ def test_uvicorn_asgi_trace_structured_scope_redacted_without_mutating_live_scop
     assert live_headers[0][1] == f"Bearer {SYNTHETIC_JWT}".encode("ascii")
 
 
+def test_uvicorn_asgi_trace_ws_auth_message_redacted_without_mutating_event():
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(RedactingFormatter(logging.Formatter("%(levelname)s | %(message)s")))
+    handler.addFilter(CredentialRedactionFilter())
+
+    asgi_logger = logging.getLogger("uvicorn.asgi")
+    asgi_logger.handlers[:] = [handler]
+    asgi_logger.propagate = False
+    asgi_logger.setLevel(5)
+
+    opaque_secret = "synthetic-opaque-ws-token-value"
+    jwt_event = {
+        "type": "websocket.receive",
+        "text": f'{{"type":"auth","token":"{SYNTHETIC_JWT}"}}',
+    }
+    opaque_event = {
+        "type": "websocket.receive",
+        "text": f'{{"type":"auth","token":"{opaque_secret}"}}',
+    }
+
+    asgi_logger.log(5, "%s [%d] Receive %s", "127.0.0.1:50000", 1, jwt_event)
+    asgi_logger.log(5, "%s [%d] Receive %s", "127.0.0.1:50000", 1, opaque_event)
+
+    output = stream.getvalue()
+    assert SYNTHETIC_JWT not in output
+    assert opaque_secret not in output
+    assert '"token":"[REDACTED]"' in output
+    assert jwt_event["text"] == f'{{"type":"auth","token":"{SYNTHETIC_JWT}"}}'
+    assert opaque_event["text"] == f'{{"type":"auth","token":"{opaque_secret}"}}'
+
+
 def test_filter_runs_once_across_logger_and_handler(monkeypatch):
     calls = 0
     original = app_logging.redact_sensitive_text
