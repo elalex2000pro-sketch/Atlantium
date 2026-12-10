@@ -377,6 +377,8 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     await page.locator('[data-canvas-save-error]').waitFor();
     // Intentar salir con fallo activo: el editor debe permanecer abierto sin perder la edición.
     await page.getByRole('button', { name: 'Pizarras', exact: true }).click();
+    await page.getByText('Error al guardar', { exact: true }).waitFor();
+    await page.locator('[data-canvas-save-error]').waitFor();
     assert.equal(await nameInput.inputValue(), 'Pizarra B con fallo IDB');
 
     // Restaurar IndexedDB y reintentar guardado.
