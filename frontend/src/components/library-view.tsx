@@ -43,6 +43,7 @@ import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
   deleteBook,
   formatBytes,
+  hasLegacyLibraryData,
   importPdf,
   LibrarySessionChangedError,
   listBooks,
@@ -51,7 +52,7 @@ import {
   type ImportStage,
   type LocalBook,
 } from "@/lib/local-library";
-import { deleteHighlights } from "@/lib/reader-highlights";
+import { deleteHighlights, hasLegacyHighlights } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
 
 function errorMessage(error: unknown): string {
@@ -188,6 +189,8 @@ export default function LibraryView() {
   const [menu, setMenu] = useState<{ book: LocalBook; x: number; y: number } | null>(null);
   const [viewMode, setViewMode] = useState<LibraryViewMode>("grid");
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  const [hasLegacyData, setHasLegacyData] = useState(false);
+  const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -279,12 +282,29 @@ export default function LibraryView() {
     setPendingDelete(null);
     setMenu(null);
     setError(null);
+    setImporting(false);
+    setImportLabel("");
+    setDeleting(false);
+    setHasLegacyData(false);
+    setLegacyNoticeDismissed(false);
     if (authLoading) {
       setLoading(true);
       return;
     }
     setLoading(Boolean(accountId));
-    void load(accountId);
+    const targetAccountId = accountId;
+    void load(targetAccountId).finally(() => {
+      if (!targetAccountId || activeAccountIdRef.current !== targetAccountId) return;
+      void hasLegacyLibraryData()
+        .then((hasLegacyBooks) => {
+          if (activeAccountIdRef.current !== targetAccountId) return;
+          setHasLegacyData(hasLegacyBooks || hasLegacyHighlights());
+        })
+        .catch(() => {
+          if (activeAccountIdRef.current !== targetAccountId) return;
+          setHasLegacyData(hasLegacyHighlights());
+        });
+    });
   }, [accountId, authLoading, load]);
 
   const closeDeleteDialog = useCallback(() => {
@@ -385,9 +405,11 @@ export default function LibraryView() {
       if (failures.length > 0 && isCurrentAccount()) {
         setError(failures.join(" "));
       }
+      if (isCurrentAccount()) {
+        setImporting(false);
+        setImportLabel("");
+      }
     }
-    setImporting(false);
-    setImportLabel("");
   }
 
   async function confirmDelete() {
@@ -405,7 +427,7 @@ export default function LibraryView() {
     } catch (caught) {
       if (isCurrentAccount()) setError(errorMessage(caught));
     } finally {
-      setDeleting(false);
+      if (isCurrentAccount()) setDeleting(false);
     }
   }
 
@@ -649,6 +671,28 @@ export default function LibraryView() {
             onClick={() => setError(null)}
             aria-label="Cerrar aviso"
             className={cn(controlClass, iconControlClass)}
+          >
+            <X className={iconClass} strokeWidth={1.7} />
+          </button>
+        </div>
+      ) : null}
+
+      {hasLegacyData && !legacyNoticeDismissed ? (
+        <div
+          role="status"
+          data-legacy-library-notice
+          className="mt-4 flex items-start gap-3 rounded-[10px] border border-foreground/10 bg-card/60 p-3 text-[0.8125rem] text-muted-foreground backdrop-blur-md"
+        >
+          <span className="min-w-0 flex-1 break-words leading-relaxed">
+            Hay PDFs o anotaciones locales de una versión anterior sin cuenta asignada en este
+            dispositivo. Se conservan intactos y separados por privacidad; no se han asignado
+            automáticamente y podrán recuperarse de forma segura más adelante.
+          </span>
+          <button
+            type="button"
+            onClick={() => setLegacyNoticeDismissed(true)}
+            aria-label="Ocultar aviso de datos anteriores"
+            className={cn(controlClass, iconControlClass, "shrink-0")}
           >
             <X className={iconClass} strokeWidth={1.7} />
           </button>

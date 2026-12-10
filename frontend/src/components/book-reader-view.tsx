@@ -678,10 +678,10 @@ export default function BookReaderView() {
 
   const flushSave = useCallback(async () => {
     const targetAccountId = loadedAccountIdRef.current;
+    const targetBookId = bookRef.current?.id;
     if (
-      !bookRef.current ||
+      !targetBookId ||
       !targetAccountId ||
-      activeAccountIdRef.current !== targetAccountId ||
       Object.keys(pendingPatchRef.current).length === 0
     ) {
       pendingPatchRef.current = {};
@@ -689,21 +689,19 @@ export default function BookReaderView() {
     }
     const patch = pendingPatchRef.current;
     pendingPatchRef.current = {};
-    // Serializa las escrituras para que una lectura anterior no pueda pisar
-    // la página exacta que se guarda al cerrar el lector.
+    // Serializa las escrituras en la partición aislada de la cuenta propietaria
+    // para que un cierre de sesión o cambio de cuenta no pierda ediciones
+    // pendientes ni pueda contaminar otra cuenta.
     const write = saveQueueRef.current.then(async () => {
-      if (activeAccountIdRef.current !== targetAccountId) return;
       try {
-        await updateBook(targetAccountId, bookId, patch, {
-          isCurrentAccount: () => activeAccountIdRef.current === targetAccountId,
-        });
+        await updateBook(targetAccountId, targetBookId, patch);
       } catch {
         // IndexedDB puede fallar en modo privado; la lectura continúa en memoria.
       }
     });
     saveQueueRef.current = write;
     await write;
-  }, [bookId]);
+  }, []);
 
   const persist = useCallback(
     (patch: Partial<LocalBook>) => {
@@ -749,6 +747,7 @@ export default function BookReaderView() {
     setSearchResults([]);
     setSearchDone(false);
     setSidebarTab("pages");
+    pageRefs.current.clear();
     bookRef.current = null;
     loadedAccountIdRef.current = null;
     pendingPatchRef.current = {};
@@ -820,6 +819,14 @@ export default function BookReaderView() {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+      if (bookRef.current && loadedAccountIdRef.current) {
+        const current = clamp(currentPageRef.current, bookRef.current.pages);
+        pendingPatchRef.current = {
+          ...pendingPatchRef.current,
+          lastPage: current,
+        };
+        void flushSave();
       }
     };
   }, [accountId, authLoading, bookId, flushSave, setReaderPage]);

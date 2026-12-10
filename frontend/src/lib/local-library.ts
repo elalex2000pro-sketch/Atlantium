@@ -415,3 +415,51 @@ export async function getContinueReading(
     },
   };
 }
+
+/**
+ * Comprueba de solo lectura si existen registros antiguos sin propietario en la
+ * base previa `academic-autopilot` (`library_books` o `library_files`).
+ * Devuelve solo un booleano sin leer ni exponer títulos, nombres ni contenido.
+ */
+export async function hasLegacyLibraryData(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return false;
+  }
+  try {
+    if (typeof indexedDB.databases === "function") {
+      const databases = await indexedDB.databases();
+      if (!databases.some((entry) => entry.name === "academic-autopilot")) {
+        return false;
+      }
+    }
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
+      const request = indexedDB.open("academic-autopilot");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    });
+    if (!db) return false;
+    try {
+      const stores = ["library_books", "library_files"].filter((name) =>
+        db.objectStoreNames.contains(name),
+      );
+      if (stores.length === 0) return false;
+      const tx = db.transaction(stores, "readonly");
+      const counts = await Promise.all(
+        stores.map(
+          (storeName) =>
+            new Promise<number>((resolve) => {
+              const req = tx.objectStore(storeName).count();
+              req.onsuccess = () => resolve(typeof req.result === "number" ? req.result : 0);
+              req.onerror = () => resolve(0);
+            }),
+        ),
+      );
+      return counts.some((count) => count > 0);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}

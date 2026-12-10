@@ -196,13 +196,17 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     // 1. Cuenta A: importar, leer, editar (página, marcador, nota), subrayar y eliminar otro PDF.
     await loginViaUi(accA.email);
 
-    // Datos antiguos no deben aparecer ni en Dashboard ni en Biblioteca.
+    // Datos antiguos no deben aparecer ni en Dashboard ni en Biblioteca, pero sí el aviso privado.
     await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
     assert.equal(await page.locator(`a[href="/library/${legacyId}"]`).count(), 0, 'Cuenta A no ve libro antiguo en Dashboard');
 
     await page.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-library-view]').waitFor({ timeout: 30000 });
     assert.equal(await page.getByText('Libro Antiguo Sin Propietario').count(), 0, 'Cuenta A no ve libro antiguo en Biblioteca');
+    const legacyNoticeA = page.locator('[data-legacy-library-notice]');
+    await legacyNoticeA.waitFor({ timeout: 15000 });
+    const noticeTextA = await legacyNoticeA.innerText();
+    assert.doesNotMatch(noticeTextA, /Libro Antiguo Sin Propietario|antiguo\.pdf|Nota antigua/i, 'El aviso no expone datos privados');
 
     const bookAId = await importPdf('Apuntes Cuenta A', 4);
     const tempAId = await importPdf('Borrador Temporal A', 2);
@@ -244,19 +248,19 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     await linkA.waitFor({ timeout: 30000 });
     assert.match(await linkA.innerText(), /Apuntes Cuenta A[\s\S]*Página 3[\s\S]*75%/);
 
-    // 2. Cambio de cuenta durante operación pendiente: abrir lector A, modificar nota (timer 400 ms) y cerrar sesión de inmediato.
+    // 2. Cierre de sesión real con edición pendiente: editar nota (timer 400 ms), volver a Biblioteca y pulsar Cerrar sesión de inmediato.
     await openReader(bookAId);
     await page.locator('[data-reader-tool="notes"]').click();
-    await page.getByLabel('Notas del libro').fill('Nota pendiente justo antes de cambiar de sesión');
-    // Salir inmediatamente a /login limpiando sesión antes de que dispare el debounce de 400 ms.
-    await page.evaluate(() => {
-      localStorage.removeItem('autopilot_token');
-      localStorage.removeItem('autopilot_user');
-    });
+    const pendingNote = 'Nota pendiente preservada tras cierre de sesión real';
+    await page.getByLabel('Notas del libro').fill(pendingNote);
+    // Volver al shell mediante el enlace del lector y cerrar sesión real sin esperar al debounce.
+    await page.getByRole('link', { name: 'Biblioteca' }).first().click();
+    await page.waitForURL('**/library', { timeout: 30000 });
+    await logoutViaUi();
     await loginViaUi(accB.email);
     await page.waitForTimeout(700);
 
-    // 3. Cuenta B: biblioteca vacía, sin Continuar leyendo de A, y acceso directo a libro de A bloqueado.
+    // 3. Cuenta B: biblioteca vacía, aviso privado sin detalles, sin Continuar leyendo de A y acceso directo bloqueado.
     await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
     assert.equal(await page.locator(`a[href="/library/${bookAId}"]`).count(), 0, 'Cuenta B no ve libro de A en Dashboard');
     assert.equal(await page.locator(`a[href="/library/${legacyId}"]`).count(), 0, 'Cuenta B no ve libro antiguo en Dashboard');
@@ -265,6 +269,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     await page.locator('[data-library-view]').waitFor({ timeout: 30000 });
     assert.equal(await page.getByText('Apuntes Cuenta A').count(), 0, 'Cuenta B no ve libro de A en Biblioteca');
     assert.equal(await page.getByText('Libro Antiguo Sin Propietario').count(), 0, 'Cuenta B no ve libro antiguo en Biblioteca');
+    await page.locator('[data-legacy-library-notice]').waitFor({ timeout: 15000 });
 
     // Acceso directo por URL al libro ajeno de Cuenta A.
     await page.goto(`${WEB}/library/${bookAId}`, { waitUntil: 'domcontentloaded' });
@@ -289,7 +294,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     assert.equal(v2B.bookKeys.length, 1, 'Cuenta B solo tiene su propio libro en IndexedDB v2');
     assert.ok(v2B.bookKeys[0].endsWith(`::${bookBId}`), 'La clave de Cuenta B pertenece a bookBId');
 
-    // 4. Regreso a Cuenta A: conserva su libro, página, nota y subrayado; no ve el de B.
+    // 4. Cierre de sesión real de B y regreso a Cuenta A: conserva su libro, página 3, nota pendiente y subrayado; no ve el de B.
     await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
     await logoutViaUi();
     await loginViaUi(accA.email);
@@ -301,6 +306,12 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
 
     await openReader(bookAId);
     await page.waitForFunction(() => document.querySelector('input[aria-label="Ir a la página"]')?.value === '3', null, { timeout: 30000 });
+    await page.locator('[data-reader-tool="notes"]').click();
+    assert.equal(
+      await page.getByLabel('Notas del libro').inputValue(),
+      pendingNote,
+      'Cuenta A conserva la nota pendiente escrita justo antes de cerrar sesión',
+    );
     const v2A = await readV2KeysForAccount(page, accA.user.id);
     assert.equal(v2A.bookKeys.length, 1, 'Cuenta A conserva exactamente su libro (el eliminado sigue borrado)');
     assert.ok(Array.isArray(v2A.highlights[bookAId]) && v2A.highlights[bookAId].length >= 1, 'Cuenta A conserva sus subrayados');

@@ -199,9 +199,9 @@ export default function DashboardPage() {
   const continueAccountId = user?.id ? String(user.id) : null;
   useEffect(() => {
     let cancelled = false;
+    setContinueBook(null);
+    setHasLocalBooks(false);
     if (!continueAccountId) {
-      setContinueBook(null);
-      setHasLocalBooks(false);
       return;
     }
     const refreshContinue = () => {

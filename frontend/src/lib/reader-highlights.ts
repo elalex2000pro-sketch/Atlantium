@@ -102,3 +102,22 @@ export function deleteHighlights(
 ): void {
   saveHighlights(accountId, bookId, []);
 }
+
+/**
+ * Comprueba de solo lectura si existen subrayados antiguos sin propietario en
+ * `autopilot_reader_highlights_v1`. Devuelve solo un booleano sin exponer datos.
+ */
+export function hasLegacyHighlights(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem("autopilot_reader_highlights_v1");
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return false;
+    return Object.values(parsed as Record<string, unknown>).some(
+      (value) => Array.isArray(value) && value.length > 0,
+    );
+  } catch {
+    return false;
+  }
+}
