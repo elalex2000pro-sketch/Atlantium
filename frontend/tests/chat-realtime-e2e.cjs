@@ -93,17 +93,19 @@ async function main() {
         }
         window.lastChatSocket = this;
         this.addEventListener('close', event => { window.lastChatClose = event.code; });
+        const currentToken = localStorage.getItem('autopilot_token');
+        if (window.checkRotationBeforeReload && currentToken &&
+            currentToken !== window.tokenBeforeRotation) {
+          sessionStorage.setItem('chat-rotated-before-reload', '1');
+        }
       }
       send(data) {
         const url = new URL(this.url);
         if (url.pathname === '/api/v1/ws' && typeof data === 'string') {
           try {
             const parsed = JSON.parse(data);
-            const currentToken = localStorage.getItem('autopilot_token');
-            if (window.checkRotationBeforeReload && currentToken &&
-                currentToken !== window.tokenBeforeRotation &&
-                parsed?.type === 'auth' && parsed?.token === currentToken) {
-              sessionStorage.setItem('chat-rotated-before-reload', '1');
+            if (parsed?.type === 'auth' && typeof parsed?.token === 'string') {
+              window.lastAuthTokenSent = parsed.token;
             }
           } catch {}
         }
@@ -346,6 +348,12 @@ async function main() {
     await page.getByRole('button', { name: 'Guardar contraseña' }).click();
     await reload;
     assert.equal(await page.evaluate(() => sessionStorage.getItem('chat-rotated-before-reload')), '1');
+    await until(() => page.evaluate(() => {
+      const current = localStorage.getItem('autopilot_token');
+      return Boolean(current) &&
+        window.lastAuthTokenSent === current &&
+        window.lastChatSocket?.readyState === WebSocket.OPEN;
+    }), 'auth message sent with rotated token after reload');
     pass('tokenStore.set en la misma pestaña reanuda antes de recargar');
     const forbidden = await fetch(API + '/api/v1/chat/conversations/' + a.id + '/messages?after=start',
       { headers: { Authorization: 'Bearer ' + outsider.token } });

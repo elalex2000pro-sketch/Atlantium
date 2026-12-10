@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
 
+import app.core.logging as app_logging
 import app.db.session as db_session
 from app.api.v1 import auth as auth_routes
 from app.api.v1 import realtime
@@ -35,6 +36,40 @@ from app.services.realtime import ConnectionManager, manager
 
 from test_chat_flow import account, direct
 from test_peer_classwork import client  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging_state():
+    """Snapshot and restore global loggers, handlers, formatters, and _CONFIGURED."""
+    logger_names = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi")
+    snapshots: dict[str, dict[str, object]] = {}
+    handler_formatters: dict[int, tuple[logging.Handler, logging.Formatter | None, list[logging.Filter]]] = {}
+
+    for name in logger_names:
+        lg = logging.getLogger(name)
+        snapshots[name] = {
+            "handlers": list(lg.handlers),
+            "filters": list(lg.filters),
+            "level": lg.level,
+            "propagate": lg.propagate,
+        }
+        for handler in lg.handlers:
+            handler_formatters[id(handler)] = (handler, handler.formatter, list(handler.filters))
+
+    prev_configured = app_logging._CONFIGURED
+    try:
+        yield
+    finally:
+        app_logging._CONFIGURED = prev_configured
+        for handler, fmt, flts in handler_formatters.values():
+            handler.setFormatter(fmt)
+            handler.filters[:] = flts
+        for name, snap in snapshots.items():
+            lg = logging.getLogger(name)
+            lg.handlers[:] = snap["handlers"]  # type: ignore[index]
+            lg.filters[:] = snap["filters"]  # type: ignore[index]
+            lg.setLevel(snap["level"])  # type: ignore[arg-type]
+            lg.propagate = bool(snap["propagate"])
 
 
 def _make_token(user_id: str, *, ver: int = 0, expires_in_seconds: int = 300) -> str:
@@ -331,12 +366,14 @@ def test_real_uvicorn_first_message_auth_has_no_token_in_url_or_logs(monkeypatch
 
     stream = io.StringIO()
     config.configure_logging()
-    install_log_redaction()
     for logger_name in ("uvicorn", "uvicorn.access", "uvicorn.asgi"):
         lg = logging.getLogger(logger_name)
         lg.setLevel(5)
-        for h in lg.handlers:
-            h.setStream(stream)
+        capture_handler = logging.StreamHandler(stream)
+        if lg.handlers and lg.handlers[0].formatter is not None:
+            capture_handler.setFormatter(lg.handlers[0].formatter)
+        lg.handlers[:] = [capture_handler]
+    install_log_redaction()
 
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
