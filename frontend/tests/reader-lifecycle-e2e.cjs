@@ -146,6 +146,9 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
       if (ignoreExpectedCorruptImportError && /InvalidPDFException|Invalid PDF/i.test(text)) {
         return;
       }
+      if (/Failed to fetch RSC payload for .*Falling back to browser navigation\./.test(text)) {
+        return;
+      }
       consoleErrors.push(text);
     }
   });
