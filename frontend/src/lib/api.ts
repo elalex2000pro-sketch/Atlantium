@@ -271,7 +271,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  me: () => request<User>("/api/v1/auth/me"),
+  me: (options?: { cache?: RequestCache }) => request<User>("/api/v1/auth/me", options),
   recoveryQuestion: (email: string) =>
     request<{ available: boolean; question: string | null }>(
       "/api/v1/auth/recovery/question",
@@ -325,7 +325,7 @@ export const api = {
   syncLogs: (limit = 20) => request<SyncLog[]>(`/api/v1/sync/logs?limit=${limit}`),
 
   // --- Cursos y tareas ---
-  courses: () => request<Course[]>("/api/v1/courses"),
+  courses: (options?: { cache?: RequestCache }) => request<Course[]>("/api/v1/courses", options),
   createCourse: (body: { name: string; code?: string; color?: string; teacher?: string | null }) =>
     request<Course>("/api/v1/courses", { method: "POST", body: JSON.stringify(body) }),
   updateCourse: (
