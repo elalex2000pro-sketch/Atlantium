@@ -187,6 +187,63 @@ export async function loadCanvasBoard(
   return toPublicBoard(board);
 }
 
+async function saveBoardAtomically(
+  ownerId: string,
+  snapshot: StoredCanvasBoard,
+): Promise<boolean> {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return false;
+  }
+  await store.ready();
+  if (store.driver() !== localforage.INDEXEDDB) {
+    return false;
+  }
+  const db = await new Promise<IDBDatabase | null>((resolve) => {
+    const request = indexedDB.open(CANVAS_DB_NAME);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+  if (!db) return false;
+  try {
+    if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+      return false;
+    }
+    const boardKey = scopedCanvasBoardKey(ownerId, snapshot.id);
+    const indexKey = scopedCanvasIndexKey(ownerId);
+    const meta: CanvasBoardMeta = {
+      id: snapshot.id,
+      name: snapshot.name,
+      updatedAt: snapshot.updatedAt,
+      nodeCount: snapshot.nodes.length,
+    };
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([LEGACY_STORE_NAME], "readwrite");
+      const objectStore = tx.objectStore(LEGACY_STORE_NAME);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Error al guardar en IndexedDB."));
+      tx.onabort = () => reject(tx.error ?? new Error("Transacción de IndexedDB abortada."));
+      objectStore.put(snapshot, boardKey);
+      const getReq = objectStore.get(indexKey);
+      getReq.onsuccess = () => {
+        const current = Array.isArray(getReq.result)
+          ? (getReq.result as CanvasBoardMeta[]).filter(
+              (item) => item && typeof item.id === "string",
+            )
+          : [];
+        const next = [meta, ...current.filter((item) => item.id !== meta.id)]
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 120);
+        objectStore.put(next, indexKey);
+      };
+      getReq.onerror = () => reject(getReq.error ?? new Error("Error al leer el índice."));
+    });
+    return true;
+  } finally {
+    db.close();
+  }
+}
+
 export async function saveCanvasBoard(
   accountId: string | null | undefined,
   board: CanvasBoard,
@@ -205,13 +262,16 @@ export async function saveCanvasBoard(
       edges: Array.isArray(board.edges) ? board.edges : [],
       accountId: ownerId,
     };
-    await store.setItem(scopedCanvasBoardKey(ownerId, snapshot.id), snapshot);
-    await writeIndex(ownerId, {
-      id: snapshot.id,
-      name: snapshot.name,
-      updatedAt: snapshot.updatedAt,
-      nodeCount: snapshot.nodes.length,
-    });
+    const savedAtomically = await saveBoardAtomically(ownerId, snapshot);
+    if (!savedAtomically) {
+      await store.setItem(scopedCanvasBoardKey(ownerId, snapshot.id), snapshot);
+      await writeIndex(ownerId, {
+        id: snapshot.id,
+        name: snapshot.name,
+        updatedAt: snapshot.updatedAt,
+        nodeCount: snapshot.nodes.length,
+      });
+    }
   });
 }
 

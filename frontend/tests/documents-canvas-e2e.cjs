@@ -184,7 +184,10 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
   async function loginViaUi(email) {
-    await page.goto(WEB + '/login', { waitUntil: 'networkidle', timeout: 60000 });
+    if (!page.url().includes('/login')) {
+      await page.goto(WEB + '/login', { waitUntil: 'networkidle', timeout: 60000 });
+    }
+    await page.locator('input[type=email]').waitFor({ timeout: 30000 });
     await page.locator('input[type=email]').fill(email);
     await page.locator('input[type=password]').fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
