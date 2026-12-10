@@ -141,10 +141,12 @@ function readImage(file: File): Promise<string> {
 }
 
 export function CanvasWorkspace({
+  accountId,
   board,
   onBack,
   onChanged,
 }: {
+  accountId: string;
   board: CanvasBoard;
   onBack: () => void;
   onChanged: () => void;
@@ -156,39 +158,74 @@ export function CanvasWorkspace({
   );
   const [name, setName] = useState(board.name);
   const [status, setStatus] = useState<"saved" | "saving" | "error">("saved");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const ownerAccountIdRef = useRef(accountId);
+  const mountedRef = useRef(true);
   const firstRun = useRef(true);
   const onChangedRef = useRef(onChanged);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const nameRef = useRef(name);
   const saveTimerRef = useRef<number | null>(null);
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const saveSeqRef = useRef(0);
+  const savedSeqRef = useRef(0);
+  const hasPendingChangesRef = useRef(false);
   const immediateSaveAtRef = useRef(0);
   onChangedRef.current = onChanged;
   nodesRef.current = nodes;
   edgesRef.current = edges;
   nameRef.current = name;
 
-  async function persist(
+  function persist(
     nextName: string,
     nextNodes: CanvasNode[],
     nextEdges: Edge[],
-  ): Promise<void> {
-    setStatus("saving");
-    try {
-      await saveCanvasBoard({
-        ...board,
-        name: nextName,
-        nodes: nextNodes,
-        edges: nextEdges,
-        updatedAt: Date.now(),
-      });
-      setStatus("saved");
-      onChangedRef.current();
-    } catch {
-      setStatus("error");
+    targetSeq: number,
+    options?: { silent?: boolean },
+  ): Promise<boolean> {
+    const ownerId = ownerAccountIdRef.current;
+    if (mountedRef.current && !options?.silent) {
+      setStatus("saving");
     }
+    const write = saveQueueRef.current
+      .catch(() => true)
+      .then(async () => {
+        try {
+          await saveCanvasBoard(ownerId, {
+            ...board,
+            name: nextName,
+            nodes: nextNodes,
+            edges: nextEdges,
+            updatedAt: Date.now(),
+          });
+          savedSeqRef.current = Math.max(savedSeqRef.current, targetSeq);
+          if (savedSeqRef.current >= saveSeqRef.current) {
+            hasPendingChangesRef.current = false;
+          }
+          if (mountedRef.current && !options?.silent) {
+            if (savedSeqRef.current >= saveSeqRef.current) {
+              setStatus("saved");
+              setSaveError(null);
+            }
+            onChangedRef.current();
+          }
+          return true;
+        } catch {
+          hasPendingChangesRef.current = true;
+          if (mountedRef.current && !options?.silent) {
+            setStatus("error");
+            setSaveError(
+              "No se pudieron guardar los cambios en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.",
+            );
+          }
+          return false;
+        }
+      });
+    saveQueueRef.current = write;
+    return write;
   }
 
   function clearSaveTimer() {
@@ -198,17 +235,18 @@ export function CanvasWorkspace({
     }
   }
 
-  function schedulePersist(delay = 900) {
+  function schedulePersist(targetSeq: number, delay = 900) {
     clearSaveTimer();
     setStatus("saving");
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
-      void persist(nameRef.current, nodesRef.current, edgesRef.current);
+      void persist(nameRef.current, nodesRef.current, edgesRef.current, targetSeq);
     }, delay);
   }
 
   function handleNodeDragStart() {
     clearSaveTimer();
+    hasPendingChangesRef.current = true;
     setStatus("saving");
   }
 
@@ -220,8 +258,10 @@ export function CanvasWorkspace({
     setNodes(nextNodes);
     clearSaveTimer();
     immediateSaveAtRef.current = Date.now();
+    saveSeqRef.current += 1;
+    hasPendingChangesRef.current = true;
     setStatus("saving");
-    void persist(nameRef.current, nextNodes, edgesRef.current);
+    void persist(nameRef.current, nextNodes, edgesRef.current, saveSeqRef.current);
   }
 
   useEffect(() => {
@@ -232,11 +272,34 @@ export function CanvasWorkspace({
     // El drag ya guarda al soltar; evita un segundo guardado inmediato por el
     // cambio de posición que React Flow acaba de aplicar.
     if (Date.now() - immediateSaveAtRef.current < 700) return;
-    schedulePersist();
+    saveSeqRef.current += 1;
+    hasPendingChangesRef.current = true;
+    schedulePersist(saveSeqRef.current);
     return clearSaveTimer;
     // `persist` se recrea en cada render; el guardado depende de los datos.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, name]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearSaveTimer();
+      // Si la sesión cambia o se abandona el editor con cambios pendientes,
+      // vuelca los datos en la partición aislada de la cuenta propietaria.
+      if (hasPendingChangesRef.current) {
+        void persist(
+          nameRef.current,
+          nodesRef.current,
+          edgesRef.current,
+          saveSeqRef.current,
+          { silent: true },
+        );
+      }
+    };
+    // Solo se ejecuta al montar/desmontar la instancia del tablero propietario.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function centerPoint() {
     const rect = wrapperRef.current?.getBoundingClientRect();
@@ -283,6 +346,7 @@ export function CanvasWorkspace({
       addImage(src, point);
     } catch {
       setStatus("error");
+      setSaveError("No se pudo leer la imagen seleccionada.");
     }
   }
 
@@ -304,12 +368,24 @@ export function CanvasWorkspace({
 
   async function saveNow() {
     clearSaveTimer();
-    await persist(name, nodes, edges);
+    saveSeqRef.current += 1;
+    hasPendingChangesRef.current = true;
+    await persist(nameRef.current, nodesRef.current, edgesRef.current, saveSeqRef.current);
   }
 
   async function goBack() {
     clearSaveTimer();
-    await persist(name, nodes, edges);
+    if (hasPendingChangesRef.current || status === "error") {
+      saveSeqRef.current += 1;
+      hasPendingChangesRef.current = true;
+      const ok = await persist(
+        nameRef.current,
+        nodesRef.current,
+        edgesRef.current,
+        saveSeqRef.current,
+      );
+      if (!ok) return;
+    }
     onBack();
   }
 
@@ -424,6 +500,36 @@ export function CanvasWorkspace({
           }}
         />
       </div>
+
+      {saveError ? (
+        <div
+          role="alert"
+          data-canvas-save-error
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/50 bg-rose-50/70 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
+        >
+          <span>{saveError}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void saveNow()}
+              className="rounded-lg bg-rose-600/10 px-2 py-1 text-[10.5px] font-semibold text-rose-700 transition-colors hover:bg-rose-600/20 dark:bg-rose-400/15 dark:text-rose-100"
+            >
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearSaveTimer();
+                hasPendingChangesRef.current = false;
+                onBack();
+              }}
+              className="rounded-lg px-2 py-1 text-[10.5px] font-medium text-rose-600/90 transition-colors hover:bg-rose-600/10 dark:text-rose-200/80"
+            >
+              Salir sin guardar
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div
         ref={wrapperRef}

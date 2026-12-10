@@ -1,13 +1,16 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
-import { Clock3, Loader2, Network, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Clock3, Loader2, Network, Plus, Trash2, X } from "lucide-react";
 
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import {
+  CanvasSessionChangedError,
   createCanvasBoard,
   deleteCanvasBoard,
+  hasLegacyCanvasData,
   listCanvasBoards,
   loadCanvasBoard,
   type CanvasBoard,
@@ -41,85 +44,206 @@ function formatDate(timestamp: number): string {
 
 /** Lista y editor de pizarras infinitas guardadas en el dispositivo. */
 export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: () => boolean }) {
-  const [boards, setBoards] = useState<CanvasBoardMeta[]>([]);
-  const [active, setActive] = useState<CanvasBoard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { user, loading: authLoading } = useAuth();
+  const accountId = user?.id ? String(user.id) : null;
+  const activeAccountIdRef = useRef<string | null>(accountId);
+  activeAccountIdRef.current = accountId;
 
-  const load = useCallback(async () => {
-    try {
-      setBoards(await listCanvasBoards());
-      setError(null);
-    } catch {
-      setError("No se pudieron leer las pizarras guardadas.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [boards, setBoards] = useState<CanvasBoardMeta[]>([]);
+  const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null);
+  const [active, setActive] = useState<{ ownerId: string; board: CanvasBoard } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [creatingOwnerId, setCreatingOwnerId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [hasLegacyData, setHasLegacyData] = useState(false);
+  const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(false);
+
+  const loadForAccount = useCallback(
+    async (ownerId: string, options?: { preserveError?: boolean }) => {
+      try {
+        const nextBoards = await listCanvasBoards(ownerId);
+        if (activeAccountIdRef.current !== ownerId) return;
+        setBoards(nextBoards);
+        setLoadedOwnerId(ownerId);
+        if (!options?.preserveError) {
+          setError(null);
+        }
+      } catch {
+        if (activeAccountIdRef.current !== ownerId) return;
+        setBoards([]);
+        setLoadedOwnerId(ownerId);
+        setError("No se pudieron leer las pizarras guardadas.");
+      } finally {
+        if (activeAccountIdRef.current === ownerId) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    setBoards([]);
+    setActive(null);
+    setError(null);
+    setCreatingOwnerId(null);
+    setHasLegacyData(false);
+    setLegacyNoticeDismissed(false);
+
+    if (authLoading) {
+      setLoading(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!accountId) {
+      setLoadedOwnerId(null);
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const ownerId = accountId;
+    setLoading(true);
+
+    void (async () => {
+      try {
+        const [nextBoards, legacy] = await Promise.all([
+          listCanvasBoards(ownerId),
+          hasLegacyCanvasData(),
+        ]);
+        if (cancelled || activeAccountIdRef.current !== ownerId) return;
+        setBoards(nextBoards);
+        setHasLegacyData(legacy);
+        setLoadedOwnerId(ownerId);
+        setError(null);
+      } catch {
+        if (cancelled || activeAccountIdRef.current !== ownerId) return;
+        setBoards([]);
+        setLoadedOwnerId(ownerId);
+        setError("No se pudieron leer las pizarras guardadas.");
+      } finally {
+        if (!cancelled && activeAccountIdRef.current === ownerId) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, authLoading]);
 
   const createBoard = useCallback(async () => {
-    setCreating(true);
+    const ownerId = activeAccountIdRef.current;
+    if (!ownerId) return;
+    setCreatingOwnerId(ownerId);
     try {
-      const board = await createCanvasBoard();
-      setActive(board);
-      await load();
-    } catch {
-      setError("No se pudo crear la pizarra. Revisa el espacio de almacenamiento.");
-    } finally {
-      setCreating(false);
-    }
-  }, [load]);
-
-  useEffect(() => {
-    if (consumeCreateRequest?.()) void createBoard();
-  }, [consumeCreateRequest, createBoard]);
-
-  async function openBoard(id: string) {
-    try {
-      const board = await loadCanvasBoard(id);
-      if (!board) {
-        setError("Esa pizarra ya no existe.");
-        await load();
+      const board = await createCanvasBoard(ownerId, undefined, {
+        isCurrentAccount: () => activeAccountIdRef.current === ownerId,
+      });
+      if (activeAccountIdRef.current !== ownerId) return;
+      setActive({ ownerId, board });
+      setLoadedOwnerId(ownerId);
+      setError(null);
+      await loadForAccount(ownerId);
+    } catch (err) {
+      if (err instanceof CanvasSessionChangedError || activeAccountIdRef.current !== ownerId) {
         return;
       }
-      setActive(board);
+      setLoadedOwnerId(ownerId);
+      setError("No se pudo crear la pizarra. Revisa el espacio de almacenamiento.");
+    } finally {
+      if (activeAccountIdRef.current === ownerId) {
+        setCreatingOwnerId(null);
+      }
+    }
+  }, [loadForAccount]);
+
+  useEffect(() => {
+    if (authLoading || !accountId) return;
+    if (consumeCreateRequest?.()) void createBoard();
+  }, [accountId, authLoading, consumeCreateRequest, createBoard]);
+
+  async function openBoard(id: string) {
+    const ownerId = activeAccountIdRef.current;
+    if (!ownerId) return;
+    try {
+      const board = await loadCanvasBoard(ownerId, id);
+      if (activeAccountIdRef.current !== ownerId) return;
+      if (!board) {
+        setLoadedOwnerId(ownerId);
+        setError("Esa pizarra no existe o no pertenece a esta cuenta.");
+        await loadForAccount(ownerId, { preserveError: true });
+        return;
+      }
+      setError(null);
+      setActive({ ownerId, board });
     } catch {
+      if (activeAccountIdRef.current !== ownerId) return;
+      setLoadedOwnerId(ownerId);
       setError("No se pudo abrir la pizarra.");
     }
   }
 
   async function removeBoard(id: string) {
+    const ownerId = activeAccountIdRef.current;
+    if (!ownerId) return;
     if (!window.confirm("¿Eliminar esta pizarra? No se puede deshacer.")) return;
+    if (activeAccountIdRef.current !== ownerId) return;
     try {
-      await deleteCanvasBoard(id);
-      if (active?.id === id) setActive(null);
-      await load();
-    } catch {
+      await deleteCanvasBoard(ownerId, id, {
+        isCurrentAccount: () => activeAccountIdRef.current === ownerId,
+      });
+      if (activeAccountIdRef.current !== ownerId) return;
+      setActive((current) =>
+        current && current.ownerId === ownerId && current.board.id === id ? null : current,
+      );
+      await loadForAccount(ownerId);
+    } catch (err) {
+      if (err instanceof CanvasSessionChangedError || activeAccountIdRef.current !== ownerId) {
+        return;
+      }
+      setLoadedOwnerId(ownerId);
       setError("No se pudo eliminar la pizarra.");
     }
   }
 
-  if (active) {
+  // Derivación síncrona por accountId: impide mostrar pizarras o el editor de la
+  // cuenta anterior incluso en el primer render previo a useEffect.
+  const isAccountSynced = Boolean(accountId) && loadedOwnerId === accountId;
+  const visibleBoards = isAccountSynced ? boards : [];
+  const visibleActive = accountId && active?.ownerId === accountId ? active.board : null;
+  const visibleError = isAccountSynced ? error : null;
+  const isCreatingForAccount = Boolean(accountId) && creatingOwnerId === accountId;
+  const effectiveLoading = authLoading || (Boolean(accountId) && (!isAccountSynced || loading));
+
+  if (visibleActive && accountId) {
     return (
       <CanvasWorkspace
-        key={active.id}
-        board={active}
+        key={`${accountId}:${visibleActive.id}`}
+        accountId={accountId}
+        board={visibleActive}
         onBack={() => {
           setActive(null);
-          void load();
+          if (activeAccountIdRef.current === accountId) {
+            void loadForAccount(accountId);
+          }
         }}
-        onChanged={() => void load()}
+        onChanged={() => {
+          if (activeAccountIdRef.current === accountId) {
+            void loadForAccount(accountId);
+          }
+        }}
       />
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div key={accountId ?? "signed-out"} className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.02em] text-slate-800 dark:text-white/85">
@@ -134,10 +258,10 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
           type="button"
           size="sm"
           onClick={() => void createBoard()}
-          disabled={creating}
+          disabled={isCreatingForAccount || !accountId || authLoading}
           className="h-8 rounded-xl px-3 text-[11px]"
         >
-          {creating ? (
+          {isCreatingForAccount ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <Plus className="h-3.5 w-3.5" />
@@ -146,17 +270,52 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
         </Button>
       </div>
 
-      {error ? (
-        <p className="rounded-xl border border-rose-300/50 bg-rose-50/70 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200">
-          {error}
+      {visibleError ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-rose-300/50 bg-rose-50/70 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200"
+        >
+          {visibleError}
         </p>
       ) : null}
 
-      {loading ? (
+      {isAccountSynced && hasLegacyData && !legacyNoticeDismissed ? (
+        <div
+          role="status"
+          data-legacy-canvas-notice
+          className="flex items-start gap-3 rounded-xl border border-slate-300/50 bg-white/60 px-3 py-2.5 text-[11px] text-slate-600 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.04] dark:text-white/65"
+        >
+          <span className="min-w-0 flex-1 break-words leading-relaxed">
+            Hay pizarras locales de una versión anterior sin cuenta asignada en este dispositivo.
+            Se conservan intactas y separadas por privacidad; no se han asignado automáticamente y
+            podrán recuperarse de forma segura más adelante.
+          </span>
+          <button
+            type="button"
+            onClick={() => setLegacyNoticeDismissed(true)}
+            aria-label="Ocultar aviso de datos anteriores"
+            className="shrink-0 rounded-lg p-1 text-slate-400 transition-colors hover:bg-black/[0.05] hover:text-slate-700 dark:text-white/40 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {effectiveLoading ? (
         <div className="flex h-40 items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-[#0066FF] dark:text-[#8ab9ff]" />
         </div>
-      ) : boards.length === 0 ? (
+      ) : !accountId ? (
+        <div className="glass-card flex flex-col items-center gap-2 rounded-[26px] px-5 py-12 text-center">
+          <Network className="h-6 w-6 text-[#0066FF] dark:text-[#8ab9ff]" />
+          <p className="text-[12.5px] font-semibold text-slate-700 dark:text-white/80">
+            Inicia sesión para ver tus pizarras
+          </p>
+          <p className="max-w-sm text-[11px] leading-5 text-slate-500 dark:text-white/40">
+            Cada cuenta guarda sus propias pizarras locales de forma separada en este dispositivo.
+          </p>
+        </div>
+      ) : visibleBoards.length === 0 ? (
         <div className="glass-card flex flex-col items-center gap-2 rounded-[26px] px-5 py-12 text-center">
           <Network className="h-6 w-6 text-[#0066FF] dark:text-[#8ab9ff]" />
           <p className="text-[12.5px] font-semibold text-slate-700 dark:text-white/80">
@@ -170,7 +329,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
             type="button"
             size="sm"
             onClick={() => void createBoard()}
-            disabled={creating}
+            disabled={isCreatingForAccount}
             className="mt-1 h-8 rounded-xl px-3 text-[11px]"
           >
             <Plus className="h-3.5 w-3.5" /> Crear pizarra
@@ -178,7 +337,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {boards.map((board) => (
+          {visibleBoards.map((board) => (
             <div
               key={board.id}
               className={cn(

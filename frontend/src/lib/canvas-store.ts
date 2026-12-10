@@ -5,10 +5,21 @@ import type { Edge, Node } from "@xyflow/react";
 
 const INDEX_KEY = "autopilot:canvas:index";
 const BOARD_PREFIX = "autopilot:canvas:board:";
+const LEGACY_DB_NAME = "academic-autopilot";
+const LEGACY_STORE_NAME = "infinite_canvas";
+
+/**
+ * Almacén de pizarras locales aislado por cuenta (AUD-04 fase B).
+ *
+ * Los registros previos sin propietario permanecen intactos en la base antigua
+ * `academic-autopilot` (`infinite_canvas`): no se borran, no se sobrescriben y
+ * nunca se asignan automáticamente al iniciar sesión.
+ */
+export const CANVAS_DB_NAME = "academic-autopilot-canvas-v2";
 
 const store = localforage.createInstance({
-  name: "academic-autopilot",
-  storeName: "infinite_canvas",
+  name: CANVAS_DB_NAME,
+  storeName: LEGACY_STORE_NAME,
 });
 
 export type CanvasNode = Node<Record<string, unknown>>;
@@ -28,24 +39,88 @@ export interface CanvasBoard {
   edges: Edge[];
 }
 
-function boardKey(id: string): string {
-  return `${BOARD_PREFIX}${id}`;
+type StoredCanvasBoard = CanvasBoard & { accountId?: string };
+
+export interface CanvasWriteOptions {
+  /** Debe devolver false si la sesión cambió antes de confirmar la escritura. */
+  isCurrentAccount?: () => boolean;
 }
 
-async function readIndex(): Promise<CanvasBoardMeta[]> {
-  const stored = await store.getItem<CanvasBoardMeta[]>(INDEX_KEY);
+export class CanvasSessionChangedError extends Error {
+  constructor() {
+    super("La sesión cambió antes de completar la operación en las pizarras.");
+    this.name = "CanvasSessionChangedError";
+  }
+}
+
+const accountWriteQueues = new Map<string, Promise<unknown>>();
+
+function normalizeAccountId(accountId: string | null | undefined): string | null {
+  if (typeof accountId !== "string") return null;
+  const trimmed = accountId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function requireAccountId(accountId: string | null | undefined): string {
+  const normalized = normalizeAccountId(accountId);
+  if (!normalized) {
+    throw new Error("Se requiere una cuenta autenticada para acceder a las pizarras locales.");
+  }
+  return normalized;
+}
+
+function accountKeyPrefix(accountId: string): string {
+  return `${encodeURIComponent(accountId)}::`;
+}
+
+export function scopedCanvasIndexKey(accountId: string): string {
+  return `${accountKeyPrefix(accountId)}${INDEX_KEY}`;
+}
+
+export function scopedCanvasBoardKey(accountId: string, id: string): string {
+  return `${accountKeyPrefix(accountId)}${BOARD_PREFIX}${id}`;
+}
+
+function isWriteAllowed(options?: CanvasWriteOptions): boolean {
+  return options?.isCurrentAccount ? options.isCurrentAccount() : true;
+}
+
+function enqueueAccountWrite<T>(ownerId: string, task: () => Promise<T>): Promise<T> {
+  const previous = accountWriteQueues.get(ownerId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const tracked = next.finally(() => {
+    if (accountWriteQueues.get(ownerId) === tracked) {
+      accountWriteQueues.delete(ownerId);
+    }
+  });
+  accountWriteQueues.set(ownerId, tracked);
+  return next;
+}
+
+function toPublicBoard(value: StoredCanvasBoard): CanvasBoard {
+  const { accountId: _ignored, ...board } = value;
+  void _ignored;
+  return {
+    ...board,
+    nodes: Array.isArray(board.nodes) ? board.nodes : [],
+    edges: Array.isArray(board.edges) ? board.edges : [],
+  };
+}
+
+async function readIndex(ownerId: string): Promise<CanvasBoardMeta[]> {
+  const stored = await store.getItem<CanvasBoardMeta[]>(scopedCanvasIndexKey(ownerId));
   if (!Array.isArray(stored)) return [];
   return stored
     .filter((item) => item && typeof item.id === "string")
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-async function writeIndex(meta: CanvasBoardMeta): Promise<void> {
-  const current = await readIndex();
+async function writeIndex(ownerId: string, meta: CanvasBoardMeta): Promise<void> {
+  const current = await readIndex(ownerId);
   const next = [meta, ...current.filter((item) => item.id !== meta.id)]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 120);
-  await store.setItem(INDEX_KEY, next);
+  await store.setItem(scopedCanvasIndexKey(ownerId), next);
 }
 
 function starterBoard(name: string): CanvasBoard {
@@ -69,52 +144,135 @@ function starterBoard(name: string): CanvasBoard {
   };
 }
 
-export async function listCanvasBoards(): Promise<CanvasBoardMeta[]> {
-  return readIndex();
+export async function listCanvasBoards(
+  accountId: string | null | undefined,
+): Promise<CanvasBoardMeta[]> {
+  const ownerId = normalizeAccountId(accountId);
+  if (!ownerId) return [];
+  return readIndex(ownerId);
 }
 
-export async function createCanvasBoard(name = "Pizarra sin título"): Promise<CanvasBoard> {
-  const board = starterBoard(name);
-  await store.setItem(boardKey(board.id), board);
-  await writeIndex({
-    id: board.id,
-    name: board.name,
-    updatedAt: board.updatedAt,
-    nodeCount: board.nodes.length,
+export async function createCanvasBoard(
+  accountId: string | null | undefined,
+  name = "Pizarra sin título",
+  options?: CanvasWriteOptions,
+): Promise<CanvasBoard> {
+  const ownerId = requireAccountId(accountId);
+  return enqueueAccountWrite(ownerId, async () => {
+    if (!isWriteAllowed(options)) {
+      throw new CanvasSessionChangedError();
+    }
+    const board = starterBoard(name);
+    const stored: StoredCanvasBoard = { ...board, accountId: ownerId };
+    await store.setItem(scopedCanvasBoardKey(ownerId, board.id), stored);
+    await writeIndex(ownerId, {
+      id: board.id,
+      name: board.name,
+      updatedAt: board.updatedAt,
+      nodeCount: board.nodes.length,
+    });
+    return board;
   });
-  return board;
 }
 
-export async function loadCanvasBoard(id: string): Promise<CanvasBoard | null> {
-  const board = await store.getItem<CanvasBoard>(boardKey(id));
+export async function loadCanvasBoard(
+  accountId: string | null | undefined,
+  id: string,
+): Promise<CanvasBoard | null> {
+  const ownerId = normalizeAccountId(accountId);
+  if (!ownerId || !id) return null;
+  const board = await store.getItem<StoredCanvasBoard>(scopedCanvasBoardKey(ownerId, id));
   if (!board || typeof board.id !== "string") return null;
-  return {
-    ...board,
-    nodes: Array.isArray(board.nodes) ? board.nodes : [],
-    edges: Array.isArray(board.edges) ? board.edges : [],
-  };
+  if (board.accountId && board.accountId !== ownerId) return null;
+  return toPublicBoard(board);
 }
 
-export async function saveCanvasBoard(board: CanvasBoard): Promise<void> {
-  const snapshot: CanvasBoard = {
-    ...board,
-    name: board.name.trim() || "Pizarra sin título",
-    updatedAt: Date.now(),
-  };
-  await store.setItem(boardKey(snapshot.id), snapshot);
-  await writeIndex({
-    id: snapshot.id,
-    name: snapshot.name,
-    updatedAt: snapshot.updatedAt,
-    nodeCount: snapshot.nodes.length,
+export async function saveCanvasBoard(
+  accountId: string | null | undefined,
+  board: CanvasBoard,
+  options?: CanvasWriteOptions,
+): Promise<void> {
+  const ownerId = requireAccountId(accountId);
+  return enqueueAccountWrite(ownerId, async () => {
+    if (!isWriteAllowed(options)) {
+      throw new CanvasSessionChangedError();
+    }
+    const snapshot: StoredCanvasBoard = {
+      ...board,
+      name: board.name.trim() || "Pizarra sin título",
+      updatedAt: Date.now(),
+      nodes: Array.isArray(board.nodes) ? board.nodes : [],
+      edges: Array.isArray(board.edges) ? board.edges : [],
+      accountId: ownerId,
+    };
+    await store.setItem(scopedCanvasBoardKey(ownerId, snapshot.id), snapshot);
+    await writeIndex(ownerId, {
+      id: snapshot.id,
+      name: snapshot.name,
+      updatedAt: snapshot.updatedAt,
+      nodeCount: snapshot.nodes.length,
+    });
   });
 }
 
-export async function deleteCanvasBoard(id: string): Promise<void> {
-  await store.removeItem(boardKey(id));
-  const current = await readIndex();
-  await store.setItem(
-    INDEX_KEY,
-    current.filter((item) => item.id !== id),
-  );
+export async function deleteCanvasBoard(
+  accountId: string | null | undefined,
+  id: string,
+  options?: CanvasWriteOptions,
+): Promise<void> {
+  const ownerId = requireAccountId(accountId);
+  if (!id) return;
+  return enqueueAccountWrite(ownerId, async () => {
+    if (!isWriteAllowed(options)) {
+      throw new CanvasSessionChangedError();
+    }
+    await store.removeItem(scopedCanvasBoardKey(ownerId, id));
+    const current = await readIndex(ownerId);
+    await store.setItem(
+      scopedCanvasIndexKey(ownerId),
+      current.filter((item) => item.id !== id),
+    );
+  });
+}
+
+/**
+ * Comprueba de solo lectura si existen pizarras antiguas sin propietario en la
+ * base previa `academic-autopilot` (`infinite_canvas`).
+ * Devuelve solo un booleano sin leer ni exponer títulos, nodos ni contenido.
+ */
+export async function hasLegacyCanvasData(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return false;
+  }
+  try {
+    if (typeof indexedDB.databases === "function") {
+      const databases = await indexedDB.databases();
+      if (!databases.some((entry) => entry.name === LEGACY_DB_NAME)) {
+        return false;
+      }
+    }
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
+      const request = indexedDB.open(LEGACY_DB_NAME);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    });
+    if (!db) return false;
+    try {
+      if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+        return false;
+      }
+      const tx = db.transaction([LEGACY_STORE_NAME], "readonly");
+      const count = await new Promise<number>((resolve) => {
+        const req = tx.objectStore(LEGACY_STORE_NAME).count();
+        req.onsuccess = () => resolve(typeof req.result === "number" ? req.result : 0);
+        req.onerror = () => resolve(0);
+      });
+      return count > 0;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
 }
