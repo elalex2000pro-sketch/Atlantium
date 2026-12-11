@@ -96,6 +96,11 @@ async function main() {
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
     if (process.argv.includes('--canvas-isolation-only')) return;
   }
+  if (process.argv.includes('--account-deletion-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./account-deletion-e2e.cjs').verifyAccountDeletion(browser, { WEB, API, request });
+    console.log('PASS Privacidad y borrado ATL-051: aviso, contraseña errónea, borrado definitivo y aislamiento local v2/v1');
+    if (process.argv.includes('--account-deletion-only')) return;
+  }
   if (process.argv.includes('--focus-only')) {
     await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
     console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');

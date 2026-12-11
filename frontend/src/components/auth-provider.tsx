@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useRouter } from "next/navigation";
 
 import { ApiError, api, tokenStore } from "@/lib/api";
+import { cleanupDeletedAccountLocalData } from "@/lib/account-cleanup";
 import { clearSessionCache } from "@/lib/local-cache";
 import { clearTaskExclusions } from "@/lib/task-store";
 import type { User } from "@/lib/types";
@@ -21,6 +22,7 @@ interface AuthContextValue {
   recover: (email: string, answer: string, newPassword: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   logout: () => void;
+  completeAccountDeletion: (accountId: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -193,9 +195,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push("/login");
   }, [router]);
 
+  const completeAccountDeletion = useCallback(
+    async (accountId: string) => {
+      await cleanupDeletedAccountLocalData(accountId);
+      setUser(null);
+      router.replace("/login");
+    },
+    [router],
+  );
+
   const value = useMemo(
-    () => ({ user, loading, login, register, recover, refreshUser, logout }),
-    [user, loading, login, register, recover, refreshUser, logout],
+    () => ({
+      user,
+      loading,
+      login,
+      register,
+      recover,
+      refreshUser,
+      logout,
+      completeAccountDeletion,
+    }),
+    [user, loading, login, register, recover, refreshUser, logout, completeAccountDeletion],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -46,6 +46,7 @@ import { SettingsSearch, type SettingsResult } from "@/components/settings/setti
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
+import { PrivacyAccountSection } from "@/components/settings/privacy-account-section";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import { LibreOfficeSettings } from "@/components/settings/libreoffice-settings";
@@ -1199,6 +1200,8 @@ export function SettingsView() {
             </SettingsCard>
 
             <LocalStorageStatus />
+
+            <PrivacyAccountSection />
 
             <SettingsAdvanced>
               <AccountPreferences key={user?.id} />
