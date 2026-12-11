@@ -417,6 +417,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     assert.equal(await nbDialog.locator('textarea').first().inputValue(), 'Causas económicas, demográficas y tecnológicas.');
     await nbDialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
     await nbDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await nbDialog.waitFor({ state: 'hidden', timeout: 10000 });
     assert.equal(await materialSearch.inputValue(), 'REVOLUCION');
     await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
 

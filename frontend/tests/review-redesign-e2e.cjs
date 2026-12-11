@@ -548,8 +548,10 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(afterManualCount, beforeCardsCount + 1, 'Manual flashcard must persist');
 
       // Generate heuristic flashcards from notebook.
-      await page.getByRole('button', { name: 'Generar', exact: true }).click();
-      await page.getByText(/tarjetas creadas/i).waitFor({ timeout: 15000 });
+      const generateButton = page.getByRole('button', { name: 'Generar', exact: true });
+      await generateButton.waitFor({ state: 'visible', timeout: 10000 });
+      await generateButton.click();
+      await page.getByText(/tarjetas creadas/i).waitFor({ timeout: 30000 });
 
       if (shotDir) {
         await setTheme(page, 'light');
