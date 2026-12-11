@@ -91,6 +91,11 @@ async function main() {
     console.log('PASS Biblioteca AUD-04: aislamiento por cuenta, lector, anotaciones, cambio de sesión y datos antiguos intactos');
     if (process.argv.includes('--library-isolation-only')) return;
   }
+  if (process.argv.includes('--library-backup-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
+    console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
+    if (process.argv.includes('--library-backup-only')) return;
+  }
   if (process.argv.includes('--canvas-isolation-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./documents-canvas-e2e.cjs').verifyCanvasIsolation(browser, { WEB, request });
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
