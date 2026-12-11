@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 
 from anyio import CancelScope
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -126,33 +126,21 @@ async def _presence_changed(
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(
-    websocket: WebSocket, token: str | None = Query(default=None)
-) -> None:
+async def websocket_endpoint(websocket: WebSocket) -> None:
     """Sincroniza la UI de todos los dispositivos ante cualquier cambio de datos."""
-    if not settings.realtime_enabled:
+    if not settings.realtime_enabled or "token" in websocket.query_params:
         await websocket.close(code=1008)
         return
 
-    # Compatibilidad temporal (fase 2A): los clientes antiguos envian ?token=... en la URL;
-    # los nuevos se autentican mediante el primer mensaje JSON sin exponer JWT en la URL.
-    used_first_message_auth = token is None
-    if not used_first_message_auth:
-        auth = await _authenticate_token(token or "")
-        if auth is None:
-            await websocket.close(code=1008)
-            return
-        await websocket.accept()
-    else:
-        await websocket.accept()
-        raw_token = await _receive_auth_token(websocket)
-        if raw_token is None:
-            await _safe_close(websocket, code=1008)
-            return
-        auth = await _authenticate_token(raw_token)
-        if auth is None:
-            await _safe_close(websocket, code=1008)
-            return
+    await websocket.accept()
+    raw_token = await _receive_auth_token(websocket)
+    if raw_token is None:
+        await _safe_close(websocket, code=1008)
+        return
+    auth = await _authenticate_token(raw_token)
+    if auth is None:
+        await _safe_close(websocket, code=1008)
+        return
 
     user_id, token_version, expires_at = auth
     connection = manager.connect(user_id, token_version)
@@ -165,8 +153,7 @@ async def websocket_endpoint(
         ):
             await _safe_close(websocket, code=1008)
             return
-        if used_first_message_auth:
-            await websocket.send_text('{"event":"authenticated"}')
+        await websocket.send_text('{"event":"authenticated"}')
         receiver = asyncio.create_task(websocket.receive_text())
         queued = asyncio.create_task(connection.queue.get())
         loop = asyncio.get_running_loop()

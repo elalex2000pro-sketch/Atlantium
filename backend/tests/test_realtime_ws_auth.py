@@ -143,14 +143,24 @@ def test_first_message_auth_confirms_delivers_events_and_reconnects(client):
         assert event["event"] == "after-reconnect"
 
 
-def test_legacy_query_token_compatibility_remains_working(client):
-    _, profile, token = account(client, "ws2a-legacy")
+def test_query_token_rejected_with_1008_without_presence_or_events(client):
+    _, profile, token = account(client, "ws2b-query-rejected")
     user_id = uuid.UUID(profile["id"])
+    expired = _make_token(profile["id"], ver=0, expires_in_seconds=-10)
 
-    with client.websocket_connect("/api/v1/ws?token=" + token) as ws:
-        assert client.portal.call(manager.is_online, user_id)
-        client.portal.call(manager.notify, user_id, "legacy-ok")
-        assert ws.receive_json()["event"] == "legacy-ok"
+    for suffix in (token, "", expired):
+        with pytest.raises(WebSocketDisconnect) as rejected:
+            with client.websocket_connect("/api/v1/ws?token=" + suffix) as ws:
+                ws.receive_text()
+        assert rejected.value.code == 1008
+        assert not client.portal.call(manager.is_online, user_id)
+
+    client.portal.call(manager.notify, user_id, "should-not-deliver")
+    with client.websocket_connect("/api/v1/ws") as ws:
+        ws.send_json({"type": "auth", "token": token})
+        assert ws.receive_json() == {"event": "authenticated"}
+        client.portal.call(manager.notify, user_id, "clean-auth-ok")
+        assert ws.receive_json()["event"] == "clean-auth-ok"
 
     _wait_offline(client, user_id)
 
@@ -200,38 +210,28 @@ def test_auth_timeout_closes_with_1008_and_never_registers_presence(client, monk
     assert not client.portal.call(manager.is_online, user_id)
 
 
-@pytest.mark.parametrize("mode", ["first_message", "legacy_query"])
-def test_expired_token_rejected_at_connect(client, mode):
-    _, profile, _ = account(client, f"ws2a-exp-connect-{mode}")
+def test_expired_token_rejected_at_connect(client):
+    _, profile, _ = account(client, "ws2b-exp-connect")
     expired = _make_token(profile["id"], ver=0, expires_in_seconds=-10)
     user_id = uuid.UUID(profile["id"])
 
-    if mode == "legacy_query":
+    with client.websocket_connect("/api/v1/ws") as ws:
+        ws.send_json({"type": "auth", "token": expired})
         with pytest.raises(WebSocketDisconnect) as rejected:
-            with client.websocket_connect("/api/v1/ws?token=" + expired):
-                pytest.fail("Expired legacy token should not connect")
+            ws.receive_text()
         assert rejected.value.code == 1008
-    else:
-        with client.websocket_connect("/api/v1/ws") as ws:
-            ws.send_json({"type": "auth", "token": expired})
-            with pytest.raises(WebSocketDisconnect) as rejected:
-                ws.receive_text()
-            assert rejected.value.code == 1008
 
     assert not client.portal.call(manager.is_online, user_id)
 
 
-@pytest.mark.parametrize("mode", ["first_message", "legacy_query"])
-def test_token_expiration_during_active_connection_closes_socket(client, mode):
-    _, profile, _ = account(client, f"ws2a-exp-active-{mode}")
+def test_token_expiration_during_active_connection_closes_socket(client):
+    _, profile, _ = account(client, "ws2b-exp-active")
     user_id = uuid.UUID(profile["id"])
     short_lived = _make_token(profile["id"], ver=0, expires_in_seconds=2)
 
-    url = "/api/v1/ws?token=" + short_lived if mode == "legacy_query" else "/api/v1/ws"
-    with client.websocket_connect(url) as ws:
-        if mode == "first_message":
-            ws.send_json({"type": "auth", "token": short_lived})
-            assert ws.receive_json() == {"event": "authenticated"}
+    with client.websocket_connect("/api/v1/ws") as ws:
+        ws.send_json({"type": "auth", "token": short_lived})
+        assert ws.receive_json() == {"event": "authenticated"}
         assert client.portal.call(manager.is_online, user_id)
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_text()

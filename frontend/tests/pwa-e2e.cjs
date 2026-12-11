@@ -42,10 +42,26 @@ async function verifyPwa(browser, { WEB, API, token, user, office, output, pdfFi
         const saved = await fetch(endpoint, { method: 'PUT', headers, body: JSON.stringify(payload) });
         const after = await saved.json();
         const socket = await new Promise((resolve, reject) => {
-          const ws = new WebSocket(`${API.replace(/^http/, 'ws')}/api/v1/ws?token=${encodeURIComponent(token)}`);
-          const timer = setTimeout(() => { ws.close(); reject(new Error('WebSocket timeout')); }, 10000);
-          ws.onopen = () => { clearTimeout(timer); ws.close(); resolve(true); };
-          ws.onerror = () => { clearTimeout(timer); reject(new Error('WebSocket failed')); };
+          const ws = new WebSocket(`${API.replace(/^http/, 'ws')}/api/v1/ws`);
+          let settled = false;
+          const finish = fn => value => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            fn(value);
+          };
+          const timer = setTimeout(() => { ws.close(); finish(reject)(new Error('WebSocket timeout')); }, 10000);
+          ws.onopen = () => { ws.send(JSON.stringify({ type: 'auth', token })); };
+          ws.onmessage = event => {
+            try {
+              if (JSON.parse(event.data).event === 'authenticated') {
+                finish(resolve)(true);
+                ws.close();
+              }
+            } catch {}
+          };
+          ws.onerror = () => { finish(reject)(new Error('WebSocket failed')); };
+          ws.onclose = event => { finish(reject)(new Error(`WebSocket closed (${event.code})`)); };
         });
         return { status: saved.status, revisionAdvanced: after.revision === before.revision + 1, contentPreserved: after.content === before.content, socket };
       }, { API, token, id: office.id });
