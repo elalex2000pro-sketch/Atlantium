@@ -11,6 +11,7 @@ import {
   useState,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   AlertCircle,
@@ -378,42 +379,53 @@ function PdfThumbnail({
   pdfDocument,
   pageNumber,
   active,
+  scrollRootRef,
   onSelect,
 }: {
   pdfDocument: PDFDocumentProxy | null;
   pageNumber: number;
   active: boolean;
+  scrollRootRef: RefObject<HTMLDivElement | null>;
   onSelect: (page: number) => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
+  const [rendered, setRendered] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setRendered(false);
   }, [pageNumber, pdfDocument]);
 
   useEffect(() => {
-    if (visible) return;
     const element = buttonRef.current;
     if (!element) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+        const latest = entries[entries.length - 1];
+        if (!latest) return;
+        setVisible(latest.isIntersecting);
       },
-      { rootMargin: "360px 0px" },
+      { root: scrollRootRef.current, rootMargin: "360px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [visible]);
+  }, [scrollRootRef]);
 
   useEffect(() => {
-    if (!pdfDocument || !visible) return;
+    if (!pdfDocument || !visible) {
+      setRendered(false);
+      return;
+    }
+    setFailed(false);
+    setRendered(false);
     let cancelled = false;
     let cleanedUp = false;
     let task: RenderTask | null = null;
     let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | null = null;
+    const mountedCanvas = canvasRef.current;
 
     const cleanupPage = () => {
       if (cleanedUp || !page) return;
@@ -442,6 +454,9 @@ function PdfThumbnail({
         context.setTransform(ratio, 0, 0, ratio, 0, 0);
         task = page.render({ canvasContext: context, viewport });
         await task.promise;
+        if (!cancelled) {
+          setRendered(true);
+        }
       } catch (caught) {
         if (!cancelled && !isRenderingCancelledError(caught)) {
           setFailed(true);
@@ -460,6 +475,10 @@ function PdfThumbnail({
         /* La tarea ya terminó o pdf.js la canceló. */
       }
       cleanupPage();
+      if (mountedCanvas) {
+        mountedCanvas.width = 0;
+        mountedCanvas.height = 0;
+      }
     };
   }, [pageNumber, pdfDocument, visible]);
 
@@ -481,15 +500,17 @@ function PdfThumbnail({
         className="relative block overflow-hidden rounded-lg bg-[var(--reader-surface)]"
         style={{ aspectRatio: "1 / 1.414" }}
       >
-        <canvas
-          ref={canvasRef}
-          aria-hidden="true"
-          className={cn(
-            "block h-full w-full object-contain transition-opacity",
-            visible ? "opacity-100" : "opacity-0",
-          )}
-        />
-        {!visible || failed ? (
+        {visible ? (
+          <canvas
+            ref={canvasRef}
+            aria-hidden="true"
+            className={cn(
+              "block h-full w-full object-contain transition-opacity",
+              rendered && !failed ? "opacity-100" : "opacity-0",
+            )}
+          />
+        ) : null}
+        {failed || (visible && !rendered) ? (
           <span className="absolute inset-0 flex items-center justify-center text-[10px] text-[color:var(--reader-muted)]">
             {failed ? "—" : <Loader2 className="h-4 w-4 animate-spin" />}
           </span>
@@ -508,7 +529,7 @@ interface PdfPageProps {
   width?: number;
   height?: number;
   placeholderHeight: number;
-  forceVisible: boolean;
+  keepMounted: boolean;
   customTextRenderer: ((textItem: { str: string }) => string) | undefined;
   register: (page: number, element: HTMLDivElement | null) => void;
   highlights: ReaderHighlight[];
@@ -520,18 +541,15 @@ function PdfPage({
   width,
   height,
   placeholderHeight,
-  forceVisible,
+  keepMounted,
   customTextRenderer,
   register,
   highlights,
   draft,
 }: PdfPageProps) {
   const shellRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(forceVisible);
-
-  useEffect(() => {
-    if (forceVisible) setVisible(true);
-  }, [forceVisible]);
+  const [inViewport, setInViewport] = useState(false);
+  const [measuredAspect, setMeasuredAspect] = useState<number | null>(null);
 
   useEffect(() => {
     register(pageNumber, shellRef.current);
@@ -539,18 +557,38 @@ function PdfPage({
   }, [pageNumber, register]);
 
   useEffect(() => {
-    if (visible) return;
     const element = shellRef.current;
     if (!element) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+        const latest = entries[entries.length - 1];
+        if (!latest) return;
+        setInViewport(latest.isIntersecting);
       },
-      { rootMargin: "1400px 0px" },
+      { rootMargin: "1000px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [visible]);
+  }, []);
+
+  const handlePageLoadSuccess = useCallback(
+    (page: { originalWidth: number; originalHeight: number }) => {
+      if (page.originalWidth > 0 && page.originalHeight > 0) {
+        const ratio = page.originalHeight / page.originalWidth;
+        if (Number.isFinite(ratio) && ratio >= 0.25 && ratio <= 4) {
+          setMeasuredAspect(ratio);
+        }
+      }
+    },
+    [],
+  );
+
+  const shouldRender = inViewport || keepMounted;
+  const resolvedPlaceholderHeight =
+    height ??
+    (measuredAspect !== null
+      ? Math.round((width ?? 800) * measuredAspect)
+      : placeholderHeight);
 
   const highlightLayer =
     highlights.length > 0 || draft ? (
@@ -589,13 +627,14 @@ function PdfPage({
       id={`pdf-page-${pageNumber}`}
       data-page={pageNumber}
       className="pdf-page-shell"
-      style={{ minHeight: placeholderHeight }}
+      style={{ minHeight: resolvedPlaceholderHeight }}
     >
-      {visible ? (
+      {shouldRender ? (
         height ? (
           <Page
             pageNumber={pageNumber}
             height={height}
+            onLoadSuccess={handlePageLoadSuccess}
             customTextRenderer={customTextRenderer}
             className="pdf-page"
           >
@@ -605,6 +644,7 @@ function PdfPage({
           <Page
             pageNumber={pageNumber}
             width={width ?? 800}
+            onLoadSuccess={handlePageLoadSuccess}
             customTextRenderer={customTextRenderer}
             className="pdf-page"
           >
@@ -612,7 +652,10 @@ function PdfPage({
           </Page>
         )
       ) : (
-        <div className="pdf-page-placeholder" style={{ height: placeholderHeight }}>
+        <div
+          className="pdf-page-placeholder"
+          style={{ height: resolvedPlaceholderHeight }}
+        >
           <span>Página {pageNumber}</span>
         </div>
       )}
@@ -757,6 +800,7 @@ export default function BookReaderView() {
   const initialPageRef = useRef(1);
   const pageRestoreTimerRef = useRef<number | null>(null);
   const scrollReadyRef = useRef(false);
+  const [scrollReady, setScrollReady] = useState(false);
   // Ancla de lectura: guarda la página y su posición vertical antes de un
   // cambio de zoom/ancho para restaurarla cuando el navegador reflowe el PDF.
   const zoomAnchorRef = useRef<{ page: number; top: number } | null>(null);
@@ -1006,6 +1050,7 @@ export default function BookReaderView() {
     pendingPatchRef.current = {};
     lastObservedPageRef.current = 1;
     scrollReadyRef.current = false;
+    setScrollReady(false);
 
     if (authLoading) {
       return () => {
@@ -1671,6 +1716,7 @@ export default function BookReaderView() {
 
     const readyTimer = window.setTimeout(() => {
       scrollReadyRef.current = true;
+      setScrollReady(true);
       updateActivePage();
     }, 500);
 
@@ -2373,6 +2419,7 @@ export default function BookReaderView() {
                             pdfDocument={pdfDocument}
                             pageNumber={page}
                             active={page === pageNumber}
+                            scrollRootRef={sidebarScrollRef}
                             onSelect={goFromSidebar}
                           />
                         );
@@ -2599,6 +2646,10 @@ export default function BookReaderView() {
               {numPages > 0 &&
                 Array.from({ length: numPages }, (_, index) => {
                   const page = index + 1;
+                  const keepMounted =
+                    Math.abs(page - pageNumber) <= 2 ||
+                    (!scrollReady && page === initialPageRef.current) ||
+                    dragDraft?.page === page;
                   return (
                     <PdfPage
                       key={page}
@@ -2606,7 +2657,7 @@ export default function BookReaderView() {
                       width={pageWidth}
                       height={pageHeight}
                       placeholderHeight={placeholderHeight}
-                      forceVisible={page === initialPageRef.current}
+                      keepMounted={keepMounted}
                       customTextRenderer={customTextRenderer}
                       register={registerPage}
                       highlights={highlightsByPage.get(page) ?? []}

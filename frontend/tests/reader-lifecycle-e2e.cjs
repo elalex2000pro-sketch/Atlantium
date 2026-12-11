@@ -231,7 +231,14 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
     await page.waitForTimeout(600);
     const m2 = await collectMetrics(page, cdp, 'Hito 2: Tras scroll progresivo hasta pagina 80');
     milestones.push(m2);
-    assert.ok(m2.canvasesPages >= m1.canvasesPages, 'El número de canvas de página crece al recorrer el PDF');
+    assert.ok(
+      m2.canvasesPages >= 1 && m2.canvasesPages <= 12,
+      `La ventana deslizante debe limitar canvasesPages a <= 12 en Hito 2 (recibido: ${m2.canvasesPages})`,
+    );
+    assert.ok(
+      m2.canvasPixelsMB < 70,
+      `Los píxeles RGBA de canvas deben mantenerse < 70 MB en Hito 2 (recibido: ${m2.canvasPixelsMB} MB)`,
+    );
 
     // =========================================================================
     // 5. Hito 3: Abrir panel de miniaturas y desplazarse hasta el final.
@@ -261,8 +268,81 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
     await page.waitForTimeout(600);
     const m3 = await collectMetrics(page, cdp, 'Hito 3: Tras abrir miniaturas y recorrerlas');
     milestones.push(m3);
-    assert.ok(m3.canvasesThumbs >= 20, 'Las miniaturas deben haberse renderizado al recorrer el panel');
+    assert.ok(
+      m3.canvasesThumbs >= 1 && m3.canvasesThumbs <= 28,
+      `La ventana deslizante debe limitar canvasesThumbs a 1..28 en Hito 3 (recibido: ${m3.canvasesThumbs})`,
+    );
+    assert.ok(
+      m3.canvasPixelsMB < 90,
+      `Los píxeles RGBA de canvas deben mantenerse < 90 MB en Hito 3 (recibido: ${m3.canvasPixelsMB} MB)`,
+    );
     assert.equal(m3.failedThumbs, 0, 'Ninguna miniatura debe quedar en estado fallido por cancelaciones');
+
+    // =========================================================================
+    // 5B. Recorrido de vuelta a página 1 + subrayado + zoom (+10%) + re-montaje:
+    //     verifica que una página desmontada vuelve a renderizarse limpiamente,
+    //     mantiene sus subrayados visibles y no descontrola la página activa.
+    // =========================================================================
+    const closeSidebarBtn = page.getByRole('button', { name: 'Ocultar panel lateral' });
+    if (await closeSidebarBtn.isVisible()) {
+      await closeSidebarBtn.click();
+    }
+    const pageInput = page.getByRole('spinbutton', { name: 'Ir a la página' });
+    await pageInput.fill('1');
+    await pageInput.press('Enter');
+    const firstPageShell = page.locator('.pdf-reader-pages [data-page="1"]');
+    await firstPageShell.locator('canvas').waitFor({ timeout: 30000 });
+    await page.waitForFunction(
+      () => document.querySelector('input[aria-label="Ir a la página"]')?.value === '1',
+      null,
+      { timeout: 15000 },
+    );
+
+    // Crear un subrayado por región en página 1 y comprobar visibilidad.
+    await page.getByRole('button', { name: 'Subrayar texto' }).click();
+    const firstBox = await firstPageShell.locator('canvas').boundingBox();
+    assert.ok(firstBox && firstBox.width > 100 && firstBox.height > 100, 'La página 1 debe tener dimensiones válidas');
+    await page.mouse.move(firstBox.x + 80, firstBox.y + 180);
+    await page.mouse.down();
+    await page.mouse.move(firstBox.x + 240, firstBox.y + 220, { steps: 6 });
+    await page.mouse.up();
+    const page1Marks = firstPageShell.locator('.pdf-highlight:not(.pdf-highlight-draft)');
+    await page1Marks.first().waitFor({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Subrayar texto' }).click();
+
+    // Cambiar zoom (+10%) y comprobar que la página 1 sigue activa, renderizada y con subrayado.
+    await page.getByRole('button', { name: 'Aumentar zoom' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('.pdf-reader-zoom')?.textContent?.trim() === '110%',
+      null,
+      { timeout: 15000 },
+    );
+    await page.waitForTimeout(450);
+    await firstPageShell.locator('canvas').waitFor({ timeout: 20000 });
+    assert.equal(
+      await pageInput.inputValue(),
+      '1',
+      'Cambiar zoom (+10%) en página 1 no debe descontrolar la página activa',
+    );
+    assert.ok(
+      (await page1Marks.count()) >= 1,
+      'El subrayado de página 1 debe permanecer visible tras cambiar zoom',
+    );
+
+    // Saltar lejos para desmontar página 1 y volver para verificar re-render + subrayado.
+    await pageInput.fill('40');
+    await pageInput.press('Enter');
+    await page.locator('.pdf-reader-pages [data-page="40"] canvas').waitFor({ timeout: 30000 });
+    await firstPageShell.locator('canvas').waitFor({ state: 'detached', timeout: 15000 });
+    await pageInput.fill('1');
+    await pageInput.press('Enter');
+    await firstPageShell.locator('canvas').waitFor({ timeout: 30000 });
+    await page1Marks.first().waitFor({ timeout: 15000 });
+    assert.equal(
+      await pageInput.inputValue(),
+      '1',
+      'Al volver a página 1 tras desmontarla la página activa debe ser 1',
+    );
 
     // =========================================================================
     // 6. Cambio rápido de libro (80p -> 6p) y Hito 4A/4B.
