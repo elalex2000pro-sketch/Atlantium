@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CalendarClock, Check, RefreshCw } from "lucide-react";
 
@@ -55,7 +56,7 @@ export function AgendaTimeline({
   todayItems: TimelineItem[];
   upcomingGroups: Array<[string, TimelineItem[]]>;
   hasMoreUpcoming: boolean;
-  onReplan: () => void;
+  onReplan: () => Promise<boolean | void> | void;
   onComplete: (taskId: string) => void;
   density?: "essential" | "detailed";
   animate?: boolean;
@@ -65,6 +66,50 @@ export function AgendaTimeline({
   const isDetailed = density === "detailed";
   const progressWidth = `${Math.max(0, Math.min(100, planProgress))}%`;
   const resolvedHeading = heading ?? (isDetailed ? "Línea de tiempo de hoy" : "Hoy");
+  const [replanStatus, setReplanStatus] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const replanTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replanTimerRef.current !== null) {
+        window.clearTimeout(replanTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleReplanClick() {
+    if (replanTimerRef.current !== null) {
+      window.clearTimeout(replanTimerRef.current);
+      replanTimerRef.current = null;
+    }
+    setReplanStatus(null);
+    try {
+      const result = await onReplan();
+      if (result === false) {
+        setReplanStatus({
+          tone: "error",
+          text: "No se pudo actualizar la agenda.",
+        });
+        return;
+      }
+      setReplanStatus({
+        tone: "success",
+        text: "Agenda actualizada",
+      });
+      replanTimerRef.current = window.setTimeout(() => {
+        setReplanStatus(null);
+        replanTimerRef.current = null;
+      }, 3000);
+    } catch {
+      setReplanStatus({
+        tone: "error",
+        text: "No se pudo actualizar la agenda.",
+      });
+    }
+  }
 
   return (
     <section
@@ -87,7 +132,7 @@ export function AgendaTimeline({
         </div>
         <button
           type="button"
-          onClick={onReplan}
+          onClick={() => void handleReplanClick()}
           disabled={loading}
           className="inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.98] disabled:opacity-50 dark:hover:bg-white/[0.06]"
         >
@@ -95,6 +140,21 @@ export function AgendaTimeline({
           Replanificar
         </button>
       </div>
+
+      {replanStatus ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "mt-2 inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition-opacity",
+            replanStatus.tone === "success"
+              ? "border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300"
+              : "border-rose-500/25 bg-rose-500/[0.08] text-rose-700 dark:text-rose-300",
+          )}
+        >
+          {replanStatus.text}
+        </div>
+      ) : null}
 
       {isDetailed && totalBlocks > 0 ? (
         <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">

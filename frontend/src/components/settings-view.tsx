@@ -465,9 +465,14 @@ export function SettingsView() {
   const handleRequestVerification = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      const email = verificationEmail.trim();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setNotice("Introduce un correo institucional válido.");
+        return;
+      }
       setVerificationBusy(true);
       try {
-        await api.requestVerification(verificationEmail.trim());
+        await api.requestVerification(email);
         await refreshUser();
         setNotice(
           "Cuenta verificada: el tick azul ya aparece junto a tu nombre en el chat.",
@@ -1293,7 +1298,7 @@ export function SettingsView() {
                     </span>
                   </div>
                 ) : (
-                  <form onSubmit={handleRequestVerification} className="space-y-2.5">
+                  <form onSubmit={handleRequestVerification} noValidate className="space-y-2.5">
                     <div className="space-y-1.5">
                       <Label htmlFor="verification-email">Correo institucional</Label>
                       <Input
