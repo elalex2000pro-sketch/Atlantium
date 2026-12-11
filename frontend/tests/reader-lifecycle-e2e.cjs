@@ -140,10 +140,14 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
   const consoleErrors = [];
   const pageErrors = [];
   let ignoreExpectedCorruptImportError = false;
+  let isNavigatingAway = false;
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
       if (ignoreExpectedCorruptImportError && /InvalidPDFException|Invalid PDF/i.test(text)) {
+        return;
+      }
+      if (isNavigatingAway && /TypeError:\s*Failed to fetch/i.test(text)) {
         return;
       }
       if (/Failed to fetch RSC payload for .*Falling back to browser navigation\./.test(text)) {
@@ -155,12 +159,18 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   async function loginViaUi(email) {
-    await page.goto(WEB + '/login', { waitUntil: 'networkidle' });
-    await page.locator('input[type=email]').fill(email);
-    await page.locator('input[type=password]').fill(password);
-    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await page.waitForURL(WEB + '/', { timeout: 30000 });
-    await page.evaluate(() => localStorage.setItem('hasCompletedOnboarding_v1', 'true'));
+    isNavigatingAway = true;
+    try {
+      await page.goto(WEB + '/login', { waitUntil: 'networkidle' });
+      await page.locator('input[type=email]').fill(email);
+      await page.locator('input[type=password]').fill(password);
+      await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+      await page.waitForURL(WEB + '/', { timeout: 30000 });
+      await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => undefined);
+      await page.evaluate(() => localStorage.setItem('hasCompletedOnboarding_v1', 'true'));
+    } finally {
+      isNavigatingAway = false;
+    }
   }
 
   const milestones = [];
