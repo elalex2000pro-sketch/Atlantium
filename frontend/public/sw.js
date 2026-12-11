@@ -85,17 +85,27 @@ self.addEventListener("notificationclick", (event) => {
 
 // Ruta fija: renovar con red evita conservar un worker de otra versión de PDF.js.
 async function networkFirstPdfWorker(request) {
-  const cache = await caches.open(STATIC_CACHE);
+  let response;
   try {
-    const response = await fetch(request, { cache: "no-cache" });
+    response = await fetch(request, { cache: "no-cache" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    await cache.put(request, response.clone());
-    return response;
   } catch (error) {
-    const cached = (await cache.match(request)) || (await caches.match(PDF_WORKER));
+    const cached =
+      (await caches
+        .open(STATIC_CACHE)
+        .then((cache) => cache.match(request))
+        .catch(() => undefined)) ||
+      (await caches.match(PDF_WORKER).catch(() => undefined));
     if (cached) return cached;
     throw error;
   }
+  try {
+    const cache = await caches.open(STATIC_CACHE);
+    await cache.put(request, response.clone());
+  } catch {
+    console.warn("Service Worker: no se pudo guardar el worker PDF en cache.");
+  }
+  return response;
 }
 
 async function networkFirstPage(request) {
@@ -118,7 +128,7 @@ async function networkFirstPage(request) {
 }
 
 async function cacheFirstStatic(request) {
-  const cached = await caches.match(request);
+  const cached = await caches.match(request).catch(() => undefined);
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) {
