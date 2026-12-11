@@ -16,12 +16,15 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   DAYS_LONG,
   PRIORITY_COLOR,
   PRIORITY_LABEL,
   courseColor,
   dayKey,
+  errorMessage,
   formatEventRange,
   longDate,
   subjectName,
@@ -41,11 +44,16 @@ type Props = {
   motionDuration: number;
   busyTaskId: string | null;
   deletingImportantId: string | null;
+  updatingImportantId?: string | null;
   deletingClassId: string | null;
   onClose: () => void;
   onCompleteTask: (id: string) => Promise<void>;
   onEditTask: (task: Task) => void;
   onDeleteTask: (id: string) => Promise<void>;
+  onUpdateImportantDate: (
+    id: string,
+    body: { title?: string; date?: string; notes?: string | null },
+  ) => Promise<void>;
   onDeleteImportantDate: (id: string) => Promise<void>;
   onEditClass: (entry: TimetableEntry) => void;
   onDeleteClass: (id: string) => Promise<void>;
@@ -59,11 +67,13 @@ export function PlannerEventDetailDialog({
   motionDuration,
   busyTaskId,
   deletingImportantId,
+  updatingImportantId,
   deletingClassId,
   onClose,
   onCompleteTask,
   onEditTask,
   onDeleteTask,
+  onUpdateImportantDate,
   onDeleteImportantDate,
   onEditClass,
   onDeleteClass,
@@ -72,9 +82,16 @@ export function PlannerEventDetailDialog({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingImportant, setEditingImportant] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     setConfirmDelete(false);
+    setEditingImportant(false);
+    setEditError(null);
   }, [item]);
 
   useEffect(() => {
@@ -294,7 +311,8 @@ export function PlannerEventDetailDialog({
 
             {item.kind === "important" && (() => {
               const { event } = item;
-              const busy = deletingImportantId === event.id;
+              const saving = updatingImportantId === event.id;
+              const busy = deletingImportantId === event.id || saving;
               return (
                 <>
                   <div className="flex items-start justify-between gap-3">
@@ -305,7 +323,7 @@ export function PlannerEventDetailDialog({
                       </span>
                       <h2
                         id="planner-detail-title"
-                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] dark:text-[#eeeeec]"
+                        className="mt-2 text-[17px] font-semibold leading-snug text-[#1f1f1d] [overflow-wrap:anywhere] dark:text-[#eeeeec]"
                       >
                         {event.title}
                       </h2>
@@ -324,68 +342,199 @@ export function PlannerEventDetailDialog({
                     </Button>
                   </div>
 
-                  <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
-                    <p className="flex items-center gap-2">
-                      <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                      <span>{longDate(event.date.slice(0, 10))}</span>
-                    </p>
-                    {event.notes && (
-                      <p className="border-t border-[var(--ws-border)] pt-2 leading-relaxed text-[#1f1f1d]/80 dark:text-[#eeeeec]/80">
-                        {event.notes}
-                      </p>
-                    )}
-                  </div>
+                  {editingImportant ? (
+                    <form
+                      noValidate
+                      className="mt-3 space-y-3"
+                      onSubmit={async (submitEvent) => {
+                        submitEvent.preventDefault();
+                        if (saving) return;
+                        const trimmedTitle = editTitle.trim();
+                        if (!trimmedTitle) {
+                          setEditError("El título es obligatorio.");
+                          return;
+                        }
+                        if (!editDate) {
+                          setEditError("La fecha es obligatoria.");
+                          return;
+                        }
+                        setEditError(null);
+                        const trimmedNotes = editNotes.trim();
+                        try {
+                          await onUpdateImportantDate(event.id, {
+                            title: trimmedTitle,
+                            date: editDate,
+                            notes: trimmedNotes ? trimmedNotes : null,
+                          });
+                          setEditingImportant(false);
+                        } catch (error) {
+                          setEditError(errorMessage(error));
+                        }
+                      }}
+                    >
+                      <div className="space-y-1.5">
+                        <Label htmlFor="important-detail-title">Título</Label>
+                        <Input
+                          id="important-detail-title"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          placeholder="Matrícula, defensa, aviso..."
+                          maxLength={300}
+                          disabled={saving}
+                          required
+                        />
+                      </div>
 
-                  {confirmDelete ? (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
-                      <p className="text-[12px] font-medium text-rose-700 dark:text-rose-200">
-                        ¿Eliminar esta fecha importante?
-                      </p>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          className="h-8 rounded-[7px] text-[12px]"
-                          disabled={busy}
-                          onClick={async () => {
-                            await onDeleteImportantDate(event.id);
-                            onClose();
-                          }}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="important-detail-date">Fecha</Label>
+                        <Input
+                          id="important-detail-date"
+                          type="date"
+                          value={editDate}
+                          onChange={(e) => setEditDate(e.target.value)}
+                          disabled={saving}
+                          required
+                          className="tabular"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="important-detail-notes">Notas</Label>
+                        <Input
+                          id="important-detail-notes"
+                          value={editNotes}
+                          onChange={(e) => setEditNotes(e.target.value)}
+                          placeholder="Opcional"
+                          maxLength={500}
+                          disabled={saving}
+                        />
+                      </div>
+
+                      {editError && (
+                        <p
+                          role="alert"
+                          className="rounded-[7px] border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-[12px] text-rose-700 dark:text-rose-200"
                         >
-                          Eliminar
-                        </Button>
+                          {editError}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
                         <Button
+                          type="button"
                           size="sm"
                           variant="ghost"
+                          disabled={saving}
                           className="h-8 rounded-[7px] text-[12px]"
-                          onClick={() => setConfirmDelete(false)}
+                          onClick={() => {
+                            setEditingImportant(false);
+                            setEditError(null);
+                          }}
                         >
                           Cancelar
                         </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={saving}
+                          className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
+                        >
+                          {saving ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          Guardar cambios
+                        </Button>
                       </div>
-                    </div>
+                    </form>
                   ) : (
-                    <div className="mt-4 flex items-center justify-end gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setConfirmDelete(true)}
-                        className="h-8 rounded-[7px] text-[12px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Eliminar
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
-                        onClick={onClose}
-                      >
-                        Cerrar
-                      </Button>
-                    </div>
+                    <>
+                      <div className="mt-3 space-y-2 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.02] p-3 text-[12px] text-[#787774] dark:bg-white/[0.03] dark:text-[#8f8e8a]">
+                        <p className="flex items-center gap-2">
+                          <CalendarDays className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                          <span>{longDate(event.date.slice(0, 10))}</span>
+                        </p>
+                        {event.notes && (
+                          <p className="border-t border-[var(--ws-border)] pt-2 leading-relaxed text-[#1f1f1d]/80 dark:text-[#eeeeec]/80">
+                            {event.notes}
+                          </p>
+                        )}
+                      </div>
+
+                      {confirmDelete ? (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
+                          <p className="text-[12px] font-medium text-rose-700 dark:text-rose-200">
+                            ¿Eliminar esta fecha importante?
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="h-8 rounded-[7px] text-[12px]"
+                              disabled={busy}
+                              onClick={async () => {
+                                await onDeleteImportantDate(event.id);
+                                onClose();
+                              }}
+                            >
+                              Eliminar
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 rounded-[7px] text-[12px]"
+                              onClick={() => setConfirmDelete(false)}
+                            >
+                              Cancelar
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
+                            onClick={() => {
+                              setEditTitle(event.title);
+                              setEditDate(event.date.slice(0, 10));
+                              setEditNotes(event.notes ?? "");
+                              setEditError(null);
+                              setConfirmDelete(false);
+                              setEditingImportant(true);
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Editar
+                          </Button>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => setConfirmDelete(true)}
+                              className="h-8 rounded-[7px] text-[12px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Eliminar
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-8 rounded-[7px] border-[var(--ws-border)] text-[12px]"
+                              onClick={onClose}
+                            >
+                              Cerrar
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </>
               );

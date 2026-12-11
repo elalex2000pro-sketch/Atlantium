@@ -382,6 +382,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateImportantDate: (
+    id: string,
+    body: { title?: string; date?: string; notes?: string | null },
+  ) =>
+    request<ImportantDate>(`/api/v1/important-dates/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
   deleteImportantDate: (id: string) =>
     request<void>(`/api/v1/important-dates/${id}`, { method: "DELETE" }),
 
