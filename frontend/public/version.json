@@ -1,16 +1,16 @@
 {
-  "version": "1.7.1",
-"publishedAt": "2026-12-03T12:11:03Z",
-"sizeBytes": 112773851,
+  "version": "1.8.0",
+  "publishedAt": null,
+  "sizeBytes": null,
   "notes": [
-    "Cookie, tu mascota y asistente, estrena un panel más limpio, te saluda por tu nombre, sube de nivel y puede equipar cosméticos.",
-    "La barra lateral se adapta y se puede personalizar, y el Panel y el Planificador estrenan un diseño más claro.",
-    "Continuar leyendo abre directamente tus libros guardados en la biblioteca local.",
-    "Mejoras en el guardado de archivos adjuntos y actualización del modelo de Gemini que se usa por defecto.",
-    "La app de escritorio prepara el nuevo canal de actualizaciones automáticas conservando tu sesión, ajustes y datos locales.",
-    "Para usar un proveedor de IA en línea, configura tu propia clave en Ajustes.",
-    "El instalador de Windows no está firmado y puede mostrar un aviso de seguridad; el instalador para Mac todavía no se ha probado."
+    "Aislamiento completo por cuenta en Biblioteca PDF, pizarras locales, borradores y horarios sincronizados.",
+    "Lector PDF mucho más rápido y ligero, con virtualización de páginas y miniaturas y protección reforzada de notas y subrayados.",
+    "Copia de seguridad local en .zip desde Ajustes para exportar y restaurar tu Biblioteca PDF y anotaciones.",
+    "Aviso de privacidad y borrado definitivo de cuenta y datos propios en Ajustes.",
+    "Mejoras en Chat, Aulas, Repaso, Planificador (edición de fechas importantes) y gestión de almacenamiento en la nube.",
+    "App de escritorio actualizada con integración de LibreOffice, inicio automático, controles de ventana y conexión en tiempo real más segura.",
+    "El instalador de Windows no está firmado y puede mostrar una advertencia de SmartScreen; el instalador de Mac aún no se ha validado."
   ],
-  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.7.1",
-  "enabled": true
+  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.8.0",
+  "enabled": false
 }
