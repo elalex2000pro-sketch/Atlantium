@@ -27,7 +27,7 @@ test('el manifiesto conserva SVG y declara PNG reales de 192, 512 y maskable', (
 
 function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8')) {
   const listeners = {}, fetched = [];
-  const state = { offline: false, body: 'current worker', skipped: 0, claimed: 0, failOpen: false, failPut: false, warnings: [] };
+  const state = { offline: false, body: 'current worker', skipped: 0, claimed: 0, failOpen: false, failPut: false, failMatch: false, warnings: [] };
   const key = value => new URL(typeof value === 'string' ? value : value.url, 'https://app.test').href;
   const fetch = async request => {
     fetched.push(key(request));
@@ -46,6 +46,7 @@ function workerHarness(sharedStores = new Map(), source = fs.readFileSync(path.j
       };
     },
     async match(request) {
+      if (state.failMatch) throw new Error('cache match failed');
       for (const store of sharedStores.values()) if (store.has(key(request))) return store.get(key(request)).clone();
     },
     async keys() { return [...sharedStores.keys()]; },
@@ -126,6 +127,28 @@ test('el worker PDF se precachea, abre offline y se renueva al volver la red', a
   assert.equal(await (await worker.request('/pdf.worker.min.mjs')).text(), worker.state.body);
   worker.state.offline = true;
   assert.equal(await (await worker.request('/pdf.worker.min.mjs')).text(), worker.state.body);
+});
+
+test('el worker PDF devuelve la respuesta nueva de red aunque falle cache.put o caches.open', async () => {
+  for (const failure of ['failPut', 'failOpen']) {
+    const worker = workerHarness();
+    worker.state.body = 'old cached worker';
+    await worker.request('/pdf.worker.min.mjs');
+    worker.state.body = 'fresh network worker';
+    worker.state[failure] = true;
+    const response = await worker.request('/pdf.worker.min.mjs');
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'fresh network worker');
+    assert.deepEqual(worker.state.warnings, ['Service Worker: no se pudo guardar el worker PDF en cache.']);
+  }
+});
+
+test('el recurso estatico cae a la red si falla caches.match', async () => {
+  const worker = workerHarness();
+  worker.state.failMatch = true;
+  const response = await worker.request('/_next/static/resilient.js');
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), 'current worker');
 });
 
 test('no intercepta API, escrituras de Office, WebSocket ni archivos privados', async () => {
