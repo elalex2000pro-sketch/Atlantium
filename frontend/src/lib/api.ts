@@ -286,6 +286,11 @@ export const api = {
     request<User>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
   changeAccountPassword: (body: { current_password: string; new_password: string }) =>
     request<{ access_token: string }>("/api/v1/auth/password", { method: "PUT", body: JSON.stringify(body) }),
+  deleteAccount: (body: { password: string; confirmation: string }) =>
+    request<{ deleted: boolean }>("/api/v1/auth/me", {
+      method: "DELETE",
+      body: JSON.stringify(body),
+    }),
   setRecovery: (body: { question: string; answer: string }) =>
     request<User>("/api/v1/auth/recovery", {
       method: "PUT",

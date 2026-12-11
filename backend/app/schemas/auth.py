@@ -78,3 +78,11 @@ class AccountProfileUpdate(BaseModel):
 class AccountPasswordUpdate(BaseModel):
     current_password: SecretStr
     new_password: SecretStr
+
+
+class AccountDeleteRequest(BaseModel):
+    """Solicitud de borrado definitivo de cuenta con contraseña y confirmación."""
+
+    password: SecretStr
+    confirmation: str = Field(min_length=1, max_length=64)
+
