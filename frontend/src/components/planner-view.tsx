@@ -224,6 +224,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [quickNotes, setQuickNotes] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [deletingImportantId, setDeletingImportantId] = useState<string | null>(null);
+  const [updatingImportantId, setUpdatingImportantId] = useState<string | null>(null);
   const quickTitleRef = useRef<HTMLInputElement>(null);
 
   const isOffline = () =>
@@ -919,6 +920,39 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       setNotice({ tone: "error", text: errorMessage(error) });
     } finally {
       setDeletingImportantId(null);
+    }
+  }
+
+  async function updateImportantDate(
+    id: string,
+    payload: { title?: string; date?: string; notes?: string | null },
+  ) {
+    if (updatingImportantId) return;
+    setUpdatingImportantId(id);
+    setNotice(null);
+    try {
+      const updated = await api.updateImportantDate(id, payload);
+      setImportantDates((current) =>
+        current
+          .map((event) => (event.id === id ? updated : event))
+          .sort((a, b) => a.date.localeCompare(b.date)),
+      );
+      setDetailItem((current) =>
+        current?.kind === "important" && current.event.id === id
+          ? { kind: "important", event: updated }
+          : current,
+      );
+      if (payload.date) {
+        const nextDay = updated.date.slice(0, 10);
+        setSelectedDay(nextDay);
+        const parsed = parseKey(nextDay);
+        if (parsed) {
+          setCursor(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+        }
+      }
+      setNotice({ tone: "success", text: "Fecha importante actualizada." });
+    } finally {
+      setUpdatingImportantId(null);
     }
   }
 
@@ -1937,11 +1971,13 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
         motionDuration={panelDuration}
         busyTaskId={busyTaskId}
         deletingImportantId={deletingImportantId}
+        updatingImportantId={updatingImportantId}
         deletingClassId={deletingClassId}
         onClose={() => setDetailItem(null)}
         onCompleteTask={completeTask}
         onEditTask={setEditingTask}
         onDeleteTask={removeTask}
+        onUpdateImportantDate={updateImportantDate}
         onDeleteImportantDate={removeImportantDate}
         onEditClass={startEditClass}
         onDeleteClass={removeClass}
