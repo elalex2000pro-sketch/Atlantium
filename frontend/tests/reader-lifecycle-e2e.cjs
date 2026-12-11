@@ -173,11 +173,20 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
     }
   }
 
+  async function navigateTo(url, options) {
+    isNavigatingAway = true;
+    try {
+      await page.goto(url, options);
+    } finally {
+      isNavigatingAway = false;
+    }
+  }
+
   const milestones = [];
 
   try {
     await loginViaUi(accA.email);
-    await page.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
+    await navigateTo(WEB + '/library', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-library-view]').waitFor({ timeout: 30000 });
 
     // =========================================================================
@@ -359,8 +368,8 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
     //    Verificamos que no quedan callbacks/timers/outline del libro anterior.
     // =========================================================================
     // Disparamos navegación rápida al libro grande y enseguida cambiamos al pequeño.
-    await page.goto(`${WEB}/library/${largeBookId}`, { waitUntil: 'commit' });
-    await page.goto(`${WEB}/library/${smallBookId}`, { waitUntil: 'domcontentloaded' });
+    await navigateTo(`${WEB}/library/${largeBookId}`, { waitUntil: 'commit' });
+    await navigateTo(`${WEB}/library/${smallBookId}`, { waitUntil: 'domcontentloaded' });
     await page.locator('.pdf-reader-pages [data-page="1"] canvas').waitFor({ timeout: 45000 });
     await page.waitForFunction(
       (expected) => document.body.innerText.includes(`/ ${expected}`),
@@ -408,7 +417,7 @@ async function verifyReaderLifecycle(browser, { WEB, request }) {
     //    que no accede ni se contamina con los libros de Cuenta A.
     // =========================================================================
     await loginViaUi(accB.email);
-    await page.goto(`${WEB}/library/${largeBookId}`, { waitUntil: 'domcontentloaded' });
+    await navigateTo(`${WEB}/library/${largeBookId}`, { waitUntil: 'domcontentloaded' });
     await page.getByText('Este PDF no está guardado en este dispositivo.').waitFor({ timeout: 30000 });
     assert.equal(
       await page.locator('.pdf-reader-pages canvas').count(),
