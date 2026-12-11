@@ -96,6 +96,11 @@ async function main() {
     console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
     return;
   }
+  if (process.argv.includes('--mobile-layout-only')) {
+    await require('./mobile-layout-e2e.cjs').verifyMobileLayout(browser, { WEB, request });
+    console.log('PASS Móvil 390x844 ATL-024: 5 rutas clave en claro/oscuro, navegación móvil y diálogos sin desbordes');
+    return;
+  }
   if (process.argv.includes('--canvas-isolation-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./documents-canvas-e2e.cjs').verifyCanvasIsolation(browser, { WEB, request });
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
@@ -224,6 +229,8 @@ async function main() {
   console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
   await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
   console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
+  await require('./mobile-layout-e2e.cjs').verifyMobileLayout(browser, { WEB, request, token, user });
+  console.log('PASS Móvil 390x844 ATL-024: 5 rutas clave en claro/oscuro, navegación móvil y diálogos sin desbordes');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }
