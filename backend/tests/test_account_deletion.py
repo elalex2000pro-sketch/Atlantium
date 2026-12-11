@@ -89,11 +89,15 @@ def test_delete_account_removes_user_files_invalidates_token_and_closes_ws(clien
     assert len(a_files_before) == 1
     assert len(b_files_before) == 1
 
-    ws_path = "/api/v1/ws?token="
+    ws_path = "/api/v1/ws"
     with (
-        client.websocket_connect(ws_path + token_b) as ws_b,
-        client.websocket_connect(ws_path + token_a) as ws_a,
+        client.websocket_connect(ws_path) as ws_b,
+        client.websocket_connect(ws_path) as ws_a,
     ):
+        ws_b.send_json({"type": "auth", "token": token_b})
+        assert ws_b.receive_json() == {"event": "authenticated"}
+        ws_a.send_json({"type": "auth", "token": token_a})
+        assert ws_a.receive_json() == {"event": "authenticated"}
         res = _delete_me(client, auth_a, password="ChatPassword123", confirmation="ELIMINAR")
         assert res.status_code == 200, res.text
         assert res.json() == {"deleted": True}

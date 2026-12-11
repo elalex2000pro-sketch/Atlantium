@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
 
 import pytest
 from chat_test_server import create_test_app
@@ -179,7 +179,7 @@ def presence_socket(client, token):
         "type": "websocket",
         "scheme": "ws",
         "path": "/api/v1/ws",
-        "query_string": urlencode({"token": token}).encode(),
+        "query_string": b"",
         "headers": [],
         "subprotocols": [],
     }
@@ -196,10 +196,15 @@ def presence_socket(client, token):
 
         async def send(message):
             if not accepted.done():
-                assert message["type"] == "websocket.accept", message
-                accepted.set_result(None)
+                if message["type"] == "websocket.accept":
+                    return
+                if message["type"] == "websocket.send" and message.get("text") == '{"event":"authenticated"}':
+                    accepted.set_result(None)
+                    return
+                raise AssertionError(f"Unexpected message before authenticated: {message}")
 
         incoming.put_nowait({"type": "websocket.connect"})
+        incoming.put_nowait({"type": "websocket.receive", "text": json.dumps({"type": "auth", "token": token})})
         try:
             await client.app(scope, receive, send)
             assert disconnect_at is not None
@@ -247,8 +252,12 @@ def test_websocket_delivers_message_and_receipt_events(client):
     alice, _, a_token = account(client, "alice")
     bob, b, b_token = account(client, "bob")
     conversation = direct(client, alice, b["username"])
-    with client.websocket_connect("/api/v1/ws?token=" + a_token) as a_socket:
-        with client.websocket_connect("/api/v1/ws?token=" + b_token) as b_socket:
+    with client.websocket_connect("/api/v1/ws") as a_socket:
+        a_socket.send_json({"type": "auth", "token": a_token})
+        assert a_socket.receive_json() == {"event": "authenticated"}
+        with client.websocket_connect("/api/v1/ws") as b_socket:
+            b_socket.send_json({"type": "auth", "token": b_token})
+            assert b_socket.receive_json() == {"event": "authenticated"}
             presence = a_socket.receive_json()
             assert presence["data"]["action"] == "presence"
             assert presence["data"]["online"] is True

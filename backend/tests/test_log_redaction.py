@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import logging
 import socket
 import sys
@@ -340,14 +341,16 @@ def test_real_lifespan_and_isolated_websocket_accept_and_reject_logs(monkeypatch
 
         async def exercise_websockets():
             async with websockets.connect(
-                f"ws://127.0.0.1:{port}/api/v1/ws?token={valid_token}"
-            ):
-                pass
-            with pytest.raises(websockets.exceptions.WebSocketException):
-                async with websockets.connect(
-                    f"ws://127.0.0.1:{port}/api/v1/ws?token={invalid_token}"
-                ):
-                    pass
+                f"ws://127.0.0.1:{port}/api/v1/ws"
+            ) as ws:
+                await ws.send(json.dumps({"type": "auth", "token": valid_token}))
+                assert json.loads(await ws.recv()) == {"event": "authenticated"}
+            for candidate in (valid_token, invalid_token):
+                with pytest.raises(websockets.exceptions.WebSocketException):
+                    async with websockets.connect(
+                        f"ws://127.0.0.1:{port}/api/v1/ws?token={candidate}"
+                    ):
+                        pass
 
         asyncio.run(exercise_websockets())
     finally:
@@ -358,7 +361,7 @@ def test_real_lifespan_and_isolated_websocket_accept_and_reject_logs(monkeypatch
     output = stream.getvalue()
     assert valid_token not in output
     assert invalid_token not in output
-    assert '"WebSocket /api/v1/ws?token=[REDACTED]" [accepted]' in output
+    assert '"WebSocket /api/v1/ws" [accepted]' in output
     assert '"WebSocket /api/v1/ws?token=[REDACTED]" 403' in output
     assert "connection rejected (403 Forbidden)" in output or "403" in output
     if sys.exc_info()[0] is not None:

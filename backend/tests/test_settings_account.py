@@ -55,11 +55,15 @@ def test_password_rotation_closes_open_websockets(client, operation):
         })
         assert setup.status_code == 200
 
-    path = "/api/v1/ws?token="
+    path = "/api/v1/ws"
     with (
-        client.websocket_connect(path + other_token) as other,
-        client.websocket_connect(path + old_token) as old,
+        client.websocket_connect(path) as other,
+        client.websocket_connect(path) as old,
     ):
+        other.send_json({"type": "auth", "token": other_token})
+        assert other.receive_json() == {"event": "authenticated"}
+        old.send_json({"type": "auth", "token": old_token})
+        assert old.receive_json() == {"event": "authenticated"}
         if operation == "change":
             rotated = client.put("/api/v1/auth/password", headers=auth, json={
                 "current_password": "ChatPassword123",
@@ -72,7 +76,9 @@ def test_password_rotation_closes_open_websockets(client, operation):
                 "new_password": "NewChatPassword123",
             })
         assert rotated.status_code == 200, rotated.text
-        with client.websocket_connect(path + rotated.json()["access_token"]) as fresh:
+        with client.websocket_connect(path) as fresh:
+            fresh.send_json({"type": "auth", "token": rotated.json()["access_token"]})
+            assert fresh.receive_json() == {"event": "authenticated"}
             client.portal.call(manager.notify, uuid.UUID(profile["id"]), "session-test")
             with pytest.raises(WebSocketDisconnect) as closed:
                 old.receive_json()
@@ -82,10 +88,11 @@ def test_password_rotation_closes_open_websockets(client, operation):
             client.portal.call(manager.notify, uuid.UUID(other_profile["id"]), "session-test")
             assert other.receive_json()["event"] == "session-test"
 
-    with pytest.raises(WebSocketDisconnect) as rejected:
-        with client.websocket_connect(path + old_token):
-            pytest.fail("A revoked token reconnected")
-    assert rejected.value.code == 1008
+    with client.websocket_connect(path) as rejected_ws:
+        rejected_ws.send_json({"type": "auth", "token": old_token})
+        with pytest.raises(WebSocketDisconnect) as rejected:
+            rejected_ws.receive_text()
+        assert rejected.value.code == 1008
 
 
 
@@ -101,7 +108,9 @@ def test_active_websocket_revalidates_after_rotation_in_another_worker(client, m
             manager.notify(user_id, "activity")
             await asyncio.sleep(0.02)
 
-    with client.websocket_connect("/api/v1/ws?token=" + token) as socket:
+    with client.websocket_connect("/api/v1/ws") as socket:
+        socket.send_json({"type": "auth", "token": token})
+        assert socket.receive_json() == {"event": "authenticated"}
         publisher = client.portal.start_task_soon(publish_continuously)
         try:
             assert socket.receive_json()["event"] == "activity"
