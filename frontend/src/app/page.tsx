@@ -156,8 +156,9 @@ export default function DashboardPage() {
     return null;
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     setLoading(true);
+    let ok = true;
     try {
       // Datos críticos para pintar el plan de hoy. El resto se carga después.
       await Promise.all([
@@ -165,6 +166,7 @@ export default function DashboardPage() {
         api.today().then(setAgenda),
       ]);
     } catch (error) {
+      ok = false;
       console.error(error);
     } finally {
       setLoading(false);
@@ -190,6 +192,7 @@ export default function DashboardPage() {
     } else {
       window.setTimeout(runDeferred, 250);
     }
+    return ok;
   }, [refreshGradeData, refreshTasks]);
 
   useEffect(() => {
@@ -894,7 +897,7 @@ export default function DashboardPage() {
               todayItems={selectedDayItems}
               upcomingGroups={upcomingGroups}
               hasMoreUpcoming={hasMoreUpcoming}
-              onReplan={() => void load()}
+              onReplan={() => load()}
               onComplete={(taskId) => void handleComplete(taskId)}
               density={density}
               animate={allowPanelMotion}

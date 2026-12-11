@@ -103,7 +103,7 @@ export function PlannerWeekView({
               onClick={() => selectDay(day.key)}
               aria-pressed={isSelected}
               aria-current={dayIsToday ? "date" : undefined}
-              aria-label={`${longDate(day.key)}: ${dayExams.length} exámenes, ${dayTasks.length} tareas`}
+              aria-label={`${longDate(day.key)}: ${dayExams.length} ${dayExams.length === 1 ? "examen" : "exámenes"}, ${dayTasks.length} ${dayTasks.length === 1 ? "tarea" : "tareas"}`}
               className={cn(
                 "flex w-full items-center justify-between gap-1.5 rounded-[6px] px-1.5 py-1 text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.05]",
                 isSelected && "bg-black/[0.04] dark:bg-white/[0.06]",

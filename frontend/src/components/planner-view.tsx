@@ -895,7 +895,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
         tone: "success",
         text:
           quickType === "exam"
-            ? `Examen añadido al ${longDate(quickDate).toLowerCase()} y a la media.`
+            ? `Examen añadido al ${longDate(quickDate).toLowerCase()} (sin nota todavía).`
             : quickType === "task"
               ? `Tarea añadida al ${longDate(quickDate).toLowerCase()}.`
               : `Fecha importante guardada para el ${longDate(quickDate).toLowerCase()}.`,
