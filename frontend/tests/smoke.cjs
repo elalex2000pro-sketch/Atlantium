@@ -91,6 +91,11 @@ async function main() {
     console.log('PASS Biblioteca AUD-04: aislamiento por cuenta, lector, anotaciones, cambio de sesión y datos antiguos intactos');
     if (process.argv.includes('--library-isolation-only')) return;
   }
+  if (process.argv.includes('--library-backup-only')) {
+    await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
+    console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
+    return;
+  }
   if (process.argv.includes('--canvas-isolation-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./documents-canvas-e2e.cjs').verifyCanvasIsolation(browser, { WEB, request });
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
@@ -217,6 +222,8 @@ async function main() {
   console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
   await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
+  await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
+  console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
   if (process.env.SMOKE_WEB_MODE === 'start') {
     await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
   }

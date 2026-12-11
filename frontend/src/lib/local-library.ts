@@ -265,6 +265,63 @@ export async function importPdf(
   }
 }
 
+/**
+ * Restaura una ficha `LocalBook` y su `Blob` PDF en la partición `v2` de
+ * `accountId`. Valida `isWriteAllowed` antes y después de cada escritura y
+ * revierte la ficha si falla el guardado del archivo o cambia la sesión.
+ */
+export async function restoreBookFromBackup(
+  accountId: string | null | undefined,
+  book: LocalBook,
+  pdfBlob: Blob,
+  options?: LibraryWriteOptions,
+): Promise<LocalBook> {
+  const ownerId = requireAccountId(accountId);
+  if (!isWriteAllowed(options)) {
+    throw new LibrarySessionChangedError();
+  }
+  if (!book.id || !book.id.trim()) {
+    throw new Error("El libro de la copia de seguridad no tiene un identificador válido.");
+  }
+  if (!(pdfBlob instanceof Blob) || pdfBlob.size === 0) {
+    throw new Error("El archivo PDF de la copia de seguridad está vacío o no es válido.");
+  }
+
+  const normalizedBook: LocalBook = {
+    ...book,
+    category: normalizeCategory(book.category),
+  };
+  const storageKey = scopedLibraryKey(ownerId, normalizedBook.id);
+
+  await booksStore.setItem<StoredLocalBook>(storageKey, {
+    ...normalizedBook,
+    accountId: ownerId,
+  });
+  try {
+    if (!isWriteAllowed(options)) {
+      await booksStore.removeItem(storageKey);
+      throw new LibrarySessionChangedError();
+    }
+    const storedBlob =
+      pdfBlob.type === "application/pdf"
+        ? pdfBlob
+        : pdfBlob.slice(0, pdfBlob.size, "application/pdf");
+    await filesStore.setItem(storageKey, storedBlob);
+    if (!isWriteAllowed(options)) {
+      await Promise.all([
+        booksStore.removeItem(storageKey),
+        filesStore.removeItem(storageKey),
+      ]);
+      throw new LibrarySessionChangedError();
+    }
+  } catch (error) {
+    await booksStore.removeItem(storageKey).catch(() => undefined);
+    throw error;
+  }
+
+  return normalizedBook;
+}
+
 export async function listBooks(accountId: string | null | undefined): Promise<LocalBook[]> {
   const ownerId = normalizeAccountId(accountId);
   if (!ownerId) return [];

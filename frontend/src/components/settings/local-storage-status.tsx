@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
   Archive,
+  BookOpen,
   CalendarRange,
   Database,
+  Download,
   Loader2,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 
@@ -21,6 +24,12 @@ import {
   type LegacyDataSummary,
   type LegacyTimetableRecoveryResult,
 } from "@/lib/legacy-recovery";
+import {
+  exportLibraryBackup,
+  importLibraryBackup,
+  type ExportLibraryBackupResult,
+  type ImportLibraryBackupResult,
+} from "@/lib/library-backup";
 import { getLocalCacheStats, type LocalCacheStats } from "@/lib/local-cache";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
@@ -117,6 +126,142 @@ function formatRecoveryMessage(result: LegacyTimetableRecoveryResult): {
   };
 }
 
+function formatBackupExportMessage(result: ExportLibraryBackupResult): {
+  tone: "success" | "info" | "error";
+  text: string;
+} {
+  if (result.status === "empty") {
+    return {
+      tone: "info",
+      text:
+        result.error ??
+        "No tienes libros locales en tu Biblioteca para exportar.",
+    };
+  }
+  if (result.status === "aborted") {
+    return {
+      tone: "info",
+      text: "La exportación se detuvo porque cambió la sesión activa.",
+    };
+  }
+  if (result.status === "error") {
+    return {
+      tone: "error",
+      text:
+        result.error ??
+        "No se pudo exportar la copia de seguridad de tu Biblioteca.",
+    };
+  }
+
+  const parts: string[] = [
+    `Copia exportada (${pluralize(result.exportedBooks, "libro", "libros")}${
+      result.exportedHighlights > 0
+        ? ` y ${pluralize(result.exportedHighlights, "subrayado", "subrayados")}`
+        : ""
+    }).`,
+  ];
+  if (result.skippedMissingFiles > 0) {
+    parts.push(
+      `${pluralize(result.skippedMissingFiles, "libro sin archivo PDF disponible se omitió", "libros sin archivo PDF disponible se omitieron")}.`,
+    );
+  }
+  return {
+    tone: "success",
+    text: parts.join(" "),
+  };
+}
+
+function formatBackupImportMessage(result: ImportLibraryBackupResult): {
+  tone: "success" | "info" | "error";
+  text: string;
+} {
+  if (result.status === "invalid") {
+    return {
+      tone: "error",
+      text:
+        result.error ??
+        "El archivo seleccionado no es una copia de seguridad válida de Biblioteca.",
+    };
+  }
+  if (result.status === "aborted") {
+    return {
+      tone: "info",
+      text: "La restauración se detuvo porque cambió la sesión activa.",
+    };
+  }
+  if (result.status === "quota") {
+    const prefix =
+      result.imported > 0
+        ? `Se ${result.imported === 1 ? "importó 1 libro" : `importaron ${result.imported} libros`} antes de llenarse el espacio disponible. `
+        : "";
+    return {
+      tone: "error",
+      text: `${prefix}${result.error ?? "No queda espacio suficiente en este dispositivo."}`,
+    };
+  }
+  if (result.status === "error") {
+    const prefix =
+      result.imported > 0
+        ? `Se ${result.imported === 1 ? "importó 1 libro" : `importaron ${result.imported} libros`} antes del error. `
+        : "";
+    return {
+      tone: "error",
+      text: `${prefix}${result.error ?? "No se pudo restaurar la copia de seguridad."}`,
+    };
+  }
+  if (result.status === "already_present") {
+    if (result.alreadyPresent > 0) {
+      return {
+        tone: "info",
+        text: `${
+          result.alreadyPresent === 1
+            ? "El libro de la copia ya estaba"
+            : `Los ${result.alreadyPresent} libros de la copia ya estaban`
+        } en tu Biblioteca; no se duplicaron ni se sobrescribieron tus notas ni subrayados.`,
+      };
+    }
+    return {
+      tone: "info",
+      text: "La copia de seguridad no contenía libros nuevos para restaurar.",
+    };
+  }
+
+  const parts: string[] = [
+    `Se ${
+      result.imported === 1
+        ? "restauró 1 libro"
+        : `restauraron ${result.imported} libros`
+    }${
+      result.highlightsRestored > 0
+        ? ` y ${pluralize(result.highlightsRestored, "subrayado", "subrayados")}`
+        : ""
+    } en tu Biblioteca.`,
+  ];
+  if (result.alreadyPresent > 0) {
+    parts.push(
+      `${
+        result.alreadyPresent === 1
+          ? "1 libro ya existía"
+          : `${result.alreadyPresent} libros ya existían`
+      } y se conservó sin sobrescribir.`,
+    );
+  }
+  if (result.skippedInvalid > 0) {
+    parts.push(
+      `${pluralize(result.skippedInvalid, "entrada no válida se omitió", "entradas no válidas se omitieron")}.`,
+    );
+  }
+  if (result.highlightsFailed > 0) {
+    parts.push(
+      `No se pudieron guardar ${pluralize(result.highlightsFailed, "subrayado", "subrayados")} por un problema en el almacén local.`,
+    );
+  }
+  return {
+    tone: "success",
+    text: parts.join(" "),
+  };
+}
+
 export function LocalStorageStatus() {
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState<LocalCacheStats | null>(null);
@@ -125,10 +270,14 @@ export function LocalStorageStatus() {
   const [purgingOwnerId, setPurgingOwnerId] = useState<string | null>(null);
   const [confirmPurgeOwnerId, setConfirmPurgeOwnerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ScopedFeedback | null>(null);
+  const [exportingOwnerId, setExportingOwnerId] = useState<string | null>(null);
+  const [importingOwnerId, setImportingOwnerId] = useState<string | null>(null);
+  const [backupFeedback, setBackupFeedback] = useState<ScopedFeedback | null>(null);
 
   const accountId = useAuth().user?.id ?? null;
   const activeAccountIdRef = useRef<string | null>(accountId);
   activeAccountIdRef.current = accountId;
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshLegacySummary = useCallback(async () => {
     const summary = await getLegacyDataSummary();
@@ -169,6 +318,49 @@ export function LocalStorageStatus() {
   const visibleFeedback = accountId && feedback?.ownerId === accountId ? feedback : null;
   const showPurgeConfirm = Boolean(accountId && confirmPurgeOwnerId === accountId);
   const hasLegacyData = Boolean(accountId && legacySummary?.hasAny);
+  const exportingBackup = Boolean(accountId && exportingOwnerId === accountId);
+  const importingBackup = Boolean(accountId && importingOwnerId === accountId);
+  const backupBusy = exportingBackup || importingBackup;
+  const visibleBackupFeedback =
+    accountId && backupFeedback?.ownerId === accountId ? backupFeedback : null;
+
+  async function handleExportLibraryBackup() {
+    const ownerId = activeAccountIdRef.current;
+    if (!ownerId || backupBusy) return;
+    setExportingOwnerId(ownerId);
+    setBackupFeedback(null);
+    try {
+      const result = await exportLibraryBackup(ownerId, {
+        isCurrentAccount: () => activeAccountIdRef.current === ownerId,
+      });
+      if (activeAccountIdRef.current !== ownerId) return;
+      setBackupFeedback({ ownerId, ...formatBackupExportMessage(result) });
+    } finally {
+      setExportingOwnerId((current) => (current === ownerId ? null : current));
+    }
+  }
+
+  async function handleImportLibraryBackupFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    const ownerId = activeAccountIdRef.current;
+    if (!file || !ownerId || backupBusy) return;
+    setImportingOwnerId(ownerId);
+    setBackupFeedback(null);
+    try {
+      const result = await importLibraryBackup(ownerId, file, {
+        isCurrentAccount: () => activeAccountIdRef.current === ownerId,
+      });
+      if (activeAccountIdRef.current !== ownerId) return;
+      setBackupFeedback({ ownerId, ...formatBackupImportMessage(result) });
+      if (open && result.imported > 0) {
+        const refreshedStats = await getLocalCacheStats(ownerId);
+        if (activeAccountIdRef.current === ownerId) setStats(refreshedStats);
+      }
+    } finally {
+      setImportingOwnerId((current) => (current === ownerId ? null : current));
+    }
+  }
 
   async function handleRecoverTimetable() {
     const ownerId = activeAccountIdRef.current;
@@ -307,6 +499,93 @@ export function LocalStorageStatus() {
           <p role="status">Consultando almacenamiento…</p>
         )}
       </SettingsCard>
+
+      {accountId ? (
+        <SettingsCard
+          icon={BookOpen}
+          title="Copia de seguridad de Biblioteca"
+          id="setting-library-backup"
+          description="Exporta y restaura tus PDFs locales, notas, marcapáginas y subrayados en un archivo .zip."
+        >
+          <div data-library-backup-panel className="space-y-3">
+            <p className="text-[12px] leading-5 text-slate-600 dark:text-white/65">
+              Tus PDFs, notas, marcapáginas y subrayados viven solo en este dispositivo. Puedes
+              exportarlos en un archivo .zip para guardarlos o restaurarlos en otro navegador u
+              ordenador.
+            </p>
+
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              aria-label="Seleccionar archivo .zip de copia de seguridad de Biblioteca"
+              className="sr-only"
+              onChange={(event) => void handleImportLibraryBackupFile(event)}
+              data-library-backup-input
+            />
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={backupBusy}
+                onClick={() => void handleExportLibraryBackup()}
+                className="h-8 px-3 text-[11.5px]"
+              >
+                {exportingBackup ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {exportingBackup ? "Exportando biblioteca…" : "Exportar biblioteca (.zip)"}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={backupBusy}
+                onClick={() => backupFileInputRef.current?.click()}
+                className="h-8 px-3 text-[11.5px]"
+              >
+                {importingBackup ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                {importingBackup ? "Restaurando copia…" : "Restaurar desde copia (.zip)"}
+              </Button>
+            </div>
+
+            {visibleBackupFeedback && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-library-backup-feedback
+                className={cn(
+                  "flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] leading-4 backdrop-blur-md",
+                  visibleBackupFeedback.tone === "success"
+                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : visibleBackupFeedback.tone === "error"
+                      ? "border-rose-300/60 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:text-rose-200"
+                      : "border-slate-300/50 bg-slate-100/65 text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/75",
+                )}
+              >
+                <span className="min-w-0 flex-1">{visibleBackupFeedback.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setBackupFeedback(null)}
+                  aria-label="Cerrar aviso"
+                  className="shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </SettingsCard>
+      ) : null}
 
       {hasLegacyData ? (
         <SettingsCard
