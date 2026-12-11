@@ -1,7 +1,7 @@
 {
   "version": "1.8.0",
-  "publishedAt": null,
-  "sizeBytes": null,
+  "publishedAt": "2026-12-11T14:13:33Z",
+  "sizeBytes": 112797498,
   "notes": [
     "Aislamiento completo por cuenta en Biblioteca PDF, pizarras locales, borradores y horarios sincronizados.",
     "Lector PDF mucho más rápido y ligero, con virtualización de páginas y miniaturas y protección reforzada de notas y subrayados.",
@@ -12,5 +12,5 @@
     "El instalador de Windows no está firmado y puede mostrar una advertencia de SmartScreen; el instalador de Mac aún no se ha validado."
   ],
   "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.8.0",
-  "enabled": false
+  "enabled": true
 }
