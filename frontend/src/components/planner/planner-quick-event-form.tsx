@@ -129,7 +129,7 @@ export function PlannerQuickEventForm({
           exit={allowMotion ? { opacity: 0 } : { opacity: 0 }}
           transition={{ duration: allowMotion ? motionDuration * 0.85 : 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/35 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/35 p-3 pb-[calc(var(--mobile-nav-offset)+0.75rem)] backdrop-blur-sm sm:p-4 sm:pb-4"
         >
           <motion.section
             ref={dialogRef}
@@ -143,7 +143,7 @@ export function PlannerQuickEventForm({
             exit={allowMotion ? { opacity: 0, y: 8, scale: 0.98 } : { opacity: 0 }}
             transition={{ duration: allowMotion ? motionDuration : 0, ease: [0.22, 1, 0.36, 1] }}
             onClick={(event) => event.stopPropagation()}
-            className="ws-surface w-full max-w-md bg-white/95 p-5 shadow-lg outline-none dark:bg-[#202020]/95"
+            className="ws-surface max-h-[85dvh] w-full max-w-[calc(100vw-1.5rem)] overflow-y-auto !bg-white/95 p-5 shadow-lg outline-none dark:!bg-[#202020]/95 sm:max-w-md"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

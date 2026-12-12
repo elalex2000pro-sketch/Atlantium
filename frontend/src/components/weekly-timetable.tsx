@@ -358,7 +358,7 @@ export function WeeklyTimetable({
                       }}
                       title={`${block.name} · ${formatTime(block.start)}-${formatTime(block.end)}`}
                     >
-                      <span className="tabular block font-mono text-[10px] font-medium tabular-nums opacity-80">
+                      <span className="tabular block pr-12 font-mono text-[10px] font-medium tabular-nums opacity-80 sm:pr-0">
                         {formatTime(block.start)}–{formatTime(block.end)}
                       </span>
                       <span
@@ -385,6 +385,7 @@ export function WeeklyTimetable({
                         {onEdit && (
                           <button
                             type="button"
+                            data-touch-compact=""
                             onClick={(event) => {
                               event.stopPropagation();
                               onEdit(block.entry);
@@ -398,6 +399,7 @@ export function WeeklyTimetable({
                         )}
                         <button
                           type="button"
+                          data-touch-compact=""
                           onClick={(event) => {
                             event.stopPropagation();
                             onDelete(block.entry.id);

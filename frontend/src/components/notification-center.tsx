@@ -471,7 +471,7 @@ function NotificationPanel({
         aria-modal="true"
         aria-labelledby="notification-center-title"
         tabIndex={-1}
-        className="animate-in slide-in-from-right-4 fade-in duration-300 absolute right-0 top-0 flex h-dvh w-full max-w-[400px] flex-col overflow-hidden border-l border-slate-300/40 bg-slate-100/90 shadow-[-24px_0_80px_-40px_rgba(32,39,48,0.45)] backdrop-blur-3xl focus:outline-none dark:border-white/10 dark:bg-[#0b0f18]/[0.92] dark:shadow-[-24px_0_80px_-40px_rgba(0,0,0,0.9)] sm:max-w-[380px] sm:rounded-l-[28px]"
+        className="animate-in slide-in-from-right-4 fade-in duration-300 absolute right-0 top-0 flex h-dvh w-full max-w-[400px] flex-col overflow-hidden border-l border-slate-300/40 bg-white/95 shadow-[-24px_0_80px_-40px_rgba(32,39,48,0.45)] backdrop-blur-3xl focus:outline-none dark:border-white/10 dark:bg-[#0b0f18]/95 dark:shadow-[-24px_0_80px_-40px_rgba(0,0,0,0.9)] sm:max-w-[380px] sm:rounded-l-[28px]"
       >
         <div className="shrink-0 border-b border-slate-300/40 px-5 pb-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] dark:border-white/10">
           <div className="flex items-start justify-between gap-3">
