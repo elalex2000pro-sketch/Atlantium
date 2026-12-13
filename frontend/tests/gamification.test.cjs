@@ -68,6 +68,11 @@ test('La gamificación conserva progreso, premios, recibos y datos antiguos', ()
   assert.equal(events[2].detail.level, 5);
   assert.deepEqual(Array.from(events[2].detail.unlocked, reward => reward.id), ['theme-aurora']);
   assert.equal(xp.setEquippedTheme('ana', 'theme-aurora'), true);
+  assert.equal(events.at(-1).type, xp.COSMETICS_EVENT);
+  assert.equal(xp.setEquippedBadge('ana', null), true);
+  assert.equal(events.at(-1).type, xp.COSMETICS_EVENT);
+  assert.equal(xp.setEquippedBadge('ana', 'badge-architect'), true);
+  assert.equal(events.filter(event => event.type === xp.COSMETICS_EVENT).length, 3);
   assert.ok(xp.getUnlockedStickers(5).some(sticker => sticker.id === 'rocket'));
   assert.equal(xp.parseStickerMessage(xp.stickerMessage('rocket')).id, 'rocket');
 

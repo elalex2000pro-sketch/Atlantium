@@ -18,6 +18,12 @@ import {
 } from "@/lib/gamification";
 import { cn } from "@/lib/utils";
 
+function readEquipment(userId: string | undefined) {
+  if (!userId) return null;
+  const { equippedBadge, equippedTheme } = getGamification(userId);
+  return { userId, equippedBadge, equippedTheme };
+}
+
 /**
  * Estantería compacta de recompensas. Las insignias y los temas se eligen a
  * mano, pero se desbloquean automáticamente al alcanzar su nivel.
@@ -25,10 +31,12 @@ import { cn } from "@/lib/utils";
 export function RewardShelf({ level }: { level: number }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const userId = user?.id;
+  const [equipment, setEquipment] = useState(() => readEquipment(userId));
 
   useEffect(() => {
-    const sync = () => setRevision((value) => value + 1);
+    const sync = () => setEquipment(readEquipment(userId));
+    sync();
     window.addEventListener(COSMETICS_EVENT, sync);
     window.addEventListener(XP_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -37,12 +45,9 @@ export function RewardShelf({ level }: { level: number }) {
       window.removeEventListener(XP_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [userId]);
 
-  const state = useMemo(
-    () => (user ? getGamification(user.id) : null),
-    [revision, user],
-  );
+  const state = equipment?.userId === userId ? equipment : null;
   const unlocked = useMemo(() => getUnlockedRewards(level), [level]);
   const unlockedStickers = useMemo(() => getUnlockedStickers(level), [level]);
   const next = useMemo(() => getNextReward(level), [level]);
@@ -55,14 +60,13 @@ export function RewardShelf({ level }: { level: number }) {
 
   function equipBadge(id: string | null) {
     if (!user) return;
-    if (setEquippedBadge(user.id, id)) setRevision((value) => value + 1);
+    setEquippedBadge(user.id, id);
   }
 
   function equipTheme(id: string | null) {
     if (!user) return;
     if (setEquippedTheme(user.id, id)) {
       applyCosmeticTheme(id);
-      setRevision((value) => value + 1);
     }
   }
 
