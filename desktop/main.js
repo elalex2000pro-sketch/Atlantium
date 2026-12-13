@@ -56,7 +56,7 @@ if (NATIVE_OFFICE) {
   app.setPath("userData", LEGACY_USER_DATA);
   app.setPath("sessionData", LEGACY_USER_DATA);
 }
-app.setName("Atlantium");
+app.setName("MiiBoo");
 
 // electron-updater se carga de forma tolerante para que `npm start` siga
 // funcionando aunque las dependencias aún no se hayan instalado.
@@ -190,7 +190,7 @@ function attachLoadFailureHandlers(win) {
       offlineRequested = true;
       minimalRequested = true;
       void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
-        '<!doctype html><html lang="es"><title>Atlantium · Sin conexión</title><p>No se pudo conectar con el servidor ni mostrar la pantalla de ayuda. Cierra y vuelve a abrir la app para intentarlo de nuevo.</p></html>',
+        '<!doctype html><html lang="es"><title>MiiBoo · Sin conexión</title><p>No se pudo conectar con el servidor ni mostrar la pantalla de ayuda. Cierra y vuelve a abrir la app para intentarlo de nuevo.</p></html>',
       )).catch(() => {});
       return;
     }
@@ -223,7 +223,7 @@ function createWindow(options = {}) {
         : "#eef3fa",
     frame: options.nativeOfficeEnabled || !useCustomTitlebar,
     hasShadow: true,
-    title: "Atlantium",
+    title: "MiiBoo",
     icon: ICON_PATH,
     autoHideMenuBar: true,
     ...(useCustomTitlebar && isMac
@@ -521,7 +521,7 @@ function registerWindowControls() {
   // Avisos nativos lanzados desde el renderer (tareas, examenes, chat).
   ipcMain.handle("notifications:show", (event, payload) => {
     if (!Notification.isSupported()) return { ok: false };
-    const title = typeof payload?.title === "string" ? payload.title : "Atlantium";
+    const title = typeof payload?.title === "string" ? payload.title : "MiiBoo";
     const body = typeof payload?.body === "string" ? payload.body : "";
     const notification = new Notification({
       title: title.slice(0, 120),
@@ -934,13 +934,13 @@ function runSmokeTest() {
         typeof result.href === "string" &&
         isAppOrigin(result.href) &&
         String(result.userAgent).includes("AcademicAutopilotDesktop/") &&
-        (["Academic Autopilot", "Atlantium"].some((name) =>
+        (["Academic Autopilot", "Atlantium", "MiiBoo"].some((name) =>
           String(result.title).includes(name) || String(result.text).includes(name)));
       finishSmoke(
         ok,
         ok
           ? "La app de escritorio carga la web correctamente."
-          : "La página cargada no parece Atlantium o falta la identificación de escritorio.",
+          : "La página cargada no parece MiiBoo o falta la identificación de escritorio.",
       );
     })
     .catch((error) => finishSmoke(false, error.message));

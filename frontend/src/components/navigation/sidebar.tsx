@@ -87,12 +87,12 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
         {!sidebar.collapsed && (
           <Link
             href="/"
-            aria-label="Atlantium · Inicio"
+            aria-label="MiiBoo · Inicio"
             className="flex min-w-0 flex-1 items-center gap-[calc(var(--sidebar-gap)*0.8)] rounded-[7px] px-1 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
           >
             <Logo className="h-[var(--sidebar-logo-size)] w-[var(--sidebar-logo-size)] shrink-0" />
             <span className="truncate text-[length:var(--sidebar-brand-font-size)] font-semibold tracking-[-0.015em] text-foreground">
-              Atlantium
+              MiiBoo
             </span>
           </Link>
         )}

@@ -69,7 +69,7 @@ const STEPS: OnboardingStep[] = [
     eyebrow: "Hazlo tuyo",
     title: "Ajustes",
     description:
-      "Conecta tus herramientas y elige cómo quieres trabajar. Atlantium se adapta a tu forma de estudiar.",
+      "Conecta tus herramientas y elige cómo quieres trabajar. MiiBoo se adapta a tu forma de estudiar.",
     bullets: [
       "Conecta Moodle o Google Classroom para importar tareas.",
       "Ajusta el tema, las animaciones y el rendimiento.",

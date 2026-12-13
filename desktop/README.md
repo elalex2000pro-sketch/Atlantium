@@ -1,9 +1,9 @@
-# Atlantium para Windows y macOS
+# MiiBoo para Windows y macOS
 
 > Los nombres técnicos antiguos se conservan por compatibilidad. Consulta
 > [Identificadores que no se renombran y por qué](../README.md#identificadores-que-no-se-renombran-y-por-qué).
 
-App de escritorio que abre Atlantium en una ventana propia, con sesión persistente y sin
+App de escritorio que abre MiiBoo en una ventana propia, con sesión persistente y sin
 depender del navegador. Carga la web de producción y conserva la copia local de datos que ya usa la
 PWA.
 
@@ -121,12 +121,12 @@ actualizaciones**.
 
 ## LibreOffice en Documentos (Windows)
 
-En Atlantium para Windows, abre **Ajustes → General → Gestionar LibreOffice**.
+En MiiBoo para Windows, abre **Ajustes → General → Gestionar LibreOffice**.
 El panel detecta automáticamente una instalación existente. Si lo necesitas,
 puedes buscar una carpeta o usar el instalador opcional. Marca **Usar
-LibreOffice en Documentos** y reinicia Atlantium. Desmarcar la preferencia
+LibreOffice en Documentos** y reinicia MiiBoo. Desmarcar la preferencia
 también se aplica al reiniciar. Este cambio conserva el perfil, la sesión,
-el inicio automático y el actualizador de Atlantium. Con LibreOffice activo,
+el inicio automático y el actualizador de MiiBoo. Con LibreOffice activo,
 Electron usa un marco opaco y desactiva DirectComposition para mostrar el HWND.
 El editor web sigue disponible en Documentos, navegador y PWA.
 Para reiniciar desde el actualizador, cierra primero el documento nativo.
@@ -161,7 +161,7 @@ reaparece. El editor web sigue disponible desde el panel experimental.
 
 **Guardar** sugiere una copia nueva con el formato actual y **Guardar como**
 permite elegir otro formato compatible. Si el original cambió, el diálogo
-avisa. Atlantium publica únicamente en un nombre libre y conserva cualquier
+avisa. MiiBoo publica únicamente en un nombre libre y conserva cualquier
 archivo que aparezca en el destino mientras se prepara la exportación.
 El guardado requiere un volumen que admita enlaces duros. La conversión de
 formatos de Office puede cambiar el diseño o perder funciones y pide confirmación.
@@ -172,7 +172,7 @@ recuperar o descartar un borrador de una sesión anterior. Un fallo abrupto
 puede perder las ediciones posteriores a la última copia válida. Los
 borradores se conservan localmente fuera de los perfiles desechables y
 se retiran al guardar o descartar explícitamente. Ningún archivo de este
-flujo se sincroniza con Atlantium. Windows agrupa el auxiliar y sus
+flujo se sincroniza con MiiBoo. Windows agrupa el auxiliar y sus
 descendientes para que el cierre del auxiliar también libere su instancia
 de LibreOffice.
 
@@ -205,17 +205,17 @@ incluye el puente Python fuera del ASAR, sin redistribuir LibreOffice.
 Abre el panel de LibreOffice en Ajustes.
 Puedes volver a detectar o seleccionar la carpeta de una instalación oficial.
 Si se detecta una instalación existente, incluso si es incompatible con PyUNO,
-Atlantium bloquea la instalación. Una copia portátil en una ruta personalizada
+MiiBoo bloquea la instalación. Una copia portátil en una ruta personalizada
 se comprueba cuando seleccionas su carpeta.
 
-Si no hay una instalación detectada, Atlantium puede descargar el MSI oficial
+Si no hay una instalación detectada, MiiBoo puede descargar el MSI oficial
 estable de Windows x64. Esta rama fija LibreOffice 26.8.3 y el
 [SHA-256 publicado por The Document Foundation](https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi.sha256).
 La versión y su checksum se revisan juntos al actualizar el paquete ofrecido.
 Windows también valida la firma Authenticode de The Document Foundation.
 Tras una confirmación explícita, se abre el asistente original de Windows
 Installer. La descarga se puede cancelar en Ajustes y el asistente dispone de
-su propio botón para cancelar. Al terminar, Atlantium vuelve a detectar la
+su propio botón para cancelar. Al terminar, MiiBoo vuelve a detectar la
 instalación.
 
 Si el MSI fijado deja de estar disponible, **Sitio oficial de descarga** abre
@@ -226,4 +226,4 @@ El flujo requiere Windows 10 2004 o posterior, o Windows 11 x64, y un procesador
 El asistente puede solicitar permisos de administrador. LibreOffice es software
 libre distribuido por The Document Foundation, con código bajo MPL 2.0 y
 componentes sujetos a [sus licencias respectivas](https://www.libreoffice.org/about-us/licenses/).
-El instalador de Atlantium solo incluye la integración.
+El instalador de MiiBoo solo incluye la integración.
