@@ -25,16 +25,16 @@ El proyecto es un monorepo con tres partes:
 ## Reglas de trabajo
 
 - Lee el código relacionado, sus llamadas y sus pruebas antes de cambiar nada.
-- Haz cambios mínimos y localizados. No borres ni reescribas componentes enteros.
+- Puedes refactorizar o reescribir componentes y archivos completos cuando lo justifique el objetivo. Separa la reorganización y los cambios de comportamiento en commits revisables.
 - No modifiques migraciones ya aplicadas. Crea nuevas migraciones con Alembic.
 
 ## Memoria compartida
 
 - **Acceso según entorno:** accede a la memoria compartida de MiiBoo mediante la bóveda local de Obsidian o Google Drive autorizado, según corresponda al entorno.
-- **Consulta previa obligatoria:** antes de iniciar cada tarea, lee obligatoriamente `00-INDICE.md`, `12-HANDOFF.md`, `10-PREFERENCIAS-USUARIO.md` y `13-INSTRUCCIONES-IA.md`. Consulta `GASTOS-IA.md` de la bóveda antes de elegir modelo, `16-PROTOCOLO-MULTI-IA.md` al colaborar y `15-CODIGO-PROTEGIDO.md` antes de planificar cambios de código, rendimiento o dependencias. Carga únicamente las notas pertinentes.
-- **Memoria inaccesible:** si la memoria vigente no está accesible en el entorno actual, informa al usuario de inmediato y no inicies modificaciones sin su autorización expresa.
+- **Consulta previa obligatoria:** al iniciar o retomar un ciclo y cuando cambie el contexto, lee `00-INDICE.md`, `12-HANDOFF.md`, `10-PREFERENCIAS-USUARIO.md` y `13-INSTRUCCIONES-IA.md`. Consulta `GASTOS-IA.md` de la bóveda antes de elegir modelo, `16-PROTOCOLO-MULTI-IA.md` al colaborar y `15-CODIGO-PROTEGIDO.md` antes de planificar cambios de código, rendimiento o dependencias. Consulta también el estado actual y el registro vivo. Reutiliza el contexto vigente entre subtareas.
+- **Memoria inaccesible:** informa y continúa con la última copia disponible contrastada con el repositorio. Registra las actualizaciones pendientes y sincronízalas al recuperar acceso. Si falta información esencial, aplaza solo la parte afectada y sigue con tareas independientes.
 - **Registro al finalizar:** al concluir la tarea, actualiza `12-HANDOFF.md`, `14-HISTORIAL.md` y las notas afectadas con los avances, las decisiones tomadas y las pruebas confirmadas, siempre dentro de la autorización concedida por el usuario.
-- **Respeto de autoría y reglas permanentes:** no sobrescribas cambios ajenos ni modifiques reglas permanentes sin autorización expresa.
+- Puedes editar código de cualquier autor. Comprueba el estado de Git y conserva los cambios pendientes o concurrentes de terceros. No descartes su trabajo ni modifiques reglas permanentes sin autorización expresa.
 - **Despliegues, fusiones y publicaciones:** cualquier despliegue, fusión o publicación requiere autorización específica del usuario.
 
 ## Mapa de secciones
@@ -60,8 +60,8 @@ Las rutas son relativas a `frontend/src/app`; los componentes, a `frontend/src/c
 
 ## Reglas de edición y zonas delicadas
 
-- Antes de editar, anuncia los archivos concretos que vas a tocar y por qué. Limita los cambios a esos archivos. Si aparece un archivo necesario adicional, anuncia la ampliación antes de modificarlo.
-- No reescribas archivos enteros ni mezcles una extracción de componentes con cambios de comportamiento. Extrae una responsabilidad por paso conservando contratos, props, estado y efectos.
+- Puedes agrupar los avisos por objetivo sin enumerar previamente cada archivo. Resume los archivos modificados al cierre.
+- Puedes modificar código protegido dentro del alcance autorizado. Identifica la garantía de `15-CODIGO-PROTEGIDO.md`, compara antes y después con pruebas y, para rendimiento, mediciones equivalentes. Documenta resultados y cómo revertir. Si hay regresión o falta evidencia, deja el cambio aislado, pendiente de validación.
 - Si un cambio afecta a otra sección, explica esa relación antes de tocarla. `lib/api.ts`, `lib/types.ts`, providers, navegación y CSS global son compartidos.
 - Autenticación y privacidad: revisar permisos del backend, aislamiento por usuario/clase, JWT, recuperación y claves de caché. La app es solo para alumnos, sin vista de profesor.
 - Tiempo real: preservar eventos REST/WS, reconexión, estados optimistas, mensajes fijados y respuestas. Revisar `chat.py`, `classes.py`, `classwork.py` y ambos servicios/providers realtime conjuntamente.
@@ -70,12 +70,12 @@ Las rutas son relativas a `frontend/src/app`; los componentes, a `frontend/src/c
 - Editor/lector: preservar selección, deshacer, composición de texto, carga diferida, workers PDF y paridad de sus versiones. No confundir el editor Tiptap candidato a legado con CKEditor activo.
 - Estilos y móvil: revisar `app-shell.tsx`, `navigation.ts`, navegación móvil, tamaños y estados vacíos al mover componentes. Los layouts guardados de `EditablePanels` tienen identificadores persistentes.
 - Desktop: IPC de archivos, origen de confianza, OAuth y actualizaciones requieren comprobar navegador y Electron. No tocar el workflow de release durante una limpieza que no sea de despliegue.
-- En tareas de limpieza, el inventario es evidencia para revisar, no autorización para eliminar código o dependencias.
+- Puedes retirar código y dependencias obsoletos tras comprobar usos directos, dinámicos, configuración y empaquetado. Documenta la evidencia y verifica compilación y pruebas pertinentes.
 
 <!-- CODEGRAPH_START -->
 ## CodeGraph
 
-Si existe `.codegraph/` en la raíz del repositorio, usar `codegraph_explore` o `codegraph explore "pregunta o símbolos"` antes de grep/find o leer código para localizar o entender símbolos. Si no existe, omitir CodeGraph; indexar es decisión del usuario.
+Si existe `.codegraph/` en la raíz del repositorio, usar `codegraph_explore` o `codegraph explore "pregunta o símbolos"` antes de grep/find o leer código para localizar o entender símbolos. Si no existe, omitir CodeGraph; puedes crear o actualizar el índice local cuando sea útil, sin versionarlo.
 <!-- CODEGRAPH_END -->
 
 ## Red de seguridad
