@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { SkeletonScreen } from "@/components/skeleton-screen";
@@ -10,10 +11,13 @@ import { SkeletonScreen } from "@/components/skeleton-screen";
  * pintada. No bloquea clics y sigue el nivel de animación elegido en la app.
  */
 export function BootSplash() {
+  const pathname = usePathname();
+  const isLogin = pathname === "/login";
   const [leaving, setLeaving] = useState(false);
   const [gone, setGone] = useState(false);
 
   useEffect(() => {
+    if (isLogin) return;
     let firstFrame = 0;
     let secondFrame = 0;
     let timer = 0;
@@ -30,9 +34,9 @@ export function BootSplash() {
       window.cancelAnimationFrame(secondFrame);
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [isLogin]);
 
-  if (gone) return null;
+  if (gone || isLogin) return null;
 
   return (
     <div

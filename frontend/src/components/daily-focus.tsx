@@ -7,6 +7,7 @@ import { PriorityBadge } from "@/components/priority";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import type { DailyAgenda, DailyAgendaItem } from "@/lib/types";
+import { capitalize } from "@/lib/dashboard";
 import { cn, formatMinutes } from "@/lib/utils";
 
 function formatTime(iso: string): string {
@@ -43,11 +44,13 @@ export function DailyFocus({
     return () => clearInterval(timer);
   }, []);
 
-  const today = new Date().toLocaleDateString("es", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  const today = capitalize(
+    new Date().toLocaleDateString("es", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    }),
+  );
 
   const completedCount = agenda?.items.filter((item) => item.completed).length ?? 0;
   const totalCount = agenda?.items.length ?? 0;
@@ -70,7 +73,7 @@ export function DailyFocus({
               ) : null}
             </h2>
             {isDetailed ? (
-              <p className="mt-0.5 truncate text-[12px] capitalize text-muted-foreground">
+              <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
                 {today}
               </p>
             ) : null}

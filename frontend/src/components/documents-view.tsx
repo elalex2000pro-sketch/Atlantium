@@ -102,7 +102,6 @@ export function DocumentsView() {
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
-    navigationMotion,
     animationSpeed,
   } = usePreferences();
 
@@ -124,19 +123,12 @@ export function DocumentsView() {
   const userScope = user?.id ? String(user.id) : "local";
   const isDetailed = density === "detailed";
 
-  const allowEntryMotion = motionAllowed(
-    animationLevel,
-    systemReducedMotion,
-    effectivePerformanceProfile,
-    navigationMotion,
-  );
   const allowPanelMotion = motionAllowed(
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
   );
-  const entryDuration = allowEntryMotion ? animationDuration(0.2, animationSpeed) : 0;
   const panelDuration = allowPanelMotion ? animationDuration(0.2, animationSpeed) : 0;
 
   useEffect(() => {
@@ -259,14 +251,11 @@ export function DocumentsView() {
   };
 
   return (
-    <motion.div
+    <div
       data-documents-view
       data-density={density}
       data-panel-id="editor"
-      initial={allowEntryMotion ? { opacity: 0, y: 6 } : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: entryDuration, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-3 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-2 sm:px-6 lg:px-8"
     >
       <header
         data-documents-header
@@ -320,7 +309,7 @@ export function DocumentsView() {
           <button
             type="button"
             onClick={openChooser}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-white/90"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
           >
             <Plus className="h-3.5 w-3.5" />
             Nuevo
@@ -539,6 +528,6 @@ export function DocumentsView() {
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

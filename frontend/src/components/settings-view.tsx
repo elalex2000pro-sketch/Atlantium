@@ -136,6 +136,7 @@ export function SettingsView() {
   const { user, logout, refreshUser } = useAuth();
   const {
     animationLevel,
+    performanceProfile,
     effectivePerformanceProfile,
     systemReducedMotion,
     animationSpeed,
@@ -161,7 +162,13 @@ export function SettingsView() {
 
   const [tab, setTab] = useState<SettingsTabId>("general");
   const [result, setResult] = useState<SettingsResult | null>(null);
-  const animateSettings = motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, true);
+  const animateSettings = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    true,
+    performanceProfile,
+  );
   const category = SETTINGS_TABS.find((definition) => definition.id === tab)!;
   const [openPanel, setOpenPanel] = useState<string | null>(null);
 
@@ -1018,7 +1025,7 @@ export function SettingsView() {
                 ) : isDesktop ? (
                   <p>Actualiza Atlantium para consultar el marco actual y cambiarlo desde Ajustes.</p>
                 ) : (
-                  <p>En el navegador y la PWA, este ajuste muestra u oculta los controles decorativos. El marco de Windows y el inicio automático se configuran en la aplicación de escritorio.</p>
+                  <p>La barra de título personalizada y el inicio automático se aplican en la aplicación de escritorio.</p>
                 )}
                 {desktopTitlebarError && <p role="alert">No se pudo guardar la preferencia de ventana.</p>}
               </div>

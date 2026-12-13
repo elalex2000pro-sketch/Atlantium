@@ -19,6 +19,7 @@ import {
 import { useFocusTimer } from "@/components/focus/focus-timer-provider";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { capitalize } from "@/lib/dashboard";
 import { formatTimerMinutes } from "@/lib/focus-timer";
 import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -151,7 +152,9 @@ export function ContextPanel({
   }, [tasks]);
 
   const days = useMemo(() => monthGrid(month), [month]);
-  const monthLabel = month.toLocaleDateString("es-ES", { month: "long", year: "numeric" });
+  const monthLabel = capitalize(
+    month.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
+  );
   const todayKey = dateKey(new Date());
   const progress = Math.round(((total - secondsLeft) / total) * 100);
   const isDetailed = density === "detailed";
@@ -286,7 +289,7 @@ export function ContextPanel({
       aria-label="Panel de contexto"
       className={dashboard
         ? "flex min-w-0 flex-col gap-3"
-        : "sticky top-10 mr-4 hidden h-[calc(100dvh-3.5rem)] w-[280px] shrink-0 flex-col gap-3 overflow-y-auto pb-1 min-[1440px]:flex"}
+        : "sticky top-4 mr-4 hidden h-[calc(100dvh-4.5rem)] w-[280px] shrink-0 flex-col gap-3 overflow-y-auto pb-1 min-[1440px]:flex"}
     >
       <p className="px-2 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-black/35 dark:text-white/30">
         Contexto
@@ -295,7 +298,7 @@ export function ContextPanel({
       {!dashboard && (
         <section className="rounded-[26px] border border-white/40 bg-white/45 p-3.5 shadow-[0_20px_50px_-36px_rgba(32,39,48,0.45)] backdrop-blur-2xl dark:border-white/10 dark:bg-white/[0.045]">
           <div className="flex items-center justify-between gap-1">
-            <p className="text-[11.5px] font-semibold capitalize tracking-[-0.01em] text-slate-700 dark:text-white/80">
+            <p className="text-[11.5px] font-semibold tracking-[-0.01em] text-slate-700 dark:text-white/80">
               {monthLabel}
             </p>
             <div className="flex items-center gap-0.5">

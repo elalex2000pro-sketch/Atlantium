@@ -32,9 +32,12 @@ export const metadata: Metadata = {
   },
   formatDetection: { telephone: false },
   icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    shortcut: "/icon.svg",
+    icon: [
+      { url: "/favicon.ico", sizes: "64x64", type: "image/x-icon" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: "/favicon.ico",
   },
 };
 
@@ -58,7 +61,8 @@ const INTERFACE_SCRIPT = `(function(){try{
   r.dataset.animations=a==="reduced"?"reduced":a==="ultra"||a==="fluid"?"ultra":"standard";
   r.dataset.performanceSelected=f==="efficiency"||f==="quality"||f==="balanced"?f:"auto";
   var low=(navigator.deviceMemory>0&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency>0&&navigator.hardwareConcurrency<=4);
-  r.dataset.performance=f==="efficiency"||(r.dataset.performanceSelected==="auto"&&(low||matchMedia("(prefers-reduced-motion: reduce)").matches))?"efficiency":"quality";
+  r.dataset.lowResources=low?"true":"false";
+  r.dataset.performance=f==="efficiency"||(r.dataset.performanceSelected==="auto"&&(r.dataset.animations==="reduced"||matchMedia("(prefers-reduced-motion: reduce)").matches))?"efficiency":"quality";
   r.dataset.density=p.density==="essential"?"essential":"detailed";
   r.dataset.gradients=p.gradients===true?"on":"off";
   r.dataset.typography=p.typography==="system"||p.typography==="serif"?p.typography:"default";

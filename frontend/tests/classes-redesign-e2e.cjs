@@ -197,6 +197,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const memberPage = await memberCtx.newPage();
     memberPage.on('pageerror', (err) => errors.push(`member: ${err.message}`));
     await memberPage.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
+    await memberPage.getByRole('button', { name: 'Unirse con código' }).click();
     await memberPage.getByLabel('Código de la clase').waitFor({ timeout: 30000 });
     await memberPage.getByLabel('Código de la clase').fill(createdClassCode);
     await memberPage.getByRole('button', { name: 'Cerrar formulario de incorporación' }).click();

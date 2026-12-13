@@ -95,19 +95,34 @@ export function getAccentTokens(hex: string) {
   };
 }
 
+export const APPLE_EASE = [0.22, 1, 0.36, 1] as const;
+
+export function motionSpring(baseStiffness: number, baseDamping: number, speed: number) {
+  const factor = Math.max(0.5, Math.min(1.5, speed / 100));
+  return {
+    type: "spring" as const,
+    stiffness: Math.round(baseStiffness * factor * factor),
+    damping: Math.round(baseDamping * factor),
+    mass: 1,
+  };
+}
+
 export function resolvePerformanceProfile(
   profile: PerformanceProfile,
-  { lowResources, reducedMotion, onBattery, batterySaver }: {
+  { lowResources, reducedMotion, onBattery, batterySaver, animationLevel }: {
     lowResources: boolean;
     reducedMotion: boolean;
     onBattery: boolean;
     batterySaver: boolean;
+    animationLevel?: "reduced" | "standard" | "ultra";
   },
 ): EffectivePerformanceProfile {
   if (onBattery && batterySaver) return "efficiency";
   if (profile === "efficiency" || profile === "quality") return profile;
   if (profile === "balanced") return "quality";
-  return lowResources || reducedMotion ? "efficiency" : "quality";
+  if (reducedMotion || animationLevel === "reduced") return "efficiency";
+  if (animationLevel === "standard" || animationLevel === "ultra") return "quality";
+  return lowResources ? "efficiency" : "quality";
 }
 
 
@@ -120,6 +135,9 @@ export function motionAllowed(
   systemReduced: boolean,
   profile: EffectivePerformanceProfile,
   categoryEnabled: boolean,
+  selectedProfile?: PerformanceProfile,
 ): boolean {
-  return level !== "reduced" && !systemReduced && profile !== "efficiency" && categoryEnabled;
+  if (level === "reduced" || systemReduced || !categoryEnabled) return false;
+  if (profile === "efficiency" && selectedProfile !== "auto") return false;
+  return true;
 }

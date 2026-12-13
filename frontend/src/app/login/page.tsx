@@ -5,6 +5,7 @@ import { Check, KeyRound, Loader2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { Logo } from "@/components/logo";
+import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +32,7 @@ function TrafficLights() {
 
 export default function LoginPage() {
   const { login, register } = useAuth();
+  const { isDesktop } = usePreferences();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [view, setView] = useState<"auth" | "recovery">("auth");
   const [email, setEmail] = useState("");
@@ -86,13 +88,14 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-transparent px-3 py-6 sm:px-6 sm:py-10">
       <div className="mac-window w-full max-w-[880px] overflow-hidden border border-slate-300/40 bg-slate-100/80 backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/90">
-        {/* Barra de título de la ventana */}
-        <div className="app-drag relative flex h-11 items-center border-b border-slate-300/40 bg-slate-100/60 px-4 dark:border-white/[0.06] dark:bg-white/[0.03]">
-          <TrafficLights />
-          <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium text-muted-foreground">
-            Atlantium
-          </span>
-        </div>
+        {isDesktop ? (
+          <div className="app-drag relative flex h-11 items-center border-b border-slate-300/40 bg-slate-100/60 px-4 dark:border-white/[0.06] dark:bg-white/[0.03]">
+            <TrafficLights />
+            <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium text-muted-foreground">
+              Atlantium
+            </span>
+          </div>
+        ) : null}
 
         <div className="grid lg:grid-cols-[1.02fr_1fr]">
           {/* Presentación */}

@@ -1394,7 +1394,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       data-planner-section={activeSection}
       data-planner-view={viewMode}
       data-planner-density={density}
-      className="relative w-full px-4 pb-12 pt-1 sm:px-6 md:pb-16 lg:px-10 xl:px-12"
+      className="relative w-full px-4 pb-12 pt-2 sm:px-6 md:pb-16 lg:px-8"
     >
       <PlannerHeader
         activeSection={activeSection}

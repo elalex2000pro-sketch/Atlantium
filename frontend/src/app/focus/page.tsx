@@ -31,6 +31,7 @@ import { usePreferences } from "@/components/preferences-provider";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { capitalize } from "@/lib/dashboard";
 import { MAX_MINUTES, type TimerMode } from "@/lib/focus-timer";
 import { awardTaskXp } from "@/lib/gamification";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
@@ -536,7 +537,7 @@ export default function FocusPage() {
         type="button"
         onClick={toggle}
         disabled={controlsDisabled}
-        className="h-11 min-w-36 rounded-[7px] bg-foreground px-5 text-[14px] font-medium text-background shadow-none hover:bg-foreground/90 active:bg-foreground/80"
+        className="h-11 min-w-36 rounded-[7px] bg-primary px-5 text-[14px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85"
       >
         {finishing ? (
           <Loader2 className={cn("h-4 w-4", allowPanelMotion && "animate-spin")} />
@@ -732,7 +733,7 @@ export default function FocusPage() {
     <div
       data-focus-view="habitual"
       data-focus-density={density}
-      className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-2 sm:space-y-7 sm:px-5 lg:px-10 xl:px-12"
+      className="mx-auto w-full max-w-[1440px] space-y-6 px-4 pb-6 pt-2 sm:space-y-7 sm:px-6 lg:px-8"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-foreground/10 pb-4">
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.026em] text-foreground">
@@ -978,8 +979,8 @@ export default function FocusPage() {
                                 style={{ height: `${height}%` }}
                               />
                             </div>
-                            <span className="text-[11px] capitalize text-muted-foreground">
-                              {label}
+                            <span className="text-[11px] text-muted-foreground">
+                              {capitalize(label)}
                             </span>
                           </div>
                         );

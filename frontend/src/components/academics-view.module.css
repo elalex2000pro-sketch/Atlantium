@@ -47,13 +47,13 @@
 }
 
 .academics :is(.primary, [role="dialog"] button[type="submit"]) {
-  background-color: hsl(var(--foreground));
-  color: hsl(var(--background));
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
   box-shadow: none;
 }
 
 .academics :is(.primary, [role="dialog"] button[type="submit"]):hover:not(:disabled) {
-  background-color: hsl(var(--foreground) / 0.85);
+  background-color: hsl(var(--primary) / 0.88);
 }
 
 .academics .secondary {
