@@ -102,7 +102,6 @@ export function DocumentsView() {
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
-    navigationMotion,
     animationSpeed,
   } = usePreferences();
 
@@ -124,19 +123,12 @@ export function DocumentsView() {
   const userScope = user?.id ? String(user.id) : "local";
   const isDetailed = density === "detailed";
 
-  const allowEntryMotion = motionAllowed(
-    animationLevel,
-    systemReducedMotion,
-    effectivePerformanceProfile,
-    navigationMotion,
-  );
   const allowPanelMotion = motionAllowed(
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
   );
-  const entryDuration = allowEntryMotion ? animationDuration(0.2, animationSpeed) : 0;
   const panelDuration = allowPanelMotion ? animationDuration(0.2, animationSpeed) : 0;
 
   useEffect(() => {
@@ -259,13 +251,10 @@ export function DocumentsView() {
   };
 
   return (
-    <motion.div
+    <div
       data-documents-view
       data-density={density}
       data-panel-id="editor"
-      initial={allowEntryMotion ? { opacity: 0, y: 6 } : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: entryDuration, ease: [0.22, 1, 0.36, 1] }}
       className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-2 sm:px-6 lg:px-8"
     >
       <header
@@ -539,6 +528,6 @@ export function DocumentsView() {
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

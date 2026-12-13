@@ -49,7 +49,7 @@ export function SkeletonScreen() {
         </div>
       </div>
 
-      <div className="pointer-events-none fixed bottom-4 left-4 right-4 z-10 mx-auto max-w-md">
+      <div className="pointer-events-none fixed bottom-4 left-4 right-4 z-10 mx-auto max-w-md md:hidden">
         <div className="flex h-[68px] items-center gap-0.5 rounded-[28px] border border-white/50 bg-slate-100/85 p-1.5 shadow-[0_18px_50px_-24px_rgba(15,23,42,0.35)] backdrop-blur-2xl dark:border-white/10 dark:bg-[#0a0e16]/85">
           {[0, 1, 2, 3, 4].map((item) => (
             <div key={item} className="flex h-14 flex-1 flex-col items-center justify-center gap-1">

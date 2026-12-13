@@ -1,10 +1,20 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { PageAnimatedWrapper } from "@/components/page-animated-wrapper";
+
 /**
- * App Router remonta este template en cada navegación. La animación de entrada
- * la coordina `PageTransition` con Framer Motion desde `AppShell`; la vista
- * anterior se desmonta de inmediato para no bloquear la ruta nueva.
+ * App Router remonta este template en cada navegación entre rutas. Animar desde
+ * aquí evita forzar un `key={pathname}` sobre `LayoutRouter` o envolverlo en un
+ * `<Suspense>` adicional que provoque flashes en blanco al volver a rutas cargadas.
  */
 export default function Template({ children }: { children: ReactNode }) {
-  return <div className="min-w-0">{children}</div>;
+  const pathname = usePathname() ?? "/";
+  return (
+    <PageAnimatedWrapper className="min-w-0" dataPageTransition={pathname}>
+      {children}
+    </PageAnimatedWrapper>
+  );
 }
