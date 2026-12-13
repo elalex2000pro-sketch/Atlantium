@@ -107,6 +107,11 @@ async function main() {
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
     if (process.argv.includes('--canvas-isolation-only')) return;
   }
+  if (process.argv.includes('--local-copy-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./local-copy-e2e.cjs').verifyLocalCopy(browser, { WEB, request });
+    console.log('PASS Copia local: escrituras confirmadas, caída, guardado parcial, cuota y borrado');
+    if (process.argv.includes('--local-copy-only')) return;
+  }
   if (process.argv.includes('--session-privacy-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./session-privacy-e2e.cjs').verifySessionPrivacy(browser, { WEB, request });
     console.log('PASS Cuenta: cambio de sesión entre pestañas y caché sin conexión por titular');

@@ -467,7 +467,7 @@ export function LocalStorageStatus() {
         {stats ? (
           <dl className="grid gap-2 text-sm">
             <div>
-              <dt className="inline font-medium">Registros de la copia local </dt>
+              <dt className="inline font-medium">Registros guardados para esta cuenta </dt>
               <dd className="inline">{stats.entries}</dd>
             </div>
             <div>
@@ -487,7 +487,7 @@ export function LocalStorageStatus() {
               </dd>
             </div>
             <div>
-              <dt className="inline font-medium">Última copia local </dt>
+              <dt className="inline font-medium">Último registro guardado </dt>
               <dd className="inline">
                 {stats.lastSavedAt
                   ? new Date(stats.lastSavedAt).toLocaleString("es")
