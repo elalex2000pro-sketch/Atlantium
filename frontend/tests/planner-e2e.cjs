@@ -407,21 +407,17 @@ async function main() {
 
       await check('P6-P8 persistencia de última vista por usuario, periodo y Hoy', async () => {
         await go('/planner');
-        for (const view of ['Mes', 'Día', 'Semana']) {
+        for (const [view, mode] of [['Mes', 'month'], ['Día', 'day'], ['Semana', 'week']]) {
           await viewGroup.getByRole('button', { name: view, exact: true }).click();
+          const selected = viewGroup.getByRole('button', { name: view, exact: true, pressed: true });
+          await selected.waitFor();
           assert.equal(
-            await viewGroup.getByRole('button', { name: view, exact: true }).getAttribute('aria-pressed'),
-            'true',
+            await page.evaluate(id => localStorage.getItem('atlantium:planner-view:' + id), user.id),
+            mode,
           );
           await page.reload({ waitUntil: 'domcontentloaded' });
-          assert.equal(
-            await page
-              .locator('#planner-calendar')
-              .getByRole('group', { name: 'Vista del calendario' })
-              .getByRole('button', { name: view, exact: true })
-              .getAttribute('aria-pressed'),
-            'true',
-          );
+          // La vista inicial es Semana hasta que el efecto restaura la preferencia del usuario.
+          await selected.waitFor();
           await page.locator('#planner-calendar').getByLabel('Periodo siguiente', { exact: true }).click();
           await page.locator('#planner-calendar').getByLabel('Periodo anterior', { exact: true }).click();
           await page.locator('#planner-calendar').getByRole('button', { name: 'Hoy', exact: true }).click();
