@@ -43,6 +43,7 @@
     --separator: var(--theme-base-root-separator);
     --mobile-nav-height: 68px;
     --mobile-nav-offset: 0px;
+    --motion-scale: var(--user-motion-scale, 1);
   }
 
   .dark {
@@ -216,13 +217,13 @@
 
 @layer utilities {
   .animate-fade-up {
-    animation: fade-up 0.22s cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: fade-up calc(0.22s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1) both;
   }
   .animate-fade-in {
-    animation: fade-in 0.2s ease-out both;
+    animation: fade-in calc(0.2s * var(--motion-scale, 1)) ease-out both;
   }
   .animate-pop {
-    animation: fade-in 0.16s ease-out both;
+    animation: fade-in calc(0.16s * var(--motion-scale, 1)) ease-out both;
   }
   .animate-float {
     animation: none;
@@ -233,9 +234,9 @@
   }
   .hover-lift {
     transition:
-      background-color 0.14s ease,
-      border-color 0.14s ease,
-      box-shadow 0.14s ease;
+      background-color calc(0.14s * var(--motion-scale, 1)) ease,
+      border-color calc(0.14s * var(--motion-scale, 1)) ease,
+      box-shadow calc(0.14s * var(--motion-scale, 1)) ease;
   }
   .hover-lift:hover {
     background-color: hsl(var(--foreground) / 0.035);
@@ -246,15 +247,15 @@
     -webkit-backdrop-filter: var(--material-glass-panel-backdrop-filter);
   }
   .stagger-in > * {
-    animation: fade-in 0.18s ease-out both;
+    animation: fade-in calc(0.18s * var(--motion-scale, 1)) ease-out both;
   }
 
   /* Modal de actualizaciones: entrada tipo hoja flotante de macOS. */
   .animate-update-in {
-    animation: update-modal-in 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: update-modal-in calc(0.42s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1) both;
   }
   .animate-check-pop {
-    animation: update-check-pop 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: update-check-pop calc(0.42s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1) both;
   }
   .update-icon-ring {
     animation: update-ring 2.6s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
@@ -432,7 +433,7 @@
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
     backdrop-filter: blur(calc(20px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
     -webkit-backdrop-filter: blur(calc(20px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
-    transition: border-color 0.16s var(--ws-ease-standard), background-color 0.16s var(--ws-ease-standard);
+    transition: border-color calc(0.16s * var(--motion-scale, 1)) var(--ws-ease-standard), background-color calc(0.16s * var(--motion-scale, 1)) var(--ws-ease-standard);
   }
 
   .dark .ws-surface {
@@ -461,7 +462,7 @@
 
   .ws-row {
     border-radius: var(--ws-radius-control, 7px);
-    transition: background-color 0.14s var(--ws-ease-standard), color 0.14s var(--ws-ease-standard);
+    transition: background-color calc(0.14s * var(--motion-scale, 1)) var(--ws-ease-standard), color calc(0.14s * var(--motion-scale, 1)) var(--ws-ease-standard);
   }
 
   .ws-row:hover {
@@ -542,7 +543,7 @@
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity calc(0.3s * var(--motion-scale, 1)) ease;
   background: radial-gradient(
     600px circle at var(--mx, 50%) var(--my, 0%),
     var(--material-is-data-spotlight--background),
@@ -559,7 +560,7 @@
   padding: 1px;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity calc(0.3s * var(--motion-scale, 1)) ease;
   background: radial-gradient(
     600px circle at var(--mx, 50%) var(--my, 0%),
     var(--color-rgb-255-255-255-0-32),
@@ -609,8 +610,8 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
 
 .lift {
   transition:
-    transform 0.25s cubic-bezier(0.32, 0.72, 0, 1),
-    box-shadow 0.25s ease;
+    transform calc(0.25s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow calc(0.25s * var(--motion-scale, 1)) ease;
 }
 
 .lift:hover {
@@ -733,7 +734,7 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
    -------------------------------------------------------------------------- */
 :root {
   --ease-ultra: var(--theme-base-root-ease-ultra);
-  --duration-ultra: var(--theme-base-root-duration-ultra);
+  --duration-ultra: calc(var(--theme-base-root-duration-ultra, 0.55s) * var(--motion-scale, 1));
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -755,7 +756,7 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
 }
 
 .page-enter {
-  animation: page-enter 0.28s cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  animation: page-enter calc(0.28s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1) backwards;
 }
 
 html[data-animations="ultra"] .page-enter {
@@ -771,6 +772,16 @@ html[data-animations="reduced"] .page-enter {
    Preferencias globales de interfaz.
    `PreferencesProvider` publica data-animations y data-performance en <html>.
    -------------------------------------------------------------------------- */
+
+html[data-animations="reduced"] {
+  --motion-scale: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-scale: 0;
+  }
+}
 
 /* Nivel reducido: corta el movimiento sin afectar a la legibilidad. */
 html[data-animations="reduced"] *,
@@ -796,7 +807,8 @@ html[data-animations="reduced"] .stagger-in > * {
 
 /* Nivel Ultra: resortes, aceleración GPU y elevación 3D contenida.
    `translateZ(0)` promueve la capa una sola vez; `will-change` se activa
-   únicamente durante la interacción para no reservar VRAM de forma permanente. */  html[data-animations="ultra"] .glass-card,
+   únicamente durante la interacción para no reservar VRAM de forma permanente. */
+html[data-animations="ultra"] .glass-card,
 html[data-animations="ultra"] .glass-strong,
 html[data-animations="ultra"] .app-glass,
 html[data-animations="ultra"] .app-glass-strong {
@@ -804,15 +816,15 @@ html[data-animations="ultra"] .app-glass-strong {
   transition:
     transform var(--duration-ultra) var(--ease-ultra),
     box-shadow var(--duration-ultra) var(--ease-ultra),
-    background-color 0.4s ease,
-    border-color 0.4s ease;
+    background-color calc(0.4s * var(--motion-scale, 1)) ease,
+    border-color calc(0.4s * var(--motion-scale, 1)) ease;
 }
 
 html[data-animations="ultra"] .app-glass-soft {
   transition:
-    background-color 0.4s ease,
-    border-color 0.4s ease,
-    box-shadow 0.4s ease;
+    background-color calc(0.4s * var(--motion-scale, 1)) ease,
+    border-color calc(0.4s * var(--motion-scale, 1)) ease,
+    box-shadow calc(0.4s * var(--motion-scale, 1)) ease;
 }
 
 html[data-animations="ultra"] .glass-card:hover,
@@ -843,12 +855,12 @@ html[data-animations="ultra"].dark .app-glass-strong:hover {
    navegador a rasterizar la tarjeta y el texto pierde nitidez. */
 
 html[data-animations="ultra"] .animate-fade-up {
-  animation-duration: 0.5s;
+  animation-duration: calc(0.5s * var(--motion-scale, 1));
   animation-timing-function: var(--ease-ultra);
 }
 
 html[data-animations="ultra"] .animate-fade-in {
-  animation-duration: 0.32s;
+  animation-duration: calc(0.32s * var(--motion-scale, 1));
   animation-timing-function: var(--material-html-data-animations-ultra-animate-fade-in-animation-timing-function);
 }
 
@@ -860,7 +872,7 @@ html[data-animations="ultra"] .animate-check-pop {
 }
 
 html[data-animations="ultra"] .stagger-in > * {
-  animation-duration: 0.4s;
+  animation-duration: calc(0.4s * var(--motion-scale, 1));
   animation-timing-function: var(--ease-ultra);
 }
 
@@ -1576,6 +1588,7 @@ html[data-typography="serif"] body { font-family: Georgia, serif; }
 html { font-size: var(--user-text-scale, 100%); }
 body { font-size: 0.8125rem; }
 html[data-performance-selected="balanced"] { --profile-crystal-scale: 0.6; }
+html[data-performance-selected="auto"][data-low-resources="true"] { --profile-crystal-scale: 0.6; }
 
 /* Dimensiones adaptables y personalizables de la barra lateral (escala por ventana + controles independientes). */
 :root {

@@ -10,14 +10,33 @@ import { WindowControls } from "@/components/window-controls";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
 import { NAV_GROUPS, SETTINGS_ITEM, isActive } from "@/lib/navigation";
+import { usePreferences } from "@/components/preferences-provider";
+import { motionAllowed } from "@/lib/interface-preferences";
 import { SidebarLink } from "./sidebar-link";
 import { cn } from "@/lib/utils";
 
 export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: boolean; logout: () => void; name: string; email: string }) {
   const pathname = usePathname();
   const { sidebar, updateSidebar } = useSidebarPreferences();
+  const {
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    performanceProfile,
+    navigationMotion,
+    systemReducedMotion,
+  } = usePreferences();
   const systemReduced = useReducedMotion();
-  const reduced = reduceMotion || Boolean(systemReduced);
+  const reduced =
+    reduceMotion ||
+    Boolean(systemReduced) ||
+    !motionAllowed(
+      animationLevel,
+      systemReducedMotion,
+      effectivePerformanceProfile,
+      navigationMotion,
+      performanceProfile,
+    );
   const [hovered, setHovered] = useState<string | null>(null);
   useEffect(() => setHovered(null), [pathname, sidebar.collapsed]);
   const toggleLabel = sidebar.collapsed ? "Mostrar nombres de la barra" : "Ocultar nombres de la barra";
@@ -117,6 +136,8 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
                   collapsed={sidebar.collapsed}
                   side={sidebar.side}
                   reduced={reduced}
+                  animationLevel={animationLevel}
+                  animationSpeed={animationSpeed}
                   hovered={hovered === item.href}
                   onHighlight={setHovered}
                 />
@@ -145,6 +166,8 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
             collapsed={sidebar.collapsed}
             side={sidebar.side}
             reduced={reduced}
+            animationLevel={animationLevel}
+            animationSpeed={animationSpeed}
             hovered={hovered === SETTINGS_ITEM.href}
             onHighlight={setHovered}
           />

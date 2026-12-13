@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { usePreferences } from "@/components/preferences-provider";
+import { motionAllowed } from "@/lib/interface-preferences";
 import { PRIMARY_NAV_ITEMS, isActive } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -32,8 +33,22 @@ const STATIC_INDICATOR =
  */
 export function MobileNavigationBar() {
   const pathname = usePathname() ?? "/";
-  const { animationLevel } = usePreferences();
+  const {
+    animationLevel,
+    animationSpeed,
+    effectivePerformanceProfile,
+    performanceProfile,
+    navigationMotion,
+    systemReducedMotion,
+  } = usePreferences();
   const [animationsReady, setAnimationsReady] = useState(false);
+  const allowNavMotion = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    navigationMotion,
+    performanceProfile,
+  );
 
   useEffect(() => {
     setAnimationsReady(true);
@@ -61,7 +76,11 @@ export function MobileNavigationBar() {
               <span className="relative flex h-8 w-10 items-center justify-center">
                 {active ? (
                   animationsReady ? (
-                    <MobileNavIndicator forceReduced={animationLevel === "reduced"} />
+                    <MobileNavIndicator
+                      forceReduced={!allowNavMotion}
+                      animationLevel={animationLevel}
+                      animationSpeed={animationSpeed}
+                    />
                   ) : (
                     <span aria-hidden="true" className={STATIC_INDICATOR} />
                   )

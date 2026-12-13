@@ -184,12 +184,17 @@ function persistPreferences(preferences: Preferences) {
  * Publica el nivel de animación y el perfil de rendimiento en `<html>` para que
  * `globals.css` pueda resolverlos sin que cada componente conozca el estado.
  */
-function applyInterfacePreferences(preferences: Preferences, effectiveProfile: EffectivePerformanceProfile) {
+function applyInterfacePreferences(
+  preferences: Preferences,
+  effectiveProfile: EffectivePerformanceProfile,
+  lowResources: boolean,
+) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.animations = preferences.animationLevel;
   root.dataset.performance = effectiveProfile;
   root.dataset.performanceSelected = preferences.performanceProfile;
+  root.dataset.lowResources = lowResources ? "true" : "false";
   root.dataset.density = preferences.density;
   root.dataset.gradients = preferences.gradients ? "on" : "off";
   root.dataset.typography = preferences.typography;
@@ -229,6 +234,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     reducedMotion: systemReducedMotion,
     onBattery: charging === false,
     batterySaver: preferences.batterySaver,
+    animationLevel: preferences.animationLevel,
   });
 
   useEffect(() => {
@@ -278,8 +284,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   // primer render usa los valores por defecto; el efecto de montaje aplica los
   // guardados y el script de `layout.tsx` los adelanta antes del primer pintado.
   useEffect(() => {
-    applyInterfacePreferences(preferences, effectivePerformanceProfile);
-  }, [preferences, effectivePerformanceProfile]);
+    applyInterfacePreferences(preferences, effectivePerformanceProfile, lowResources);
+  }, [preferences, effectivePerformanceProfile, lowResources]);
 
   useEffect(() => {
     try {

@@ -136,6 +136,7 @@ export function SettingsView() {
   const { user, logout, refreshUser } = useAuth();
   const {
     animationLevel,
+    performanceProfile,
     effectivePerformanceProfile,
     systemReducedMotion,
     animationSpeed,
@@ -161,7 +162,13 @@ export function SettingsView() {
 
   const [tab, setTab] = useState<SettingsTabId>("general");
   const [result, setResult] = useState<SettingsResult | null>(null);
-  const animateSettings = motionAllowed(animationLevel, systemReducedMotion, effectivePerformanceProfile, true);
+  const animateSettings = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    true,
+    performanceProfile,
+  );
   const category = SETTINGS_TABS.find((definition) => definition.id === tab)!;
   const [openPanel, setOpenPanel] = useState<string | null>(null);
 

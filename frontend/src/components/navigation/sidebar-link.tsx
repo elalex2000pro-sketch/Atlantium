@@ -6,11 +6,14 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import type { NavItem } from "@/lib/navigation";
 import type { SidebarSide } from "@/lib/layout-preferences";
+import type { AnimationLevel } from "@/components/preferences-provider";
+import { APPLE_EASE, animationDuration, motionSpring } from "@/lib/interface-preferences";
 import { cn } from "@/lib/utils";
 
-export function SidebarLink({ item, active, collapsed, side, reduced, hovered, onHighlight }: {
+export function SidebarLink({ item, active, collapsed, side, reduced, hovered, onHighlight, animationLevel = "standard", animationSpeed = 100 }: {
   item: NavItem; active: boolean; collapsed: boolean; side: SidebarSide; reduced: boolean;
   hovered: boolean; onHighlight: (href: string | null) => void;
+  animationLevel?: AnimationLevel; animationSpeed?: number;
 }) {
   const { href, label, icon: Icon } = item;
   const link = useRef<HTMLAnchorElement>(null);
@@ -61,7 +64,13 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
             aria-hidden="true"
             layoutId="sidebar-active"
             className="absolute inset-0 rounded-[7px] bg-black/[0.06] dark:bg-white/[0.085]"
-            transition={reduced ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            transition={
+              reduced
+                ? { duration: 0 }
+                : animationLevel === "ultra"
+                  ? motionSpring(380, 28, animationSpeed)
+                  : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
+            }
           />
         )}
         <AnimatePresence>
@@ -73,7 +82,13 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: reduced ? 0 : 0.14 }}
+              transition={
+                reduced
+                  ? { duration: 0 }
+                  : animationLevel === "ultra"
+                    ? motionSpring(420, 30, animationSpeed)
+                    : { duration: animationDuration(0.14, animationSpeed), ease: APPLE_EASE }
+              }
             />
           )}
         </AnimatePresence>

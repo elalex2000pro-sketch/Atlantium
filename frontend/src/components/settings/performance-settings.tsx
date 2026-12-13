@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 import { BatteryCharging, RotateCcw, Waves } from "lucide-react";
 
 import {
@@ -7,6 +9,12 @@ import {
   type AnimationLevel,
   type PerformanceProfile,
 } from "@/components/preferences-provider";
+import {
+  APPLE_EASE,
+  animationDuration,
+  motionAllowed,
+  motionSpring,
+} from "@/lib/interface-preferences";
 import { SettingRow, SettingsAdvanced, SettingsCard } from "@/components/settings/settings-ui";
 import { PerformanceDiagnostics } from "./performance-diagnostics";
 import { Switch } from "@/components/ui/switch";
@@ -86,10 +94,43 @@ export function PerformanceSettings() {
     navigationMotion,
     panelMotion,
     previewMotion,
+    systemReducedMotion,
     backgroundEffectsReduced,
     setVisualPreferences,
     resetPerformancePreferences,
   } = usePreferences();
+
+  const [previewStep, setPreviewStep] = useState<0 | 1>(0);
+  const mountedRef = useRef(false);
+
+  const previewMotionActive = motionAllowed(
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    previewMotion,
+    performanceProfile,
+  );
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    if (!previewMotionActive) return;
+    setPreviewStep((current) => (current === 0 ? 1 : 0));
+  }, [animationLevel, animationSpeed, performanceProfile, previewMotion, previewMotionActive]);
+
+  const previewTransition = !previewMotionActive
+    ? { duration: 0 }
+    : animationLevel === "ultra"
+      ? motionSpring(320, 22, animationSpeed)
+      : { duration: animationDuration(0.24, animationSpeed), ease: APPLE_EASE };
+
+  const previewSummary = !previewMotionActive
+    ? "Instantáneo · 0 ms"
+    : animationLevel === "ultra"
+      ? `Muelle Apple · ${animationSpeed} %`
+      : `Suave · ${Math.round(animationDuration(240, animationSpeed))} ms`;
 
   return (
     <>
@@ -116,13 +157,77 @@ export function PerformanceSettings() {
           <PreferenceSelect id="setting-motion" value={animationLevel}
             options={ANIMATION_OPTIONS} onChange={setAnimationLevel} />
         </SettingRow>
-        <div className="setting-row">
+        <div className="setting-row" id="setting-motion-preview-row">
           <div className="settings-row-label">
             <p className="settings-row-title">Vista previa en vivo</p>
-            <p className="settings-row-description">Prueba el movimiento y el cristal con tus preferencias actuales.</p>
+            <p className="settings-row-description">
+              Compara la transición entre controles. Activa ahora: {previewSummary}.
+            </p>
           </div>
-          <div key={`${animationLevel}-${performanceProfile}`} className="settings-motion-sample app-glass-soft" aria-hidden>
-            <span /><span />
+          <div className="settings-row-control">
+            <div
+              className="settings-motion-sample settings-motion-demo app-glass-soft"
+              data-preview-level={previewMotionActive ? animationLevel : "reduced"}
+              data-preview-step={previewStep}
+            >
+              <LayoutGroup id="settings-motion-preview">
+                <div className="settings-motion-pills" role="group" aria-label="Vista previa de movimiento">
+                  {(["Inicio", "Plan"] as const).map((label, index) => {
+                    const selected = previewStep === index;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        data-touch-compact
+                        aria-pressed={selected}
+                        onClick={() => setPreviewStep(index as 0 | 1)}
+                        className="settings-motion-pill"
+                      >
+                        {selected &&
+                          (previewMotionActive ? (
+                            <motion.span
+                              layoutId="settings-motion-preview-pill"
+                              aria-hidden="true"
+                              className="settings-motion-pill-bg"
+                              transition={previewTransition}
+                            />
+                          ) : (
+                            <span aria-hidden="true" className="settings-motion-pill-bg" />
+                          ))}
+                        <span className="settings-motion-pill-label">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
+              <div className="settings-motion-track-wrap">
+                <div
+                  className="settings-motion-track"
+                  aria-hidden="true"
+                  style={{ justifyContent: previewStep === 0 ? "flex-start" : "flex-end" }}
+                >
+                  {previewMotionActive ? (
+                    <motion.span
+                      layout="position"
+                      className="settings-motion-thumb"
+                      transition={previewTransition}
+                    />
+                  ) : (
+                    <span className="settings-motion-thumb" />
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-touch-compact
+                  id="setting-motion-preview-trigger"
+                  onClick={() => setPreviewStep((current) => (current === 0 ? 1 : 0))}
+                >
+                  Probar
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       </SettingsCard>
