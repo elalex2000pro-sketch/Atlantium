@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -51,6 +51,10 @@ import { PrivacyAccountSection } from "@/components/settings/privacy-account-sec
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import { LibreOfficeSettings } from "@/components/settings/libreoffice-settings";
+import {
+  GoogleClassroomNoticeModal,
+  IcalImportSection,
+} from "@/components/settings/ical-import-section";
 import "@/components/settings/settings.css";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { VerifiedTick } from "@/components/verified-tick";
@@ -167,6 +171,9 @@ export function SettingsView() {
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [autostartError, setAutostartError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [googleNoticeOpen, setGoogleNoticeOpen] = useState(false);
+  const [highlightIcal, setHighlightIcal] = useState(false);
+  const icalSectionRef = useRef<HTMLDivElement>(null);
 
   // Formulario Moodle
   const [moodleUrl, setMoodleUrl] = useState("");
@@ -834,7 +841,7 @@ export function SettingsView() {
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => void connectGoogle()}
+                        onClick={() => setGoogleNoticeOpen(true)}
                         disabled={busy}
                         className="h-7 px-2.5 text-[11px]"
                       >
@@ -849,6 +856,35 @@ export function SettingsView() {
                   )}
                 </CompactIntegrationCard>
             </SettingsCard>
+
+            <IcalImportSection
+              id="setting-ical-import"
+              sectionRef={icalSectionRef}
+              highlighted={highlightIcal}
+              onImported={() => void loadData()}
+            />
+
+            <GoogleClassroomNoticeModal
+              open={googleNoticeOpen}
+              busy={busy}
+              onClose={() => setGoogleNoticeOpen(false)}
+              onContinueGoogle={() => {
+                setGoogleNoticeOpen(false);
+                void connectGoogle();
+              }}
+              onUseManualIcal={() => {
+                setGoogleNoticeOpen(false);
+                setOpenPanel(null);
+                setHighlightIcal(true);
+                window.requestAnimationFrame(() => {
+                  icalSectionRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                  });
+                });
+                window.setTimeout(() => setHighlightIcal(false), 2600);
+              }}
+            />
 
             <SettingsAdvanced>
               <SettingsCard icon={CalendarRange} title="Importar horario" id="setting-import-timetable">

@@ -1,7 +1,6 @@
 """Endpoints de integraciones: conexion de Moodle y Google Classroom."""
-from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from google_auth_oauthlib.flow import Flow
 from sqlalchemy import select
 
@@ -9,14 +8,23 @@ from app.api.deps import CurrentUser, DbSession
 from app.connectors import ConnectorError, GoogleClassroomConnector, MoodleConnector
 from app.core.config import settings
 from app.core.crypto import encrypt
+from app.core.rate_limit import limiter
 from app.db.base import utcnow
-from app.models.enums import IntegrationStatus, Provider
+from app.models.enums import IntegrationStatus, Provider, SourcePlatform, TaskStatus
 from app.models.integration import Integration
+from app.models.task import Task
+from app.schemas.integration import IcalImportRequest, IcalImportResponse
 from app.schemas.sync import (
     GoogleConnectRequest,
     IntegrationRead,
     MoodleConnectRequest,
 )
+from app.services.ical_service import (
+    IcalImportError,
+    fetch_ical_from_url,
+    parse_ical_content,
+)
+from app.services.realtime import notify
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
@@ -139,6 +147,78 @@ async def google_callback(code: str, state: str | None = None) -> dict:
     intercambio se hace con `POST /integrations/google`.
     """
     return {"code": code, "state": state, "next": "POST /api/v1/integrations/google"}
+
+
+@router.post("/ical/import", response_model=IcalImportResponse)
+@limiter.limit("10/minute")
+async def import_ical(
+    request: Request,
+    payload: IcalImportRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> IcalImportResponse:
+    """Importa entregas desde un enlace HTTPS .ics o contenido .ics de forma idempotente."""
+    try:
+        if payload.url is not None:
+            ics_text = await fetch_ical_from_url(payload.url)
+        else:
+            ics_text = payload.ics_content or ""
+        parsed = parse_ical_content(ics_text)
+    except IcalImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    if not parsed.events:
+        return IcalImportResponse(
+            imported=0,
+            already_present=0,
+            skipped_past=parsed.skipped_past,
+            total_found=parsed.total_found,
+        )
+
+    candidate_ids = list({event.external_id for event in parsed.events})
+    existing_result = await db.execute(
+        select(Task.external_id).where(
+            Task.user_id == current_user.id,
+            Task.source == SourcePlatform.manual,
+            Task.external_id.in_(candidate_ids),
+        )
+    )
+    seen_ids = set(existing_result.scalars().all())
+
+    imported = 0
+    already_present = 0
+    for event in parsed.events:
+        if event.external_id in seen_ids:
+            already_present += 1
+            continue
+        db.add(
+            Task(
+                user_id=current_user.id,
+                source=SourcePlatform.manual,
+                external_id=event.external_id,
+                title=event.title,
+                description=event.description,
+                due_at=event.due_at,
+                estimated_minutes=60,
+                status=TaskStatus.pending,
+            )
+        )
+        seen_ids.add(event.external_id)
+        imported += 1
+
+    if imported > 0:
+        await db.commit()
+        notify(current_user.id, "tasks", {"action": "synced"})
+
+    return IcalImportResponse(
+        imported=imported,
+        already_present=already_present,
+        skipped_past=parsed.skipped_past,
+        total_found=parsed.total_found,
+    )
 
 
 @router.delete("/{integration_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
