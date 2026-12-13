@@ -319,6 +319,16 @@ export const api = {
     }),
   disconnect: (id: string) =>
     request<void>(`/api/v1/integrations/${id}`, { method: "DELETE" }),
+  importIcal: (body: { url?: string; ics_content?: string }) =>
+    request<{
+      imported: number;
+      already_present: number;
+      skipped_past: number;
+      total_found: number;
+    }>("/api/v1/integrations/ical/import", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   // --- Sync ---
   triggerSync: (provider: Provider = "all") =>
