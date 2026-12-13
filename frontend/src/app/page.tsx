@@ -527,9 +527,9 @@ export default function DashboardPage() {
       data-dashboard-max-width={dashboardMaxWidth}
       style={dashboardContainerStyle}
       className={cn(
-        "relative mx-auto w-full pb-12 pt-1 md:pb-20",
+        "relative mx-auto w-full pb-12 pt-2 md:pb-20",
         isDefaultDashboardMargin
-          ? "px-4 sm:px-5 lg:px-10 xl:px-12"
+          ? "px-4 sm:px-6 lg:px-8"
           : "px-[min(var(--dashboard-margin),20px)] sm:px-[min(var(--dashboard-margin),28px)] lg:px-[var(--dashboard-margin)]",
       )}
     >

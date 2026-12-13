@@ -474,6 +474,12 @@
   }
 }
 
+@media (min-width: 768px) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
 /* El shell reserva el alto de la barra inferior. En /login no existe barra,
    así que el offset se queda en 0 y los elementos fijos no se elevan de más. */
 .app-shell {

@@ -46,7 +46,6 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
       aria-label="Barra lateral"
       data-collapsed={sidebar.collapsed}
       data-side={sidebar.side}
-      style={{ transitionProperty: "width", transitionDuration: reduced ? "0s" : "var(--duration-ultra)" }}
       className={cn(
         "app-glass !sticky top-0 hidden h-dvh shrink-0 flex-col overflow-x-hidden !rounded-none !border-y-0 !shadow-none text-foreground md:flex",
         "[--v18-card-bg:rgb(247_246_243_/_0.9)] dark:[--v18-card-bg:rgb(32_32_32_/_0.92)]",
@@ -58,10 +57,10 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
     >
       <div
         className={cn(
-          "app-drag flex shrink-0 items-center",
+          "app-drag flex h-[var(--sidebar-row-height)] shrink-0 items-center pt-2",
           sidebar.collapsed
-            ? "h-[calc(var(--sidebar-row-height)*1.125)] justify-center px-1 pt-2 [&>span]:max-w-full [&>span]:gap-0 [&>span>*]:!w-[min(1.25rem,calc(var(--sidebar-collapsed-width)*0.28))]"
-            : "h-[var(--sidebar-row-height)] justify-start px-[var(--sidebar-item-px)] pt-2",
+            ? "justify-center px-1 [&>span]:max-w-full [&>span]:gap-0 [&>span>*]:!w-[min(1.25rem,calc(var(--sidebar-collapsed-width)*0.28))]"
+            : "justify-start px-[var(--sidebar-item-px)]",
         )}
       >
         <WindowControls compact />
@@ -69,25 +68,24 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
 
       <div
         className={cn(
-          "flex shrink-0 items-center justify-between gap-[calc(var(--sidebar-gap)*0.6)] px-[calc(var(--sidebar-pad-x)*1.25)] pb-[var(--sidebar-pad-x)] pt-[calc(var(--sidebar-pad-x)*0.5)]",
-          sidebar.collapsed && "flex-col px-[var(--sidebar-pad-x)]",
+          "flex h-[calc(var(--sidebar-item-min-height)+var(--sidebar-pad-x)*1.5)] shrink-0 items-center pb-[var(--sidebar-pad-x)] pt-[calc(var(--sidebar-pad-x)*0.5)]",
+          sidebar.collapsed
+            ? "justify-center px-[var(--sidebar-pad-x)]"
+            : "justify-between gap-[calc(var(--sidebar-gap)*0.6)] px-[calc(var(--sidebar-pad-x)*1.25)]",
         )}
       >
-        <Link
-          href="/"
-          aria-label="Atlantium · Inicio"
-          className={cn(
-            "flex min-w-0 items-center gap-[calc(var(--sidebar-gap)*0.8)] rounded-[7px] py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
-            sidebar.collapsed ? "justify-center px-1" : "flex-1 px-1",
-          )}
-        >
-          <Logo className="h-[var(--sidebar-logo-size)] w-[var(--sidebar-logo-size)] shrink-0" />
-          {!sidebar.collapsed && (
+        {!sidebar.collapsed && (
+          <Link
+            href="/"
+            aria-label="Atlantium · Inicio"
+            className="flex min-w-0 flex-1 items-center gap-[calc(var(--sidebar-gap)*0.8)] rounded-[7px] px-1 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Logo className="h-[var(--sidebar-logo-size)] w-[var(--sidebar-logo-size)] shrink-0" />
             <span className="truncate text-[length:var(--sidebar-brand-font-size)] font-semibold tracking-[-0.015em] text-foreground">
               Atlantium
             </span>
-          )}
-        </Link>
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => updateSidebar({ collapsed: !sidebar.collapsed })}

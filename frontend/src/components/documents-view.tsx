@@ -266,7 +266,7 @@ export function DocumentsView() {
       initial={allowEntryMotion ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: entryDuration, ease: [0.22, 1, 0.36, 1] }}
-      className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-3 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-2 sm:px-6 lg:px-8"
     >
       <header
         data-documents-header

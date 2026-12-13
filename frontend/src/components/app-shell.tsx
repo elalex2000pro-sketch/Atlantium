@@ -28,7 +28,6 @@ import {
   isActive,
 } from "@/lib/navigation";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
-import { APPEARANCE_DEFAULTS } from "@/lib/interface-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isBookReader = pathname.startsWith("/library/");
   const router = useRouter();
-  const { animationLevel, interfaceStyle, dashboardMargin, dashboardMaxWidth } = usePreferences();
+  const { animationLevel } = usePreferences();
   const { sidebar: sidebarLayout } = useSidebarPreferences();
   const prefersReducedMotion = useReducedMotion();
   const reduceMotion = animationLevel === "reduced" || Boolean(prefersReducedMotion);
@@ -201,48 +200,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Barra superior de escritorio: controles discretos alineados con el margen del espacio. */}
           {!isImmersive ? (
-            <header
-              style={
-                isDashboard &&
-                (dashboardMaxWidth !== "full" ||
-                  dashboardMargin !== APPEARANCE_DEFAULTS.dashboardMargin)
-                  ? ({
-                      ...(dashboardMaxWidth !== "full"
-                        ? { maxWidth: `${dashboardMaxWidth}px` }
-                        : {}),
-                      ...(dashboardMargin !== APPEARANCE_DEFAULTS.dashboardMargin
-                        ? { "--dashboard-margin": `${dashboardMargin}px` }
-                        : {}),
-                    } as React.CSSProperties)
-                  : undefined
-              }
-              className={cn(
-                "mx-auto hidden w-full shrink-0 items-center justify-end gap-1.5 px-6 md:flex",
-                isDashboard
-                  ? cn(
-                      "pb-0 pt-3.5",
-                      dashboardMaxWidth === "full" && "max-w-none",
-                      dashboardMargin === APPEARANCE_DEFAULTS.dashboardMargin
-                        ? "lg:px-10 xl:px-12"
-                        : "lg:px-[var(--dashboard-margin)]",
-                    )
-                  : isPlanner || isFocus
-                    ? "max-w-none pb-2 pt-5 lg:px-8"
-                    : cn("pb-2 pt-5", !isLibrary && "max-w-7xl"),
-                hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
-              )}
-            >
+            <header className="hidden w-full shrink-0 items-center justify-end gap-1.5 px-6 pb-1.5 pt-3.5 md:flex lg:px-8">
               <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <BugReportButton className={HEADER_BUTTON} />
               </div>
               <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <NotificationBell className={HEADER_BUTTON} />
               </div>
-              {!isDashboard && (
-                <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
-                  <ThemeCycleButton className={HEADER_BUTTON} />
-                </div>
-              )}
               <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <Link
                   href="/settings"
@@ -258,37 +222,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <OfflineStatus />
 
-          <main
-            className={cn(
-              "min-w-0 flex-1 bg-transparent",
-              // `clip` no convierte el eje Y en un scroller: con `hidden` el
-              // navegador calcula `overflow-y: auto` y la rueda se queda atrapada
-              // dentro de `main` en vez de mover la página.
-              "overflow-x-clip",
-              !isImmersive &&
-                (isDashboard
-                  ? "pb-[calc(var(--mobile-nav-offset)+3.5rem)] pt-3 md:pb-24 md:pt-1"
-                  : "pb-[calc(var(--mobile-nav-offset)+4.5rem)] pt-4 md:pb-20 md:pt-5"),
-            )}
-          >
-            <div
+          <div className="flex min-w-0 flex-1 items-start">
+            <main
               className={cn(
-                "mx-auto w-full",
-                isChat && "px-4 py-4 md:pl-4 md:pr-5",
-                isChat && "max-w-content",
-                (isDashboard || isPlanner || isFocus) && "max-w-none",
-                !isImmersive && !isPlanner && !isDashboard && !isFocus && !isLibrary && "max-w-7xl",
-                hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
+                "min-w-0 flex-1 bg-transparent",
+                // `clip` no convierte el eje Y en un scroller: con `hidden` el
+                // navegador calcula `overflow-y: auto` y la rueda se queda atrapada
+                // dentro de `main` en vez de mover la página.
+                "overflow-x-clip",
+                !isImmersive &&
+                  (isDashboard
+                    ? "pb-[calc(var(--mobile-nav-offset)+3.5rem)] pt-3 md:pb-20 md:pt-2"
+                    : "pb-[calc(var(--mobile-nav-offset)+4.5rem)] pt-4 md:pb-20 md:pt-2"),
               )}
             >
-              <ErrorBoundary resetKey={pathname}>
-                <PageTransition>{children}</PageTransition>
-              </ErrorBoundary>
-            </div>
-          </main>
-        </div>
+              <div
+                className={cn(
+                  "mx-auto w-full",
+                  isChat && "px-4 py-4 md:pl-4 md:pr-5",
+                  isChat && "max-w-content",
+                  (isDashboard || isPlanner || isFocus) && "max-w-none",
+                  !isImmersive && !isPlanner && !isDashboard && !isFocus && !isLibrary && "max-w-7xl",
+                  hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
+                )}
+              >
+                <ErrorBoundary resetKey={pathname}>
+                  <PageTransition>{children}</PageTransition>
+                </ErrorBoundary>
+              </div>
+            </main>
 
-        {!isDashboard && !isImmersive && !isPlanner ? <ContextPanel /> : null}
+            {!isDashboard && !isImmersive && !isPlanner ? <ContextPanel /> : null}
+          </div>
+        </div>
 
         {!isBookReader ? <MobileNavigationBar /> : null}
       </div>

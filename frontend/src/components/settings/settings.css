@@ -536,7 +536,7 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
   .settings-layout {
     grid-template-columns: minmax(12.75rem, 15rem) minmax(0, 1fr);
     gap: 1rem;
-    padding: 1rem 1.25rem 2rem;
+    padding: 0.5rem 2rem 2rem;
   }
 
   .settings-sidebar {

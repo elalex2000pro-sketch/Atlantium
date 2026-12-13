@@ -172,7 +172,7 @@ export default function ClassesPage() {
     <div
       data-classes-density={density}
       className={cn(
-        "mx-auto w-full max-w-screen-2xl min-w-0 px-4 py-5 sm:px-6 lg:py-7",
+        "mx-auto w-full max-w-screen-2xl min-w-0 px-4 pb-6 pt-2 sm:px-6 lg:px-8",
         isDetailed ? "space-y-6" : "space-y-4",
       )}
     >
