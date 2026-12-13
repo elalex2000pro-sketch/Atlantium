@@ -84,7 +84,8 @@ export function PrivacyAccountSection() {
             </div>
             <p className="text-[11px] leading-4 text-slate-600 dark:text-white/60">
               Se guardan tu perfil, tareas, horarios, notas, clases compartidas, chat y archivos
-              subidos a la nube para sincronizarlos entre tus dispositivos.
+              subidos a la nube para sincronizarlos entre tus dispositivos. Si envías un reporte,
+              se guarda con tu cuenta, la sección, la versión disponible y la plataforma.
             </p>
           </div>
 
@@ -116,8 +117,9 @@ export function PrivacyAccountSection() {
                 Eliminar mi cuenta y mis datos
               </p>
               <p className="text-[11px] leading-4 text-slate-600 dark:text-white/60">
-                Borra de forma definitiva tu cuenta, tus archivos propios en el servidor y los datos
-                locales de esta cuenta en este dispositivo.
+                Se eliminará tu cuenta y se intentarán borrar sus datos locales en este navegador.
+                Los archivos del servidor que ya no estén en uso pueden tardar en eliminarse.
+                Las copias exportadas y los datos locales de otros dispositivos se conservan.
               </p>
             </div>
             {!confirmOpen && (

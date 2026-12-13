@@ -138,20 +138,37 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
     // 3. Borradores de cuadernos del accountId (AUD-01)
     await clearAccountNotebookDrafts(normalized);
 
-    // 4. Subrayados v2 y caché de horarios v2 en localStorage
+    // Claves exactas para no borrar otras cuentas, preferencias globales ni legados sin propietario.
     if (typeof window !== "undefined") {
+      const keys = [
+        readerHighlightsStorageKey(normalized),
+        timetableCacheKey(normalized),
+        `autopilot:focus:prefs:v1:${normalized}`,
+        `autopilot:focus:timer:v1:${normalized}`,
+        `autopilot:gamification:${normalized}`,
+        `atlantium:planner-view:${normalized}`,
+        `atlantium_studio_pending_op:${normalized}`,
+      ];
+      // Los borradores e importaciones de Office añaden el documento tras el ID.
+      // Recoger las claves antes de borrar para no cambiar los índices durante el recorrido.
       try {
-        window.localStorage.removeItem(readerHighlightsStorageKey(normalized));
-      } catch {
-        // Continuamos si localStorage está restringido.
-      }
-      try {
-        const timetableKey = timetableCacheKey(normalized);
-        if (timetableKey) {
-          window.localStorage.removeItem(timetableKey);
+        const storage = window.localStorage;
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (
+            key?.startsWith(`academic-office-draft:${normalized}:`) ||
+            key?.startsWith(`academic-office-import:${normalized}:`)
+          ) keys.push(key);
         }
       } catch {
-        // Continuamos si localStorage está restringido.
+        // Si el navegador impide enumerar, aún se pueden intentar las claves conocidas.
+      }
+      for (const key of keys) {
+        try {
+          if (key) window.localStorage.removeItem(key);
+        } catch {
+          // Un fallo de almacenamiento no debe impedir limpiar el resto ni cerrar sesión.
+        }
       }
     }
   }
