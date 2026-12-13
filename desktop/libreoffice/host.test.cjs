@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
@@ -147,5 +147,135 @@ test("una carpeta sin LibreOffice se declara incompatible sin ejecutar un puente
     assert.equal(result.version, undefined);
   } finally {
     await rmdir(folder);
+  }
+});
+
+test("rechaza rutas y argumentos inválidos o no autorizados en create, open, openRecent y reveal", async () => {
+  const { win, event } = fixture();
+  let handle;
+  registerNativeOffice({
+    ipcMain: { handle: (channel, callback) => { if (channel === "libreoffice:experiment") handle = callback; } },
+    dialog: {}, getWindow: () => win, origin,
+  });
+  await assert.rejects(handle(event, "create", "invalid"), /inválida/);
+  await assert.rejects(handle(event, "create", "writer", "--extra"), /inválida/);
+  await assert.rejects(handle(event, "openRecent"), /inválida/);
+  await assert.rejects(handle(event, "openRecent", ""), /inválida/);
+  await assert.rejects(handle(event, "openRecent", 123), /inválida/);
+  await assert.rejects(handle(event, "openRecent", "/tmp/no-autorizado.odt"), /no autorizado/);
+  await assert.rejects(handle(event, "reveal"), /inválida/);
+  await assert.rejects(handle(event, "reveal", "   "), /inválida/);
+  await assert.rejects(handle(event, "reveal", "/tmp/no-autorizado.odt"), /no autorizado/);
+});
+
+test("lanza soffice nativo sin bridge.py, cachea la instalación y vigila guardados en vivo", async () => {
+  const root = await mkdtemp(join(tmpdir(), "atlantium-lo-native-"));
+  const { win, event } = fixture();
+  win.once = () => {};
+  win.removeListener = () => {};
+  let controller;
+  try {
+    const recoveryRoot = join(root, "recovery");
+    const docPath = join(root, "apuntes.odt");
+    await writeFile(docPath, "versión inicial");
+
+    const spawned = [];
+    const revealed = [];
+    let locateCalls = 0;
+    let exePresent = true;
+    const fakeInstall = {
+      program: join(root, "program"),
+      soffice: join(root, "program", "soffice.exe"),
+      version: "26.2.1",
+    };
+
+    let handle;
+    controller = registerNativeOffice({
+      ipcMain: { handle: (channel, callback) => { if (channel === "libreoffice:experiment") handle = callback; } },
+      dialog: {
+        showOpenDialog: async () => ({ canceled: false, filePaths: [docPath] }),
+      },
+      shell: {
+        showItemInFolder: target => revealed.push(target),
+      },
+      getWindow: () => win,
+      origin,
+      recoveryPath: recoveryRoot,
+      locateInstall: async () => {
+        locateCalls += 1;
+        return { install: exePresent ? fakeInstall : null };
+      },
+      fileExists: candidate => (candidate === fakeInstall.soffice ? exePresent : true),
+      spawnProcess: (cmd, args, opts) => {
+        spawned.push({ cmd, args, opts });
+        return { on: () => {}, unref: () => {} };
+      },
+      watchDebounceMs: 40,
+    });
+
+    const detected = await handle(event, "detect");
+    assert.equal(detected.detection, "available");
+    assert.equal(detected.version, "26.2.1");
+    assert.equal(locateCalls, 1);
+
+    // Crear documento nuevo: lanza directamente soffice con --writer, sin bridge.py ni re-detección
+    await handle(event, "create", "writer");
+    await handle(event, "create", "calc");
+    assert.equal(locateCalls, 1);
+    assert.equal(spawned.length, 2);
+    assert.equal(spawned[0].cmd, fakeInstall.soffice);
+    assert.deepEqual(spawned[0].args, ["--norestore", "--nofirststartwizard", "--nologo", "--writer"]);
+    assert.equal(spawned[0].args.some(arg => arg.includes("bridge.py")), false);
+    assert.deepEqual(spawned[1].args, ["--norestore", "--nofirststartwizard", "--nologo", "--calc"]);
+
+    // Abrir archivo local real: lanza directamente sobre docPath, registra reciente y vigila cambios
+    const opened = await handle(event, "open");
+    assert.equal(locateCalls, 1);
+    assert.equal(spawned.length, 3);
+    assert.deepEqual(spawned[2].args, ["--norestore", "--nofirststartwizard", "--nologo", docPath]);
+    assert.equal(opened.active.path, docPath);
+    assert.equal(opened.active.name, "apuntes.odt");
+    assert.equal(opened.active.module, "writer");
+    assert.equal(opened.active.exists, true);
+    assert.equal(opened.recents.length, 1);
+    assert.equal(opened.recents[0].path, docPath);
+
+    // Persistencia atómica en recents.json
+    const persisted = JSON.parse(await readFile(join(recoveryRoot, "recents.json"), "utf8"));
+    assert.equal(persisted.length, 1);
+    assert.equal(persisted[0].path, docPath);
+
+    // Reveal autorizado
+    await handle(event, "reveal", docPath);
+    assert.deepEqual(revealed, [docPath]);
+
+    // Archivo temporal .~lock no dispara falso guardado; escritura real sí actualiza lastSavedAt
+    const beforeSavedAt = opened.active.lastSavedAt;
+    await writeFile(join(root, ".~lock.apuntes.odt#"), "lock");
+    await new Promise(resolve => setTimeout(resolve, 90));
+    assert.equal((await handle(event, "status")).active.lastSavedAt, beforeSavedAt);
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    await writeFile(docPath, "versión editada con Ctrl+S");
+    let after = await handle(event, "status");
+    for (let attempt = 0; attempt < 20 && after.active.lastSavedAt === beforeSavedAt; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      after = await handle(event, "status");
+    }
+    assert.notEqual(after.active.lastSavedAt, beforeSavedAt);
+    assert.equal(after.recents[0].lastSavedAt, after.active.lastSavedAt);
+
+    // Reabrir reciente autorizado
+    await handle(event, "openRecent", docPath);
+    assert.equal(spawned.length, 4);
+    assert.deepEqual(spawned[3].args, ["--norestore", "--nofirststartwizard", "--nologo", docPath]);
+
+    // Si desaparece el ejecutable cacheado, invalida caché y re-verifica
+    exePresent = false;
+    await assert.rejects(handle(event, "create", "writer"), /no está listo/);
+    assert.equal(locateCalls, 2);
+  } finally {
+    controller?.dispose();
+    await rm(root, { force: true, recursive: true });
   }
 });

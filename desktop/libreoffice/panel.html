@@ -8,15 +8,25 @@
   <script defer src="panel.js"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <strong>LibreOffice</strong>
-      <span id="status" role="status">Comprobando…</span>
+  <main class="panel-shell">
+    <header class="panel-header">
+      <div class="panel-title-group">
+        <strong class="panel-title">LibreOffice</strong>
+        <span id="subtitle" class="panel-subtitle">Ventana nativa</span>
+      </div>
+      <span id="status" class="status-pill" role="status">Comprobando…</span>
     </header>
-    <section id="controls" aria-label="Controles de LibreOffice"></section>
-    <p id="error" role="alert" hidden></p>
-    <ul id="drafts" aria-label="Copias de recuperación" hidden></ul>
-    <div data-libreoffice-experiment-slot hidden></div>
+    <section id="controls" class="panel-section" aria-label="Controles de LibreOffice"></section>
+    <p id="error" class="alert-error" role="alert" hidden></p>
+    <section id="active-card" class="glass-card" aria-label="Archivo abierto" hidden></section>
+    <section id="recents-section" class="panel-section" aria-label="Documentos recientes" hidden>
+      <h2 class="section-label">Recientes</h2>
+      <ul id="recents" class="item-list"></ul>
+    </section>
+    <section id="drafts-section" class="panel-section drafts-notice" aria-label="Copias de recuperación" hidden>
+      <h2 class="section-label">Borradores de recuperación anteriores</h2>
+      <ul id="drafts" class="item-list"></ul>
+    </section>
   </main>
 </body>
 </html>

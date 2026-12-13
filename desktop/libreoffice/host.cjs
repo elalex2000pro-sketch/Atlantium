@@ -1,13 +1,12 @@
-﻿"use strict";
+"use strict";
 
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
-const { createInterface } = require("node:readline");
-const { existsSync, readdirSync, realpathSync } = require("node:fs");
+const { existsSync, readdirSync, realpathSync, watch } = require("node:fs");
 const fs = require("node:fs/promises");
-const { basename, dirname, extname, join, isAbsolute, resolve, relative } = require("node:path");
+const { basename, dirname, join, isAbsolute, resolve, relative } = require("node:path");
 const {
-  formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery,
+  formats, odf, extension, draftId, localPath, revision, recovery,
 } = require("./documents.cjs");
 const { createInstaller, registeredVersion } = require("./installer.cjs");
 
@@ -15,6 +14,14 @@ const run = promisify(execFile);
 const MODULES = new Set(["writer", "calc", "impress", "draw", "base", "math"]);
 const CHANNEL = "libreoffice:experiment";
 const INSTALL_CHANNEL = "libreoffice:installation";
+const NATIVE_FLAGS = ["--norestore", "--nofirststartwizard", "--nologo"];
+const MAX_RECENTS = 8;
+const LOCK_FILE_RE = /^\.~lock\./;
+
+const samePath = (a, b) => (
+  typeof a === "string" && typeof b === "string" &&
+  (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b)
+);
 
 function isLocalExperiment(url, enabled, platform = process.platform) {
   const { protocol, hostname } = new URL(url);
@@ -59,7 +66,8 @@ async function verifyInstallation(directory, bridge) {
     if (cores.length !== 1) return null;
     const [core] = cores;
     const python = realpathSync(join(core, "bin", "python.exe"));
-    const binaries = [python, ...["soffice.exe", "soffice.bin", "pyuno.pyd"].map(name => join(program, name))];
+    const soffice = realpathSync(join(program, "soffice.exe"));
+    const binaries = [python, soffice, ...["soffice.bin", "pyuno.pyd"].map(name => join(program, name))];
     for (const binary of binaries) {
       const within = relative(program, realpathSync(binary));
       if (!within || within.startsWith("..") || isAbsolute(within)) return null;
@@ -88,8 +96,10 @@ async function verifyInstallation(directory, bridge) {
       PYTHONHOME: core, PYTHONPATH: program, PYTHONIOENCODING: "utf-8",
       UNO_PATH: program, URE_BOOTSTRAP: "vnd.sun.star.pathname:" + join(program, "fundamental.ini"),
     });
-    await run(python, ["-s", bridge, program, "--detect"], { env, windowsHide: true, timeout: 10000 });
-    return { program, python, env, version };
+    if (bridge && existsSync(bridge)) {
+      await run(python, ["-s", bridge, program, "--detect"], { env, windowsHide: true, timeout: 10000 });
+    }
+    return { program, soffice, python, env, version };
   } catch {
     return null;
   }
@@ -110,16 +120,6 @@ async function locate(bridge, selected) {
   version: registered === "unknown" ? undefined : registered ?? undefined };
 }
 
-// La geometría se obtiene en el proceso principal. El renderer no envía coordenadas.
-const READ_SLOT = `(() => {
-  const slot = document.querySelector("[data-libreoffice-experiment-slot]");
-  if (!slot || document.querySelector('[aria-modal="true"]')) return null;
-  const {left, top, right, bottom} = slot.getBoundingClientRect();
-  if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight + 1 ||
-      getComputedStyle(slot).visibility !== "visible") return null;
-  return [left, top, right, bottom, devicePixelRatio];
-})()`;
-
 function rectangle(rect, size) {
   if (!Array.isArray(rect) || rect.length !== 5 || !rect.every(Number.isFinite)) return null;
   const [left, top, right, bottom, scale] = rect;
@@ -129,27 +129,160 @@ function rectangle(rect, size) {
     [x, y, endX - x, endY - y] : null;
 }
 
+function sofficeExecutable(installation) {
+  return installation?.soffice || (installation?.program ? join(installation.program, "soffice.exe") : "");
+}
+
+function normalizeRecentEntry(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  if (typeof entry.path !== "string" || !isAbsolute(entry.path)) return null;
+  if (typeof entry.name !== "string" || !entry.name) return null;
+  if (typeof entry.module !== "string" || !MODULES.has(entry.module)) return null;
+  const lastOpenedAt = typeof entry.lastOpenedAt === "string" ? entry.lastOpenedAt : null;
+  const lastSavedAt = typeof entry.lastSavedAt === "string" ? entry.lastSavedAt : null;
+  return {
+    path: entry.path,
+    name: entry.name,
+    module: entry.module,
+    lastOpenedAt,
+    lastSavedAt,
+  };
+}
+
+function createRecentsStore(root) {
+  const file = root ? join(root, "recents.json") : null;
+  let loaded = false;
+  let items = [];
+
+  async function ensureLoaded() {
+    if (loaded) return items;
+    loaded = true;
+    if (!file) return items;
+    try {
+      if (!samePath(await fs.realpath(root), root)) return items;
+      const raw = JSON.parse(await fs.readFile(file, "utf8"));
+      if (Array.isArray(raw)) {
+        const seen = [];
+        for (const candidate of raw) {
+          const entry = normalizeRecentEntry(candidate);
+          if (entry && !seen.some(existing => samePath(existing.path, entry.path))) {
+            seen.push(entry);
+          }
+          if (seen.length >= MAX_RECENTS) break;
+        }
+        items = seen;
+      }
+    } catch {
+      items = [];
+    }
+    return items;
+  }
+
+  async function persist() {
+    if (!file) return;
+    try {
+      await fs.mkdir(root, { recursive: true });
+      if (!samePath(await fs.realpath(root), root)) return;
+      const tmp = file + ".tmp";
+      await fs.writeFile(tmp, JSON.stringify(items, null, 2), "utf8");
+      await fs.rename(tmp, file);
+    } catch (problem) {
+      console.warn("[LibreOffice] No se pudieron guardar los recientes:", problem.message);
+    }
+  }
+
+  async function upsert(entry) {
+    await ensureLoaded();
+    const normalized = normalizeRecentEntry(entry);
+    if (!normalized) return;
+    items = [
+      normalized,
+      ...items.filter(existing => !samePath(existing.path, normalized.path)),
+    ].slice(0, MAX_RECENTS);
+    await persist();
+  }
+
+  async function updateSavedAt(filePath, lastSavedAt) {
+    await ensureLoaded();
+    let changed = false;
+    items = items.map(item => {
+      if (!samePath(item.path, filePath)) return item;
+      changed = true;
+      return { ...item, lastSavedAt };
+    });
+    if (changed) await persist();
+  }
+
+  async function list() {
+    await ensureLoaded();
+    return items.map(item => ({ ...item }));
+  }
+
+  async function find(filePath) {
+    await ensureLoaded();
+    return items.find(item => samePath(item.path, filePath)) ?? null;
+  }
+
+  return { list, upsert, updateSavedAt, find };
+}
+
 function registerNativeOffice({
-  ipcMain, dialog, getWindow, origin, bridge, recoveryPath, getSurface, isLocalSender, editorEnabled = true,
+  ipcMain,
+  dialog,
+  shell,
+  getWindow,
+  origin,
+  bridge,
+  recoveryPath,
+  getSurface,
+  isLocalSender,
+  editorEnabled = true,
+  locateInstall = locate,
+  verifyInstall = verifyInstallation,
+  spawnProcess = spawn,
+  watchFile = watch,
+  fileExists = existsSync,
+  watchDebounceMs = 150,
 }) {
   const drafts = recovery(recoveryPath);
+  const recents = createRecentsStore(recoveryPath);
+  const isEditorEnabled = () => (
+    typeof editorEnabled === "function" ? Boolean(editorEnabled()) : Boolean(editorEnabled)
+  );
+
   let install = null;
   let selectedProgram;
   let incompatibleVersion;
   let detecting = false;
   let detection = "idle";
-  let active = null;
   let selecting = false;
   let error;
   let detectionError;
   let incompatiblePath;
+  let tracked = null;
+  let watcher = null;
+  let watchTimer = null;
+  let missingRetryTimer = null;
+  let trackedWin = null;
+  let trackedCloseHandler = null;
+
   const canAccess = (event, win, page) => {
     if (!getSurface) return authorized(event, win, origin, page);
     return isLocalSender(event, getSurface(page), win) && isPage(win.webContents.getURL(), origin, page);
   };
+
+  async function ensureInstall() {
+    if (!install) return false;
+    const exe = sofficeExecutable(install);
+    if (exe && fileExists(exe)) return true;
+    install = null;
+    await scan();
+    return Boolean(install);
+  }
+
   async function scan() {
     try {
-      const result = await locate(bridge, selectedProgram);
+      const result = await locateInstall(bridge, selectedProgram);
       install = result.install ?? null;
       incompatibleVersion = result.version;
       detection = install ? "available" : result.incompatible || incompatiblePath ? "incompatible" : "missing";
@@ -177,27 +310,38 @@ function registerNativeOffice({
       return response === 1;
     },
   });
+
   const installerBusy = () => ["checking", "downloading", "verifying", "confirming", "installing"].includes(installer.state().phase);
+
   const installationState = () => ({
-    detection, version: install?.version ?? incompatibleVersion, busy: detecting || selecting,
-    supported: installer.supported, documentOpen: Boolean(active),
-    progress: installer.state(), error: detectionError,
+    detection,
+    version: install?.version ?? incompatibleVersion,
+    busy: detecting || selecting,
+    supported: installer.supported,
+    documentOpen: false,
+    progress: installer.state(),
+    error: detectionError,
   });
+
   async function detect(win, choose, canContinue) {
-    if (detecting || selecting || active || installerBusy()) return;
+    if (detecting || selecting || installerBusy()) return;
     detecting = true;
     const previous = detection;
     detection = "checking";
     detectionError = undefined;
     try {
-      if (!choose) { await scan(); return; }
+      if (!choose) {
+        install = null;
+        await scan();
+        return;
+      }
       const picked = await dialog.showOpenDialog(win, {
         title: "Selecciona la carpeta de LibreOffice", properties: ["openDirectory"],
       });
       const [folder] = picked.filePaths;
       if (picked.canceled || !folder || !canContinue()) { detection = previous; return; }
       const program = resolve(folder, "program");
-      const result = await verifyInstallation(folder, bridge) || await verifyInstallation(program, bridge);
+      const result = await verifyInstall(folder, bridge) || await verifyInstall(program, bridge);
       if (!canContinue()) { detection = previous; return; }
       if (result) {
         selectedProgram = result.program;
@@ -205,12 +349,163 @@ function registerNativeOffice({
         install = result;
         detection = "available";
       } else {
-        incompatiblePath ||= [folder, program].find(path => existsSync(join(path, "soffice.exe")));
+        incompatiblePath ||= [folder, program].find(path => fileExists(join(path, "soffice.exe")));
         detection = previous === "idle" ? "missing" : previous;
         detectionError = "La carpeta seleccionada no contiene una instalación compatible.";
         if (!install && incompatiblePath) detection = "incompatible";
       }
     } finally { detecting = false; }
+  }
+
+  function stopWatching() {
+    if (watchTimer) { clearTimeout(watchTimer); watchTimer = null; }
+    if (missingRetryTimer) { clearTimeout(missingRetryTimer); missingRetryTimer = null; }
+    if (watcher) {
+      try { watcher.close(); } catch { /* Ignorar cierre de watcher. */ }
+      watcher = null;
+    }
+    if (trackedWin && trackedCloseHandler && !trackedWin.isDestroyed?.()) {
+      trackedWin.removeListener?.("closed", trackedCloseHandler);
+    }
+    trackedWin = null;
+    trackedCloseHandler = null;
+  }
+
+  async function inspectTrackedFile(session, isRetry = false) {
+    if (tracked !== session) return;
+    try {
+      const stat = await fs.lstat(session.path, { bigint: true });
+      if (tracked !== session) return;
+      if (!stat.isFile()) {
+        session.exists = false;
+        return;
+      }
+      const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+      const wasMissing = !session.exists;
+      session.exists = true;
+      if (stamp !== session.stamp) {
+        const rev = await revision(session.path).catch(() => null);
+        if (tracked !== session) return;
+        const hashChanged = !rev || rev.hash !== session.hash;
+        session.stamp = rev?.stamp ?? stamp;
+        if (rev) session.hash = rev.hash;
+        if (hashChanged || wasMissing) {
+          const savedAt = new Date(Number(stat.mtimeMs)).toISOString();
+          session.lastSavedAt = savedAt;
+          await recents.updateSavedAt(session.path, savedAt);
+        }
+      }
+    } catch (problem) {
+      if (tracked !== session) return;
+      if (problem.code === "ENOENT") {
+        // LibreOffice guarda de forma atómica renombrando archivos temporales;
+        // reintentar brevemente evita falsos negativos durante el guardado.
+        if (!isRetry) {
+          if (missingRetryTimer) clearTimeout(missingRetryTimer);
+          missingRetryTimer = setTimeout(() => {
+            missingRetryTimer = null;
+            void inspectTrackedFile(session, true);
+          }, Math.max(80, watchDebounceMs));
+        } else {
+          session.exists = false;
+        }
+      }
+    }
+  }
+
+  function startWatching(win, session) {
+    stopWatching();
+    tracked = session;
+    const dir = dirname(session.path);
+    const targetName = basename(session.path);
+    const scheduleInspect = () => {
+      if (tracked !== session) return;
+      if (watchTimer) clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        watchTimer = null;
+        void inspectTrackedFile(session);
+      }, watchDebounceMs);
+    };
+    try {
+      watcher = watchFile(dir, { persistent: false }, (_eventType, filename) => {
+        if (typeof filename === "string" && filename.length > 0) {
+          if (LOCK_FILE_RE.test(filename)) return;
+          if (!samePath(filename, targetName)) return;
+        }
+        scheduleInspect();
+      });
+      watcher?.on?.("error", () => {});
+    } catch (problem) {
+      console.warn("[LibreOffice] No se pudo vigilar el archivo:", problem.message);
+    }
+    if (win && typeof win.once === "function") {
+      trackedWin = win;
+      trackedCloseHandler = () => stopWatching();
+      win.once("closed", trackedCloseHandler);
+    }
+  }
+
+  function spawnNative(args) {
+    const exe = sofficeExecutable(install);
+    const child = spawnProcess(exe, [...NATIVE_FLAGS, ...args], {
+      cwd: install.program,
+      detached: true,
+      windowsHide: false,
+      stdio: "ignore",
+    });
+    child?.on?.("error", problem => {
+      console.warn("[LibreOffice] Error al abrir LibreOffice:", problem.message);
+      error = "No se pudo abrir LibreOffice.";
+    });
+    child?.unref?.();
+    return child;
+  }
+
+  async function openNativeFile(win, candidatePath, recordInRecents = true) {
+    const filePath = await localPath(candidatePath);
+    const ext = extension(filePath);
+    if (!Object.hasOwn(formats, ext)) {
+      throw new Error("Formato de documento incompatible.");
+    }
+    const module = formats[ext];
+    if (module === "base" && parseInt(install.version, 10) < 26) {
+      throw new Error("Para usar Base, selecciona LibreOffice 26 o posterior.");
+    }
+    const rev = await revision(filePath);
+    if (!rev) {
+      if (tracked && samePath(tracked.path, filePath)) tracked.exists = false;
+      throw new Error("El archivo ya no existe en su ubicación original.");
+    }
+    const stat = await fs.lstat(filePath);
+    const nowIso = new Date().toISOString();
+    const savedIso = stat.mtime.toISOString();
+    spawnNative([filePath]);
+    const session = {
+      path: filePath,
+      name: basename(filePath),
+      module,
+      lastOpenedAt: nowIso,
+      lastSavedAt: savedIso,
+      exists: true,
+      stamp: rev.stamp,
+      hash: rev.hash,
+    };
+    startWatching(win, session);
+    if (recordInRecents) {
+      await recents.upsert({
+        path: filePath,
+        name: session.name,
+        module,
+        lastOpenedAt: nowIso,
+        lastSavedAt: savedIso,
+      });
+    }
+  }
+
+  async function isAuthorizedFile(filePath) {
+    if (tracked && samePath(tracked.path, filePath)) return tracked.path;
+    const recent = await recents.find(filePath);
+    return recent?.path ?? null;
   }
 
   ipcMain.handle(INSTALL_CHANNEL, async (event, operation, ...args) => {
@@ -220,347 +515,181 @@ function registerNativeOffice({
     if (args.length) throw new Error("Solicitud de instalación inválida");
     if (operation === "detect" || operation === "choose") await detect(win, operation === "choose", canContinue);
     else if (operation === "install") {
-      if (!detecting && !selecting && !active && detection === "missing") {
+      if (!detecting && !selecting && detection === "missing") {
         void installer.start(canContinue);
       }
     } else if (operation === "cancel") installer.cancel();
     else if (operation !== "status") throw new Error("Operación de instalación desconocida");
     return installationState();
   });
+
   const state = async () => ({
-    enabled: true, detection: detection === "incompatible" && !getSurface ? "missing" : detection, version: install?.version,
-    module: active?.module, ready: active?.ready ?? false, error,
-    name: active ? (active.meta.source ? basename(active.meta.source) : "Sin título") : undefined,
-    dirty: active?.dirty ?? false,
-    drafts: active ? [] : await drafts.list(),
+    enabled: isEditorEnabled(),
+    detection: detection === "incompatible" && !getSurface ? "missing" : detection,
+    version: install?.version,
+    error,
+    active: tracked ? {
+      path: tracked.path,
+      name: tracked.name,
+      module: tracked.module,
+      lastOpenedAt: tracked.lastOpenedAt,
+      lastSavedAt: tracked.lastSavedAt,
+      exists: tracked.exists,
+    } : null,
+    recents: await recents.list(),
+    drafts: await drafts.list(),
   });
-  const visible = session => !session.win.isDestroyed() && !session.win.isMinimized() &&
-    isDocuments(session.win.webContents.getURL(), origin) && (!getSurface || getSurface("/documents")?.visible);
-  const isCurrent = session => active === session && getWindow() === session.win &&
-    !session.win.isDestroyed();
-  function send(session, message) {
-    if (session.child.stdin.writable) session.child.stdin.write(JSON.stringify(message) + "\n");
-  }
-  function hide(session) {
-    if (session.last) send(session, ["hide"]);
-    session.last = "";
-  }
-  async function update(session) {
-    if (session.closing || session.saving || session.updating) return;
-    if (!visible(session)) { hide(session); return; }
-    session.updating = true;
-    try {
-      const surface = getSurface?.("/documents");
-      const source = surface?.contents ?? session.win.webContents;
-      const rect = await source.mainFrame.executeJavaScript(READ_SLOT);
-      if (active !== session || session.closing || session.saving) return;
-      if (!visible(session)) { hide(session); return; }
-      if (getSurface && getSurface("/documents") !== surface) return;
-      const area = surface?.bounds;
-      const bounds = rectangle(rect, area ? [area.width, area.height] : session.win.getContentSize());
-      if (!bounds) { hide(session); return; }
-      if (area) {
-        bounds[0] += Math.round(area.x * rect[4]);
-        bounds[1] += Math.round(area.y * rect[4]);
-      }
-      const key = bounds.join(",");
-      if (session.last !== key) {
-        send(session, ["view", ...bounds]);
-        session.started = true;
-        session.last = key;
-      }
-    } finally {
-      session.updating = false;
-    }
-  }
-
-  function close(session, closeWindow) {
-    if (session.closing || session.saving) return;
-    session.closing = true;
-    session.closeWindow = closeWindow;
-    if (!session.started) session.child.stdin.end();
-    else send(session, ["close"]);
-  }
-
-  async function save(session, saveAs, confirmedWindowClose = false) {
-    const { win, output, meta } = session;
-    const canSave = () => isCurrent(session) && !session.exited && session.child.stdin.writable &&
-      (confirmedWindowClose ? session.closing && session.closeWindow : visible(session));
-    if (!session.ready || session.saving) return false;
-    session.saving = true;
-    let finish;
-    session.saveDone = new Promise(resolve => { finish = resolve; });
-    error = undefined;
-    hide(session);
-    let exportRequested = false;
-    let committed = false;
-    try {
-      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      const offered = Object.keys(formats).filter(ext => formats[ext] === meta.module);
-      const sourceChanged = meta.source && !unchanged(await revision(meta.source), meta.baseline);
-      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      const selected = await dialog.showSaveDialog(win, {
-        title: sourceChanged ? "El original cambió. Guarda una copia nueva" :
-          saveAs || meta.source ? "Guardar una copia de LibreOffice" : "Guardar documento de LibreOffice",
-        defaultPath: meta.source ? join(dirname(meta.source), basename(meta.source, extname(meta.source)) + " (copia)." + meta.ext)
-          : "Sin título." + meta.ext,
-        filters: [{ name: "Formatos compatibles", extensions: offered }],
-      });
-      if (selected.canceled || !selected.filePath) return false;
-      let destination = selected.filePath;
-      if (!extension(destination)) destination += "." + meta.ext;
-      destination = await localPath(destination);
-      const ext = extension(destination);
-      if (!offered.includes(ext)) throw new Error("La extensión no corresponde al módulo abierto.");
-      if (await revision(destination)) {
-        throw new Error("Ese archivo ya existe. Elige un nombre nuevo para conservarlo.");
-      }
-      if (ext !== odf[meta.module] || ext !== meta.ext) {
-        const { response } = await dialog.showMessageBox(win, {
-          type: "warning", message: "¿Guardar en el formato seleccionado?",
-          detail: basename(destination) + "\nLa conversión puede cambiar el formato, el diseño o algunas funciones del documento.",
-          buttons: ["Cancelar", "Guardar"], defaultId: 0, cancelId: 0,
-        });
-        if (response !== 1) return false;
-      }
-      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      exportRequested = true;
-      const request = ++session.exportSequence;
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error("LibreOffice no respondió al guardado. Comprueba el borrador.")), 30000);
-        session.exported = (ok, reply = request) => {
-          if (reply !== request) return;
-          clearTimeout(timeout);
-          if (ok) resolve();
-          else reject(new Error("LibreOffice no pudo exportar el documento."));
-        };
-        send(session, ["export", ext, request]);
-      });
-      if (!canSave()) throw new Error("La sesión de LibreOffice ya no permite guardar el documento.");
-      await publish(join(output, "export." + ext), destination);
-      const next = { ...meta, source: destination, ext, baseline: await revision(destination) };
-      await drafts.record(output, next);
-      session.meta = next;
-      committed = true;
-      send(session, ["saved"]);
-      return true;
-    } catch (problem) {
-      error = problem.code ? "No se pudo guardar el archivo. Comprueba los permisos y conserva el borrador." : problem.message;
-      return false;
-    } finally {
-      if (exportRequested && !committed) send(session, ["save-failed"]);
-      session.exported = null;
-      session.saving = false;
-      finish();
-    }
-  }
-
-  function launch(win, output, meta, mode) {
-    const { module } = meta;
-    const handle = win.getNativeWindowHandle();
-    const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
-    const child = spawn(install.python, ["-s", bridge, install.program, output, module, String(hwnd), mode, meta.ext], {
-      cwd: install.program, env: install.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
-    });
-    const session = { win, child, module, output, meta, ready: false, last: "", closing: false, exportSequence: 0 };
-    active = session;
-    error = undefined;
-    const tick = () => void update(session).catch(() => hide(session));
-    const timer = setInterval(tick, 120);
-    const timeout = setTimeout(() => {
-      if (session.ready || session.closing) return;
-      error = "LibreOffice no inició a tiempo. Comprueba que el área del editor esté visible.";
-      session.closing = true;
-      child.stdin.end();
-    }, 35000);
-    const beforeClose = event => {
-      event.preventDefault();
-      close(session, true);
-    };
-    const away = (_event, url, _inPlace, mainFrame) => {
-      if (mainFrame && !isDocuments(url, origin)) hide(session);
-    };
-    const inPage = (event, url, mainFrame) => away(event, url, true, mainFrame);
-    const minimized = () => hide(session);
-    const closed = () => child.stdin.end();
-    win.on("close", beforeClose);
-    win.on("closed", closed);
-    win.on("minimize", minimized);
-    win.webContents.on("did-start-navigation", away);
-    win.webContents.on("did-navigate-in-page", inPage);
-    child.stdin.on("error", () => {});
-    child.stderr.on("data", data => console.warn("[LibreOffice]", data.toString().trim()));
-    child.on("error", problem => console.warn("[LibreOffice]", problem.message));
-    const lines = createInterface({ input: child.stdout });
-    lines.on("line", async line => {
-      console.log("[LibreOffice]", line);
-      if (line === "Documento listo") session.ready = true;
-      if (line === "Modificado") session.dirty = true;
-      if (line === "Sin cambios") session.dirty = false;
-      if (line === "Borrador no guardado") error = "No se pudo actualizar la copia de recuperación.";
-      const exported = /^(Exportado|Error de exportación) (\d+)$/.exec(line);
-      if (exported) session.exported?.(exported[1] === "Exportado", Number(exported[2]));
-      if (active !== session || !session.closing || win.isDestroyed()) return;
-      if (line === "Cierre bloqueado") {
-        session.closing = false;
-        session.closeWindow = false;
-        error = "LibreOffice sigue abierto. Cierra los diálogos o documentos adicionales.";
-      }
-      if (line !== "Cambios pendientes" || session.closeDecisionPending) return;
-      session.closeDecisionPending = true;
-      try {
-        const { response } = await dialog.showMessageBox(win, {
-          type: "warning", message: "El documento tiene cambios pendientes.",
-          buttons: ["Volver", "Guardar y cerrar", "Descartar y cerrar"], defaultId: 0, cancelId: 0,
-        });
-        if (!isCurrent(session) || session.exited || !session.closing) return;
-        if (response === 2 || (response === 1 && await save(session, false, session.closeWindow))) {
-          if (!isCurrent(session) || session.exited) return;
-          session.closeDecisionPending = false;
-          send(session, [response === 2 ? "discard" : "close"]);
-          return;
-        }
-        if (response === 1 && error && isCurrent(session) && session.closeWindow) {
-          await dialog.showMessageBox(win, {
-            type: "error", message: "No se pudo guardar el documento.", detail: error,
-          });
-        }
-      } catch (problem) {
-        console.warn("[LibreOffice] Diálogo de cierre:", problem.message);
-      } finally {
-        if (session.closeDecisionPending) {
-          session.closeDecisionPending = false;
-          session.closing = false;
-          session.closeWindow = false;
-        }
-      }
-    });
-    child.once("close", async code => {
-      session.exited = true;
-      const closeWindow = session.closeWindow && !session.closeDecisionPending && code === 0;
-      clearInterval(timer);
-      clearTimeout(timeout);
-      win.removeListener("close", beforeClose);
-      win.removeListener("closed", closed);
-      win.removeListener("minimize", minimized);
-      if (!win.isDestroyed()) {
-        win.webContents.removeListener("did-start-navigation", away);
-        win.webContents.removeListener("did-navigate-in-page", inPage);
-      }
-      session.exported?.(false);
-      await session.saveDone;
-      if (code !== 0) error ||= "LibreOffice se cerró con un error. Comprueba los borradores.";
-      try {
-        const hasDraft = await fs.access(join(output, "draft." + odf[module])).then(() => true, problem => {
-          if (problem.code === "ENOENT") return false;
-          throw problem;
-        });
-        if (hasDraft) await drafts.record(output, session.meta, 0);
-        else await fs.rm(output, { recursive: true, force: true, maxRetries: 5 });
-      } catch {
-        error ||= "No se pudo completar la limpieza de la sesión local.";
-      }
-      if (active === session) active = null;
-      if (closeWindow && getWindow() === win && !win.isDestroyed()) win.close();
-    });
-    tick();
-  }
 
   ipcMain.handle(CHANNEL, async (event, operation, ...args) => {
     const win = getWindow();
     const canContinue = () => getWindow() === win && canAccess(event, win, "/documents");
-    if (!editorEnabled || !canContinue()) throw new Error("Origen no autorizado");
-    const valid = operation === "create" ? args.length === 1 && MODULES.has(args[0]) :
-      ["recover", "discardDraft"].includes(operation) ? args.length === 1 &&
-        typeof args[0] === "string" && draftId.test(args[0]) : args.length === 0;
+    if (!isEditorEnabled() || !canContinue()) throw new Error("Origen no autorizado");
+    const valid = operation === "create"
+      ? args.length === 1 && MODULES.has(args[0])
+      : ["openRecent", "reveal"].includes(operation)
+        ? args.length === 1 && typeof args[0] === "string" && args[0].trim().length > 0
+        : ["recover", "discardDraft"].includes(operation)
+          ? args.length === 1 && typeof args[0] === "string" && draftId.test(args[0])
+          : args.length === 0;
     if (!valid) {
       throw new Error("Solicitud de LibreOffice inválida");
     }
+
     switch (operation) {
-      case "status": break;
+      case "status":
+        break;
       case "detect":
       case "choose":
         error = undefined;
         await detect(win, operation === "choose", canContinue);
         error = detectionError;
         break;
-      case "create":
-      case "open":
-      case "recover":
-      case "discardDraft": {
-        if (detecting || selecting || active || (!install && operation !== "discardDraft")) {
+      case "create": {
+        if (detecting || selecting || !(await ensureInstall())) {
+          throw new Error("LibreOffice no está listo para abrir otro módulo");
+        }
+        const module = args[0];
+        if (module === "base" && parseInt(install.version, 10) < 26) {
+          error = "Para usar Base, selecciona LibreOffice 26 o posterior.";
+          break;
+        }
+        error = undefined;
+        spawnNative(["--" + module]);
+        break;
+      }
+      case "open": {
+        if (detecting || selecting || !(await ensureInstall())) {
           throw new Error("LibreOffice no está listo para abrir otro módulo");
         }
         selecting = true;
         error = undefined;
-        let output;
-        let draft;
         try {
-          let meta;
-          let picked;
-          if (operation === "open") {
-            const result = await dialog.showOpenDialog(win, {
-              title: "Abrir documento local", properties: ["openFile"],
-              filters: [{ name: "Documentos de LibreOffice", extensions: Object.keys(formats) }],
-            });
-            if (result.canceled) break;
-            [picked] = result.filePaths;
-          } else if (operation === "create") {
-            meta = { module: args[0], ext: odf[args[0]] };
-          } else {
-            draft = await drafts.load(args[0]);
-            if (!draft) throw new Error("El borrador ya no está disponible.");
-            meta = draft.meta;
-            if (operation === "discardDraft") {
-              const { response } = await dialog.showMessageBox(win, {
-                type: "warning", message: "¿Descartar este borrador de recuperación?",
-                buttons: ["Cancelar", "Descartar"], defaultId: 0, cancelId: 0,
-              });
-              if (response === 1 && canContinue()) {
-                const owned = await drafts.create(draft);
-                await fs.rm(owned, { recursive: true, force: true, maxRetries: 5 });
-              }
-              break;
-            }
-          }
-          if (!canContinue()) break;
-          if (picked) {
-            output = await drafts.create();
-            meta = await importCopy(picked, output);
-          }
-          if (meta.module === "base" && parseInt(install.version, 10) < 26) {
-            throw new Error("Para usar Base, selecciona LibreOffice 26 o posterior.");
-          }
-          if (!canContinue()) break;
-          output ||= await drafts.create(draft);
-          await drafts.record(output, meta);
-          if (!canContinue()) {
-            if (draft) await drafts.record(output, meta, 0);
+          const result = await dialog.showOpenDialog(win, {
+            title: "Abrir documento local",
+            properties: ["openFile"],
+            filters: [{ name: "Documentos de LibreOffice", extensions: Object.keys(formats) }],
+          });
+          if (result.canceled || !result.filePaths?.[0] || !canContinue()) break;
+          await openNativeFile(win, result.filePaths[0], true);
+        } catch (problem) {
+          if (problem.code) console.warn("[LibreOffice] Apertura de documento:", problem.code);
+          error = problem.code ? "No se pudo abrir el documento local." : problem.message;
+        } finally {
+          selecting = false;
+        }
+        break;
+      }
+      case "openRecent": {
+        const authorizedPath = await isAuthorizedFile(args[0]);
+        if (!authorizedPath) throw new Error("Archivo no autorizado");
+        if (detecting || selecting || !(await ensureInstall())) {
+          throw new Error("LibreOffice no está listo para abrir otro módulo");
+        }
+        selecting = true;
+        error = undefined;
+        try {
+          await openNativeFile(win, authorizedPath, true);
+        } catch (problem) {
+          if (problem.code) console.warn("[LibreOffice] Reapertura de documento:", problem.code);
+          error = problem.code ? "No se pudo abrir el documento local." : problem.message;
+        } finally {
+          selecting = false;
+        }
+        break;
+      }
+      case "reveal": {
+        const authorizedPath = await isAuthorizedFile(args[0]);
+        if (!authorizedPath) throw new Error("Archivo no autorizado");
+        error = undefined;
+        try {
+          const validPath = await localPath(authorizedPath);
+          if (!fileExists(validPath)) {
+            if (tracked && samePath(tracked.path, validPath)) tracked.exists = false;
+            error = "El archivo ya no existe en su ubicación original.";
             break;
           }
-          launch(win, output, meta, operation);
-          output = undefined;
+          if (typeof shell?.showItemInFolder !== "function") {
+            error = "No se puede abrir la carpeta en este entorno.";
+            break;
+          }
+          shell.showItemInFolder(validPath);
         } catch (problem) {
-          if (problem.code) console.warn("[LibreOffice] Preparación de documento:", problem.code);
-          error = problem.code ? "No se pudo preparar el documento local." : problem.message;
+          error = problem.code ? "No se pudo abrir la carpeta del archivo." : problem.message;
+        }
+        break;
+      }
+      case "recover":
+      case "discardDraft": {
+        if (detecting || selecting || (operation !== "discardDraft" && !(await ensureInstall()))) {
+          throw new Error("LibreOffice no está listo para abrir otro módulo");
+        }
+        selecting = true;
+        error = undefined;
+        try {
+          const draft = await drafts.load(args[0]);
+          if (!draft) throw new Error("El borrador ya no está disponible.");
+          if (operation === "discardDraft") {
+            const { response } = await dialog.showMessageBox(win, {
+              type: "warning", message: "¿Descartar este borrador de recuperación?",
+              buttons: ["Cancelar", "Descartar"], defaultId: 0, cancelId: 0,
+            });
+            if (response === 1 && canContinue()) {
+              const owned = await drafts.create(draft);
+              await fs.rm(owned, { recursive: true, force: true, maxRetries: 5 });
+            }
+            break;
+          }
+          if (!canContinue()) break;
+          const draftFile = join(draft.folder, "draft." + odf[draft.meta.module]);
+          await openNativeFile(win, draftFile, false);
+        } catch (problem) {
+          if (problem.code) console.warn("[LibreOffice] Recuperación de borrador:", problem.code);
+          error = problem.code ? "No se pudo abrir el borrador de recuperación." : problem.message;
         } finally {
-          if (output && !draft) await fs.rm(output, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
           selecting = false;
         }
         break;
       }
       case "save":
       case "saveAs":
-        if (active?.win === win && !active.closing) await save(active, operation === "saveAs");
         break;
       case "close":
-        if (active?.win === win) close(active, false);
+        stopWatching();
+        tracked = null;
         break;
-      default: throw new Error("Operación de LibreOffice desconocida");
+      default:
+        throw new Error("Operación de LibreOffice desconocida");
     }
     return state();
   });
-  return { isActive: win => active?.win === win };
+
+  return {
+    isActive: () => false,
+    dispose: () => {
+      stopWatching();
+      tracked = null;
+    },
+  };
 }
 
 module.exports = { authorized, isLocalExperiment, rectangle, registerNativeOffice };
