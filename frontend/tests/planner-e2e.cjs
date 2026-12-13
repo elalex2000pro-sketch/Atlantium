@@ -446,8 +446,12 @@ async function main() {
         await filtersToggle.click();
         const popover = page.locator('#planner-filters-popover');
         await popover.waitFor();
-        await popover.getByLabel('Ocultar fines de semana').check();
+        const hideWeekends = popover.getByLabel('Ocultar fines de semana');
+        await hideWeekends.check();
         assert.equal(await calendarSection.locator('[data-week-day]').count(), 5);
+        // Las pruebas de asignatura y origen usan eventos de hoy, incluso si es domingo.
+        await hideWeekends.uncheck();
+        assert.equal(await calendarSection.locator('[data-week-day]').count(), 7);
 
         // 2. Filtrar por asignatura: oculta evento de aula y tarea de otra asignatura en calendario y agenda.
         await popover.locator('#planner-filter-course').selectOption(course.id);
@@ -569,13 +573,14 @@ async function main() {
             buffer: Buffer.from('lunes 10:00 - 11:00 Franja importada'),
           });
         await page.locator('#planner-timetable').getByRole('button', { name: 'Importar', exact: true }).click();
-        await page.getByRole('status').filter({ hasText: 'clases importadas' }).waitFor();
+        await page.getByRole('status').filter({ hasText: '1 clase importada y sincronizada con tu cuenta.' }).waitFor();
         assert.ok((await request('/timetable', token)).length > 0);
       });
 
       await check('P6 celdas contiguas en Mes y P4 tarea en su fecha nueva', async () => {
         await go('/planner');
         await viewGroup.getByRole('button', { name: 'Mes', exact: true }).click();
+        await calendarSection.getByText(/^1 examen · \d+ tareas? · 1 fecha importante$/).waitFor();
         if (tomorrowDate.getMonth() !== day.getMonth()) {
           await calendarSection.getByLabel('Periodo siguiente', { exact: true }).click();
         }

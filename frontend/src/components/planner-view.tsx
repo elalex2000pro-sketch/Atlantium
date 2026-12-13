@@ -1312,7 +1312,9 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
       setNotice({
         tone: "success",
-        text: `${result.created} clases importadas y sincronizadas con tu cuenta.`,
+        text: result.created === 1
+          ? "1 clase importada y sincronizada con tu cuenta."
+          : `${result.created} clases importadas y sincronizadas con tu cuenta.`,
       });
       setImportFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -1458,10 +1460,10 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                       {density === "detailed" && (
                         <p className="mt-0.5 text-[12px] tabular-nums text-[#787774] dark:text-[#8f8e8a]">
                           {viewMode === "month"
-                            ? `${monthExamCount} exámenes · ${monthPending} tareas · ${monthImportantCount} fechas importantes`
+                            ? `${monthExamCount} ${monthExamCount === 1 ? "examen" : "exámenes"} · ${monthPending} ${monthPending === 1 ? "tarea" : "tareas"} · ${monthImportantCount} ${monthImportantCount === 1 ? "fecha importante" : "fechas importantes"}`
                             : viewMode === "week"
                               ? `${filters.hideWeekends ? "Lunes a viernes" : "Lunes a domingo"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`
-                              : `${selectedClasses.length} clase${selectedClasses.length === 1 ? "" : "s"} · ${selectedExams.length} examen${selectedExams.length === 1 ? "" : "es"} · ${selectedTasks.length} tarea${selectedTasks.length === 1 ? "" : "s"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`}
+                              : `${selectedClasses.length} clase${selectedClasses.length === 1 ? "" : "s"} · ${selectedExams.length} ${selectedExams.length === 1 ? "examen" : "exámenes"} · ${selectedTasks.length} tarea${selectedTasks.length === 1 ? "" : "s"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`}
                         </p>
                       )}
                     </div>
