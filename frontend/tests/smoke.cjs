@@ -82,6 +82,11 @@ async function main() {
   await guest.getByRole('tab', { name: 'Entrar', exact: true }).click();
   assert.equal(await guestCookie.count(), 0);
   await guest.close();
+  if (process.argv.includes('--first-session-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./first-session-e2e.cjs').verifyFirstSession(browser, { WEB });
+    console.log('PASS Primer uso: alta, privacidad, recorrido, preferencias y recuperación');
+    if (process.argv.includes('--first-session-only')) return;
+  }
   if (process.argv.includes('--notebooks-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./notebook-drafts-e2e.cjs').verifyNotebookDrafts(browser, { WEB, request });
     console.log('PASS Cuadernos: borradores por cuenta, cuota, cierre de sesión, versiones antiguas y sincronización');

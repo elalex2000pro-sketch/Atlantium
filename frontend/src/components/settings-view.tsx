@@ -1289,6 +1289,7 @@ export function SettingsView() {
                       <Label htmlFor="accountRecoveryAnswer">Respuesta nueva</Label>
                       <Input
                         id="accountRecoveryAnswer"
+                        type="password"
                         value={recoveryAnswer}
                         onChange={(event) => setRecoveryAnswer(event.target.value)}
                         placeholder="Escribe la respuesta para guardarla"
@@ -1299,8 +1300,8 @@ export function SettingsView() {
                   </div>
 
                   <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                    La respuesta se guarda cifrada y nunca se muestra. Si cambias la pregunta,
-                    escribe también una respuesta nueva.
+                    Tu pregunta será visible al introducir tu correo. Si la cambias, escribe
+                    también una respuesta nueva que solo tú conozcas.
                   </p>
 
                   {recoveryNotice && (

@@ -55,9 +55,11 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
 
   async function handleLookup(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     const cleanEmail = email.trim();
-    if (!cleanEmail) {
-      setError("Escribe el email de tu cuenta.");
+    if (!emailRef.current?.validity.valid || !cleanEmail.split("@")[1]?.includes(".")) {
+      setError("Escribe un correo válido, por ejemplo, nombre@centro.es.");
+      emailRef.current?.focus();
       return;
     }
 
@@ -104,6 +106,11 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
 
   async function handleReset(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
+    if (answer.trim().length < 2) {
+      setError("Escribe la respuesta de seguridad de al menos 2 caracteres.");
+      return;
+    }
     if (password.length < 8) {
       setError("La contraseña nueva debe tener al menos 8 caracteres.");
       return;
@@ -162,7 +169,7 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
             setNotice(null);
             setError(null);
           }}
-          className="mx-auto mt-3 block text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+          className="mx-auto mt-3 block min-h-11 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           Probar con otro correo
         </button>
@@ -171,17 +178,18 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
   }
 
   return (
-    <div className="mt-6">
+    <div>
       <button
         type="button"
+        disabled={busy}
         onClick={() => onBack(email.trim())}
-        className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Volver al acceso
       </button>
 
-      <h2 className="mt-5 text-[20px] font-semibold tracking-[-0.02em]">Recupera tu cuenta</h2>
+      <h2>Recupera tu cuenta</h2>
       <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
         {step === "email"
           ? "Escribe el email con el que creaste la cuenta. Te mostraremos tu pregunta de seguridad."
@@ -189,7 +197,7 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
       </p>
 
       {step === "email" ? (
-        <form onSubmit={handleLookup} className="mt-5 space-y-3.5">
+        <form noValidate onSubmit={handleLookup} className="mt-5 space-y-3.5">
           <div className="space-y-1.5">
             <Label htmlFor="recovery-email">Email</Label>
             <div className="relative">
@@ -199,10 +207,11 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
                 id="recovery-email"
                 name="email"
                 type="email"
+                disabled={busy}
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="tu@universidad.edu"
+                placeholder="nombre@centro.es"
                 autoComplete="username"
                 inputMode="email"
                 autoCapitalize="none"
@@ -236,7 +245,7 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
           </Button>
         </form>
       ) : (
-        <form onSubmit={handleReset} className="mt-5 space-y-3.5">
+        <form noValidate onSubmit={handleReset} className="mt-5 space-y-3.5">
           <div className="rounded-2xl border border-slate-300/50 bg-slate-100/55 p-3.5 dark:border-white/[0.08] dark:bg-white/[0.035]">
             <p className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
               <ShieldCheck className="h-3 w-3" />
@@ -250,6 +259,8 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
             <Input
               id="recovery-answer"
               name="recovery-answer"
+              type="password"
+              disabled={busy}
               required
               minLength={2}
               maxLength={72}
@@ -265,6 +276,8 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
             <Label htmlFor="recovery-password">Contraseña nueva</Label>
             <Input
               id="recovery-password"
+              disabled={busy}
+              maxLength={128}
               name="new-password"
               type="password"
               required
@@ -280,6 +293,8 @@ export function PasswordRecovery({ initialEmail = "", onBack }: PasswordRecovery
             <Label htmlFor="recovery-confirm">Repite la contraseña</Label>
             <Input
               id="recovery-confirm"
+              disabled={busy}
+              maxLength={128}
               name="confirm-password"
               type="password"
               required
