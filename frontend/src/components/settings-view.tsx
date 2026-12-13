@@ -46,6 +46,7 @@ import { SettingsSearch, type SettingsResult } from "@/components/settings/setti
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
+import { BugReportSection } from "@/components/settings/bug-report-section";
 import { PrivacyAccountSection } from "@/components/settings/privacy-account-section";
 import { AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
@@ -1207,6 +1208,8 @@ export function SettingsView() {
             <LocalStorageStatus />
 
             <PrivacyAccountSection />
+
+            <BugReportSection />
 
             <SettingsAdvanced>
               <AccountPreferences key={user?.id} />

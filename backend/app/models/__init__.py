@@ -4,6 +4,7 @@ from app.models.ai_output import AiOutput
 from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
 from app.models.book import Book, BookMessage, BookSection
+from app.models.bug_report import BugReport
 from app.models.chat import ChatConversation, ChatMember, ChatMessage
 from app.models.classwork import (
     ClassAssignment,
@@ -52,6 +53,7 @@ __all__ = [
     "Book",
     "BookMessage",
     "BookSection",
+    "BugReport",
     "ChatConversation",
     "ChatMember",
     "ChatMessage",

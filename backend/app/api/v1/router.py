@@ -9,6 +9,7 @@ from app.api.v1 import (
     classes,
     courses,
     exports,
+    feedback,
     files,
     focus,
     grades,
@@ -49,6 +50,7 @@ api_router.include_router(books.router)
 api_router.include_router(learning.router)
 api_router.include_router(focus.router)
 api_router.include_router(exports.router)
+api_router.include_router(feedback.router)
 api_router.include_router(realtime.router)
 
 __all__ = ["api_router"]
