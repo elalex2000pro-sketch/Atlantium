@@ -144,7 +144,6 @@ export function WriterEditor({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const listenersRef = useRef<Array<() => void>>([]);
   const syncTimerRef = useRef<number | null>(null);
-  const statusTimerRef = useRef<number | null>(null);
   const lastHtmlRef = useRef(html);
   const latestHtmlRef = useRef(html);
   const initialHtmlRef = useRef(html);
@@ -400,7 +399,6 @@ export function WriterEditor({
       listenersRef.current.forEach((detach) => detach());
       listenersRef.current = [];
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-      if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
     };
   }, []);
 
