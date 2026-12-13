@@ -264,3 +264,44 @@ def test_server_book_preserves_document_processing_and_historical_messages(clien
     assert [(row["content"], row["citations"]) for row in rows] == [
         ("Respuesta histórica", [citation]),
     ]
+
+
+def test_account_deletion_retries_s3_cleanup_without_affecting_other_accounts(client, s3):
+    from sqlalchemy import select
+
+    from app.models.storage_cleanup import StorageCleanup
+    from app.services import object_lifecycle
+
+    owner, _, _ = account(client, "cleanup-owner")
+    other, _, _ = account(client, "cleanup-other")
+    for headers in (owner, other):
+        uploaded = client.post(
+            "/api/v1/files", headers=headers,
+            files={"file": ("notes.txt", b"private", "text/plain")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+    other_url = f"/api/v1/files/{uploaded.json()['id']}/download"
+    assert len(s3.objects) == 2
+
+    s3.fail_on_operation["delete_object"] = s3._client_error(
+        "SlowDown", "Temporary failure", "DeleteObject", 503
+    )
+    response = client.request(
+        "DELETE", "/api/v1/auth/me", headers=owner,
+        json={"password": "ChatPassword123", "confirmation": "ELIMINAR"},
+    )
+    assert response.status_code == 200, response.text
+    assert client.get("/api/v1/auth/me", headers=owner).status_code == 401
+    assert len(s3.objects) == 2
+
+    async def retry():
+        async with asynccontextmanager(client.app.dependency_overrides[get_db])() as db:
+            job = (await db.scalars(select(StorageCleanup))).one()
+            assert (job.bucket, job.key) in s3.objects
+            assert await object_lifecycle.process_cleanup(db, job_id=job.id) == 1
+            assert await db.scalar(select(StorageCleanup.id)) is None
+
+    s3.fail_on_operation.clear()
+    client.portal.call(retry)
+    assert len(s3.objects) == 1
+    assert client.get(other_url, headers=other).content == b"private"

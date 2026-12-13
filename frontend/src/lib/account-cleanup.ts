@@ -138,20 +138,23 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
     // 3. Borradores de cuadernos del accountId (AUD-01)
     await clearAccountNotebookDrafts(normalized);
 
-    // 4. Subrayados v2 y caché de horarios v2 en localStorage
+    // Claves exactas para no borrar otras cuentas, preferencias globales ni legados sin propietario.
     if (typeof window !== "undefined") {
-      try {
-        window.localStorage.removeItem(readerHighlightsStorageKey(normalized));
-      } catch {
-        // Continuamos si localStorage está restringido.
-      }
-      try {
-        const timetableKey = timetableCacheKey(normalized);
-        if (timetableKey) {
-          window.localStorage.removeItem(timetableKey);
+      const keys = [
+        readerHighlightsStorageKey(normalized),
+        timetableCacheKey(normalized),
+        `autopilot:focus:prefs:v1:${normalized}`,
+        `autopilot:focus:timer:v1:${normalized}`,
+        `autopilot:gamification:${normalized}`,
+        `atlantium:planner-view:${normalized}`,
+        `atlantium_studio_pending_op:${normalized}`,
+      ];
+      for (const key of keys) {
+        try {
+          if (key) window.localStorage.removeItem(key);
+        } catch {
+          // Un fallo de almacenamiento no debe impedir limpiar el resto ni cerrar sesión.
         }
-      } catch {
-        // Continuamos si localStorage está restringido.
       }
     }
   }
