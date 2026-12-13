@@ -37,7 +37,7 @@ export function LibreOfficeSettings() {
       ) : capability === "experimental" ? (
         <ExperimentalLibreOfficeSettings />
       ) : (
-        <p className="text-sm text-muted-foreground">La integración local está disponible en Atlantium para Windows.</p>
+        <p className="text-sm text-muted-foreground">La integración local está disponible en MiiBoo para Windows.</p>
       )}
     </SettingsCard>
   );

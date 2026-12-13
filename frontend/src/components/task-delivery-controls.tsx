@@ -56,7 +56,7 @@ export function TaskDeliveryControls({ task, onDeclareDelivery, onUndoDelivery }
         </>
       ) : editing ? (
         <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
-          <p className="text-muted-foreground">Solo se registra en Atlantium. No se envía nada a Moodle ni a Classroom.</p>
+          <p className="text-muted-foreground">Solo se registra en MiiBoo. No se envía nada a Moodle ni a Classroom.</p>
           <label className="block text-foreground" htmlFor={`${formId}-note`}>Nota (opcional)</label>
           <Input id={`${formId}-note`} value={note} maxLength={2000} onChange={(event) => setNote(event.target.value)} disabled={busy} placeholder="Por ejemplo: entregada en papel" />
           <label className="block text-foreground" htmlFor={`${formId}-url`}>Enlace al documento (opcional)</label>

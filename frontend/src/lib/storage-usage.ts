@@ -52,7 +52,7 @@ export interface QuotaNotice {
 export function quotaNotice(usage: StorageUsage): QuotaNotice | null {
   const level = quotaLevel(usage);
   const global = usage.limiting_scope === "project";
-  const where = global ? "El almacenamiento global de Atlantium" : "Tu almacenamiento";
+  const where = global ? "El almacenamiento global de MiiBoo" : "Tu almacenamiento";
   switch (level) {
     case "warn80":
       return {
@@ -94,7 +94,7 @@ export function checkUploadFits(
   if (file.size > usage.available_bytes) {
     const origin =
       usage.limiting_scope === "project"
-        ? "en el almacenamiento global de Atlantium"
+        ? "en el almacenamiento global de MiiBoo"
         : "en tu cuenta";
     return `No hay espacio suficiente: «${file.name}» necesita ${formatBytes(file.size)} y ${origin} quedan ${formatBytes(usage.available_bytes)}. Elimina archivos que ya no necesites e inténtalo de nuevo.`;
   }

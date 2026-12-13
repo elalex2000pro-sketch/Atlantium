@@ -12,7 +12,7 @@ test('el perfil legado se fija antes del actualizador, nombre y sesiones', () =>
   const app = {
     getPath(name) { assert.equal(name, 'appData'); return '/isolated/app-data'; },
     setPath(name, value) { paths[name] = value; events.push(name); },
-    setName(name) { assert.equal(name, 'Atlantium'); events.push('name'); },
+    setName(name) { assert.equal(name, 'MiiBoo'); events.push('name'); },
   };
   vm.runInNewContext(source.slice(0, source.indexOf('// electron-updater')), {
     URL,
@@ -38,13 +38,13 @@ test('el perfil legado se fija antes del actualizador, nombre y sesiones', () =>
 test('el feed público cambia a Atlantium-Releases sin cambiar identidad ni instaladores', () => {
   assert.equal(config.name, 'academic-autopilot-desktop');
   assert.equal(config.version, require('../frontend/package.json').version);
-  assert.equal(config.build.productName, 'Atlantium');
+  assert.equal(config.build.productName, 'MiiBoo');
   assert.equal(config.build.appId, 'com.academicautopilot.desktop.iconfix1');
   assert.equal(config.build.win.executableName, 'Academic Autopilot 1310');
   assert.equal(config.build.win.artifactName, 'Academic-Autopilot-Setup.exe');
   assert.equal(config.build.mac.artifactName, 'Academic-Autopilot-${version}-mac.${ext}');
   assert.equal(config.build.nsis.guid, '7D4A2C91-3B6E-4F8A-9C1D-2E5B7A9F4C60');
-  assert.equal(config.build.nsis.shortcutName, 'Atlantium');
+  assert.equal(config.build.nsis.shortcutName, 'MiiBoo');
   assert.equal(config.build.nsis.deleteAppDataOnUninstall, false);
   assert.deepEqual(config.build.publish, [{ provider: 'github', owner: 'elalex2000pro-sketch', repo: 'Atlantium-Releases', releaseType: 'release' }]);
 });
