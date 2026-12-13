@@ -439,10 +439,22 @@ const FileRow = memo(function FileRow({
             )}
           </Button>
         )}
-        <Button variant="ghost" size="icon" onClick={() => onDownload(file)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Descargar ${filename}`}
+          title={`Descargar ${filename}`}
+          onClick={() => onDownload(file)}
+        >
           <Download className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={() => onRemove(file)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Borrar ${filename}`}
+          title={`Borrar ${filename}`}
+          onClick={() => onRemove(file)}
+        >
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>

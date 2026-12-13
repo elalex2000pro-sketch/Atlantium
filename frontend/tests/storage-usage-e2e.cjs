@@ -144,9 +144,14 @@ async function run() {
     await page.getByText('12.0 KB de 200.0 MB').waitFor({ timeout: 15000 });
     await page.getByRole('list').getByText('Documentos').waitFor();
 
-    // Eliminar archivo y comprobar que el consumo vuelve a 0 B
-    const fileRow = page.locator('div', { hasText: 'apuntes-prueba.txt' }).filter({ has: page.locator('button') }).last();
-    await fileRow.locator('button').last().click();
+    // Comprobar el nombre accesible y la integridad antes de borrar el archivo.
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Descargar apuntes-prueba.txt', exact: true }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), 'apuntes-prueba.txt');
+    assert.deepEqual(await fs.readFile(await download.path()), await fs.readFile(tmpFile));
+    await page.getByRole('button', { name: 'Borrar apuntes-prueba.txt', exact: true }).click();
     await page.getByText('0 B de 200.0 MB').waitFor({ timeout: 15000 });
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     await page.close();
