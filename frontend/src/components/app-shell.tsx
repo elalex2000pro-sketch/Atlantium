@@ -11,6 +11,7 @@ import { ContextPanel } from "@/components/context-panel";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { GamificationThemeSync } from "@/components/gamification-theme-sync";
 import { GamificationToast } from "@/components/gamification-toast";
+import { BugReportButton } from "@/components/bug-report-button";
 import { Logo } from "@/components/logo";
 import { MobileNavigationBar } from "@/components/mobile-navigation-bar";
 import { NotificationBell, NotificationCenter } from "@/components/notification-center";
@@ -157,6 +158,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Suspense fallback={<span className="block h-8 w-8" />}>
                     <InstallAppButton compact />
                   </Suspense>
+                  <BugReportButton
+                    compact
+                    className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]"
+                  />
                   <NotificationBell className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
                   <ThemeCycleButton className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
                   <Button
@@ -227,6 +232,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
               )}
             >
+              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
+                <BugReportButton className={HEADER_BUTTON} />
+              </div>
               <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
                 <NotificationBell className={HEADER_BUTTON} />
               </div>
