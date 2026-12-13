@@ -147,19 +147,49 @@ export class ApiError extends Error {
 // Descarga autenticada de cualquier archivo generado por el backend.
 async function downloadAuthenticated(path: string, filename: string, errorMessage: string) {
   const token = tokenStore.get();
-  const response = await fetch(`${resolveApiBase()}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  let response: Response;
+  try {
+    response = await fetch(`${resolveApiBase()}${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "No se pudo iniciar la descarga. Comprueba tu conexión.");
+  }
+  if (!response.ok) {
+    const messages: Record<number, string> = {
+      401: "Vuelve a iniciar sesión para descargar el archivo.",
+      403: "No tienes permiso para descargar el archivo.",
+      404: "El archivo ya no está disponible.",
+      502: "El almacenamiento no está disponible temporalmente. Vuelve a intentarlo.",
+      503: "El almacenamiento no está disponible temporalmente. Vuelve a intentarlo.",
+      504: "Se agotó el tiempo de descarga. Vuelve a intentarlo.",
+    };
+    throw new ApiError(response.status, messages[response.status] ?? errorMessage);
+  }
+  // Estas descargas siempre piden el archivo completo, sin rangos.
+  const incomplete = "Descarga incompleta. Vuelve a intentarlo.";
+  if (response.status === 206) throw new ApiError(206, incomplete);
+  const blob = await response.blob().catch(() => {
+    throw new ApiError(0, "Se interrumpió la descarga. Comprueba tu conexión.");
   });
-  if (!response.ok) throw new ApiError(response.status, errorMessage);
-  const blob = await response.blob();
+  const length = response.headers.get("Content-Length");
+  const encoding = response.headers.get("Content-Encoding");
+  if (length !== null && (!encoding || encoding === "identity") && blob.size !== Number(length)) {
+    throw new ApiError(0, incomplete);
+  }
+
   const url = URL.createObjectURL(blob);
   const anchor = window.document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  window.document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    anchor.href = url;
+    anchor.download = filename;
+    window.document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // Permitir al navegador iniciar la descarga antes de liberar la URL.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 async function request<T>(
@@ -562,22 +592,12 @@ export const api = {
     const blob = await api.fileBlob(id);
     return URL.createObjectURL(blob);
   },
-  downloadFile: async (id: string, filename: string) => {
-    const token = tokenStore.get();
-    const response = await fetch(`${resolveApiBase()}/api/v1/files/${id}/download`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    if (!response.ok) throw new ApiError(response.status, "No se pudo descargar el archivo");
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = window.document.createElement("a");
-    anchor.href = url;
-    anchor.download = normalizeFilename(filename);
-    window.document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
-  },
+  downloadFile: (id: string, filename: string) =>
+    downloadAuthenticated(
+      `/api/v1/files/${id}/download`,
+      normalizeFilename(filename),
+      "No se pudo descargar el archivo",
+    ),
 
   // --- Cuadernos de notas ---
   notebookMessages: (id: string) => request<NotebookChatMessage[]>(`/api/v1/notebooks/${id}/messages`),
