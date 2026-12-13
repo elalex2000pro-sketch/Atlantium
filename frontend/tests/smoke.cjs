@@ -52,6 +52,7 @@ function pdfFixture() {
 }
 async function main() {
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'upload.test.cjs')], { stdio: 'inherit' });
+  execFileSync(process.execPath, ['--test', path.join(__dirname, 'file-download.test.cjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-delivery.test.cjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-snooze.test.cjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'gamification.test.cjs')], { stdio: 'inherit' });
