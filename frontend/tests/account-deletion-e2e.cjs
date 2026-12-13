@@ -8,9 +8,18 @@ const accountPrefixes = [
   'atlantium:planner-view:', 'atlantium_studio_pending_op:',
 ];
 
+function accountKeys(id) {
+  return [
+    ...accountPrefixes.map(prefix => prefix + id),
+    `academic-office-draft:${id}:new`,
+    `academic-office-draft:${id}:doc`,
+    `academic-office-import:${id}:academic-office-draft:${id}:new`,
+  ];
+}
+
 async function seedAccountLocalData(page, { accountA, accountB }) {
   return page.evaluate(
-    async ({ aId, bId, prefixes }) => {
+    async ({ aId, bId, keysA, keysB }) => {
       const putIdb = (dbName, stores, writes) =>
         new Promise((resolve, reject) => {
           const req = indexedDB.open(dbName, 1);
@@ -126,9 +135,8 @@ async function seedAccountLocalData(page, { accountA, accountB }) {
         ],
       );
 
-      for (const prefix of prefixes) {
-        for (const id of [aId, bId]) window.localStorage.setItem(prefix + id, '{}');
-      }
+      for (const key of [...keysA, ...keysB]) window.localStorage.setItem(key, '{}');
+      window.localStorage.setItem('academic-office-document-v1', 'legacy');
 
       // 5. localStorage: subrayados v2, horarios v2 y legados v1
       window.localStorage.setItem(
@@ -156,13 +164,13 @@ async function seedAccountLocalData(page, { accountA, accountB }) {
         JSON.stringify([{ id: 'tt-v1', title: 'Horario Legado V1', day_of_week: 2, start_time: '08:00', end_time: '09:00' }]),
       );
     },
-    { aId: accountA.id, bId: accountB.id, prefixes: accountPrefixes },
+    { aId: accountA.id, bId: accountB.id, keysA: accountKeys(accountA.id), keysB: accountKeys(accountB.id) },
   );
 }
 
 async function readStorageSnapshot(page, { accountA, accountB }) {
   return page.evaluate(
-    async ({ aId, bId, prefixes }) => {
+    async ({ aId, bId, keysA, keysB }) => {
       const readAllKeys = (dbName, storeName) =>
         new Promise((resolve) => {
           const req = indexedDB.open(dbName);
@@ -211,8 +219,9 @@ async function readStorageSnapshot(page, { accountA, accountB }) {
         bDrafts: draftKeys.filter((k) => k.startsWith(`${bId}::`)),
         aHighlights: window.localStorage.getItem(`autopilot_reader_highlights_v2:${encodeURIComponent(aId)}`),
         bHighlights: window.localStorage.getItem(`autopilot_reader_highlights_v2:${encodeURIComponent(bId)}`),
-        aScoped: prefixes.map(key => window.localStorage.getItem(key + aId)),
-        bScoped: prefixes.map(key => window.localStorage.getItem(key + bId)),
+        aScoped: keysA.map(key => window.localStorage.getItem(key)),
+        bScoped: keysB.map(key => window.localStorage.getItem(key)),
+        legacyOffice: window.localStorage.getItem('academic-office-document-v1'),
         aTimetable: window.localStorage.getItem(`autopilot_timetable_cache_v2:${aId}`),
         bTimetable: window.localStorage.getItem(`autopilot_timetable_cache_v2:${bId}`),
         legacyLib,
@@ -221,7 +230,7 @@ async function readStorageSnapshot(page, { accountA, accountB }) {
         legacyTimetable: window.localStorage.getItem('customTimetable'),
       };
     },
-    { aId: accountA.id, bId: accountB.id, prefixes: accountPrefixes },
+    { aId: accountA.id, bId: accountB.id, keysA: accountKeys(accountA.id), keysB: accountKeys(accountB.id) },
   );
 }
 
@@ -314,8 +323,8 @@ async function verifyAccountDeletion(browser, { WEB, API, request }) {
     assert.equal(afterDeleted.aCanvas.length, 0, 'Las pizarras v2 de A deben haberse borrado');
     assert.equal(afterDeleted.aDrafts.length, 0, 'Los borradores de cuadernos de A deben haberse borrado');
     assert.equal(afterDeleted.aHighlights, null, 'Los subrayados v2 de A deben haberse borrado');
-    assert.deepEqual(afterDeleted.aScoped, accountPrefixes.map(() => null));
-    assert.deepEqual(afterDeleted.bScoped, accountPrefixes.map(() => '{}'));
+    assert.deepEqual(afterDeleted.aScoped, accountKeys(accountA.id).map(() => null));
+    assert.deepEqual(afterDeleted.bScoped, accountKeys(accountB.id).map(() => '{}'));
     assert.equal(afterDeleted.aTimetable, null, 'El horario v2 de A debe haberse borrado');
 
     // Datos v2 de B intactos.
@@ -327,6 +336,7 @@ async function verifyAccountDeletion(browser, { WEB, API, request }) {
     assert.ok(afterDeleted.bTimetable, 'El horario v2 de B debe seguir intacto');
 
     // Datos legados v1 en cuarentena intactos.
+    assert.equal(afterDeleted.legacyOffice, 'legacy');
     assert.equal(afterDeleted.legacyLib.length, 1, 'La biblioteca legada v1 debe seguir intacta');
     assert.equal(afterDeleted.legacyCanvas.length, 1, 'Las pizarras legadas v1 deben seguir intactas');
     assert.ok(afterDeleted.legacyHighlights, 'Los subrayados legados v1 deben seguir intactos');

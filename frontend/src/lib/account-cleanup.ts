@@ -149,6 +149,20 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
         `atlantium:planner-view:${normalized}`,
         `atlantium_studio_pending_op:${normalized}`,
       ];
+      // Los borradores e importaciones de Office añaden el documento tras el ID.
+      // Recoger las claves antes de borrar para no cambiar los índices durante el recorrido.
+      try {
+        const storage = window.localStorage;
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (
+            key?.startsWith(`academic-office-draft:${normalized}:`) ||
+            key?.startsWith(`academic-office-import:${normalized}:`)
+          ) keys.push(key);
+        }
+      } catch {
+        // Si el navegador impide enumerar, aún se pueden intentar las claves conocidas.
+      }
       for (const key of keys) {
         try {
           if (key) window.localStorage.removeItem(key);
