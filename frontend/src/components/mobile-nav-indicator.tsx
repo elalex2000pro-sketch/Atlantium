@@ -1,6 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
+import type { ReactNode } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 
 import type { AnimationLevel } from "@/components/preferences-provider";
 import {
@@ -9,10 +10,14 @@ import {
   motionSpring,
 } from "@/lib/interface-preferences";
 
+export function MobileNavLayoutGroup({ children }: { children: ReactNode }) {
+  return <LayoutGroup id="mobile-nav">{children}</LayoutGroup>;
+}
+
 /**
- * Círculo activo de la barra inferior. Vive en su propio módulo para que
+ * Cápsula activa de la barra inferior. Vive en su propio módulo para que
  * `framer-motion` no forme parte del JavaScript del primer pintado: la barra
- * dibuja un círculo estático y este componente toma el relevo al hidratar.
+ * dibuja una cápsula estática y este componente toma el relevo al hidratar.
  */
 export function MobileNavIndicator({
   forceReduced = false,
@@ -33,7 +38,7 @@ export function MobileNavIndicator({
     <motion.div
       layoutId="activeNavIndicator"
       aria-hidden="true"
-      className="gpu-layer absolute inset-0 rounded-full selection-indicator"
+      className="gpu-layer absolute inset-0 rounded-full bg-primary/[0.14] ring-1 ring-inset ring-primary/[0.18] dark:bg-white/[0.14] dark:ring-white/[0.16]"
       transition={transition}
     />
   );

@@ -61,19 +61,21 @@ export const ALL_ITEMS: NavItem[] = [
   SETTINGS_ITEM,
 ];
 
-/** Los cinco accesos de la barra inferior móvil. */
+/** Los cuatro accesos directos de la barra inferior móvil (el quinto botón abre Más). */
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Inicio", icon: Home },
   { href: "/planner", label: "Planificador", icon: CalendarRange },
   { href: "/documents", label: "Documentos", icon: Files },
   { href: "/classes", label: "Aulas", icon: Users },
-  { href: "/settings", label: "Ajustes", icon: Settings },
 ];
 
-/** Secciones que no caben en la barra inferior y siguen en la cabecera móvil. */
-export const SECONDARY_NAV_ITEMS = ALL_ITEMS.filter(
+/** Secciones accesibles desde la hoja «Más» en móvil. */
+export const MOBILE_MORE_ITEMS: NavItem[] = ALL_ITEMS.filter(
   (item) => !PRIMARY_NAV_ITEMS.some((primary) => primary.href === item.href),
 );
+
+/** Alias conservado por compatibilidad con consumidores existentes. */
+export const SECONDARY_NAV_ITEMS = MOBILE_MORE_ITEMS;
 
 export function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
@@ -101,4 +103,8 @@ export function isActive(pathname: string, href: string): boolean {
     return pathname.startsWith("/classes") || pathname.startsWith("/files");
   }
   return pathname.startsWith(href);
+}
+
+export function isMoreNavActive(pathname: string): boolean {
+  return MOBILE_MORE_ITEMS.some((item) => isActive(pathname, item.href));
 }

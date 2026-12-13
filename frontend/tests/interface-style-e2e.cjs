@@ -82,9 +82,10 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     const navigation = page.locator('[data-mobile-nav]');
     await navigation.waitFor();
     assert.equal(await page.locator('header a[href="/studio"]').count(), 0);
-    await page.locator('header').getByRole('link', { name: 'Biblioteca', exact: true }).click();
+    await navigation.getByRole('button', { name: 'Más secciones' }).click();
+    await page.getByRole('dialog', { name: 'Más secciones' }).getByRole('link', { name: 'Biblioteca', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/library');
-    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(27, 27, 31)');
+    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(241, 242, 246)');
     await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'dark'));
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });
     const hero = page.locator('[data-dashboard-hero]');

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useReducedMotion } from "framer-motion";
-import { Loader2, LogOut } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { ContextPanel } from "@/components/context-panel";
@@ -22,11 +22,6 @@ import { SystemNotifications } from "@/components/system-notifications";
 import { OverdueTaskPrompt } from "@/components/overdue-task-prompt";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { Sidebar } from "@/components/navigation/sidebar";
-import { Button } from "@/components/ui/button";
-import {
-  SECONDARY_NAV_ITEMS,
-  isActive,
-} from "@/lib/navigation";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
@@ -163,38 +158,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                   <NotificationBell className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
                   <ThemeCycleButton className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]" />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={logout}
-                    aria-label="Cerrar sesión"
-                    className="h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]"
-                  >
-                    <LogOut className="h-4 w-4" strokeWidth={1.7} />
-                  </Button>
                 </div>
               </div>
-              <nav className="hide-scrollbar flex gap-1 overflow-x-auto px-4 pb-2">
-                {SECONDARY_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-                  const active = isActive(pathname, href);
-                  return (
-                    <Link
-                      key={href}
-                      href={href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] transition-colors",
-                        active
-                          ? "bg-black/[0.07] font-medium text-foreground dark:bg-white/[0.11] dark:text-white"
-                          : "font-normal text-muted-foreground hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.05]",
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
-                      {label}
-                    </Link>
-                  );
-                })}
-              </nav>
             </header>
           ) : null}
 
@@ -231,9 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 // dentro de `main` en vez de mover la página.
                 "overflow-x-clip",
                 !isImmersive &&
-                  (isDashboard
-                    ? "pb-[calc(var(--mobile-nav-offset)+3.5rem)] pt-3 md:pb-20 md:pt-2"
-                    : "pb-[calc(var(--mobile-nav-offset)+4.5rem)] pt-4 md:pb-20 md:pt-2"),
+                  "pb-[calc(var(--mobile-nav-offset)+2.5rem)] pt-3 md:pb-20 md:pt-2",
               )}
             >
               <div
@@ -256,7 +219,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {!isBookReader ? <MobileNavigationBar /> : null}
+        {!isBookReader ? (
+          <MobileNavigationBar logout={logout} name={name} email={user.email} />
+        ) : null}
       </div>
 
       <GamificationToast key={`gamification-toast:${user.id}`} userId={user.id} reduceMotion={reduceMotion} />

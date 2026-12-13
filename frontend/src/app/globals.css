@@ -41,7 +41,7 @@
     --ring: var(--theme-base-root-ring);
     --sidebar: var(--theme-base-root-sidebar);
     --separator: var(--theme-base-root-separator);
-    --mobile-nav-height: 68px;
+    --mobile-nav-height: 64px;
     --mobile-nav-offset: 0px;
     --motion-scale: var(--user-motion-scale, 1);
   }
@@ -484,12 +484,12 @@
    así que el offset se queda en 0 y los elementos fijos no se elevan de más. */
 .app-shell {
   --mobile-nav-offset: calc(var(--mobile-nav-height) + 1rem + env(safe-area-inset-bottom, 0px));
-  --mobile-header-height: calc(113px + env(safe-area-inset-top, 0px));
+  --mobile-header-height: calc(56px + env(safe-area-inset-top, 0px));
 }
 
-@media (min-width: 768px) and (max-width: 1023.98px) {
+@media (min-width: 768px) {
   .app-shell {
-    --mobile-header-height: calc(101px + env(safe-area-inset-top, 0px));
+    --mobile-header-height: 0px;
   }
 }
 

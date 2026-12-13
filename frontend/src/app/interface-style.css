@@ -72,9 +72,8 @@ html[data-interface-style]:not([data-interface-style="glass"]) .app-shell > div 
   background: var(--interface-surface) !important;
 }
 
-/* La navegación móvil y los controles sobre portadas y PDF usan texto claro. */
+/* Los controles sobre portadas y PDF conservan fondo oscuro y texto claro. */
 html[data-interface-style]:not([data-interface-style="glass"]) :is(
-  [data-mobile-nav],
   .bg-black\/30[class*="backdrop-blur"],
   .bg-black\/35[class*="backdrop-blur"],
   .pdf-reader [class~="bg-[#0a0a0a]/60"]
