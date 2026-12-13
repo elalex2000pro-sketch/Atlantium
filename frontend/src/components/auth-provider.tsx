@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
-import { ApiError, api, tokenStore } from "@/lib/api";
+import { ApiError, api, sessionAccountId, tokenStore } from "@/lib/api";
 import { cleanupDeletedAccountLocalData } from "@/lib/account-cleanup";
 import { clearSessionCache } from "@/lib/local-cache";
+import { clearRecoveryHint } from "@/lib/recovery-hint";
 import { clearTaskExclusions } from "@/lib/task-store";
 import type { User } from "@/lib/types";
 
@@ -34,10 +35,8 @@ const USER_CACHE_KEY = "autopilot_user";
 async function fetchCurrentProfile(): Promise<User> {
   const token = tokenStore.get();
   const profile = await api.me();
-  try {
-    if (!token || tokenStore.get() !== token) return profile;
-  } catch {
-    return profile;
+  if (!token || tokenStore.get() !== token || profile.id !== sessionAccountId(token)) {
+    throw new ApiError(0, "La sesión ha cambiado. Vuelve a entrar.");
   }
   const keys = [
     ["localStorage", `autopilot:cookie-outfit:${profile.id}`],
@@ -88,10 +87,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const activeToken = useSyncExternalStore(tokenStore.subscribe, tokenStore.get, () => null);
 
   // Carga el perfil si hay token guardado. Si existe una copia local, el shell
   // se pinta al instante y la validación real ocurre en segundo plano.
   useEffect(() => {
+    tokenStore.bindTab();
     const token = tokenStore.get();
     if (!token) {
       clearCachedUser();
@@ -100,7 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const cached = readCachedUser();
-    if (cached) {
+    if (cached && cached.id === sessionAccountId(token)) {
       setUser(cached);
       setLoading(false);
     }
@@ -111,7 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         writeCachedUser(profile);
       })
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
+        if (tokenStore.get() === token && error instanceof ApiError && error.status === 401) {
           tokenStore.clear();
           clearCachedUser();
           clearTaskExclusions();
@@ -187,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    if (!tokenStore.get()) return;
     tokenStore.clear();
     clearCachedUser();
     clearTaskExclusions();
@@ -197,11 +199,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const completeAccountDeletion = useCallback(
     async (accountId: string) => {
+      if (user?.id === accountId) clearRecoveryHint(user.email);
       await cleanupDeletedAccountLocalData(accountId);
       setUser(null);
       router.replace("/login");
     },
-    [router],
+    [router, user],
   );
 
   const value = useMemo(
@@ -217,6 +220,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [user, loading, login, register, recover, refreshUser, logout, completeAccountDeletion],
   );
+
+  // Al cambiar de titular en otra pestaña se desmontan las vistas privadas.
+  // Renovar la sesión del mismo titular mantiene el editor y la conexión.
+  if (user && sessionAccountId(activeToken) !== user.id) {
+    return (
+      <main className="grid min-h-dvh place-items-center p-6">
+        <div className="app-glass-soft max-w-sm rounded-2xl border border-border p-6">
+          <h1 className="text-xl font-semibold">La sesión ha cambiado</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Se cerró la sesión o se abrió otra cuenta en este navegador. Continúa para cargar la sesión actual.
+          </p>
+          <button type="button" className="mt-5 min-h-11 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground"
+            onClick={() => window.location.replace("/")}>
+            Continuar
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -270,6 +270,12 @@ async function verifyAccountDeletion(browser, { WEB, API, request }) {
       { token: regA.access_token, user: accountA },
     );
     await seedAccountLocalData(page, { accountA, accountB });
+    const hints = {
+      [emailA]: { question: 'Pista A', savedAt: new Date().toISOString() },
+      [emailB]: { question: 'Pista B', savedAt: new Date().toISOString() },
+    };
+    await page.evaluate(map => localStorage.setItem('academic-autopilot:recovery-hints', JSON.stringify(map)), hints);
+    const readHints = () => page.evaluate(() => JSON.parse(localStorage.getItem('academic-autopilot:recovery-hints') ?? '{}'));
 
     // Abrir Ajustes -> Cuenta.
     await page.goto(WEB + '/settings?tab=account');
@@ -300,6 +306,7 @@ async function verifyAccountDeletion(browser, { WEB, API, request }) {
     assert.ok(page.url().includes('/settings'), 'No debe redirigir tras error de contraseña');
 
     const afterFailed = await readStorageSnapshot(page, { accountA, accountB });
+    assert.deepEqual(await readHints(), hints, 'El fallo conserva las dos pistas');
     assert.equal(afterFailed.token, regA.access_token, 'El token de A no debe borrarse tras fallo');
     assert.equal(afterFailed.aLibBooks.length, 1, 'Los PDFs v2 de A deben seguir intactos tras fallo');
     assert.equal(afterFailed.aCanvas.length, 2, 'Las pizarras v2 de A deben seguir intactas tras fallo');
@@ -316,6 +323,7 @@ async function verifyAccountDeletion(browser, { WEB, API, request }) {
     await page.waitForURL((url) => url.pathname === '/login', { timeout: 15000 });
 
     const afterDeleted = await readStorageSnapshot(page, { accountA, accountB });
+    assert.deepEqual(await readHints(), { [emailB]: hints[emailB] }, 'Borrar solo la pista de recuperación de A');
     assert.equal(afterDeleted.token, null, 'autopilot_token debe haberse borrado');
     assert.equal(afterDeleted.cachedUser, null, 'autopilot_user debe haberse borrado');
     assert.equal(afterDeleted.aLibBooks.length, 0, 'Los metadatos PDF v2 de A deben haberse borrado');

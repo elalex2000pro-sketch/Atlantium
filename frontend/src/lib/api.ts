@@ -108,16 +108,49 @@ export function realtimeUrl(): string {
   return `${origin}/api/v1/ws`;
 }
 
+// El servidor valida el JWT. Aquí solo usamos el identificador para separar
+// datos locales. Una pestaña ya abierta no debe adoptar otra cuenta en caliente.
+export function sessionAccountId(token: string | null): string | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const { sub } = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof sub === "string" && sub.trim() ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+let tabAccountId: string | null = null;
+
+function storedToken() {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export const tokenStore = {
+  // Solo al arrancar o al autenticarse explícitamente en esta pestaña.
+  bindTab() {
+    tabAccountId = sessionAccountId(storedToken());
+  },
+  localAccountId() {
+    return tabAccountId ?? sessionAccountId(tokenStore.get());
+  },
   get(): string | null {
-    if (typeof window === "undefined") return null;
-    return window.localStorage.getItem(TOKEN_KEY);
+    const token = storedToken();
+    return tabAccountId && sessionAccountId(token) !== tabAccountId ? null : token;
   },
   set(token: string) {
     window.localStorage.setItem(TOKEN_KEY, token);
+    tabAccountId = sessionAccountId(token);
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
   clear() {
+    if (tabAccountId && !tokenStore.get()) return;
     window.localStorage.removeItem(TOKEN_KEY);
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
@@ -178,6 +211,7 @@ async function downloadAuthenticated(path: string, filename: string, errorMessag
     throw new ApiError(0, incomplete);
   }
 
+  if (token !== tokenStore.get()) throw new ApiError(0, "La sesión ha cambiado. Repite la descarga.");
   const url = URL.createObjectURL(blob);
   const anchor = window.document.createElement("a");
   try {
@@ -200,7 +234,20 @@ async function request<T>(
   const method = (options.method ?? "GET").toUpperCase();
   // Los recibos y la presencia requieren datos vivos. Una respuesta guardada
   // tampoco puede confirmar que se haya enviado una mutación sin conexión.
-  const cacheable = method === "GET" && options.cache !== "no-store" && !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
+  const cacheOwner = method === "GET" && options.cache !== "no-store" &&
+    !path.startsWith("/api/v1/chat/") && !path.includes("/assignments")
+    ? sessionAccountId(token)
+    : null;
+  const sessionIsCurrent = () => tokenStore.get() === token;
+  async function fallback() {
+    if (!cacheOwner || !sessionIsCurrent()) return null;
+    const cached = await readCachedApiResponse<T>(path, cacheOwner);
+    if (!cached || !sessionIsCurrent()) return null;
+    window.dispatchEvent(
+      new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
+    );
+    return cached;
+  }
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -211,15 +258,8 @@ async function request<T>(
   try {
     response = await fetch(`${resolveApiBase()}${path}`, { ...options, headers });
   } catch {
-    const cached = cacheable ? await readCachedApiResponse<T>(path) : null;
-    if (cached) {
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
-        );
-      }
-      return cached.data;
-    }
+    const cached = await fallback();
+    if (cached) return cached.data;
     throw new ApiError(
       0,
       "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
@@ -242,27 +282,19 @@ async function request<T>(
   if (!response.ok) {
     // El servidor puede estar despertando (Render) o caido: si ya hay copia
     // local, es mejor mostrar los datos guardados que una pantalla de error.
-    if (cacheable && [502, 503, 504].includes(response.status)) {
-      const cached = await readCachedApiResponse<T>(path);
-      if (cached) {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent(LOCAL_CACHE_EVENT, {
-              detail: { path, savedAt: cached.savedAt },
-            }),
-          );
-        }
-        return cached.data;
-      }
+    if ([502, 503, 504].includes(response.status)) {
+      const cached = await fallback();
+      if (cached) return cached.data;
     }
     throw new ApiError(response.status, extractErrorMessage(response.status, data));
   }
 
-  if (cacheable && data !== null) {
+  if (cacheOwner && data !== null && sessionIsCurrent()) {
     // Se espera la escritura para que "Guardar copia local" no marque la copia
     // como completa antes de que IndexedDB haya guardado los datos.
-    await cacheApiResponse(path, data);
+    await cacheApiResponse(path, data, cacheOwner, sessionIsCurrent);
   }
+  if (method === "GET" && !sessionIsCurrent()) throw new ApiError(0, "La sesión ha cambiado.");
   return data as T;
 }
 

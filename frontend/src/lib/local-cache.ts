@@ -16,6 +16,7 @@ export const LOCAL_CACHE_EVENT = "autopilot-local-cache";
 
 export interface CachedResponse<T = unknown> {
   path: string;
+  accountId: string;
   data: T;
   savedAt: string;
 }
@@ -108,18 +109,24 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function cacheApiResponse<T>(path: string, data: T): Promise<void> {
+export async function cacheApiResponse<T>(
+  path: string,
+  data: T,
+  accountId: string,
+  sessionIsCurrent: () => boolean,
+): Promise<void> {
   const db = await openDatabase();
-  if (!db) return;
+  if (!db || !accountId || !sessionIsCurrent()) return;
   try {
     const tx = db.transaction(RESPONSES, "readwrite");
     tx.objectStore(RESPONSES).put({
       path,
+      accountId,
       data,
       savedAt: new Date().toISOString(),
     } satisfies CachedResponse<T>);
     await transactionDone(tx);
-    markLocalBackupNow();
+    if (sessionIsCurrent()) markLocalBackupNow();
   } catch {
     // La app sigue funcionando aunque el navegador no permita IndexedDB.
   }
@@ -127,6 +134,7 @@ export async function cacheApiResponse<T>(path: string, data: T): Promise<void> 
 
 export async function readCachedApiResponse<T>(
   path: string,
+  accountId: string,
 ): Promise<CachedResponse<T> | null> {
   const db = await openDatabase();
   if (!db) return null;
@@ -137,7 +145,8 @@ export async function readCachedApiResponse<T>(
       request.onsuccess = () => resolve(request.result as CachedResponse<T> | undefined);
       request.onerror = () => reject(request.error);
     });
-    return value ?? null;
+    // Las respuestas antiguas sin propietario se renovarán al conectar.
+    return accountId && value?.accountId === accountId ? value : null;
   } catch {
     return null;
   }
