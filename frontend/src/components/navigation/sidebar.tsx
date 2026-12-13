@@ -25,6 +25,9 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
     performanceProfile,
     navigationMotion,
     systemReducedMotion,
+    isDesktop,
+    useCustomTitlebar,
+    desktopTitlebar,
   } = usePreferences();
   const systemReduced = useReducedMotion();
   const reduced =
@@ -37,6 +40,8 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
       navigationMotion,
       performanceProfile,
     );
+  const showDesktopTitlebar =
+    isDesktop && (desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar);
   const [hovered, setHovered] = useState<string | null>(null);
   useEffect(() => setHovered(null), [pathname, sidebar.collapsed]);
   const toggleLabel = sidebar.collapsed ? "Mostrar nombres de la barra" : "Ocultar nombres de la barra";
@@ -55,20 +60,25 @@ export function Sidebar({ reduceMotion, logout, name, email }: { reduceMotion: b
         sidebar.collapsed ? "w-[var(--sidebar-collapsed-width)]" : "w-[var(--sidebar-width)]",
       )}
     >
-      <div
-        className={cn(
-          "app-drag flex h-[var(--sidebar-row-height)] shrink-0 items-center pt-2",
-          sidebar.collapsed
-            ? "justify-center px-1 [&>span]:max-w-full [&>span]:gap-0 [&>span>*]:!w-[min(1.25rem,calc(var(--sidebar-collapsed-width)*0.28))]"
-            : "justify-start px-[var(--sidebar-item-px)]",
-        )}
-      >
-        <WindowControls compact />
-      </div>
+      {showDesktopTitlebar ? (
+        <div
+          className={cn(
+            "app-drag flex h-[var(--sidebar-row-height)] shrink-0 items-center pt-2",
+            sidebar.collapsed
+              ? "justify-center px-1 [&>span]:max-w-full [&>span]:gap-0 [&>span>*]:!w-[min(1.25rem,calc(var(--sidebar-collapsed-width)*0.28))]"
+              : "justify-start px-[var(--sidebar-item-px)]",
+          )}
+        >
+          <WindowControls compact />
+        </div>
+      ) : null}
 
       <div
         className={cn(
-          "flex h-[calc(var(--sidebar-item-min-height)+var(--sidebar-pad-x)*1.5)] shrink-0 items-center pb-[var(--sidebar-pad-x)] pt-[calc(var(--sidebar-pad-x)*0.5)]",
+          "flex h-[calc(var(--sidebar-item-min-height)+var(--sidebar-pad-x)*1.5)] shrink-0 items-center pb-[var(--sidebar-pad-x)]",
+          showDesktopTitlebar
+            ? "pt-[calc(var(--sidebar-pad-x)*0.5)]"
+            : "pt-[calc(var(--sidebar-pad-x)*1.25)]",
           sidebar.collapsed
             ? "justify-center px-[var(--sidebar-pad-x)]"
             : "justify-between gap-[calc(var(--sidebar-gap)*0.6)] px-[calc(var(--sidebar-pad-x)*1.25)]",

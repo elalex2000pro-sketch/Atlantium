@@ -76,8 +76,8 @@ export default function ClassesPage() {
   const [layout, setLayout] = useState<"grid" | "list">("grid");
 
   const empty = !loading && !loadError && classes.length === 0;
-  const showCreate = createExpanded ?? empty;
-  const showJoin = joinExpanded ?? empty;
+  const showCreate = createExpanded ?? false;
+  const showJoin = joinExpanded ?? false;
 
   const load = useCallback(async () => {
     setClasses(filterDeletedClasses(await api.classes()));

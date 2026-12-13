@@ -5,7 +5,7 @@ import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   Check,
@@ -137,6 +137,8 @@ export default function NotebooksPage() {
 function NotebookWorkspace({ user }: { user: User }) {
   const accountId = user.id;
   const router = useRouter();
+  const pathname = usePathname();
+  const isEmbedded = pathname?.startsWith("/documents");
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({ title: "", color: "#6366f1", content: "" });
@@ -619,34 +621,53 @@ function NotebookWorkspace({ user }: { user: User }) {
   }
 
   return (
-    <motion.div variants={pageStagger} className="mx-auto max-w-6xl space-y-6 p-5 sm:p-7">
-      <motion.header variants={pageItem} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.06] pb-4 dark:border-white/[0.07]">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF] dark:text-[#8ab9ff]">
-            <NotebookPen className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
-              Cuadernos
-            </h1>
-            <p className="text-[11.5px] text-slate-500 dark:text-white/40">
-              Apuntes que se guardan solos. Sin ruido, solo tú y las ideas.
-            </p>
+    <motion.div
+      variants={pageStagger}
+      className={cn(isEmbedded ? "space-y-4" : "mx-auto max-w-6xl space-y-6 p-5 sm:p-7")}
+    >
+      {!isEmbedded ? (
+        <motion.header
+          variants={pageItem}
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.06] pb-4 dark:border-white/[0.07]"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0066FF]/10 text-[#0066FF] dark:text-[#8ab9ff]">
+              <NotebookPen className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-900 dark:text-white/95">
+                Cuadernos
+              </h1>
+              <p className="text-[11.5px] text-slate-500 dark:text-white/40">
+                Apuntes que se guardan solos. Sin ruido, solo tú y las ideas.
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/files#materiales-anteriores">Materiales anteriores</Link>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={downloadExcel} disabled={notebooks.length === 0}>
+              <FileSpreadsheet className="h-4 w-4" /> Excel
+            </Button>
+            <Button size="sm" onClick={() => setShowTemplates(true)} disabled={creating}>
+              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              Nuevo cuaderno
+            </Button>
+          </div>
+        </motion.header>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button asChild variant="ghost" size="sm">
             <Link href="/files#materiales-anteriores">Materiales anteriores</Link>
           </Button>
-          <Button variant="ghost" size="sm" onClick={downloadExcel} disabled={notebooks.length === 0}>
-            <FileSpreadsheet className="h-4 w-4" /> Excel
-          </Button>
-          <Button size="sm" onClick={() => setShowTemplates(true)} disabled={creating}>
-            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            Nuevo cuaderno
-          </Button>
+          {notebooks.length > 0 ? (
+            <Button variant="ghost" size="sm" onClick={downloadExcel}>
+              <FileSpreadsheet className="h-4 w-4" /> Excel
+            </Button>
+          ) : null}
         </div>
-      </motion.header>
+      )}
 
       {notice && (
         <p className="rounded-xl bg-rose-500/10 px-3 py-2 text-[12px] text-rose-700 dark:text-rose-200">
@@ -659,12 +680,15 @@ function NotebookWorkspace({ user }: { user: User }) {
           <NotebookPen className="mx-auto h-10 w-10 text-indigo-400" />
           <h2 className="mt-3 text-lg font-semibold">Todavía no tienes cuadernos</h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Crea tu primer cuaderno para organizar apuntes, guardar resúmenes o
-            preparar un examen.
+            {isEmbedded
+              ? "Usa «Nuevo» arriba para crear tu primer cuaderno y organizar tus apuntes."
+              : "Crea tu primer cuaderno para organizar apuntes, guardar resúmenes o preparar un examen."}
           </p>
-          <Button className="mt-4" onClick={() => setShowTemplates(true)}>
-            <Plus className="h-4 w-4" /> Crear mi primer cuaderno
-          </Button>
+          {!isEmbedded ? (
+            <Button className="mt-4" onClick={() => setShowTemplates(true)}>
+              <Plus className="h-4 w-4" /> Crear mi primer cuaderno
+            </Button>
+          ) : null}
         </motion.div>
       ) : (
         <motion.div variants={pageItem} className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">

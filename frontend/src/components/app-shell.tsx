@@ -215,7 +215,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </main>
 
-            {!isDashboard && !isImmersive && !isPlanner ? <ContextPanel /> : null}
+            {!isDashboard && !isImmersive && !isPlanner && !isFocus ? <ContextPanel /> : null}
           </div>
         </div>
 

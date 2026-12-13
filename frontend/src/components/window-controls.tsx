@@ -82,7 +82,7 @@ function TrafficLight({
  */
 export function WindowControls({ compact = false }: { compact?: boolean }) {
   const { useCustomTitlebar, desktopTitlebar, isDesktop: desktop } = usePreferences();
-  if (!(desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar)) return null;
+  if (!desktop || !(desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar)) return null;
 
   const lights = [
     {

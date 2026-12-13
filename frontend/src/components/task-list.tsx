@@ -23,6 +23,7 @@ import { TaskDeliveries } from "@/components/task-deliveries";
 import { TaskDeliveryControls, type TaskDeliveryActions } from "@/components/task-delivery-controls";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { capitalize } from "@/lib/dashboard";
 import { formatDueLabel } from "@/lib/task-utils";
 import type { Course, Task } from "@/lib/types";
 import { cn, formatMinutes } from "@/lib/utils";
@@ -55,13 +56,15 @@ function formatFullDue(iso: string | null): string {
   if (!iso) return "Sin fecha límite";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Sin fecha límite";
-  return date.toLocaleString("es-ES", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return capitalize(
+    date.toLocaleString("es-ES", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  );
 }
 
 type TaskAction = "complete" | "delete";
@@ -337,7 +340,7 @@ function TaskListComponent({
                   <CalendarDays className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-white/30" />
                   <div className="min-w-0">
                     <dt className="text-slate-400 dark:text-white/30">Entrega</dt>
-                    <dd className="mt-0.5 capitalize text-slate-600 dark:text-white/60">
+                    <dd className="mt-0.5 text-slate-600 dark:text-white/60">
                       {formatFullDue(task.due_at)}
                     </dd>
                   </div>

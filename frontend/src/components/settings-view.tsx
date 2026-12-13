@@ -1025,7 +1025,7 @@ export function SettingsView() {
                 ) : isDesktop ? (
                   <p>Actualiza Atlantium para consultar el marco actual y cambiarlo desde Ajustes.</p>
                 ) : (
-                  <p>En el navegador y la PWA, este ajuste muestra u oculta los controles decorativos. El marco de Windows y el inicio automático se configuran en la aplicación de escritorio.</p>
+                  <p>La barra de título personalizada y el inicio automático se aplican en la aplicación de escritorio.</p>
                 )}
                 {desktopTitlebarError && <p role="alert">No se pudo guardar la preferencia de ventana.</p>}
               </div>
