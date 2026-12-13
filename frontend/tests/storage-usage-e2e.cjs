@@ -77,7 +77,12 @@ async function openWithToken(context, token, targetPath, theme = 'light') {
   });
   await page.addInitScript(
     ({ tok, th }) => {
-      window.localStorage.setItem('autopilot_token', tok);
+      // Sembrar solo la primera carga. Una navegación posterior debe respetar
+      // el cambio de cuenta, sin volver a inyectar la sesión anterior.
+      if (!sessionStorage.getItem('storage-e2e-seeded')) {
+        window.localStorage.setItem('autopilot_token', tok);
+        sessionStorage.setItem('storage-e2e-seeded', '1');
+      }
       window.localStorage.setItem('hasCompletedOnboarding_v1', 'true');
       window.localStorage.setItem('academic-autopilot-theme-v18', th);
       if (th === 'dark') {
@@ -234,6 +239,7 @@ async function run() {
     const isoCase = await openWithToken(context, acctA.token, '/files', 'light');
     let resolveA;
     let sawA = false;
+    let sawB = false;
     await isoCase.page.route('**/api/v1/files/usage', async (route) => {
       const auth = route.request().headers().authorization || '';
       if (auth === `Bearer ${acctA.token}`) {
@@ -254,6 +260,7 @@ async function run() {
           }),
         });
       } else {
+        if (auth === `Bearer ${acctB.token}`) sawB = true;
         await route.continue();
       }
     });
@@ -264,9 +271,18 @@ async function run() {
       window.localStorage.setItem('autopilot_token', tok);
       window.dispatchEvent(new StorageEvent('storage', { key: 'autopilot_token', newValue: tok, storageArea: window.localStorage }));
     }, acctB.token);
-    // Resolvemos la respuesta retrasada de A: nunca debe mostrarse 180.0 MB
+    // Resolvemos la respuesta retrasada de A con su vista privada ya desmontada.
+    await isoCase.page.getByRole('heading', { name: 'La sesión ha cambiado' }).waitFor();
+    const late = isoCase.page.waitForResponse('**/api/v1/files/usage');
     resolveA();
+    await late;
+    assert.equal(await isoCase.page.getByText('180.0 MB').count(), 0, 'No debe reaparecer la cuota de A');
+    assert.equal(sawB, false, 'La pestaña saliente no puede consultar la cuota de B');
+    await isoCase.page.getByRole('button', { name: 'Continuar' }).click();
+    await isoCase.page.waitForURL(WEB + '/');
+    await isoCase.page.goto(WEB + '/files');
     await isoCase.page.getByText('0 B de 200.0 MB').waitFor({ timeout: 15000 });
+    assert.ok(sawB, 'La cuota debe proceder de una petición de B');
     assert.equal(await isoCase.page.getByText('180.0 MB').count(), 0, 'No debe mezclarse la cuota de A en B');
     await isoCase.page.close();
 
