@@ -39,16 +39,19 @@ function dockBounds(rect, size, zoom) {
 const READ_DOCK = `(() => {
   const dock = document.querySelector("[data-libreoffice-dock]");
   if (!dock || document.querySelector('[aria-modal="true"]')) return null;
-  const {left, top, right, bottom} = dock.getBoundingClientRect();
-  if (getComputedStyle(dock).visibility !== "visible" ||
-      !dock.contains(document.elementFromPoint((left + right) / 2, top + 2))) return null;
   const style = getComputedStyle(dock);
+  if (style.visibility !== "visible" || style.display === "none" ||
+      Number.parseFloat(style.opacity) === 0 || (dock.offsetParent === null && style.position !== "fixed")) return null;
+  const {left, top, right, bottom} = dock.getBoundingClientRect();
+  if (right - left < 240 || bottom - top < 120) return null;
   return { rect: [left, top, right, bottom], dark: document.documentElement.classList.contains("dark"),
     font: Number.parseFloat(style.fontSize) };
 })()`;
 
-function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWindow, origin, enabled }) {
+function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWindow, origin, enabled, onEnabledChange }) {
   let current = null;
+  let liveEnabled = typeof enabled === "function" ? Boolean(enabled()) : Boolean(enabled);
+  const isEnabled = () => (typeof enabled === "function" ? Boolean(enabled()) : liveEnabled);
   const localSession = session.fromPartition("atlantium-libreoffice-local-ui");
   localSession.setPermissionCheckHandler(() => false);
   localSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -66,11 +69,15 @@ function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWin
 
   function dispose() {
     if (!current) return;
-    const { win, view, contents, timer, destroy, away, inPage, minimized } = current;
+    const { win, view, contents, timer, destroy, away, inPage, minimized, syncPosition } = current;
     current = null;
     clearInterval(timer);
     win.removeListener("closed", destroy);
     win.removeListener("minimize", minimized);
+    win.removeListener("resize", syncPosition);
+    win.removeListener("maximize", syncPosition);
+    win.removeListener("unmaximize", syncPosition);
+    win.removeListener("restore", syncPosition);
     if (!win.isDestroyed()) {
       win.webContents.removeListener("did-start-navigation", away);
       win.webContents.removeListener("did-navigate-in-page", inPage);
@@ -135,7 +142,8 @@ function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWin
       surface.visible = false;
       view.setVisible(false);
     };
-    const surface = { win, page, view, contents, url, visible: false, destroy, away, inPage, minimized };
+    const syncPosition = () => { void position(surface); };
+    const surface = { win, page, view, contents, url, visible: false, destroy, away, inPage, minimized, syncPosition };
     current = surface;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     for (const event of ["will-navigate", "will-frame-navigate", "will-redirect", "will-attach-webview"]) {
@@ -143,6 +151,10 @@ function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWin
     }
     win.once("closed", destroy);
     win.on("minimize", minimized);
+    win.on("resize", syncPosition);
+    win.on("maximize", syncPosition);
+    win.on("unmaximize", syncPosition);
+    win.on("restore", syncPosition);
     win.webContents.on("did-start-navigation", away);
     win.webContents.on("did-navigate-in-page", inPage);
     win.contentView.addChildView(view);
@@ -155,10 +167,11 @@ function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWin
     const win = getWindow();
     const page = PAGES.find(candidate => authorized(event, win, origin, candidate));
     if (!page || args.length) throw new Error("Panel de LibreOffice no autorizado.");
-    if (operation === "show" && (page === "/settings" || enabled)) show(win, page);
+    const panelEnabled = isEnabled();
+    if (operation === "show" && (page === "/settings" || panelEnabled)) show(win, page);
     else if (operation === "hide" && current?.page === page) dispose();
     else if (!["status", "hide"].includes(operation)) throw new Error("Operación de panel no autorizada.");
-    return { enabled: page === "/settings" || enabled };
+    return { enabled: page === "/settings" || panelEnabled };
   });
 
   ipcMain.handle("libreoffice:preferences", async (event, operation, ...args) => {
@@ -168,12 +181,16 @@ function registerSurface({ app, ipcMain, WebContentsView, session, shell, getWin
     }
     if (operation === "set" && args.length === 1 && typeof args[0] === "boolean") {
       writeEnabled(app.getPath("userData"), args[0]);
+      liveEnabled = args[0];
+      onEnabledChange?.(args[0]);
+      if (!args[0] && current?.page === "/documents") dispose();
     } else if (operation === "officialDownload" && !args.length) {
       await shell.openExternal(OFFICIAL_DOWNLOAD);
     } else if (operation !== "status" || args.length) {
       throw new Error("Solicitud de preferencias inválida.");
     }
-    return { enabled: readEnabled(app.getPath("userData")), applied: enabled };
+    const stored = readEnabled(app.getPath("userData"));
+    return { enabled: stored, applied: stored };
   });
 
   return page => current?.page === page ? current : null;

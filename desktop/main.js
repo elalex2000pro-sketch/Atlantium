@@ -70,8 +70,8 @@ try {
 // DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
 const { readEnabled, registerSurface, isLocalSender } = require("./libreoffice/surface.cjs");
 const LOCAL_OFFICE_PANEL = !NATIVE_OFFICE && process.platform === "win32" && typeof WebContentsView === "function";
-const OFFICE_ENABLED = LOCAL_OFFICE_PANEL && readEnabled(app.getPath("userData"));
-if (NATIVE_OFFICE || OFFICE_ENABLED) app.commandLine.appendSwitch("disable-direct-composition");
+let officeEnabled = LOCAL_OFFICE_PANEL && readEnabled(app.getPath("userData"));
+if (NATIVE_OFFICE || officeEnabled) app.commandLine.appendSwitch("disable-direct-composition");
 const TRUSTED_ORIGINS = new Set([APP_ORIGIN, "https://academicautopilot.vercel.app", "https://atlantium.vercel.app"]);
 const PARTITION = NATIVE_OFFICE ? "atlantium-libreoffice-experiment" : "persist:academic-autopilot";
 const SMOKE = process.env.AUTOPILOT_SMOKE === "1";
@@ -124,21 +124,25 @@ if (!gotTheLock) {
     if (NATIVE_OFFICE || LOCAL_OFFICE_PANEL) {
       const root = app.isPackaged ? process.resourcesPath : __dirname;
       const getWindow = () => mainWindow;
+      const getOfficeEnabled = () => officeEnabled;
+      const setOfficeEnabled = next => { officeEnabled = LOCAL_OFFICE_PANEL && Boolean(next); };
       const getSurface = LOCAL_OFFICE_PANEL ? registerSurface({
-        app, ipcMain, WebContentsView, session, shell, getWindow, origin: APP_ORIGIN, enabled: OFFICE_ENABLED,
+        app, ipcMain, WebContentsView, session, shell, getWindow, origin: APP_ORIGIN,
+        enabled: getOfficeEnabled, onEnabledChange: setOfficeEnabled,
       }) : undefined;
       nativeOffice = registerNativeOffice({
-        ipcMain, dialog, getWindow, getSurface, isLocalSender, editorEnabled: NATIVE_OFFICE || OFFICE_ENABLED,
+        ipcMain, dialog, shell, getWindow, getSurface, isLocalSender,
+        editorEnabled: () => NATIVE_OFFICE || officeEnabled,
         origin: APP_ORIGIN, bridge: path.join(root, "libreoffice", "bridge.py"),
         recoveryPath: path.join(process.env.LOCALAPPDATA || app.getPath("appData"),
           NATIVE_OFFICE ? "Atlantium-LibreOffice-Recovery" : "Atlantium-LibreOffice"),
       });
     }
     configureAutoUpdater();
-    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED });
+    createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE || officeEnabled });
     scheduleUpdateChecks();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE || OFFICE_ENABLED });
+      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE || officeEnabled });
     });
   });
 }

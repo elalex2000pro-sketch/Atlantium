@@ -9,7 +9,7 @@ function operations(channel, names) {
 
 contextBridge.exposeInMainWorld("office", documents ? {
   documents: operations("libreoffice:experiment", [
-    "status", "detect", "create", "open", "save", "saveAs", "recover", "discardDraft", "close",
+    "status", "detect", "create", "open", "openRecent", "reveal", "recover", "discardDraft", "close",
   ]),
 } : {
   installation: operations("libreoffice:installation", ["status", "detect", "choose", "install", "cancel"]),
