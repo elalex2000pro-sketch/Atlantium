@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.models.course import Course
 from app.models.notebook import Notebook
 from app.models.task import Task
 
@@ -62,7 +63,7 @@ _PRIORITY = {
 async def export_tasks_excel(current_user: CurrentUser, db: DbSession) -> Response:
     result = await db.execute(
         select(Task)
-        .options(selectinload(Task.course))
+        .options(selectinload(Task.course.and_(Course.user_id == current_user.id)))
         .where(Task.user_id == current_user.id)
         .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc())
     )
