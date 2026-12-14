@@ -173,7 +173,7 @@ export function CanvasWorkspace({
   const saveSeqRef = useRef(0);
   const savedSeqRef = useRef(0);
   const hasPendingChangesRef = useRef(false);
-  const immediateSaveAtRef = useRef(0);
+  const dragSnapshot = useRef<Pick<CanvasBoard, "name" | "nodes" | "edges"> | null>(null);
   onChangedRef.current = onChanged;
   nodesRef.current = nodes;
   edgesRef.current = edges;
@@ -250,14 +250,16 @@ export function CanvasWorkspace({
     setStatus("saving");
   }
 
-  function handleNodeDragStop(_event: unknown, node: CanvasNode) {
-    const nextNodes = nodesRef.current.map((item) =>
-      item.id === node.id ? { ...item, position: node.position } : item,
-    );
+  function handleNodeDragStop(_event: unknown, _node: CanvasNode, moved: CanvasNode[]) {
+    const positions = new Map(moved.map((item) => [item.id, item.position]));
+    const nextNodes = nodesRef.current.map((item) => {
+      const position = positions.get(item.id);
+      return position ? { ...item, position, dragging: false } : item;
+    });
     nodesRef.current = nextNodes;
     setNodes(nextNodes);
     clearSaveTimer();
-    immediateSaveAtRef.current = Date.now();
+    dragSnapshot.current = { nodes: nextNodes, name: nameRef.current, edges: edgesRef.current };
     saveSeqRef.current += 1;
     hasPendingChangesRef.current = true;
     setStatus("saving");
@@ -269,9 +271,11 @@ export function CanvasWorkspace({
       firstRun.current = false;
       return;
     }
-    // El drag ya guarda al soltar; evita un segundo guardado inmediato por el
-    // cambio de posición que React Flow acaba de aplicar.
-    if (Date.now() - immediateSaveAtRef.current < 700) return;
+    // Omitir solo la escritura que ya se encoló al soltar. Una edición puede
+    // llegar en el mismo instante, incluso antes de terminar esa escritura.
+    const snapshot = dragSnapshot.current;
+    dragSnapshot.current = null;
+    if (snapshot?.nodes === nodes && snapshot.edges === edges && snapshot.name === name) return;
     saveSeqRef.current += 1;
     hasPendingChangesRef.current = true;
     schedulePersist(saveSeqRef.current);

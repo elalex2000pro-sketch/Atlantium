@@ -49,6 +49,31 @@ async function verifyDocumentsCanvas(browser, { WEB, token, user, viewport, styl
     await assertBoardCount(2);
     await page.getByRole('button', { name: 'Nueva pizarra', exact: true }).click();
     await assertBoardCount(3);
+
+    await boards.first().click();
+    await editor.waitFor();
+    const note = page.locator('[data-canvas-node="note"]').first();
+    const handle = note.locator('[data-canvas-drag]');
+    await note.locator('textarea').fill('Borrador antes de mover');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await page.getByText('Guardado', { exact: true }).waitFor();
+    const box = await handle.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 50, y + 20, { steps: 6 });
+    await page.mouse.up();
+    await note.locator('textarea').fill('Idea justo después de mover');
+    await editor.fill('Clase del lunes');
+    // Leer IndexedDB antes de salir. Volver a la lista fuerza un guardado adicional.
+    await page.getByText('Guardado', { exact: true }).waitFor();
+    const saved = await readV2CanvasForAccount(page, user.id);
+    const changed = Object.values(saved.boards).find(b => b.name === 'Clase del lunes');
+    assert.ok(changed, 'Se perdió el título escrito tras mover la nota');
+    assert.equal(changed.nodes[0].data.label, 'Idea justo después de mover');
+    assert.notEqual(changed.nodes[0].position.x, 120, 'La nota debe haberse movido');
   } finally {
     await context.close();
   }
