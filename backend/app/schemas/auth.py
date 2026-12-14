@@ -11,7 +11,7 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str | None = Field(default=None, max_length=200)
-    timezone: str = "UTC"
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
     # Recuperacion opcional en el momento del registro.
     recovery_question: str | None = Field(default=None, max_length=200)
     recovery_answer: str | None = Field(default=None, max_length=72)

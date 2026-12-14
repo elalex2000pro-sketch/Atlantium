@@ -17,9 +17,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
-from app.core.dates import as_utc
+from app.core.dates import account_zone, as_utc
 from app.models.enums import TaskPriority
 
 # Orden de prioridad para el empaquetado (menor = mas urgente).
@@ -135,7 +134,7 @@ def build_free_intervals(
     Cada elemento es `[start, end]` en UTC, ya recortado para no empezar antes
     de `now` ni antes del dia de hoy.
     """
-    tz = ZoneInfo(user_tz)
+    tz = account_zone(user_tz)
     now_local = now.astimezone(tz)
     today_local = now_local.date()
     intervals: list[list[datetime]] = []

@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app.models.enums import DeliveryStatus, SourcePlatform, TaskPriority, TaskStatus
+from app.schemas.instant import UTCDateTime
 
 
 class TaskBase(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = None
-    due_at: datetime | None = None
+    due_at: UTCDateTime | None = None
     estimated_minutes: int = Field(default=60, ge=5, le=60 * 40)
     priority: TaskPriority | None = None
 
@@ -24,7 +25,7 @@ class TaskCreate(TaskBase):
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = None
-    due_at: datetime | None = None
+    due_at: UTCDateTime | None = None
     estimated_minutes: int | None = Field(default=None, ge=5, le=60 * 40)
     course_id: uuid.UUID | None = None
     status: TaskStatus | None = None
@@ -52,21 +53,16 @@ class TaskRead(TaskBase):
     external_id: str
     status: TaskStatus
     delivery_status: DeliveryStatus = DeliveryStatus.none
-    snoozed_until: datetime | None = None
-    delivered_at: datetime | None = None
+    snoozed_until: UTCDateTime | None = None
+    delivered_at: UTCDateTime | None = None
     delivery_note: str | None = None
     delivery_url: str | None = None
     priority: TaskPriority
-    target_start_at: datetime | None
-    target_end_at: datetime | None
+    target_start_at: UTCDateTime | None
+    target_end_at: UTCDateTime | None
     parent_task_id: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-
-    @field_serializer("snoozed_until")
-    def serialize_snooze(self, value: datetime | None):
-        # SQLite de pruebas pierde el offset; las fechas se guardan en UTC.
-        return value.replace(tzinfo=timezone.utc) if value and value.tzinfo is None else value
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
 
 
 class OverduePrompts(BaseModel):
@@ -83,16 +79,16 @@ class OptimizedPlanItem(BaseModel):
     course_name: str | None
     priority: TaskPriority
     estimated_minutes: int
-    due_at: datetime | None
-    effective_due_at: datetime | None
-    start_at: datetime
-    end_at: datetime
+    due_at: UTCDateTime | None
+    effective_due_at: UTCDateTime | None
+    start_at: UTCDateTime
+    end_at: UTCDateTime
 
 
 class OptimizedPlan(BaseModel):
     """Resultado completo de la planificacion."""
 
-    generated_at: datetime
+    generated_at: UTCDateTime
     scheduled: list[OptimizedPlanItem]
     unscheduled_task_ids: list[uuid.UUID]
     total_scheduled_minutes: int

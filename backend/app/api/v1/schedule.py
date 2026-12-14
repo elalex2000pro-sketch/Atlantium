@@ -4,13 +4,13 @@ from __future__ import annotations
 import uuid
 from datetime import date as date_type
 from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
+from app.core.dates import account_zone
 from app.models.course import Course
 from app.models.enums import TaskStatus
 from app.models.schedule_block import ScheduleBlock
@@ -85,7 +85,7 @@ async def delete_block(
 @router.get("/today", response_model=DailyAgenda)
 async def today(current_user: CurrentUser, db: DbSession) -> DailyAgenda:
     """Agenda del dia actual segun la zona horaria del usuario."""
-    tz = ZoneInfo(current_user.timezone or "UTC")
+    tz = account_zone(current_user.timezone)
     return await _agenda_for_day(db, current_user, datetime.now(tz=tz).date())
 
 
@@ -94,7 +94,7 @@ async def day(
     current_user: CurrentUser, db: DbSession, date: date_type | None = None
 ) -> DailyAgenda:
     """Agenda de una fecha concreta (YYYY-MM-DD)."""
-    target = date or datetime.now(tz=ZoneInfo(current_user.timezone or "UTC")).date()
+    target = date or datetime.now(tz=account_zone(current_user.timezone)).date()
     return await _agenda_for_day(db, current_user, target)
 
 
@@ -103,7 +103,7 @@ async def replan(current_user: CurrentUser, db: DbSession) -> DailyAgenda:
     """Recalcula el plan y devuelve la agenda de hoy actualizada."""
     await replan_user(db, current_user)
     notify(current_user.id, "tasks", {"action": "replanned"})
-    tz = ZoneInfo(current_user.timezone or "UTC")
+    tz = account_zone(current_user.timezone)
     return await _agenda_for_day(db, current_user, datetime.now(tz=tz).date())
 
 
@@ -126,7 +126,7 @@ async def _get_owned_block(
 
 async def _agenda_for_day(db: DbSession, user, day: date_type) -> DailyAgenda:
     """Construye la agenda de un dia concreto."""
-    tz = ZoneInfo(user.timezone or "UTC")
+    tz = account_zone(user.timezone)
     day_start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
     day_end = datetime.combine(day, time.max, tzinfo=tz).astimezone(timezone.utc)
 
