@@ -14,6 +14,9 @@ async function verifyGradeGroups(browser,{API,WEB,output,viewport}) {
     const old=await api('/grades','POST',{course_id:course.id,title:'Nota antigua',score:8,weight:20});
     await api('/grades','POST',{course_id:course.id,title:'Trabajo',score:5,weight:30,trimester:1,unit:'3'});
     const exam=await api('/grades','POST',{course_id:course.id,title:'Examen final',score:10,weight:50,is_exam:true,graded_at:'2030-05-20'});
+    const pending = await api('/grades', 'POST', {
+      course_id: course.id, title: 'Próximo control', max_score: 20, weight: 25, is_exam: true, graded_at: '2030-06-02',
+    });
     const before=await api('/grades/summary');
     const context=await browser.newContext({viewport,serviceWorkers:'block'});
     await context.addInitScript(({token,user,theme})=>{localStorage.setItem('autopilot_token',token);localStorage.setItem('autopilot_user',JSON.stringify(user));localStorage.setItem('hasCompletedOnboarding_v1','true');localStorage.setItem('academic-autopilot-theme-v18',theme);},{token,user,theme});
@@ -23,6 +26,34 @@ async function verifyGradeGroups(browser,{API,WEB,output,viewport}) {
       await page.getByRole('button').filter({hasText:course.name}).first().click();
       const groups=page.getByRole('region',{name:'Notas por trimestre y unidad'});
       await groups.getByRole('region',{name:'Sin clasificar',exact:true}).waitFor();
+      const simulation = page.getByRole('button', { name: '¿Qué nota necesito?', exact: true });
+      assert.equal(await simulation.getAttribute('aria-expanded'), 'false');
+      await simulation.press('Enter');
+      const goal = page.getByRole('region', { name: '¿Qué nota necesito?' });
+      const target = goal.getByRole('textbox', { name: 'Objetivo sobre 10' });
+      const weight = goal.getByRole('textbox', { name: 'Peso', exact: true });
+      const result = goal.locator('output');
+      await target.fill('8');
+      const assessment = goal.getByRole('combobox', { name: 'Evaluación' });
+      assert.equal(await assessment.inputValue(), pending.id);
+      assert.match(await result.innerText(), /15,2\s*\/\s*20/);
+      assert.equal(await weight.count(), 0, 'Un examen registrado no se edita al simular');
+      await assessment.selectOption('');
+      // 8, 5 y 10 sin otro peso producen una media simple. Con peso 25 hacen falta 7,6.
+      await weight.fill('');
+      assert.match(await result.innerText(), /9\s*\/\s*10/);
+      await weight.fill('25');
+      assert.match(await result.innerText(), /7,6\s*\/\s*10/);
+      await target.fill('8,5');
+      assert.match(await result.innerText(), /8,48/);
+      await weight.fill('0');
+      assert.match(await result.innerText(), /no cambia/i);
+      await target.fill('8,5,0');
+      assert.equal(await target.getAttribute('aria-invalid'), 'true');
+      await simulation.press('Space');
+      assert.equal(await simulation.getAttribute('aria-expanded'), 'false');
+      assert.deepEqual(await api('/grades/summary'), before);
+      assert.deepEqual((await api('/grades')).find((item) => item.id === pending.id), pending);
       const card=groups.getByRole('article',{name:'Nota antigua',exact:true});
       await card.getByRole('button',{name:'Editar Nota antigua',exact:true}).click();
       await card.getByLabel('Trimestre',{exact:true}).selectOption('2');
