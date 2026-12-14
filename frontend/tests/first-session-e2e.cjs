@@ -42,7 +42,13 @@ async function verifyFirstSession(browser, { WEB }) {
     await button('Omitir').click();
     const tour = page.getByRole('dialog', { name: 'Planificador' });
     await tour.waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Abrir planificador' }).count(), 0, 'El fondo no es interactivo durante el tour');
+    const planner = page.getByRole('link', { name: 'Abrir planificador' }).first();
+    // Los enlaces pueden seguir en el DOM. Ni el teclado ni un foco programático
+    // deben poder sacar al alumno del diálogo antes de cerrarlo.
+    await page.locator('.app-shell a[href="/planner"]').first().focus();
+    assert.ok(await tour.evaluate(el => el.contains(document.activeElement)));
+    await page.keyboard.press('Tab');
+    assert.ok(await tour.evaluate(el => el.contains(document.activeElement)));
     assert.equal(await page.locator('html').getAttribute('data-density'), original);
     await page.setViewportSize({ width: 320, height: 640 });
     assert.ok(await tour.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
@@ -53,7 +59,8 @@ async function verifyFirstSession(browser, { WEB }) {
     await last.waitFor();
     await last.getByRole('button', { name: 'Empezar', exact: true }).click();
     await page.locator('[data-onboarding]').waitFor({ state: 'hidden' });
-    await page.getByRole('link', { name: 'Abrir planificador' }).first().waitFor();
+    await planner.focus();
+    assert.ok(await planner.evaluate(el => el === document.activeElement));
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('[data-dashboard-density]').waitFor();
     assert.equal(await page.locator('[data-onboarding]').count(), 0);
