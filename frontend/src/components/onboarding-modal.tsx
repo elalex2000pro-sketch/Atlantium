@@ -89,9 +89,15 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
   useEffect(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // El diálogo está en un portal. Ocultar el resto del espacio de estudio
+    // a la navegación por teclado y lector de pantalla mientras dure el tour.
+    const workspace = document.querySelector<HTMLElement>(".app-shell");
+    const wasInert = workspace?.inert ?? false;
+    if (workspace) workspace.inert = true;
     const releaseScrollLock = lockBodyScroll();
 
     return () => {
+      if (workspace) workspace.inert = wasInert;
       releaseScrollLock();
       previousFocusRef.current?.focus?.();
     };
@@ -184,7 +190,7 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
         aria-describedby="onboarding-description"
         tabIndex={-1}
         data-onboarding
-        className="animate-pop relative my-auto w-full max-w-[500px] rounded-[26px] border border-white/60 bg-white/95 p-5 text-slate-900 shadow-2xl backdrop-blur-xl focus:outline-none dark:border-white/15 dark:bg-slate-900/95 dark:text-slate-50 sm:p-7"
+        className="animate-pop relative my-auto w-full max-w-[500px] rounded-[26px] border border-white/60 bg-[#fafbfd]/[0.985] p-5 text-slate-900 shadow-2xl backdrop-blur-xl focus:outline-none dark:border-white/15 dark:bg-[#101b30]/[0.985] dark:text-slate-50 sm:p-7"
       >
         {showStyleQuestion ? (
           <div className="space-y-5">

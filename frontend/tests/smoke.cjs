@@ -82,11 +82,11 @@ async function main() {
   await guest.getByRole('tab', { name: 'Entrar', exact: true }).click();
   assert.equal(await guestCookie.count(), 0);
   await guest.close();
-  if (process.argv.includes('--first-session-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+  async function firstSession() {
     await require('./first-session-e2e.cjs').verifyFirstSession(browser, { WEB });
     console.log('PASS Primer uso: alta, privacidad, recorrido, preferencias y recuperación');
-    if (process.argv.includes('--first-session-only')) return;
   }
+  if (process.argv.includes('--first-session-only')) return firstSession();
   if (process.argv.includes('--notebooks-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./notebook-drafts-e2e.cjs').verifyNotebookDrafts(browser, { WEB, request });
     console.log('PASS Cuadernos: borradores por cuenta, cuota, cierre de sesión, versiones antiguas y sincronización');
@@ -347,6 +347,8 @@ async function main() {
       throw error;
     } finally { await context.close(); }
   }
+  // El alta real por interfaz se separa de la tanda inicial de cuentas de prueba.
+  await firstSession();
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(reports, null, 2));
   console.log(`Smoke passed: ${reports.length} route/viewport checks. Artifacts: ${output}`);
 }
