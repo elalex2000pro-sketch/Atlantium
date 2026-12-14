@@ -20,6 +20,7 @@ import {
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
+import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { FlashcardImport } from "@/components/review/flashcard-import";
 import { ManualQuizEditor } from "@/components/review/manual-quiz-editor";
@@ -34,7 +35,6 @@ import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Flashcard, FlashcardStats, Notebook, Quiz, QuizResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Tab = "decks" | "games" | "exams";
 const LAST_NOTEBOOK_KEY = "atlantium:review-last-notebook";
 
 function errorMessage(error: unknown): string {
@@ -119,6 +119,12 @@ function ReviewRing({
 }
 
 export default function ReviewPage() {
+  const { user } = useAuth();
+  return user ? <AccountReview key={user.id} ownerId={user.id} /> : null;
+}
+
+function AccountReview({ ownerId }: { ownerId: string }) {
+  const lastNotebookKey = `${LAST_NOTEBOOK_KEY}:${ownerId}`;
   const {
     density,
     animationLevel,
@@ -145,8 +151,8 @@ export default function ReviewPage() {
   const panelDuration = allowPanelMotion ? animationDuration(0.22, animationSpeed) : 0;
   const tabIndicatorId = useId();
 
-  const [tab, setTab] = useState<Tab>("decks");
   const [study, setStudy] = useState<StudyTarget | null>(null);
+  const tab = study?.tab;
   const [selectedId, setSelectedId] = useState("");
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [cards, setCards] = useState<Flashcard[]>([]);
@@ -164,17 +170,18 @@ export default function ReviewPage() {
         api.flashcardStats(),
       ]);
       setNotebooks(notebookList);
-      setSelectedId((current) => {
-        let remembered: string | null = null;
-        try {
-          remembered = window.localStorage.getItem(LAST_NOTEBOOK_KEY);
-        } catch {
-          remembered = null;
-        }
-        const fromUrl = new URLSearchParams(window.location.search).get("notebook");
-        const requested = current || fromUrl || remembered;
-        return notebookList.find((item) => item.id === requested)?.id ?? notebookList[0]?.id ?? "";
-      });
+      let remembered: string | null = null;
+      try {
+        remembered = window.localStorage.getItem(lastNotebookKey)
+          ?? window.localStorage.getItem(LAST_NOTEBOOK_KEY);
+      } catch {
+        /* Las preferencias son opcionales. */
+      }
+      const fromUrl = new URLSearchParams(window.location.search).get("notebook");
+      setSelectedId((current) =>
+        [current, fromUrl, remembered].find((id) => id && notebookList.some((item) => item.id === id))
+          ?? notebookList[0]?.id ?? "",
+      );
       setCards(cardList);
       setStats(statsData);
     } catch (error) {
@@ -182,7 +189,7 @@ export default function ReviewPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [lastNotebookKey]);
 
   const refreshImportedDecks = useCallback(async () => {
     const fresh = { cache: "no-store" } as const;
@@ -205,15 +212,19 @@ export default function ReviewPage() {
   useEffect(() => {
     if (!selectedId) return;
     try {
-      window.localStorage.setItem(LAST_NOTEBOOK_KEY, selectedId);
+      window.localStorage.setItem(lastNotebookKey, selectedId);
+      // Solo retirar la clave antigua si el cuaderno pertenece a esta cuenta.
+      const previous = window.localStorage.getItem(LAST_NOTEBOOK_KEY);
+      if (previous && notebooks.some((item) => item.id === previous)) {
+        window.localStorage.removeItem(LAST_NOTEBOOK_KEY);
+      }
     } catch {
       /* El almacenamiento puede estar bloqueado. */
     }
-  }, [selectedId]);
+  }, [lastNotebookKey, notebooks, selectedId]);
 
   const notebook = notebooks.find((item) => item.id === selectedId);
   function enterStudy(target: StudyTarget) {
-    setTab(target.tab);
     setStudy(target);
   }
 
@@ -367,7 +378,7 @@ export default function ReviewPage() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setTab(id)}
+                onClick={() => { if (tab !== id) enterStudy({ tab: id }); }}
                 aria-pressed={tab === id}
                 className={cn(
                   "relative isolate flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
@@ -406,6 +417,8 @@ export default function ReviewPage() {
       {tab === "decks" ? (
         <DecksView
           notebooks={notebooks}
+          notebookId={selectedId}
+          onNotebookChange={setSelectedId}
           cards={cards}
           stats={stats}
           loading={loading}
@@ -417,11 +430,13 @@ export default function ReviewPage() {
           initialTarget={study.tab === "decks" ? study : undefined}
         />
       ) : tab === "games" ? (
-        <StudyGames cards={cards} notebooks={notebooks} />
+        <StudyGames cards={cards} notebooks={notebooks} initialDeck={study.id} />
       ) : (
         <ExamsTab
           initialId={study.tab === "exams" ? study.id : undefined}
           notebooks={notebooks}
+          notebookId={selectedId}
+          onNotebookChange={setSelectedId}
           notify={setNotice}
           busy={busy}
           setBusy={setBusy}
@@ -433,6 +448,8 @@ export default function ReviewPage() {
 
 function DecksView({
   notebooks,
+  notebookId,
+  onNotebookChange,
   cards,
   stats,
   loading,
@@ -444,6 +461,8 @@ function DecksView({
   initialTarget,
 }: {
   notebooks: Notebook[];
+  notebookId: string;
+  onNotebookChange: (id: string) => void;
   cards: Flashcard[];
   stats: FlashcardStats;
   loading: boolean;
@@ -482,15 +501,17 @@ function DecksView({
   const [sessionBusy, setSessionBusy] = useState(false);
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
-  const [generateNotebook, setGenerateNotebook] = useState(notebooks[0]?.id ?? "");
+  const [unassigned, setUnassigned] = useState(false);
+  const destination = unassigned ? "" : notebookId;
   const [adding, setAdding] = useState(false);
   const [deckToDelete, setDeckToDelete] = useState<string | null>(null);
   const [deletingDeck, setDeletingDeck] = useState(false);
   const [sessionStats, setSessionStats] = useState({ again: 0, hard: 0, good: 0, easy: 0 });
 
-  useEffect(() => {
-    if (!generateNotebook && notebooks[0]) setGenerateNotebook(notebooks[0].id);
-  }, [generateNotebook, notebooks]);
+  function chooseDestination(id: string) {
+    setUnassigned(!id);
+    if (id) onNotebookChange(id);
+  }
 
   const decks = useMemo(() => {
     const list = [
@@ -543,6 +564,7 @@ function DecksView({
   function openDeck(deckId: string, onlyDue = dueOnly) {
     const deck = decks.find((item) => item.id === deckId);
     if (!deck) return;
+    if (deckId !== "all") chooseDestination(deckId === "none" ? "" : deckId);
     const source = onlyDue ? deck.cards.filter((card) => isDue(card)) : deck.cards;
     setActiveDeck(deckId);
     setDueOnly(onlyDue);
@@ -656,14 +678,14 @@ function DecksView({
   }
 
   async function generate() {
-    if (!generateNotebook) {
+    if (!notebookId) {
       notify("Primero crea un cuaderno con apuntes.");
       return;
     }
     setBusy(true);
     notify(null);
     try {
-      const result = await api.generateFlashcards(generateNotebook);
+      const result = await api.generateFlashcards(notebookId);
       notify(result.created === 1 ? "Tarjeta creada." : `${result.created} tarjetas creadas.`);
       await reload(true);
     } catch (error) {
@@ -683,7 +705,7 @@ function DecksView({
       await api.createFlashcard({
         front: front.trim(),
         back: back.trim(),
-        notebook_id: generateNotebook || null,
+        notebook_id: destination || null,
       });
       setFront("");
       setBack("");
@@ -1012,7 +1034,7 @@ function DecksView({
             <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
               {decks.length} mazo{decks.length === 1 ? "" : "s"}
             </span>
-            <FlashcardImport cards={cards} notebooks={notebooks} detailed={isDetailed} disabled={loading}
+            <FlashcardImport cards={cards} notebooks={notebooks} defaultNotebook={destination} detailed={isDetailed} disabled={loading}
               refresh={refreshImportedDecks} />
           </div>
         </div>
@@ -1163,19 +1185,20 @@ function DecksView({
           )}
           <div className="mt-3 flex gap-2">
             <select
-              value={generateNotebook}
-              onChange={(event) => setGenerateNotebook(event.target.value)}
+              value={notebookId}
+              disabled={loading || busy || adding || !notebooks.length}
+              onChange={(event) => chooseDestination(event.target.value)}
               className="h-9 min-w-0 flex-1 rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
               aria-label="Cuaderno de origen"
             >
-              <option value="">Selecciona un cuaderno</option>
+              {!notebooks.length && <option value="">{loading ? "Cargando…" : "Sin cuadernos"}</option>}
               {notebooks.map((notebook) => (
                 <option key={notebook.id} value={notebook.id}>
                   {notebook.title}
                 </option>
               ))}
             </select>
-            <Button onClick={() => void generate()} disabled={busy || !generateNotebook} className="shrink-0">
+            <Button onClick={() => void generate()} disabled={busy || loading || !notebookId} className="shrink-0">
               {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Layers className="h-4 w-4" />}
               Generar
             </Button>
@@ -1192,20 +1215,34 @@ function DecksView({
             <Plus className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Añadir tarjeta manual
           </h2>
           <div className="mt-3 space-y-2">
+            <label className="block text-xs font-medium text-muted-foreground">
+              Destino de la tarjeta
+              <select
+                value={destination}
+                onChange={(event) => chooseDestination(event.target.value)}
+                disabled={loading || adding || busy}
+                className="mt-1 h-10 w-full min-w-0 truncate rounded-xl border border-border bg-background/70 px-3 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="">{loading ? "Cargando…" : "Sin cuaderno"}</option>
+                {notebooks.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+              </select>
+            </label>
             <Input
               value={front}
+              disabled={adding}
               onChange={(event) => setFront(event.target.value)}
               placeholder="Pregunta o concepto"
               aria-label="Pregunta de la tarjeta"
             />
             <textarea
               value={back}
+              disabled={adding}
               onChange={(event) => setBack(event.target.value)}
               placeholder="Respuesta o definición"
               className="min-h-[72px] w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90 dark:placeholder:text-white/35"
               aria-label="Respuesta de la tarjeta"
             />
-            <Button onClick={() => void addCard()} disabled={adding} className="w-full">
+            <Button onClick={() => void addCard()} disabled={adding || loading} className="w-full">
               {adding ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Plus className="h-4 w-4" />}
               Añadir al mazo
             </Button>
@@ -1221,12 +1258,16 @@ function DecksView({
 // --------------------------------------------------------------------------- //
 function ExamsTab({
   notebooks,
+  notebookId,
+  onNotebookChange,
   initialId,
   notify,
   busy,
   setBusy,
 }: {
   notebooks: Notebook[];
+  notebookId: string;
+  onNotebookChange: (id: string) => void;
   initialId?: string;
   notify: (message: string | null) => void;
   busy: boolean;
@@ -1234,7 +1275,6 @@ function ExamsTab({
 }) {
   const { density } = usePreferences();
   const isDetailed = density === "detailed";
-  const [notebookId, setNotebookId] = useState(notebooks[0]?.id ?? "");
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const pendingQuiz = useRef(initialId);
   const [active, setActive] = useState<Quiz | null>(null);
@@ -1245,10 +1285,6 @@ function ExamsTab({
   const savedResult = result ?? (active?.source === "manual" && active.completed_at
     ? { score: active.score ?? 0, total: active.total }
     : null);
-
-  useEffect(() => {
-    if (!notebookId && notebooks[0]) setNotebookId(notebooks[0].id);
-  }, [notebookId, notebooks]);
 
   const load = useCallback(async () => {
     try {
@@ -1350,10 +1386,11 @@ function ExamsTab({
             </span>
             <select
               value={notebookId}
-              onChange={(event) => setNotebookId(event.target.value)}
+              disabled={busy || !notebooks.length}
+              onChange={(event) => onNotebookChange(event.target.value)}
               className="h-9 w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
             >
-              <option value="">Selecciona un cuaderno</option>
+              {!notebooks.length && <option value="">Sin cuadernos</option>}
               {notebooks.map((notebook) => (
                 <option key={notebook.id} value={notebook.id}>
                   {notebook.title}
@@ -1379,6 +1416,7 @@ function ExamsTab({
       {editor && (
         <ManualQuizEditor
           quiz={editor.quiz}
+          defaultNotebook={notebookId}
           notebooks={notebooks}
           onDismiss={() => setEditor(null)}
           onSaved={(saved) => {

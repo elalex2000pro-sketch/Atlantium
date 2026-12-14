@@ -21,11 +21,13 @@ function emptyQuestion(key: number): DraftQuestion {
 
 export function ManualQuizEditor({
   quiz,
+  defaultNotebook,
   notebooks,
   onDismiss,
   onSaved,
 }: {
   quiz: Quiz | null;
+  defaultNotebook: string;
   notebooks: Notebook[];
   onDismiss: () => void;
   onSaved: (quiz: Quiz) => void;
@@ -36,7 +38,7 @@ export function ManualQuizEditor({
   const saving = useRef(false);
   const nextKey = useRef(quiz?.questions.length ?? 1);
   const [title, setTitle] = useState(quiz?.title ?? "");
-  const [notebookId, setNotebookId] = useState(quiz?.notebook_id ?? "");
+  const [notebookId, setNotebookId] = useState(quiz ? quiz.notebook_id ?? "" : defaultNotebook);
   const [questions, setQuestions] = useState<DraftQuestion[]>(() =>
     quiz ? quiz.questions.map((question, key) => ({ ...question, key })) : [emptyQuestion(0)],
   );

@@ -43,6 +43,7 @@ function inspectRows(rows: ImportRow[], cards: Flashcard[], notebookId: string |
 }
 
 export function FlashcardImport({
+  defaultNotebook,
   cards,
   notebooks,
   detailed,
@@ -50,6 +51,7 @@ export function FlashcardImport({
   refresh,
 }: {
   cards: Flashcard[];
+  defaultNotebook: string;
   notebooks: Notebook[];
   detailed: boolean;
   disabled: boolean;
@@ -234,7 +236,11 @@ export function FlashcardImport({
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => dialog.current?.showModal()}>
+      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => {
+        // Al reabrir una importación a medias conservar su destino y las filas revisadas.
+        if (!source && !preview && recovery === null) setNotebook(defaultNotebook);
+        dialog.current?.showModal();
+      }}>
         <Upload className="h-4 w-4" aria-hidden /> Importar tarjetas
       </Button>
       <dialog
