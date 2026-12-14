@@ -83,16 +83,16 @@ export function DashboardHero({
               </>
             ) : null}
             {isDetailed && nextExamDays !== null && nextExamDays >= 0 ? (
-              <>
+              <span className="hidden items-center gap-x-2.5 sm:inline-flex">
                 <span aria-hidden="true" className="opacity-40">·</span>
                 <span className="font-medium tabular-nums text-foreground/75">
                   {nextExamDays === 0
                     ? "Examen hoy"
                     : nextExamDays === 1
                       ? "Examen mañana"
-                      : `Examen en ${nextExamDays} d`}
+                      : `Examen en ${nextExamDays} días`}
                 </span>
-              </>
+              </span>
             ) : null}
           </div>
 
@@ -151,16 +151,16 @@ export function DashboardHero({
       </header>
 
       {/* Resumen diario abierto tipo Notion: cifras tabulares claras sin tarjeta extra */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
+      <div className={`mt-4 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-semibold tabular-nums text-foreground">
-              {totalMinutes > 0 ? formatMinutes(totalMinutes) : "0m"}
-            </span>
-            <span className="text-[12.5px] text-muted-foreground">planificados hoy</span>
-          </div>
-
-          <span aria-hidden="true" className="hidden h-3 w-px bg-black/[0.08] dark:bg-white/[0.1] sm:inline-block" />
+          {totalMinutes > 0 && (
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-semibold tabular-nums text-foreground">
+                {formatMinutes(totalMinutes)}
+              </span>
+              <span className="text-[12.5px] text-muted-foreground">planificados hoy</span>
+            </div>
+          )}
 
           <div className="flex items-baseline gap-1.5">
             <span className="font-semibold tabular-nums text-foreground">{taskCount}</span>
@@ -169,28 +169,28 @@ export function DashboardHero({
             </span>
           </div>
 
-          <span aria-hidden="true" className="hidden h-3 w-px bg-black/[0.08] dark:bg-white/[0.1] sm:inline-block" />
-
-          <div className="flex items-center gap-2">
-            <span className="font-semibold tabular-nums text-foreground">{planProgress}%</span>
-            <span className="text-[12.5px] text-muted-foreground">del plan</span>
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={planProgress}
-              aria-label="Progreso del plan diario"
-              className="h-1.5 w-14 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
-            >
+          {blockCount > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="font-semibold tabular-nums text-foreground">{planProgress}%</span>
+              <span className="text-[12.5px] text-muted-foreground">del plan</span>
               <div
-                className="h-full rounded-full bg-primary"
-                style={{
-                  width: progressWidth,
-                  transition: animate ? `width ${motionDuration}s ease-out` : "none",
-                }}
-              />
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={planProgress}
+                aria-label="Progreso del plan diario"
+                className="h-1.5 w-14 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
+              >
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{
+                    width: progressWidth,
+                    transition: animate ? `width ${motionDuration}s ease-out` : "none",
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {isDetailed && averageGrade && averageGrade !== "—" ? (
             <>
@@ -203,13 +203,11 @@ export function DashboardHero({
           ) : null}
         </div>
 
-        <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
-          {firstStart && lastEnd
-            ? `${firstStart} – ${lastEnd}`
-            : taskCount > 0
-              ? "Sin bloques hoy"
-              : "Día despejado"}
-        </span>
+        {firstStart && lastEnd && (
+          <span className="font-mono text-[12px] tabular-nums text-muted-foreground">
+            {firstStart} – {lastEnd}
+          </span>
+        )}
       </div>
     </motion.div>
   );

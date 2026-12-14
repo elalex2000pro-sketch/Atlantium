@@ -252,6 +252,9 @@ export function SettingsView() {
     if (!requested) return;
     if (SETTINGS_TABS.some((definition) => definition.id === requested)) {
       setTab(requested as SettingsTabId);
+      if (requested === "integrations" && searchParams.get("focus") === "availability") {
+        setResult({ tab: requested, id: "setting-availability", label: "Disponibilidad semanal" });
+      }
     }
   }, [searchParams]);
 
@@ -280,6 +283,7 @@ export function SettingsView() {
     setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
+    url.searchParams.delete("focus");
     window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
     window.scrollTo({ top: 0 });
   }, []);

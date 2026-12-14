@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -22,6 +22,7 @@ import { SyncStatus } from "@/components/sync-status";
 import { TaskDialog } from "@/components/task-dialog";
 import { TaskList } from "@/components/task-list";
 import { useRealtime } from "@/components/realtime-provider";
+import { useDashboardPlan } from "@/hooks/use-dashboard-plan";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { api } from "@/lib/api";
 import type { ContinueReadingBook } from "@/lib/local-library";
@@ -39,16 +40,16 @@ import {
 import { cn } from "@/lib/utils";
 import type {
   Course,
-  DailyAgenda,
   FocusStats,
   Grade,
   GradeSummary,
-  OptimizedPlan,
+  ImportantDate,
 } from "@/lib/types";
 import { AgendaTimeline } from "@/components/dashboard/agenda-timeline";
 import { DashboardFocusTimer } from "@/components/dashboard/dashboard-focus-timer";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { WeekCalendar } from "@/components/dashboard/week-calendar";
+import { UpcomingDates } from "@/components/dashboard/upcoming-dates";
 import {
   capitalize,
   createDashboardItem,
@@ -83,9 +84,13 @@ export default function DashboardPage() {
     navigationMotion,
     animationSpeed,
   } = usePreferences();
-  const [plan, setPlan] = useState<OptimizedPlan | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [dates, setDates] = useState<ImportantDate[] | null>(null);
+  const [datesFailed, setDatesFailed] = useState(false);
+  const [gradesState, setGradesState] = useState<"loading" | "ready" | "failed">("loading");
+  const gradesRequest = useRef(0);
+  const datesRequest = useRef(0);
   const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
-  const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
   // Continuar leyendo sale de la biblioteca local (IndexedDB), no de /books.
   const [continueState, setContinueState] = useState<{
     accountId: string | null;
@@ -98,13 +103,13 @@ export default function DashboardPage() {
   const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
   const [gradeErrors, setGradeErrors] = useState<Record<string, string>>({});
   const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
+  const [gradesCollapsed, setGradesCollapsed] = useState(false);
   const [gradeNotice, setGradeNotice] = useState<string | null>(null);
   const [editingExam, setEditingExam] = useState<Grade | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDayKey, setSelectedDayKey] = useState<string | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
   const [, setTick] = useState(0);
 
   const allowEntryMotion = motionAllowed(
@@ -145,11 +150,16 @@ export default function DashboardPage() {
   } = useTaskManager({ autoLoad: false });
 
   const refreshGradeData = useCallback(async (): Promise<GradeSummary | null> => {
+    const request = ++gradesRequest.current;
     const [gradeResult, courseResult, summaryResult] = await Promise.allSettled([
       api.grades(),
       api.courses(),
       api.gradeSummary(),
     ]);
+    if (request !== gradesRequest.current) {
+      return summaryResult.status === "fulfilled" ? summaryResult.value : null;
+    }
+    setGradesState(gradeResult.status === "fulfilled" ? "ready" : "failed");
     if (gradeResult.status === "fulfilled") setGrades(gradeResult.value);
     if (courseResult.status === "fulfilled") setCourses(courseResult.value);
     if (summaryResult.status === "fulfilled") {
@@ -159,48 +169,28 @@ export default function DashboardPage() {
     return null;
   }, []);
 
-  const load = useCallback(async (): Promise<boolean> => {
-    setLoading(true);
-    let ok = true;
+  const refreshDates = useCallback(async () => {
+    const request = ++datesRequest.current;
     try {
-      // Datos críticos para pintar el plan de hoy. El resto se carga después.
-      await Promise.all([
-        api.optimizedPlan().then(setPlan),
-        api.today().then(setAgenda),
-      ]);
-    } catch (error) {
-      ok = false;
-      console.error(error);
-    } finally {
-      setLoading(false);
+      const current = await api.importantDates();
+      if (request !== datesRequest.current) return;
+      setDates(current);
+      setDatesFailed(false);
+    } catch {
+      if (request === datesRequest.current) setDatesFailed(true);
     }
+  }, []);
 
-    // Biblioteca, tareas y notas no bloquean el primer pintado. Se piden en
-    // tiempo ocioso para que el plan de hoy y la agenda ganen la carrera.
-    const runDeferred = () => {
-      void Promise.allSettled([
-        api.focusStats().then(setFocusStats),
-        refreshTasks({ silent: true }).catch(() => undefined),
-        refreshGradeData().catch(() => undefined),
-      ]);
-    };
-    const idleWindow = window as Window & {
-      requestIdleCallback?: (
-        callback: () => void,
-        options?: { timeout: number },
-      ) => number;
-    };
-    if (idleWindow.requestIdleCallback) {
-      idleWindow.requestIdleCallback(runDeferred, { timeout: 1500 });
-    } else {
-      window.setTimeout(runDeferred, 250);
-    }
-    return ok;
-  }, [refreshGradeData, refreshTasks]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const onPlanReady = useCallback(() => {
+    void Promise.allSettled([
+      api.focusStats().then(setFocusStats),
+      refreshTasks({ silent: true }),
+      refreshGradeData(),
+      refreshDates(),
+      api.scheduleBlocks().then((blocks) => setAvailable(blocks.some((block) => block.is_active))),
+    ]);
+  }, [refreshDates, refreshGradeData, refreshTasks]);
+  const { plan, agenda, loading, outdated, load } = useDashboardPlan(onPlanReady);
 
   useEffect(() => {
     if (!taskNotice) return;
@@ -257,9 +247,24 @@ export default function DashboardPage() {
   }, [continueAccountId]);
 
   useEffect(() => {
-    const timer = setInterval(() => setTick((tick) => tick + 1), 30000);
-    return () => clearInterval(timer);
-  }, []);
+    let currentDay = localDateKey();
+    function syncDay() {
+      const key = localDateKey();
+      if (currentDay !== key) {
+        currentDay = key;
+        setWeekOffset(0);
+        setSelectedDayKey(undefined);
+        void load();
+      }
+      setTick((tick) => tick + 1);
+    }
+    const timer = setInterval(syncDay, 30000);
+    document.addEventListener("visibilitychange", syncDay);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncDay);
+    };
+  }, [load]);
 
   // Las notas pueden cambiar desde Académico o el planificador. Se recargan
   // también sin WebSocket (modo local o varias pestañas abiertas).
@@ -279,7 +284,11 @@ export default function DashboardPage() {
   }, [refreshGradeData]);
 
   useRealtime((event) => {
-    if (event.event === "grades") {
+    if (event.event === "important_dates") {
+      void refreshDates();
+      return;
+    }
+    if (event.event === "grades" || event.event === "courses") {
       void refreshGradeData();
       return;
     }
@@ -290,12 +299,8 @@ export default function DashboardPage() {
 
   const handleComplete = useCallback(
     async (id: string) => {
-      try {
-        await completeTask(id);
-        await load();
-      } catch (error) {
-        console.error(error);
-      }
+      await completeTask(id);
+      await load();
     },
     [completeTask, load],
   );
@@ -457,7 +462,7 @@ export default function DashboardPage() {
     if (value === null) {
       setGradeErrors((current) => ({
         ...current,
-        [exam.id]: "Introduce una nota entre 0 y 10.",
+        [exam.id]: "Escribe una nota de 0 a 10 con un máximo de dos decimales.",
       }));
       return;
     }
@@ -497,14 +502,12 @@ export default function DashboardPage() {
         return next;
       });
       const courseName = exam.course_id ? courseById.get(exam.course_id)?.name : null;
-      const updatedAverage =
-        updatedSummary?.courses.find((item) => item.course_id === exam.course_id)
-          ?.average_percent ?? null;
-      setGradeNotice(
-        `Nota guardada${courseName ? ` en ${courseName}` : ""}. Media${
-          courseName ? ` de ${courseName}` : " global"
-        }: ${gradeOverTen(updatedAverage)}/10.`,
-      );
+      const updatedAverage = courseName
+        ? updatedSummary?.courses.find((item) => item.course_id === exam.course_id)?.average_percent
+        : updatedSummary?.overall_average_percent;
+      const confirmation = courseName ? `Nota guardada en ${courseName}.` : "Nota guardada.";
+      setGradeNotice(updatedAverage == null ? confirmation
+        : `${confirmation} La media ${courseName ? "de la asignatura" : "global"} es ${gradeOverTen(updatedAverage)}/10.`);
     } catch (error) {
       setGradeErrors((current) => ({
         ...current,
@@ -553,7 +556,7 @@ export default function DashboardPage() {
         className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] lg:gap-8 xl:gap-10 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): cabecera abierta, avisos planos, tareas con próxima entrega integrada y recursos/progreso discretos */}
-        <div className="min-w-0 space-y-7 sm:space-y-8">
+        <div className="min-w-0 space-y-4 sm:space-y-7">
           <DashboardHero
             dateLabel={dateLabel}
             greeting={greeting}
@@ -573,6 +576,17 @@ export default function DashboardPage() {
             animate={allowPanelMotion}
             motionDuration={progressDuration}
             variants={itemVariants}
+          />
+
+          <UpcomingDates
+            dates={dates}
+            grades={grades}
+            incomplete={datesFailed || gradesState === "failed"}
+            ready={gradesState === "ready" && dates !== null}
+            courses={courseById}
+            today={todayKey}
+            detailed={isDetailed}
+            onEdit={setEditingExam}
           />
 
           {taskNotice && (
@@ -612,7 +626,7 @@ export default function DashboardPage() {
                 aria-labelledby="pending-exams-title"
                 className="rounded-[10px] border border-amber-500/20 bg-amber-500/[0.04] px-4 py-3.5 dark:border-amber-400/18 dark:bg-amber-400/[0.04]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+                <div className={cn("flex flex-wrap items-center justify-between gap-2", !gradesCollapsed && "pb-2.5")}>
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <h2
                       id="pending-exams-title"
@@ -624,6 +638,15 @@ export default function DashboardPage() {
                       {pendingExams.length} sin calificar
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    className="min-h-8 rounded-md px-2 text-[13px] font-medium text-foreground/80 hover:bg-foreground/5"
+                    aria-expanded={!gradesCollapsed}
+                    aria-controls="pending-exams-list"
+                    onClick={() => setGradesCollapsed((value) => !value)}
+                  >
+                    {gradesCollapsed ? "Mostrar notas pendientes" : "Anotar más tarde"}
+                  </button>
                   <Link
                     href="/academics"
                     className="inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
@@ -633,7 +656,7 @@ export default function DashboardPage() {
                   </Link>
                 </div>
 
-                <div className="divide-y divide-black/[0.06] border-t border-black/[0.06] dark:divide-white/[0.07] dark:border-white/[0.07]">
+                <div id="pending-exams-list" hidden={gradesCollapsed} className="max-h-80 divide-y divide-black/[0.06] overflow-y-auto border-t border-black/[0.06] dark:divide-white/[0.07] dark:border-white/[0.07]">
                   <AnimatePresence>
                     {pendingExams.map((exam, index) => {
                       const course = exam.course_id ? courseById.get(exam.course_id) : undefined;
@@ -724,10 +747,7 @@ export default function DashboardPage() {
                             <div className="flex shrink-0 items-center gap-2">
                               <div className="relative w-[112px]">
                                 <Input
-                                  type="number"
-                                  min={0}
-                                  max={10}
-                                  step="0.01"
+                                  type="text"
                                   inputMode="decimal"
                                   value={gradeDrafts[exam.id] ?? ""}
                                   onChange={(event) => {
@@ -740,7 +760,7 @@ export default function DashboardPage() {
                                       return next;
                                     });
                                   }}
-                                  placeholder="8.5"
+                                  placeholder="8,5"
                                   className="h-8 rounded-[7px] pr-8 text-[13px] tabular"
                                   aria-label={`Nota de ${exam.title}`}
                                 />
@@ -788,8 +808,11 @@ export default function DashboardPage() {
               courses={courses}
               density={density}
               animate={allowPanelMotion}
-              onComplete={completeTask}
-              onDelete={deleteTask}
+              onComplete={handleComplete}
+              onDelete={async (id) => {
+                await deleteTask(id);
+                void load();
+              }}
               onDeclareDelivery={async (id, body) => {
                 await declareDelivery(id, body);
                 void load();
@@ -906,6 +929,9 @@ export default function DashboardPage() {
             <AgendaTimeline
               embedded
               loading={loading}
+              outdated={outdated}
+              available={available}
+              unscheduled={plan?.unscheduled_task_ids.length ?? 0}
               dateLabel={selectedDateLabel}
               heading={selectedAgendaHeading}
               isSelectedToday={isSelectedToday}
@@ -918,7 +944,7 @@ export default function DashboardPage() {
               upcomingGroups={upcomingGroups}
               hasMoreUpcoming={hasMoreUpcoming}
               onReplan={() => load()}
-              onComplete={(taskId) => void handleComplete(taskId)}
+              onComplete={handleComplete}
               density={density}
               animate={allowPanelMotion}
               motionDuration={progressDuration}
@@ -949,7 +975,7 @@ export default function DashboardPage() {
                   </dd>
                 </div>
               </dl>
-              {focusStats.days.length > 0 ? (
+              {focusStats.days.some((day) => day.minutes > 0) ? (
                 <figure className="mt-5">
                   <figcaption className="mb-3 text-xs font-medium text-muted-foreground">
                     Minutos de estudio en los últimos 7 días
@@ -974,7 +1000,11 @@ export default function DashboardPage() {
                     })}
                   </ul>
                 </figure>
-              ) : null}
+              ) : (
+                <p className="mt-4 text-[13px] leading-5 text-muted-foreground">
+                  Al terminar una sesión de enfoque, verás aquí los minutos de cada día.
+                </p>
+              )}
             </section>
           ) : null}
         </div>

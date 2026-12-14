@@ -177,7 +177,7 @@ export function TaskForm({ task, courses, onClose, onSaved }: TaskDialogProps) {
                   </button>
                 ))}
               </div>
-              <div className="grid min-w-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-2 sm:gap-4">
+              <div className="grid min-w-0 grid-cols-1 gap-2 min-[365px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] sm:gap-4">
                 <div className="min-w-0">
                   <Label htmlFor="task-date" className={label}>Fecha de entrega</Label>
                   <input id="task-date" type="date" min="2000-01-01" max="9999-12-31"
@@ -190,6 +190,13 @@ export function TaskForm({ task, courses, onClose, onSaved }: TaskDialogProps) {
                     value={time} onChange={(event) => setTime(event.target.value)} disabled={!date} required={!!date} />
                 </div>
               </div>
+              {date && time && (
+                <p className="mt-1.5 text-xs text-muted-foreground" aria-live="polite">
+                  Entrega el {new Date(`${date}T12:00:00`).toLocaleDateString("es-ES", {
+                    day: "numeric", month: "long", year: "numeric",
+                  })} a las {time}.
+                </p>
+              )}
             </div>
             <div className="min-w-0">
               <Label htmlFor="task-minutes" className={label}>Duración estimada</Label>

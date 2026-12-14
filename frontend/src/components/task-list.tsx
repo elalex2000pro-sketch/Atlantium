@@ -332,7 +332,7 @@ function TaskListComponent({
           >
           <div className="ml-[30px] space-y-3 pb-3 pr-2">
             <div className="rounded-xl border border-slate-900/[0.06] bg-white/35 p-3 dark:border-white/[0.07] dark:bg-white/[0.03]">
-              <p className="whitespace-pre-wrap text-[11.5px] leading-5 text-slate-600 dark:text-white/55">
+              <p className="whitespace-pre-wrap text-[13px] leading-5 text-foreground/80 [overflow-wrap:anywhere]">
                 {task.description?.trim() || "Sin notas añadidas. Abre «Editar» para escribir detalles."}
               </p>
               <dl className="mt-3 grid gap-x-4 gap-y-2 text-[10.5px] md:grid-cols-2">
@@ -578,7 +578,7 @@ function TaskListComponent({
           </div>
         )}
 
-        {!loading && !hasTasks && (
+        {!loading && !hasTasks && !error && (
           <div className="flex items-center gap-3 py-6">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} />
@@ -589,8 +589,8 @@ function TaskListComponent({
               </p>
               <p className="text-[12px] text-muted-foreground">
                 {hasHistory
-                  ? "No hay pendientes activos; las tareas vencidas siguen en el historial"
-                  : "No tienes tareas pendientes ahora mismo"}
+                  ? "Puedes consultar las tareas vencidas en el historial."
+                  : deliveryTasks.length ? "No tienes tareas pendientes ahora mismo." : "Usa «Nueva tarea» para anotar tu primera entrega."}
               </p>
             </div>
           </div>

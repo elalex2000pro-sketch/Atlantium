@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { verifyDashboardActions } = require('./dashboard-actions-e2e.cjs');
 
 async function verifyDashboard(browser, { WEB, request, output }) {
   const { access_token: token } = await request('/auth/register', null, 'POST', {
@@ -469,6 +470,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await context.close();
     }
   }
+  await verifyDashboardActions(browser, { WEB, request, token, user, course });
 }
 
 module.exports = { verifyDashboard };

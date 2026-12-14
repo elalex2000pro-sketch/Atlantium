@@ -79,8 +79,9 @@ export function gradeOverTen(percent: number | null | undefined): string {
 }
 
 export function parseGradeInput(value: string): number | null {
-  if (!value.trim()) return null;
-  const parsed = Number(value.replace(",", "."));
+  const clean = value.trim();
+  if (!/^(?:\d+(?:[.,]\d{1,2})?|[.,]\d{1,2})$/.test(clean)) return null;
+  const parsed = Number(clean.replace(",", "."));
   return Number.isFinite(parsed) ? parsed : null;
 }
 
