@@ -1,5 +1,6 @@
 "use client";
 import { GradeGroups } from "@/components/grade-groups";
+import { gradeNumbers } from "@/lib/grade-input";
 import { GradeClassificationFields, type GradeClassification } from "@/components/grade-classification-fields";
 
 import { AnimatePresence, motion, type Variants } from "framer-motion";
@@ -86,12 +87,6 @@ function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "Error inesperado";
-}
-
-function toNumber(value: string): number | null {
-  if (!value.trim()) return null;
-  const parsed = Number(value.replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function gradeOverTen(percent: number | null): string {
@@ -467,7 +462,6 @@ export function AcademicsView() {
   const [savingGrade, setSavingGrade] = useState(false);
   const [gradeFormOpen, setGradeFormOpen] = useState<boolean | null>(null);
   const [gradeError, setGradeError] = useState<string | null>(null);
-  const [deletingGradeId, setDeletingGradeId] = useState<string | null>(null);
 
   const { user } = useAuth();
   const currentUserId = user?.id ?? null;
@@ -1073,10 +1067,9 @@ export function AcademicsView() {
   async function addGrade(event: React.FormEvent) {
     event.preventDefault();
     if (!selectedCourse || !gradeTitle.trim() || savingGrade) return;
-    const max = toNumber(gradeMax) ?? 10;
-    const score = toNumber(gradeScore);
-    if (score !== null && score > max) {
-      setGradeError("La nota no puede superar la puntuación máxima.");
+    const numbers = gradeNumbers(gradeScore, gradeMax, gradeWeight, gradeIsExam);
+    if ("error" in numbers) {
+      setGradeError(numbers.error);
       return;
     }
     if (gradeIsExam && !gradeDate) {
@@ -1090,9 +1083,7 @@ export function AcademicsView() {
       await api.createGrade({
         title: gradeTitle.trim(),
         course_id: selectedCourse.id,
-        score,
-        max_score: max,
-        weight: toNumber(gradeWeight),
+        ...numbers,
         graded_at: gradeDate || null,
         notes: gradeNotes.trim() || null,
         is_exam: gradeIsExam,
@@ -1104,9 +1095,9 @@ export function AcademicsView() {
       await load(true);
       setNotice({
         tone: "success",
-        text: gradeIsExam
-          ? "Examen registrado. Ya aparece en el calendario y en la media."
-          : "Nota registrada y media recalculada.",
+        text: numbers.score === null
+          ? gradeIsExam ? "Examen en el calendario, pendiente de nota." : "Evaluación pendiente de nota."
+          : gradeIsExam ? "Examen registrado con nota." : "Nota registrada.",
       });
     } catch (error) {
       setGradeError(errorMessage(error));
@@ -1116,20 +1107,10 @@ export function AcademicsView() {
   }
 
   async function removeGrade(id: string) {
-    if (deletingGradeId) return;
-    const previous = grades;
-    setDeletingGradeId(id);
+    await api.deleteGrade(id);
     setGrades((current) => current.filter((grade) => grade.id !== id));
-    try {
-      await api.deleteGrade(id);
-      notifyGradeChange();
-      await load(true);
-    } catch (error) {
-      setGrades(previous);
-      setNotice({ tone: "error", text: errorMessage(error) });
-    } finally {
-      setDeletingGradeId(null);
-    }
+    notifyGradeChange();
+    await load(true);
   }
 
   function handleExamSaved(saved: Grade, message: string) {
@@ -1978,11 +1959,10 @@ export function AcademicsView() {
                               Nota
                             </span>
                             <Input
-                              type="number"
-                              step="0.01"
+                              inputMode="decimal"
                               value={gradeScore}
                               onChange={(event) => setGradeScore(event.target.value)}
-                              placeholder="8.5"
+                              placeholder="8,5"
                               className="mt-1 rounded-lg"
                             />
                           </label>
@@ -1991,9 +1971,8 @@ export function AcademicsView() {
                               Sobre
                             </span>
                             <Input
-                              type="number"
-                              step="0.01"
-                              min={0.01}
+                              inputMode="decimal"
+                              required
                               value={gradeMax}
                               onChange={(event) => setGradeMax(event.target.value)}
                               className="mt-1 rounded-lg"
@@ -2004,9 +1983,7 @@ export function AcademicsView() {
                               Peso / porcentaje
                             </span>
                             <Input
-                              type="number"
-                              step="0.01"
-                              min={0}
+                              inputMode="decimal"
                               value={gradeWeight}
                               onChange={(event) => setGradeWeight(event.target.value)}
                               placeholder="30"

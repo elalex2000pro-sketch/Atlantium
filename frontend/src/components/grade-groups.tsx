@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   GradeClassificationFields,
   type GradeClassification,
@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { gradeChanges, gradeNumbers } from "@/lib/grade-input";
 import type { Grade, TermGradeSummary } from "@/lib/types";
 
 function average(value: number | null | undefined) {
@@ -26,33 +27,60 @@ export function GradeGroups({
   onDelete: (id: string) => Promise<void>;
 }) {
   const [filter, setFilter] = useState("all");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Grade | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [classification, setClassification] = useState<GradeClassification>({ trimester: null, unit: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const units = Array.from(new Set(grades.map((g) => g.unit).filter((v): v is string => !!v))).sort();
+  useEffect(() => {
+    // Una eliminación o reclasificación remota puede quitar el formulario del grupo visible.
+    const visible = (id: string) =>
+      grades.some((g) => g.id === id && (filter === "all" || filter === String(g.trimester ?? "none")));
+    if (editing && !visible(editing.id)) setEditing(null);
+    if (removing && !visible(removing)) setRemoving(null);
+  }, [editing, filter, grades, removing]);
+
+  async function remove(id: string) {
+    if (busy || removing !== id) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onDelete(id);
+      setRemoving(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo eliminar la nota.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save(event: React.FormEvent<HTMLFormElement>, grade: Grade) {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    const number = (key: string) => (String(data.get(key) ?? "").trim() ? Number(data.get(key)) : null);
-    if (number("score") !== null && number("score")! > (number("max") ?? 10)) {
-      setError("La nota no puede superar la puntuación máxima.");
+    const title = String(data.get("title")).trim();
+    const numbers = gradeNumbers(
+      String(data.get("score")),
+      String(data.get("max")),
+      String(data.get("weight")),
+    );
+    if (!title || "error" in numbers) {
+      setError("error" in numbers ? numbers.error : "Indica el título de la evaluación.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await api.updateGrade(grade.id, {
-        title: String(data.get("title")).trim(),
-        score: number("score"),
-        max_score: number("max") ?? 10,
-        weight: number("weight"),
+      const patch = gradeChanges(grade, {
+        title,
+        ...numbers,
         graded_at: String(data.get("date")) || null,
         notes: String(data.get("notes")) || null,
         trimester: classification.trimester,
         unit: classification.unit.trim() || null,
       });
+      if (Object.keys(patch).length) await api.updateGrade(grade.id, patch);
       setEditing(null);
       onSaved();
     } catch (e) {
@@ -73,7 +101,12 @@ export function GradeGroups({
           <select
             aria-label="Filtrar notas"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            disabled={busy || Boolean(editing)}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setRemoving(null);
+              setError(null);
+            }}
             className="block h-8 rounded-lg border border-black/[0.09] bg-background px-2.5 text-xs text-foreground dark:border-white/[0.12]"
           >
             <option value="all">Todos</option>
@@ -120,7 +153,7 @@ export function GradeGroups({
                           className="min-w-0 space-y-1.5 border-t border-black/[0.06] py-2.5 first:mt-2 dark:border-white/[0.07]"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="break-words text-sm font-medium">
+                            <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
                               {grade.title} ·{" "}
                               <span className="tabular-nums">
                                 {grade.score == null ? "Pendiente" : `${grade.score}/${grade.max_score}`}
@@ -132,57 +165,94 @@ export function GradeGroups({
                               </span>
                             )}
                           </div>
-                          <p className="break-words text-xs text-muted-foreground">
+                          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                             {grade.graded_at ?? "Sin fecha"}
                             {grade.weight != null ? ` · peso ${grade.weight}` : ""}
                             {grade.notes ? ` · ${grade.notes}` : ""}
                           </p>
-                          <div className="flex flex-wrap gap-2 pt-0.5">
-                            <Button
-                              aria-label={`Editar ${grade.title}`}
-                              size="sm"
-                              variant="outline"
-                              className="h-7 rounded-lg px-2.5 text-xs"
-                              disabled={busy}
-                              onClick={() => {
-                                if (grade.is_exam) onEditExam(grade);
-                                else {
-                                  setEditing(grade.id);
-                                  setClassification({
-                                    trimester: grade.trimester ?? null,
-                                    unit: grade.unit ?? "",
-                                  });
-                                  setError(null);
-                                }
-                              }}
-                            >
-                              Editar
-                            </Button>
-                            <Button
-                              aria-label={`Eliminar ${grade.title}`}
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 rounded-lg px-2.5 text-xs"
-                              disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                try {
-                                  await onDelete(grade.id);
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}
-                            >
-                              Eliminar
-                            </Button>
-                          </div>
-                          {editing === grade.id && (
-                            <form className="space-y-2 pt-2" onSubmit={(e) => void save(e, grade)}>
+                          {removing === grade.id ? (
+                            <div className="space-y-2 pt-1">
+                              <p className="text-xs font-medium">
+                                {grade.is_exam
+                                  ? "¿Eliminar el examen del calendario y de las notas?"
+                                  : "¿Eliminar esta evaluación?"}
+                              </p>
+                              <div className="flex flex-wrap gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setRemoving(null);
+                                    setError(null);
+                                  }}
+                                >
+                                  Cancelar
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  disabled={busy}
+                                  onClick={() => void remove(grade.id)}
+                                >
+                                  Confirmar eliminación
+                                </Button>
+                              </div>
+                              {error && (
+                                <p role="alert" className="text-xs text-destructive">
+                                  {error}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            editing?.id !== grade.id && (
+                              <div className="flex flex-wrap gap-2 pt-0.5">
+                                <Button
+                                  aria-label={`Editar ${grade.title}`}
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 rounded-lg px-2.5 text-xs"
+                                  disabled={busy || Boolean(editing)}
+                                  onClick={() => {
+                                    setRemoving(null);
+                                    setError(null);
+                                    if (grade.is_exam) onEditExam(grade);
+                                    else {
+                                      setEditing(grade);
+                                      setClassification({
+                                        trimester: grade.trimester ?? null,
+                                        unit: grade.unit ?? "",
+                                      });
+                                    }
+                                  }}
+                                >
+                                  Editar
+                                </Button>
+                                <Button
+                                  aria-label={`Eliminar ${grade.title}`}
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 rounded-lg px-2.5 text-xs"
+                                  disabled={busy || Boolean(editing)}
+                                  onClick={() => {
+                                    setRemoving(grade.id);
+                                    setError(null);
+                                  }}
+                                >
+                                  Eliminar
+                                </Button>
+                              </div>
+                            )
+                          )}
+                          {editing?.id === grade.id && (
+                            <form className="space-y-2 pt-2" onSubmit={(e) => void save(e, editing)}>
                               <label className="block text-xs">
                                 Título
                                 <Input
                                   name="title"
-                                  defaultValue={grade.title}
+                                  defaultValue={editing.title}
                                   required
                                   maxLength={300}
                                   disabled={busy}
@@ -193,10 +263,8 @@ export function GradeGroups({
                                   Puntuación
                                   <Input
                                     name="score"
-                                    type="number"
-                                    min={0}
-                                    step="any"
-                                    defaultValue={grade.score ?? ""}
+                                    inputMode="decimal"
+                                    defaultValue={editing.score ?? ""}
                                     disabled={busy}
                                   />
                                 </label>
@@ -204,10 +272,8 @@ export function GradeGroups({
                                   Máximo
                                   <Input
                                     name="max"
-                                    type="number"
-                                    min={0.01}
-                                    step="any"
-                                    defaultValue={grade.max_score}
+                                    inputMode="decimal"
+                                    defaultValue={editing.max_score}
                                     required
                                     disabled={busy}
                                   />
@@ -216,10 +282,8 @@ export function GradeGroups({
                                   Peso
                                   <Input
                                     name="weight"
-                                    type="number"
-                                    min={0}
-                                    step="any"
-                                    defaultValue={grade.weight ?? ""}
+                                    inputMode="decimal"
+                                    defaultValue={editing.weight ?? ""}
                                     disabled={busy}
                                   />
                                 </label>
@@ -229,13 +293,19 @@ export function GradeGroups({
                                 <Input
                                   name="date"
                                   type="date"
-                                  defaultValue={grade.graded_at ?? ""}
+                                  defaultValue={editing.graded_at ?? ""}
                                   disabled={busy}
                                 />
                               </label>
                               <label className="block text-xs">
                                 Observaciones
-                                <Input name="notes" defaultValue={grade.notes ?? ""} disabled={busy} />
+                                <textarea
+                                  name="notes"
+                                  rows={2}
+                                  className="inset-field mt-1 block w-full rounded-lg border p-2 text-sm"
+                                  defaultValue={editing.notes ?? ""}
+                                  disabled={busy}
+                                />
                               </label>
                               <GradeClassificationFields
                                 value={classification}
@@ -243,7 +313,12 @@ export function GradeGroups({
                                 units={units}
                                 disabled={busy}
                               />
-                              <div className="flex gap-2">
+                              {error && (
+                                <p role="alert" className="text-xs text-destructive">
+                                  {error}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap gap-2">
                                 <Button size="sm" className="rounded-lg" disabled={busy}>
                                   Guardar nota
                                 </Button>
@@ -269,11 +344,6 @@ export function GradeGroups({
         })}
       {!grades.some((g) => filter === "all" || filter === String(g.trimester ?? "none")) && (
         <p className="text-xs text-muted-foreground">No hay notas en este grupo.</p>
-      )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
       )}
     </section>
   );

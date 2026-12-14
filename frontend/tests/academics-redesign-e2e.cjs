@@ -47,6 +47,15 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
   });
   const user = await request('/auth/me', token);
 
+  const firstExam = await makeContext(browser, {
+    viewport: { width: 390, height: 844 }, token, user, theme: 'light',
+  });
+  try {
+    await require('./grade-forms-e2e.cjs').verifyUnassignedExam(await firstExam.newPage(), { WEB, request, token });
+  } finally {
+    await firstExam.close();
+  }
+
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const pad = (n) => String(n).padStart(2, '0');
@@ -208,9 +217,12 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
       await mathModal.getByRole('button', { name: 'Editar Examen Geometría', exact: true }).click();
       const examDialog = page.getByRole('dialog', { name: 'Editar examen', exact: true });
       await examDialog.waitFor();
+      await assertFocusStaysInDialog(page, examDialog, 18);
       await page.keyboard.press('Escape');
       await examDialog.waitFor({ state: 'hidden' });
       assert.equal(await mathModal.isVisible(), true, 'Subject modal must stay open after ExamDialog closes');
+      assert.equal(await mathModal.getByRole('button', { name: 'Editar Examen Geometría', exact: true })
+        .evaluate(el => el === document.activeElement), true, 'Return focus to the exam that was edited');
       await page.waitForFunction(
         () => document.querySelector('[role="dialog"]')?.contains(document.activeElement) === true,
       );
@@ -295,6 +307,16 @@ async function verifyAcademicsRedesign(browser, { WEB, request, output }) {
     } finally {
       await ctx.close();
     }
+  }
+
+  // Edición, notas decimales y borrado en móvil con la misma cuenta aislada.
+  const mobile = await makeContext(browser, {
+    viewport: { width: 320, height: 640 }, token, user, theme: 'dark',
+  });
+  try {
+    await require('./grade-forms-e2e.cjs').verifyGradeForms(await mobile.newPage(), { WEB, request, token });
+  } finally {
+    await mobile.close();
   }
 
   // 3. Optional screenshots only when SMOKE_OUTPUT is explicitly provided (never inside repo)
