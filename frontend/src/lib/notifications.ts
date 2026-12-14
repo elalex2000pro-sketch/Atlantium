@@ -187,11 +187,11 @@ export function buildNotifications({
   }
 
   const deadlineTaskIds = new Set<string>();
-  const snoozedIds = new Set(tasks.filter((task) => isSnoozed(task, now)).map((task) => task.id));
+  const mainTasks = tasks.filter((task) => !task.parent_task_id);
 
-  for (const task of tasks) {
+  for (const task of mainTasks) {
     if (task.status === "completed" || task.status === "archived") continue;
-    if (snoozedIds.has(task.id) || (task.parent_task_id && snoozedIds.has(task.parent_task_id))) continue;
+    if (isSnoozed(task, now)) continue;
     const due = parseTime(task.due_at);
     if (!due) continue;
 
@@ -216,7 +216,7 @@ export function buildNotifications({
     });
   }
 
-  for (const task of tasks) {
+  for (const task of mainTasks) {
     if (task.status === "completed" || task.status === "archived") continue;
     if (deadlineTaskIds.has(task.id)) continue;
 

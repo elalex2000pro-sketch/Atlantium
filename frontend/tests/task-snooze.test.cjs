@@ -32,3 +32,26 @@ test('el centro de avisos silencia el vencimiento sin alterar el plazo',()=>{
   assert.equal(buildNotifications({tasks:[{...task,snoozed_until:null}],grades:[],courses:[],now}).filter(n=>n.kind==='deadline').length,1);
   assert.equal(task.due_at,'2030-03-29T10:00:00Z');
 });
+
+test('un proyecto con tres partes cuenta una sola vez en la lista de tareas y en los avisos', () => {
+  const { buildNotifications } = load('notifications', () => snooze);
+  const { partitionTasks } = load('task-store');
+  const now = Date.parse('2030-03-30T10:00:00Z');
+  const task = {
+    id: 'principal', title: 'Trabajo de Historia', status: 'in_progress', source: 'manual',
+    due_at: '2030-03-31T10:00:00Z', created_at: '2030-03-30T09:00:00Z',
+  };
+  const tasks = [task, ...[1, 2, 3].map(i => ({
+    ...task, id: 'part-' + i, status: 'pending', parent_task_id: task.id,
+  }))];
+  const notices = buildNotifications({ tasks, grades: [], courses: [], now });
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].id, 'deadline:principal');
+  const recent = buildNotifications({
+    tasks: tasks.map(t => ({ ...t, due_at: null })), grades: [], courses: [], now,
+  });
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].id, 'task:principal');
+  assert.equal(partitionTasks(tasks, now).active.length, 1);
+  assert.equal(partitionTasks(tasks, now + 172800000).overdue.length, 1);
+});

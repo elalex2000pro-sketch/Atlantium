@@ -178,7 +178,8 @@ export function partitionTasks<T extends Task>(
   const completed: T[] = [];
 
   for (const task of tasks) {
-    if (task.status === "archived") continue;
+    // Las partes del plan se gestionan en la agenda, no son entregas distintas.
+    if (task.parent_task_id || task.status === "archived") continue;
     if (task.status === "completed") {
       completed.push(task);
     } else if (isTaskExpired(task, now)) {
