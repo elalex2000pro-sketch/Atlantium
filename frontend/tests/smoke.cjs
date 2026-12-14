@@ -37,7 +37,16 @@ function start(command, args, cwd, env) {
   child.on('error', error => collect(error.message));
   return entry;
 }
+// El servidor aislado conserva el límite real de diez altas por minuto.
+// Reservar el turno antes de esperar también cubre altas simultáneas.
+const registrations = [];
 async function request(route, token, method = 'GET', data) {
+  if (route === '/auth/register' && method === 'POST') {
+    const now = Date.now();
+    const slot = registrations.length < 10 ? now : Math.max(now, registrations.shift() + 61_000);
+    registrations.push(slot);
+    if (slot > now) await sleep(slot - now);
+  }
   const result = await fetch(API + '/api/v1' + route, { method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json' }, ...(data ? { body: JSON.stringify(data) } : {}) });
   assert.ok(result.ok, `${route}: ${result.status} ${result.ok ? '' : await result.text()}`);
   return result.status === 204 ? null : result.json();
