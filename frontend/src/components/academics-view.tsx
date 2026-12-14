@@ -1744,10 +1744,10 @@ export function AcademicsView() {
               onClick={(event) => event.stopPropagation()}
             >
               {/* Cabecera del modal */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-5 py-4 dark:border-white/[0.09]">
-                <div className="flex min-w-0 items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.07] px-3 py-2.5 min-[390px]:px-5 sm:gap-3 sm:py-4 dark:border-white/[0.09]">
+                <div className={cn("flex min-w-0 items-center gap-3", visibleCourses.length > 1 ? "basis-full sm:flex-1" : "flex-1")}>
                   <span
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
+                    className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border min-[390px]:flex"
                     style={{
                       backgroundColor: `${selectedCourse.color || "#0066FF"}18`,
                       borderColor: `${selectedCourse.color || "#0066FF"}30`,
@@ -1759,7 +1759,8 @@ export function AcademicsView() {
                   <div className="min-w-0">
                     <h2
                       id="course-detail-title"
-                      className="truncate text-[19px] font-semibold tracking-[-0.025em] text-slate-900 dark:text-white/95"
+                      title={selectedCourse.name}
+                      className="line-clamp-2 break-words text-[17px] font-semibold leading-tight tracking-[-0.025em] text-slate-900 min-[390px]:text-[19px] dark:text-white/95"
                     >
                       {selectedCourse.name}
                     </h2>
@@ -1773,7 +1774,7 @@ export function AcademicsView() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className={cn("flex items-center gap-2.5", visibleCourses.length > 1 && "max-sm:w-full max-sm:justify-between")}>
                   <ProgressRing
                     value={selectedSummary?.average_percent ?? null}
                     size={58}
@@ -1833,7 +1834,7 @@ export function AcademicsView() {
               </div>
 
               {/* Cuerpo desplazable del modal */}
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 min-[390px]:p-5">
                 <GradeGoal grades={selectedGrades} />
                 {/* Resumen compacto + evolución real (en detallada) */}
                 <div
