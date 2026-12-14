@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from app.core.dates import as_utc
 from app.models.enums import TaskPriority
 
 # Orden de prioridad para el empaquetado (menor = mas urgente).
@@ -92,7 +93,7 @@ class PlanningResult:
 def classify_priority(task: PlannerTask, now: datetime, urgency_hours: int = 72) -> TaskPriority:
     """Clasifica una tarea en urgente / proyecto largo / tarea corta."""
     if task.due_at is not None:
-        delta = _as_utc(task.due_at) - now
+        delta = as_utc(task.due_at) - now
         if delta <= timedelta(hours=urgency_hours):
             return TaskPriority.urgent
     if task.estimated_minutes >= 240:
@@ -120,13 +121,6 @@ def split_minutes(total: int, max_minutes: int, min_minutes: int) -> list[int]:
     if len(parts) > 1 and parts[-1] < min_minutes:
         parts[-2] += parts.pop()
     return parts
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Garantiza que un datetime es timezone-aware en UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def build_free_intervals(
@@ -179,7 +173,7 @@ def build_plan(
     horizon_days: int = 14,
 ) -> PlanningResult:
     """Calcula el plan completo de estudio."""
-    now = _as_utc(now)
+    now = as_utc(now)
     margin = timedelta(hours=safety_margin_hours)
     intervals = build_free_intervals(
         blocks, now=now, user_tz=user_tz, horizon_days=horizon_days
@@ -192,7 +186,7 @@ def build_plan(
     for task in tasks:
         priority = classify_priority(task, now)
         effective_due = (
-            _as_utc(task.due_at) - margin if task.due_at is not None else None
+            as_utc(task.due_at) - margin if task.due_at is not None else None
         )
         plan = TaskPlan(
             task_id=task.task_id,
@@ -200,7 +194,7 @@ def build_plan(
             course_name=task.course_name,
             priority=priority,
             estimated_minutes=task.estimated_minutes,
-            due_at=_as_utc(task.due_at) if task.due_at else None,
+            due_at=as_utc(task.due_at) if task.due_at else None,
             effective_due_at=effective_due,
         )
         plans.append(plan)

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, get_owned_course
 from app.models.course import Course
 from app.models.enums import SourcePlatform
 from app.schemas.course import CourseCreate, CourseRead, CourseUpdate
@@ -51,7 +51,7 @@ async def update_course(
     current_user: CurrentUser,
     db: DbSession,
 ) -> Course:
-    course = await _get_owned_course(db, current_user.id, course_id)
+    course = await get_owned_course(db, current_user.id, course_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(course, field, value)
     await db.commit()
@@ -64,19 +64,7 @@ async def update_course(
 async def delete_course(
     course_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> None:
-    course = await _get_owned_course(db, current_user.id, course_id)
+    course = await get_owned_course(db, current_user.id, course_id)
     await db.delete(course)
     await db.commit()
     notify(current_user.id, "courses", {"action": "deleted", "id": str(course_id)})
-
-
-async def _get_owned_course(
-    db: DbSession, user_id: uuid.UUID, course_id: uuid.UUID
-) -> Course:
-    result = await db.execute(
-        select(Course).where(Course.id == course_id, Course.user_id == user_id)
-    )
-    course = result.scalar_one_or_none()
-    if course is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asignatura no encontrada")
-    return course
