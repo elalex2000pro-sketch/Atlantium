@@ -19,6 +19,7 @@ import { GamificationCard } from "@/components/gamification-card";
 import { usePreferences } from "@/components/preferences-provider";
 import { Input } from "@/components/ui/input";
 import { SyncStatus } from "@/components/sync-status";
+import { TaskDialog } from "@/components/task-dialog";
 import { TaskList } from "@/components/task-list";
 import { useRealtime } from "@/components/realtime-provider";
 import { useTaskManager } from "@/hooks/use-task-manager";
@@ -99,6 +100,8 @@ export default function DashboardPage() {
   const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
   const [gradeNotice, setGradeNotice] = useState<string | null>(null);
   const [editingExam, setEditingExam] = useState<Grade | null>(null);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDayKey, setSelectedDayKey] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -198,6 +201,12 @@ export default function DashboardPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!taskNotice) return;
+    const timer = window.setTimeout(() => setTaskNotice(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [taskNotice]);
 
   // Lectura local: se consulta al montar, al cambiar de cuenta y al volver a
   // la pestaña/ventana, sin polling. Sin sesión falla cerrado y un fallo de
@@ -549,6 +558,10 @@ export default function DashboardPage() {
             dateLabel={dateLabel}
             greeting={greeting}
             name={name}
+            onCreate={() => {
+              setTaskNotice(null);
+              setCreatingTask(true);
+            }}
             taskCount={tasks.length}
             planProgress={planProgress}
             urgentCount={urgentCount}
@@ -561,6 +574,13 @@ export default function DashboardPage() {
             motionDuration={progressDuration}
             variants={itemVariants}
           />
+
+          {taskNotice && (
+            <p role="status" className="flex items-center gap-2 text-sm text-foreground">
+              <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+              {taskNotice}
+            </p>
+          )}
 
           {gradeNotice && (
             <div
@@ -959,6 +979,20 @@ export default function DashboardPage() {
           ) : null}
         </div>
       </div>
+
+      <TaskDialog
+        open={creatingTask}
+        task={null}
+        courses={courses}
+        onClose={() => setCreatingTask(false)}
+        onSaved={(saved, message) => {
+          setCreatingTask(false);
+          setTaskNotice(saved.due_at && Date.parse(saved.due_at) < Date.now()
+            ? "Tarea creada. Está en el historial porque la entrega ya pasó."
+            : message);
+          void load();
+        }}
+      />
 
       {editingExam ? (
         <ExamDialog

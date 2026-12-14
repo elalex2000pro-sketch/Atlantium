@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { motion, type Variants } from "framer-motion";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { DASHBOARD_ITEM, formatTime } from "@/lib/dashboard";
 import { formatMinutes } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ export function DashboardHero({
   dateLabel,
   greeting,
   name,
+  onCreate,
   taskCount,
   planProgress,
   urgentCount,
@@ -36,6 +38,7 @@ export function DashboardHero({
   dateLabel: string;
   greeting: string;
   name: string;
+  onCreate: () => void;
   taskCount: number;
   planProgress: number;
   impulse?: string;
@@ -63,7 +66,7 @@ export function DashboardHero({
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+        className="flex flex-wrap items-end justify-between gap-3"
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
@@ -93,7 +96,7 @@ export function DashboardHero({
             ) : null}
           </div>
 
-          <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground sm:text-[30px]">
+          <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground [overflow-wrap:anywhere] sm:text-[30px]">
             <span
               className="relative inline-block pb-[3px] text-[31px] font-normal leading-[1.06] tracking-[-0.005em] sm:text-[36px]"
               style={{ fontFamily: '"Caveat Brush", cursive' }}
@@ -132,10 +135,14 @@ export function DashboardHero({
           </h1>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button type="button" onClick={onCreate} aria-haspopup="dialog" className="rounded-[9px] px-3">
+            <Plus strokeWidth={2} />
+            Nueva tarea
+          </Button>
           <Link
             href="/planner"
-            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[7px] border border-black/[0.08] bg-white/60 px-3 text-[12.5px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground active:scale-[0.98] dark:border-white/[0.09] dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
+            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] text-[12.5px] font-medium text-foreground/80 transition-colors hover:text-primary hover:underline md:h-9"
           >
             Abrir planificador
             <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />

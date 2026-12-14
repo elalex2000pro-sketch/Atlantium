@@ -1,20 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  AlertCircle,
-  Check,
-  Clock,
-  Loader2,
-  Pencil,
-  X,
-} from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, Check, ListChecks, Loader2, Pencil, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
+import { localDateKey } from "@/lib/dashboard";
 import type { Course, Task, TaskPriority } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export interface TaskDialogProps {
   open: boolean;
@@ -24,294 +18,223 @@ export interface TaskDialogProps {
   onSaved: (task: Task, message: string) => void;
 }
 
-const fieldClass =
-  "flex h-9 w-full rounded-xl border border-slate-300/40 bg-slate-100/70 px-3 text-[13px] text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-3xl transition-[border-color,box-shadow,background-color] duration-150 focus-visible:border-[#0066FF] focus-visible:bg-slate-100/85 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/20 dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90 dark:focus-visible:bg-white/[0.08]";
+const field =
+  "inset-field block h-11 min-w-0 w-full rounded-[9px] border border-foreground/15 bg-background/80 px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50 sm:h-10 sm:text-sm";
+const label = "mb-1.5 block text-[13px] font-medium text-foreground";
 
-const PRIORITY_OPTIONS: Array<{ value: TaskPriority; label: string }> = [
-  { value: "urgent", label: "Urgente" },
-  { value: "long_project", label: "Proyecto largo" },
-  { value: "short_task", label: "Tarea corta" },
-];
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
-  return "No se pudo guardar la tarea.";
+function localTime(date: Date) {
+  return [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-function pad(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
-}
+export function TaskForm({ task, courses, onClose, onSaved }: TaskDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const submitted = useRef(false);
+  const originalDue = task?.due_at ? new Date(task.due_at) : null;
+  const initialDay = originalDue ? localDateKey(originalDue) : "";
+  const initialTime = originalDue ? localTime(originalDue) : "23:59";
 
-function localDateValue(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return iso.slice(0, 10);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function localTimeValue(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "";
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function todayValue(): string {
-  const today = new Date();
-  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-}
-
-export function TaskForm({
-  open,
-  task,
-  courses,
-  onClose,
-  onSaved,
-}: TaskDialogProps) {
-  const [title, setTitle] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("23:59");
-  const [minutes, setMinutes] = useState("60");
-  const [priority, setPriority] = useState<TaskPriority>("short_task");
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [notes, setNotes] = useState(task?.description ?? "");
+  const [courseId, setCourseId] = useState(task?.course_id ?? "");
+  const [date, setDate] = useState(initialDay);
+  const [time, setTime] = useState(initialTime);
+  const [minutes, setMinutes] = useState(String(task?.estimated_minutes ?? 30));
+  const [priority, setPriority] = useState<TaskPriority | "">(task?.priority ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  const presets = [
+    { day: localDateKey(today), title: "Hoy" },
+    { day: localDateKey(tomorrow), title: "Mañana" },
+    { day: "", title: "Sin fecha" },
+  ];
 
-  useEffect(() => {
-    if (!open || !task) return;
-    setTitle(task.title);
-    setCourseId(task.course_id ?? "");
-    setDate(localDateValue(task.due_at));
-    setTime(localTimeValue(task.due_at) || "23:59");
-    setMinutes(String(task.estimated_minutes));
-    setPriority(task.priority);
-    setSaving(false);
-    setError(null);
-  }, [open, task]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [open, saving, onClose]);
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    titleField.current?.focus({ preventScroll: true });
+    return () => modal.close();
+  }, []);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!task || saving) return;
-
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      setError("Ponle un título a la tarea.");
+    if (submitted.current) return;
+    const clean = title.trim();
+    const duration = Number(minutes);
+    if (!clean) {
+      setError("Escribe el nombre de la tarea.");
+      titleField.current?.focus();
       return;
     }
-
-    const estimated = Number(minutes);
-    if (!Number.isFinite(estimated) || estimated < 5 || estimated > 2400) {
-      setError("Los minutos estimados deben estar entre 5 y 2400.");
+    if (!Number.isInteger(duration) || duration < 5 || duration > 2400) {
+      setError("Indica una duración de entre 5 y 2400 minutos.");
       return;
     }
-
+    // No redondear los segundos ni alterar una hora de invierno repetida si
+    // solo se editaron el título o los apuntes.
+    const changedDue = date !== initialDay || (date && time !== initialTime);
     let dueAt: string | null = null;
-    if (date) {
-      const due = new Date(`${date}T${time || "23:59"}:00`);
-      if (Number.isNaN(due.getTime())) {
-        setError("La fecha u hora de entrega no es válida.");
+    if (date && changedDue) {
+      const due = new Date(`${date}T${time}:00`);
+      if (!Number.isFinite(due.getTime()) || localDateKey(due) !== date || localTime(due) !== time) {
+        setError("Esa hora no existe en la fecha elegida. Revisa la entrega.");
         return;
       }
       dueAt = due.toISOString();
     }
 
+    submitted.current = true;
     setSaving(true);
     setError(null);
+    let saved: Task;
     try {
-      const saved = await api.updateTask(task.id, {
-        title: cleanTitle,
-        course_id: courseId || null,
-        due_at: dueAt,
-        estimated_minutes: Math.round(estimated),
-        priority,
-      });
-      onSaved(saved, "Tarea actualizada. La planificación se ha recalculado.");
-    } catch (submitError) {
-      setError(errorMessage(submitError));
-    } finally {
+      if (task) {
+        saved = await api.updateTask(task.id, {
+          title: clean !== task.title ? clean : undefined,
+          description: notes !== (task.description ?? "") ? notes || null : undefined,
+          course_id: courseId !== (task.course_id ?? "") ? courseId || null : undefined,
+          due_at: changedDue ? dueAt : undefined,
+          estimated_minutes: duration !== task.estimated_minutes ? duration : undefined,
+          priority: priority && priority !== task.priority ? priority : undefined,
+        });
+      } else {
+        saved = await api.createTask({
+          title: clean,
+          description: notes || undefined,
+          course_id: courseId || undefined,
+          due_at: dueAt ?? undefined,
+          estimated_minutes: duration,
+          priority: priority || undefined,
+        });
+      }
+    } catch (cause) {
+      submitted.current = false;
       setSaving(false);
+      setError(cause instanceof Error ? cause.message : "No se pudo guardar la tarea. Inténtalo otra vez.");
+      return;
     }
+    onSaved(saved, task ? "Tarea actualizada." : "Tarea creada.");
   }
 
-  if (!open || !task) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
-      onClick={() => {
-        if (!saving) onClose();
+    <dialog
+      ref={dialog}
+      aria-labelledby="task-dialog-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!submitted.current) onClose();
       }}
+      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[500px] overflow-hidden rounded-[18px] p-0 text-foreground shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm"
     >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="task-dialog-title"
-        className="animate-pop my-4 w-full max-w-xl rounded-3xl border border-slate-300/40 bg-slate-100/85 shadow-[0_28px_80px_-36px_rgba(32,39,48,0.45)] backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/92"
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-300/40 p-5 dark:border-white/10">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0066FF] to-[#004fbf] text-white shadow-lg">
-              <Pencil className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#0066FF] dark:text-[#8ab9ff]">
-                Tarea · Edición
-              </p>
-              <h2
-                id="task-dialog-title"
-                className="mt-1 text-xl font-semibold tracking-[-0.03em] text-slate-800 dark:text-white/95"
-              >
-                Editar tarea
-              </h2>
-              <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-white/40">
-                Corrige el nombre, la fecha, la hora o la asignatura sin borrarla.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="flex max-h-[calc(100dvh-26px)] flex-col">
+        <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5 sm:px-6 sm:py-4">
+          <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+            {task ? <Pencil size={18} /> : <ListChecks size={20} />}
+          </span>
+          <h2 id="task-dialog-title" className="flex-1 text-[18px] font-semibold tracking-tight">
+            {task ? "Editar tarea" : "Nueva tarea"}
+          </h2>
+          <Button type="button" variant="ghost" size="icon" aria-label="Cerrar" onClick={onClose} disabled={saving}>
+            <X />
+          </Button>
+        </header>
 
-        <div className="p-5">
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="task-title">Nombre de la tarea</Label>
-              <Input
-                id="task-title"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Ej. Entregar práctica de redes"
-                required
-                maxLength={500}
-                autoFocus
-              />
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0 sm:col-span-2">
+              <Label htmlFor="task-title" className={label}>Nombre de la tarea</Label>
+              <input ref={titleField} id="task-title" className={field} required maxLength={500}
+                value={title} onChange={(event) => setTitle(event.target.value)}
+                placeholder="Ej. Revisar el ensayo" />
             </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="task-course">Asignatura</Label>
-              <select
-                id="task-course"
-                className={fieldClass}
-                value={courseId}
-                onChange={(event) => setCourseId(event.target.value)}
-              >
+            <div className="min-w-0 sm:col-span-2">
+              <Label htmlFor="task-course" className={label}>Asignatura</Label>
+              <select id="task-course" className={field} value={courseId} onChange={(event) => setCourseId(event.target.value)}>
                 <option value="">Sin asignatura</option>
-                {courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.name}
-                  </option>
-                ))}
+                {courseId && !courses.some((course) => course.id === courseId) && (
+                  <option value={courseId} disabled>Asignatura no disponible</option>
+                )}
+                {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
               </select>
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="task-date">Fecha de entrega</Label>
-              <Input
-                id="task-date"
-                type="date"
-                value={date}
-                min="2000-01-01"
-                onChange={(event) => setDate(event.target.value)}
-                className="tabular"
-              />
-              <p className="text-[10px] text-slate-400 dark:text-white/30">
-                Déjala vacía si la tarea no tiene fecha límite.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="task-time">Hora</Label>
-              <Input
-                id="task-time"
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-                disabled={!date}
-                className="tabular disabled:opacity-50"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="task-minutes">Duración estimada</Label>
-              <div className="relative">
-                <Input
-                  id="task-minutes"
-                  type="number"
-                  min={5}
-                  max={2400}
-                  step={5}
-                  value={minutes}
-                  onChange={(event) => setMinutes(event.target.value)}
-                  className="pr-14 tabular"
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-slate-400 dark:text-white/30">
-                  min
-                </span>
+            <div className="min-w-0 sm:col-span-2">
+              <div className="mb-2 flex flex-wrap gap-1">
+                {presets.map((preset) => (
+                  <button
+                    key={preset.title}
+                    type="button"
+                    aria-pressed={date === preset.day}
+                    className={cn(
+                      "min-h-10 rounded-[8px] px-2.5 text-[13px] font-medium sm:min-h-8",
+                      date === preset.day ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-foreground/5",
+                    )}
+                    onClick={() => setDate(preset.day)}
+                  >
+                    {preset.title}
+                  </button>
+                ))}
+              </div>
+              <div className="grid min-w-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-2 sm:gap-4">
+                <div className="min-w-0">
+                  <Label htmlFor="task-date" className={label}>Fecha de entrega</Label>
+                  <input id="task-date" type="date" min="2000-01-01" max="9999-12-31"
+                    className={cn(field, "px-1 tabular-nums sm:px-3")} value={date}
+                    onChange={(event) => setDate(event.target.value)} />
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor="task-time" className={label}>Hora</Label>
+                  <input id="task-time" type="time" className={cn(field, "px-1 tabular-nums sm:px-3")}
+                    value={time} onChange={(event) => setTime(event.target.value)} disabled={!date} required={!!date} />
+                </div>
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="task-priority">Prioridad</Label>
-              <select
-                id="task-priority"
-                className={fieldClass}
-                value={priority}
-                onChange={(event) => setPriority(event.target.value as TaskPriority)}
-              >
-                {PRIORITY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
+            <div className="min-w-0">
+              <Label htmlFor="task-minutes" className={label}>Duración estimada</Label>
+              <div className="relative">
+                <input id="task-minutes" type="number" inputMode="numeric" min={5} max={2400} required
+                  className={cn(field, "pr-14 tabular-nums")} value={minutes}
+                  onChange={(event) => setMinutes(event.target.value)} />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">min</span>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <Label htmlFor="task-priority" className={label}>Prioridad</Label>
+              <select id="task-priority" className={field}
+                value={priority} onChange={(event) => setPriority(event.target.value as TaskPriority | "")}>
+                {!task && <option value="">Automática</option>}
+                <option value="urgent">Urgente</option>
+                <option value="long_project">Proyecto largo</option>
+                <option value="short_task">Tarea corta</option>
               </select>
             </div>
-          </div>
-
-          <div className="mt-4 flex items-start gap-2 rounded-2xl border border-[#0066FF]/20 bg-[#0066FF]/[0.06] px-3 py-2.5 text-[10.5px] leading-4 text-slate-600 dark:border-[#0066FF]/20 dark:bg-[#0066FF]/10 dark:text-white/50">
-            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" />
-            <span>
-              Al guardar se mantiene la misma tarea, así que conserva su historial y su estado en
-              el planificador.
-            </span>
-          </div>
-
-          {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-300/50 bg-rose-500/10 px-3 py-2.5 text-[11px] leading-5 text-rose-700 dark:border-rose-400/20 dark:text-rose-200">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
+            <div className="min-w-0 sm:col-span-2">
+              <Label htmlFor="task-notes" className={label}>Notas</Label>
+              <textarea id="task-notes" className={cn(field, "h-auto min-h-16 resize-y py-2 sm:h-auto")}
+                rows={2} placeholder="Instrucciones, enlaces o ideas" value={notes}
+                onChange={(event) => setNotes(event.target.value)} />
             </div>
-          )}
+          </fieldset>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-300/40 p-5 dark:border-white/10">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving || !title.trim()}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-            {saving ? "Guardando..." : "Guardar cambios"}
-          </Button>
-        </div>
+        <footer className="shrink-0 border-t border-border px-4 py-3 sm:px-6 sm:py-4">
+          {error && (
+            <p role="alert" className="mb-3 flex max-h-20 items-start gap-2 overflow-auto text-[13px] text-rose-700 dark:text-rose-300">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+            <Button type="submit" disabled={saving || !title.trim()}>
+              {saving ? <Loader2 className="animate-spin" /> : <Check />}
+              {saving ? "Guardando…" : task ? "Guardar cambios" : "Crear tarea"}
+            </Button>
+          </div>
+        </footer>
       </form>
-    </div>
+    </dialog>
   );
 }
