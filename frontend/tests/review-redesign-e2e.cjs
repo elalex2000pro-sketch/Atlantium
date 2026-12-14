@@ -566,6 +566,14 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       const beforeCardsCount = (await request('/flashcards', token)).length;
       await page.getByLabel('Pregunta de la tarjeta').fill('¿Qué es la ósmosis?');
       await page.getByLabel('Respuesta de la tarjeta').fill('Paso de agua a través de una membrana semipermeable.');
+      // Consultar otra materia no borra el borrador ni lo reasigna silenciosamente.
+      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByLabel('Cuaderno para el examen').selectOption(historyNotebook.id);
+      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      assert.equal(await source.inputValue(), historyNotebook.id);
+      assert.equal(await manual.inputValue(), bioNotebook.id);
+      assert.equal(await page.getByLabel('Pregunta de la tarjeta').inputValue(), '¿Qué es la ósmosis?');
+      assert.equal(await page.getByLabel('Respuesta de la tarjeta').inputValue(), 'Paso de agua a través de una membrana semipermeable.');
       await page.getByRole('button', { name: 'Añadir al mazo' }).click();
       await page.getByText('Tarjeta añadida.').waitFor({ timeout: 10000 });
       const afterManual = await request('/flashcards', token);
@@ -573,6 +581,8 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(afterManual.find(card => card.front === '¿Qué es la ósmosis?')?.notebook_id, bioNotebook.id);
 
       // Generate heuristic flashcards from notebook.
+      assert.equal(await manual.inputValue(), historyNotebook.id);
+      await source.selectOption(bioNotebook.id);
       const generateButton = page.getByRole('button', { name: 'Generar', exact: true });
       await generateButton.waitFor({ state: 'visible', timeout: 10000 });
       await generateButton.click();

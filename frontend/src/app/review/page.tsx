@@ -36,6 +36,7 @@ import type { Flashcard, FlashcardStats, Notebook, Quiz, QuizResult } from "@/li
 import { cn } from "@/lib/utils";
 
 const LAST_NOTEBOOK_KEY = "atlantium:review-last-notebook";
+type CardDraft = { front: string; back: string; destination: string };
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -154,6 +155,9 @@ function AccountReview({ ownerId }: { ownerId: string }) {
   const [study, setStudy] = useState<StudyTarget | null>(null);
   const tab = study?.tab;
   const [selectedId, setSelectedId] = useState("");
+  // El borrador sobrevive al cambio de modo, nunca a un cambio de cuenta.
+  const [draft, setDraft] = useState<CardDraft | null>(null);
+  const [adding, setAdding] = useState(false);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [stats, setStats] = useState<FlashcardStats>({ total: 0, due: 0 });
@@ -419,6 +423,10 @@ function AccountReview({ ownerId }: { ownerId: string }) {
           notebooks={notebooks}
           notebookId={selectedId}
           onNotebookChange={setSelectedId}
+          draft={draft}
+          setDraft={setDraft}
+          adding={adding}
+          setAdding={setAdding}
           cards={cards}
           stats={stats}
           loading={loading}
@@ -427,18 +435,18 @@ function AccountReview({ ownerId }: { ownerId: string }) {
           notify={setNotice}
           reload={load}
           refreshImportedDecks={refreshImportedDecks}
-          initialTarget={study.tab === "decks" ? study : undefined}
+          initialTarget={study}
         />
       ) : tab === "games" ? (
         <StudyGames cards={cards} notebooks={notebooks} initialDeck={study.id} />
       ) : (
         <ExamsTab
-          initialId={study.tab === "exams" ? study.id : undefined}
+          initialId={study.id}
           notebooks={notebooks}
           notebookId={selectedId}
           onNotebookChange={setSelectedId}
           notify={setNotice}
-          busy={busy}
+          busy={busy || loading}
           setBusy={setBusy}
         />
       )}
@@ -450,6 +458,10 @@ function DecksView({
   notebooks,
   notebookId,
   onNotebookChange,
+  draft,
+  setDraft,
+  adding,
+  setAdding,
   cards,
   stats,
   loading,
@@ -463,6 +475,10 @@ function DecksView({
   notebooks: Notebook[];
   notebookId: string;
   onNotebookChange: (id: string) => void;
+  draft: CardDraft | null;
+  setDraft: (draft: CardDraft | null) => void;
+  adding: boolean;
+  setAdding: (adding: boolean) => void;
   cards: Flashcard[];
   stats: FlashcardStats;
   loading: boolean;
@@ -499,11 +515,10 @@ function DecksView({
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
-  const [front, setFront] = useState("");
-  const [back, setBack] = useState("");
   const [unassigned, setUnassigned] = useState(false);
-  const destination = unassigned ? "" : notebookId;
-  const [adding, setAdding] = useState(false);
+  const defaultDestination = unassigned ? "" : notebookId;
+  const { front, back, destination } = draft ?? { front: "", back: "", destination: defaultDestination };
+  const missingDestination = Boolean(destination && !notebooks.some((item) => item.id === destination));
   const [deckToDelete, setDeckToDelete] = useState<string | null>(null);
   const [deletingDeck, setDeletingDeck] = useState(false);
   const [sessionStats, setSessionStats] = useState({ again: 0, hard: 0, good: 0, easy: 0 });
@@ -511,6 +526,10 @@ function DecksView({
   function chooseDestination(id: string) {
     setUnassigned(!id);
     if (id) onNotebookChange(id);
+  }
+
+  function editDraft(nextFront: string, nextBack: string) {
+    setDraft(nextFront || nextBack ? { front: nextFront, back: nextBack, destination } : null);
   }
 
   const decks = useMemo(() => {
@@ -707,8 +726,7 @@ function DecksView({
         back: back.trim(),
         notebook_id: destination || null,
       });
-      setFront("");
-      setBack("");
+      setDraft(null);
       notify("Tarjeta añadida.");
       await reload(true);
     } catch (error) {
@@ -1034,7 +1052,7 @@ function DecksView({
             <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
               {decks.length} mazo{decks.length === 1 ? "" : "s"}
             </span>
-            <FlashcardImport cards={cards} notebooks={notebooks} defaultNotebook={destination} detailed={isDetailed} disabled={loading}
+            <FlashcardImport cards={cards} notebooks={notebooks} defaultNotebook={defaultDestination} detailed={isDetailed} disabled={loading || adding || busy}
               refresh={refreshImportedDecks} />
           </div>
         </div>
@@ -1198,7 +1216,7 @@ function DecksView({
                 </option>
               ))}
             </select>
-            <Button onClick={() => void generate()} disabled={busy || loading || !notebookId} className="shrink-0">
+            <Button onClick={() => void generate()} disabled={busy || adding || loading || !notebookId} className="shrink-0">
               {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Layers className="h-4 w-4" />}
               Generar
             </Button>
@@ -1219,30 +1237,35 @@ function DecksView({
               Destino de la tarjeta
               <select
                 value={destination}
-                onChange={(event) => chooseDestination(event.target.value)}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  chooseDestination(id);
+                  if (draft) setDraft({ ...draft, destination: id });
+                }}
                 disabled={loading || adding || busy}
                 className="mt-1 h-10 w-full min-w-0 truncate rounded-xl border border-border bg-background/70 px-3 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">{loading ? "Cargando…" : "Sin cuaderno"}</option>
+                {missingDestination && <option value={destination} disabled>Elige otro destino</option>}
                 {notebooks.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
               </select>
             </label>
             <Input
               value={front}
               disabled={adding}
-              onChange={(event) => setFront(event.target.value)}
+              onChange={(event) => editDraft(event.target.value, back)}
               placeholder="Pregunta o concepto"
               aria-label="Pregunta de la tarjeta"
             />
             <textarea
               value={back}
               disabled={adding}
-              onChange={(event) => setBack(event.target.value)}
+              onChange={(event) => editDraft(front, event.target.value)}
               placeholder="Respuesta o definición"
               className="min-h-[72px] w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90 dark:placeholder:text-white/35"
               aria-label="Respuesta de la tarjeta"
             />
-            <Button onClick={() => void addCard()} disabled={adding || loading} className="w-full">
+            <Button onClick={() => void addCard()} disabled={adding || loading || busy || missingDestination} className="w-full">
               {adding ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Plus className="h-4 w-4" />}
               Añadir al mazo
             </Button>
