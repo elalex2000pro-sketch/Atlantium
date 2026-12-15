@@ -6,6 +6,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.academic_input import AcademicTitle, required_when_present
+
 
 class GradeBase(BaseModel):
     title: str = Field(min_length=1, max_length=300)
@@ -22,13 +24,13 @@ class GradeBase(BaseModel):
 
 
 class GradeCreate(GradeBase):
-    pass
+    title: AcademicTitle
 
 
 class GradeUpdate(BaseModel):
     trimester: int | None = Field(default=None, ge=1, le=3, strict=True)
     unit: str | None = Field(default=None, max_length=80)
-    title: str | None = Field(default=None, min_length=1, max_length=300)
+    title: AcademicTitle | None = None
     course_id: uuid.UUID | None = None
     score: float | None = Field(default=None, ge=0)
     max_score: float | None = Field(default=None, gt=0)
@@ -37,6 +39,8 @@ class GradeUpdate(BaseModel):
     notes: str | None = None
     # No admite null: la columna es NOT NULL. Al no enviarse, no se modifica.
     is_exam: bool = False
+
+    _required_values = required_when_present("title", "max_score")
 
 
 class GradeRead(GradeBase):

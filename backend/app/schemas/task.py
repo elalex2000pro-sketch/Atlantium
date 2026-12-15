@@ -6,6 +6,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
+from app.schemas.academic_input import CourseOrTaskName, required_when_present
 from app.models.enums import DeliveryStatus, SourcePlatform, TaskPriority, TaskStatus
 from app.schemas.instant import UTCDateTime
 
@@ -19,17 +20,20 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
+    title: CourseOrTaskName
     course_id: uuid.UUID | None = None
 
 
 class TaskUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=500)
+    title: CourseOrTaskName | None = None
     description: str | None = None
     due_at: UTCDateTime | None = None
     estimated_minutes: int | None = Field(default=None, ge=5, le=60 * 40)
     course_id: uuid.UUID | None = None
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
+
+    _required_values = required_when_present("title", "estimated_minutes", "status", "priority")
 
 
 class TaskDeliveryDeclare(BaseModel):

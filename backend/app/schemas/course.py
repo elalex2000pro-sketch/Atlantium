@@ -6,6 +6,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import SourcePlatform
+from app.schemas.academic_input import CourseOrTaskName, required_when_present
 
 
 class CourseRead(BaseModel):
@@ -21,14 +22,16 @@ class CourseRead(BaseModel):
 
 
 class CourseCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=500)
+    name: CourseOrTaskName
     code: str | None = Field(default=None, max_length=120)
     color: str | None = Field(default=None, max_length=16)
     teacher: str | None = Field(default=None, max_length=200)
 
 
 class CourseUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=500)
+    name: CourseOrTaskName | None = None
     code: str | None = Field(default=None, max_length=120)
     color: str | None = Field(default=None, max_length=16)
     teacher: str | None = Field(default=None, max_length=200)
+
+    _required_values = required_when_present("name")

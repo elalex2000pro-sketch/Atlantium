@@ -4,7 +4,9 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.academic_input import AcademicTitle, required_when_present
 
 
 class ImportantDateBase(BaseModel):
@@ -14,23 +16,15 @@ class ImportantDateBase(BaseModel):
 
 
 class ImportantDateCreate(ImportantDateBase):
-    pass
+    title: AcademicTitle
 
 
 class ImportantDateUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=300)
+    title: AcademicTitle | None = None
     date: dt.date | None = None
     notes: str | None = None
 
-    @field_validator("title")
-    @classmethod
-    def validate_title(cls, value: str | None) -> str:
-        if value is None:
-            raise ValueError("El título no puede estar vacío")
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("El título no puede estar vacío")
-        return stripped
+    _required_values = required_when_present("title")
 
 
 class ImportantDateRead(ImportantDateBase):
