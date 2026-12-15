@@ -26,24 +26,14 @@ Get-Content $env:AUTOPILOT_SMOKE_FILE
 
 También se puede apuntar a otro despliegue con `AUTOPILOT_APP_URL`.
 
-## Ventana transparente y marco nativo
+## Ventana y pantalla dividida
 
-La interfaz está pensada para un escritorio real, no para una página con fondo propio:
+En **Ajustes → Aplicación → Ventana**, «Barra de título personalizada» guarda la preferencia para la próxima apertura. Los documentos abiertos siguen en la misma ventana. En Windows, la preferencia se guarda en `%APPDATA%\academic-autopilot-desktop\window-preferences.json`. En el navegador, el marco depende del propio navegador.
 
-- Con «Modo Marco Transparente» activo (por defecto): `transparent: true`, `backgroundColor: "#00000000"` y `frame: false` dejan ver el escritorio y eliminan la barra nativa.
-- La ventana se arrastra desde la franja superior de la barra lateral (`-webkit-app-region: drag`); los semáforos y controles usan `no-drag`.
-- En macOS se usa `vibrancy: "under-window"`.
-- En Windows 11 se usa `backgroundMaterial: "acrylic"`. En Windows 10 la transparencia sigue funcionando, pero sin desenfoque nativo.
-- Los semáforos de la barra lateral son reales: `preload.js` expone minimizar, maximizar/restaurar y cerrar por IPC.
+- **Barra personalizada**. Se activa por defecto. MiiBoo usa una ventana transparente sin marco del sistema, con `vibrancy` en macOS y `acrylic` en Windows cuando está disponible. Los botones de cerrar, minimizar y maximizar o restaurar aparecen en la barra lateral. Por debajo de 768 px pasan a la cabecera. Para mover la ventana, arrastra desde el espacio libre junto a los controles. El lector PDF conserva su propia cabecera.
+- **Marco nativo**. El sistema dibuja la barra de título, los bordes y los controles. En Windows puedes usar Win + Izquierda o Derecha para ajustar la ventana. Si LibreOffice requiere el marco nativo, MiiBoo mantiene tu preferencia para la próxima apertura sin esa integración.
 
-En **Ajustes → Apariencia** se puede desactivar «Modo Marco Transparente (Estilo macOS / Sin barra de Windows)»:
-
-- Se guarda en `localStorage` (`useCustomTitlebar`) y en `%APPDATA%\academic-autopilot-desktop\window-preferences.json`.
-- Al cambiarlo, Electron crea una ventana nueva con `frame: true` o `frame: false` y conserva tamaño, posición y estado maximizado. La ventana anterior se cierra cuando la nueva está lista.
-- Con el marco nativo activo, los semáforos personalizados se ocultan y Windows dibuja su barra de título habitual.
-- En el navegador el ajuste solo oculta o muestra los semáforos decorativos; no puede cambiar el marco del navegador.
-
-El HTML no pinta ningún fondo. Si algún día se añade un fondo opaco en CSS, la transparencia del sistema dejará de verse.
+La ventana principal solicita un mínimo de **480 × 440** en unidades lógicas en los dos modos. El ajuste a los bordes y los efectos disponibles dependen del sistema y del gestor de ventanas.
 
 ## Generar el instalador
 

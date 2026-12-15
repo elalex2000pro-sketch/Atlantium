@@ -21,6 +21,7 @@ import { usePreferences } from "@/components/preferences-provider";
 import { SystemNotifications } from "@/components/system-notifications";
 import { OverdueTaskPrompt } from "@/components/overdue-task-prompt";
 import { ThemeCycleButton } from "@/components/theme-toggle";
+import { WindowControls } from "@/components/window-controls";
 import { Sidebar } from "@/components/navigation/sidebar";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
@@ -57,7 +58,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isBookReader = pathname.startsWith("/library/");
   const router = useRouter();
-  const { animationLevel } = usePreferences();
+  const { animationLevel, isDesktop, desktopTitlebar, useCustomTitlebar } = usePreferences();
+  const customFrame = isDesktop && (desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar);
   const { sidebar: sidebarLayout } = useSidebarPreferences();
   const prefersReducedMotion = useReducedMotion();
   const reduceMotion = animationLevel === "reduced" || Boolean(prefersReducedMotion);
@@ -137,10 +139,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "border-black/[0.06] bg-[#fbfbfa]/88 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#191919]/88",
               )}
             >
-              <div className="flex items-center justify-between gap-2 px-4 py-2">
+              <div className={cn("flex items-center justify-between gap-2 px-4 py-2", customFrame && "app-drag")}>
+                {customFrame && <WindowControls />}
                 <Link
                   href="/"
-                  className="flex min-w-0 items-center gap-2 rounded-[8px] py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="app-no-drag flex min-w-0 items-center gap-2 rounded-[8px] py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="MiiBoo · Inicio"
                 >
                   <Logo className="h-[22px] w-[22px] shrink-0" />
@@ -148,7 +151,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     MiiBoo
                   </span>
                 </Link>
-                <div className="flex shrink-0 items-center gap-0.5">
+                <div className="app-no-drag flex shrink-0 items-center gap-0.5">
                   <Suspense fallback={<span className="block h-8 w-8" />}>
                     <InstallAppButton compact />
                   </Suspense>

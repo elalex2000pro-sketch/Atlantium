@@ -11,6 +11,37 @@ vm.runInContext(source.slice(source.indexOf('function isAppUrl('), source.indexO
 vm.runInContext(source.slice(source.indexOf('function attachLoadFailureHandlers('), source.indexOf('function createWindow(')), context);
 vm.runInContext(source.slice(source.indexOf('function isTrustedRenderer('), source.indexOf('function registerUpdaterControls(')), context);
 
+test('pantalla dividida con marco personalizado, nativo y LibreOffice', () => {
+  const create = source.slice(source.indexOf('function createWindow('), source.indexOf('const AUTOSTART_ARG'));
+  class BrowserWindow extends EventEmitter {
+    constructor(options) {
+      super();
+      this.options = options;
+      this.webContents = Object.assign(new EventEmitter(), { setUserAgent() {}, setWindowOpenHandler() {} });
+    }
+    setMenuBarVisibility() {}
+    loadURL() {}
+  }
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    for (const useCustomTitlebar of [true, false]) {
+      const fixture = vm.createContext({
+        path, __dirname, process: { platform }, BrowserWindow, windowFrames: new WeakMap(),
+        readWindowPreferences: () => ({ useCustomTitlebar }), nativeTheme: { shouldUseDarkColors: false },
+        ICON_PATH: '', PARTITION: 'test', CHROME_UA: '', APP_URL: origins[0],
+        Menu: { setApplicationMenu() {} }, attachLoadFailureHandlers() {},
+        NATIVE_OFFICE: false, LOCAL_OFFICE_PANEL: false,
+      });
+      vm.runInContext(create, fixture);
+      for (const nativeOfficeEnabled of [true, false]) {
+        const { options } = fixture.createWindow({ nativeOfficeEnabled });
+        assert.deepEqual([options.minWidth, options.minHeight], [480, 440], platform);
+        assert.equal(options.frame, nativeOfficeEnabled || !useCustomTitlebar);
+        assert.equal(options.transparent, !options.frame);
+      }
+    }
+  }
+});
+
 function windowFixture() {
   const files = [], urls = [], reloads = [], webContents = new EventEmitter();
   webContents.reloadIgnoringCache = () => reloads.push(true);

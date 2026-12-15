@@ -10,6 +10,52 @@ const categories = [
   ['account', 'Sincronización y cuenta'],
 ];
 
+async function verifyDesktopFrames(browser, WEB, token, user) {
+  for (const custom of [true, false]) {
+    const context = await browser.newContext({
+      viewport: { width: 700, height: 1000 }, serviceWorkers: 'block', reducedMotion: 'reduce',
+    });
+    try {
+      await context.addInitScript(({ token, user, custom }) => {
+        localStorage.setItem('autopilot_token', token);
+        localStorage.setItem('autopilot_user', JSON.stringify(user));
+        localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+        window.actions = [];
+        window.autopilotDesktop = {
+          async getWindowPreferences() {
+            return {
+              useCustomTitlebar: custom, effectiveCustomTitlebar: custom,
+              preferredCustomTitlebar: !custom, requiresNativeFrame: false,
+            };
+          },
+          minimize: () => window.actions.push('minimize'),
+          toggleMaximize: () => window.actions.push('maximize'),
+          close: () => window.actions.push('close'),
+        };
+      }, { token, user, custom });
+      const page = await context.newPage();
+      await page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('tab', { name: /Aplicación/ }).click();
+      await page.getByText('Marco actual · ' + (custom ? 'Personalizado' : 'Nativo')).waitFor();
+      const controls = page.getByRole('group', { name: 'Controles de ventana' });
+      for (const [width, height] of [[700, 1000], [480, 440], [768, 600], [767, 600]]) {
+        await page.setViewportSize({ width, height });
+        assert.equal(await controls.count(), custom ? 1 : 0, 'controles visibles a ' + width);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        if (custom) {
+          assert.ok(await controls.evaluate(el => el.closest('.app-drag') && el.classList.contains('app-no-drag')));
+          for (const name of ['Minimizar ventana', 'Maximizar o restaurar ventana', 'Cerrar ventana']) {
+            await controls.getByRole('button', { name, exact: true }).click();
+          }
+          assert.deepEqual(await page.evaluate(() => window.actions.splice(0)), ['minimize', 'maximize', 'close']);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function verifySettings(browser, { WEB, request, output }) {
   const { access_token: token } = await request('/auth/register', null, 'POST', {
     email: `settings-${Date.now()}@example.com`,
@@ -17,6 +63,7 @@ async function verifySettings(browser, { WEB, request, output }) {
     full_name: 'Cuenta de prueba',
   });
   const user = await request('/auth/me', token);
+  await verifyDesktopFrames(browser, WEB, token, user);
 
   for (const viewport of [
     { width: 1920, height: 1080 }, { width: 2560, height: 1440 },
