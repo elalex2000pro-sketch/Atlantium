@@ -387,6 +387,13 @@ async function verifySettings(browser, { WEB, request, output }) {
       await findSetting('correo educativo', 'setting-verification');
       await panel.getByLabel('Correo institucional').waitFor();
       await panel.getByRole('button', { name: 'Sincronizar ahora' }).waitFor();
+      await findSetting("centro de datos", "setting-data-center");
+      await panel.locator('[data-data-center-summary="true"]').waitFor();
+      const jsonExportResponse = page.waitForResponse(
+        (response) => response.url().endsWith("/api/v1/exports/account.json") && response.request().method() === "GET",
+      );
+      await panel.getByRole("button", { name: "Copia completa (JSON)" }).click();
+      assert.equal((await jsonExportResponse).ok(), true);
       await panel.getByRole('button', { name: 'Tareas', exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Cuadernos', exact: true }).waitFor();
       await findSetting('instalador', 'setting-install');

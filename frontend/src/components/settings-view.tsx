@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Cloud,
-  Database,
   ExternalLink,
   GraduationCap,
   KeyRound,
@@ -44,6 +43,7 @@ import {
 } from "@/components/settings/settings-ui";
 import { SettingsSearch, type SettingsResult } from "@/components/settings/settings-search";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import { DataCenterCard } from "@/components/settings/data-center-card";
 import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
 import { BugReportSection } from "@/components/settings/bug-report-section";
@@ -1215,42 +1215,7 @@ export function SettingsView() {
               </p>
             </SettingsCard>
 
-            <SettingsCard icon={Database} title="Datos y respaldo" className="settings-group-flush">
-                <SettingRow
-                  id="setting-export"
-                  title="Exportar tu información"
-                  description="Descarga tus tareas o cuadernos en formato .xlsx."
-                >
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      className="h-7 px-2.5 text-[11px]"
-                      onClick={() =>
-                        void api
-                          .exportTasksExcel()
-                          .catch((error: unknown) => setNotice(String(error)))
-                      }
-                    >
-                      Tareas
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      className="h-7 px-2.5 text-[11px]"
-                      onClick={() =>
-                        void api
-                          .exportNotebooksExcel()
-                          .catch((error: unknown) => setNotice(String(error)))
-                      }
-                    >
-                      Cuadernos
-                    </Button>
-                  </div>
-                </SettingRow>
-            </SettingsCard>
+            <DataCenterCard onError={(message) => setNotice(message)} />
 
             <LocalStorageStatus />
 
