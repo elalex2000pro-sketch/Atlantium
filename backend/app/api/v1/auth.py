@@ -96,6 +96,15 @@ def _token_for(user: User) -> Token:
     return Token(access_token=create_access_token(user.id, {"ver": int(user.token_version or 0)}))
 
 
+def _validated_timezone(value: str) -> str:
+    name = value.strip()
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=422, detail="Introduce una zona horaria válida, como Europe/Madrid.") from None
+    return name
+
+
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 async def register(request: Request, payload: UserRegister, db: DbSession) -> Token:
@@ -111,11 +120,12 @@ async def register(request: Request, payload: UserRegister, db: DbSession) -> To
         payload.recovery_question, payload.recovery_answer
     )
 
+    timezone = _validated_timezone(payload.timezone)
     user = User(
         email=payload.email.lower(),
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name,
-        timezone=payload.timezone,
+        timezone=timezone,
         recovery_question=recovery_question,
         recovery_answer_hash=(
             hash_password(recovery_answer) if recovery_answer is not None else None
@@ -155,11 +165,7 @@ async def me(current_user: CurrentUser) -> User:
 
 @router.patch("/me", response_model=UserRead)
 async def update_account_profile(payload: AccountProfileUpdate, current_user: CurrentUser, db: DbSession) -> User:
-    timezone = payload.timezone.strip()
-    try:
-        ZoneInfo(timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(status_code=422, detail="Introduce una zona horaria válida, como Europe/Madrid.") from None
+    timezone = _validated_timezone(payload.timezone)
     current_user.full_name = payload.full_name.strip() or None
     current_user.timezone = timezone
     await db.commit()

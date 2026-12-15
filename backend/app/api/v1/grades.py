@@ -6,7 +6,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, get_owned_course
 from app.models.course import Course
 from app.models.grade import Grade
 from app.models.user import User
@@ -42,6 +42,8 @@ async def list_grades(
 async def create_grade(
     payload: GradeCreate, current_user: CurrentUser, db: DbSession
 ) -> Grade:
+    if payload.course_id is not None:
+        await get_owned_course(db, current_user.id, payload.course_id)
     grade = Grade(user_id=current_user.id, **payload.model_dump())
     db.add(grade)
     await db.commit()
@@ -101,6 +103,8 @@ async def update_grade(
     db: DbSession,
 ) -> Grade:
     grade = await _get_owned_grade(db, current_user.id, grade_id)
+    if payload.course_id is not None:
+        await get_owned_course(db, current_user.id, payload.course_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(grade, field, value)
     await db.commit()

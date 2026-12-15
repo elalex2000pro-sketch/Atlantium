@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decode_access_token
 from app.db.session import get_db
+from app.models.course import Course
 from app.models.user import User
 
 _bearer = HTTPBearer(auto_error=False)
@@ -50,3 +51,15 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+async def get_owned_course(
+    db: DbSession, user_id: uuid.UUID, course_id: uuid.UUID
+) -> Course:
+    result = await db.execute(
+        select(Course).where(Course.id == course_id, Course.user_id == user_id)
+    )
+    course = result.scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asignatura no encontrada")
+    return course

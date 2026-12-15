@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time
+from datetime import date, time
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import TaskPriority
+from app.schemas.instant import UTCDateTime
 
 
 class ScheduleBlockBase(BaseModel):
@@ -48,8 +49,8 @@ class DailyAgendaItem(BaseModel):
     title: str
     course_name: str | None
     priority: TaskPriority
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCDateTime
+    end_at: UTCDateTime
     completed: bool
 
 

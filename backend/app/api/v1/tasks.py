@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, get_owned_course
 from app.core.config import settings
 from app.models.course import Course
 from app.models.enums import DeliveryStatus, SourcePlatform, TaskPriority, TaskStatus
@@ -94,6 +94,8 @@ async def list_tasks(
 @router.post("", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
 async def create_task(payload: TaskCreate, current_user: CurrentUser, db: DbSession) -> Task:
     """Crea una tarea manual."""
+    if payload.course_id is not None:
+        await get_owned_course(db, current_user.id, payload.course_id)
     task = Task(
         user_id=current_user.id,
         course_id=payload.course_id,
@@ -123,6 +125,8 @@ async def update_task(
     task_id: uuid.UUID, payload: TaskUpdate, current_user: CurrentUser, db: DbSession
 ) -> Task:
     task = await _get_owned_task(db, current_user.id, task_id)
+    if payload.course_id is not None:
+        await get_owned_course(db, current_user.id, payload.course_id)
     if (
         task.delivery_status != DeliveryStatus.none
         and payload.status is not None
@@ -293,7 +297,7 @@ async def _build_optimized_plan(
     """Construye el DTO del plan a partir de las tareas con ventana asignada."""
     result = await db.execute(
         select(Task)
-        .options(selectinload(Task.course))
+        .options(selectinload(Task.course.and_(Course.user_id == user.id)))
         .where(
             Task.user_id == user.id,
             Task.target_start_at.is_not(None),
