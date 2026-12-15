@@ -209,8 +209,9 @@ function createWindow(options = {}) {
   const win = new BrowserWindow({
     width: 1360,
     height: 900,
-    minWidth: isWindows && !transparent ? 480 : 1024,
-    minHeight: isWindows && !transparent ? 440 : 680,
+    // La cabecera compacta mantiene los controles al ocultarse la barra lateral.
+    minWidth: 480,
+    minHeight: 440,
     show: false,
     // La página pinta su propio cristal; el SO aporta el escritorio y el blur.
     // Con marco nativo la ventana debe ser opaca para que Windows dibuje bien
