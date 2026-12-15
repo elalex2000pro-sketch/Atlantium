@@ -83,6 +83,7 @@ const GAME_MODES: Array<{
 interface StudyGamesProps {
   cards: Flashcard[];
   notebooks: Notebook[];
+  initialDeck?: string;
 }
 
 export function StudyGames(props: StudyGamesProps) {
@@ -90,7 +91,7 @@ export function StudyGames(props: StudyGamesProps) {
   return <StudyGameSession key={user?.id} {...props} userId={user?.id} />;
 }
 
-function StudyGameSession({ cards, notebooks, userId }: StudyGamesProps & { userId?: string }) {
+function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesProps & { userId?: string }) {
   const {
     density,
     animationLevel,
@@ -111,7 +112,7 @@ function StudyGameSession({ cards, notebooks, userId }: StudyGamesProps & { user
     : 0;
   const deckInputId = useId();
   const difficultyInputId = useId();
-  const [deck, setDeck] = useState("all");
+  const [deck, setDeck] = useState(initialDeck ?? "all");
   const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const { label: difficultyLabel, target } = DIFFICULTIES[difficulty];
   const decks = useMemo(() => [

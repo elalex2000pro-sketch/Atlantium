@@ -37,7 +37,9 @@ async function verifyManualQuiz(page, { width, notebookId, token, request, shotD
   await save.click();
   await dialog.getByRole('alert').getByText('Introduce el título del examen.').waitFor();
   await dialog.getByLabel('Título del examen').fill(title);
-  if (notebookId) await dialog.getByLabel('Cuaderno (opcional)').selectOption(notebookId);
+  const destination = dialog.getByLabel('Cuaderno (opcional)');
+  if (notebookId) assert.equal(await destination.inputValue(), notebookId);
+  else await destination.selectOption('');
   await question(1).getByLabel('Enunciado').fill('¿Capital de España?');
   await save.click();
   await dialog.getByRole('alert').getByText('Completa el enunciado y todas las opciones de la pregunta 1.').waitFor();
@@ -451,6 +453,16 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         return route.fulfill({ json: archive });
       });
 
+      // Reproduce el orden por edición más reciente aunque SQLite empate en el segundo.
+      // La selección explícita de Biología debe prevalecer sobre Historia en primer lugar.
+      await page.route('**/api/v1/notebooks', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        const notebooks = await response.json();
+        notebooks.sort((a, b) => Number(b.id === historyNotebook.id) - Number(a.id === historyNotebook.id));
+        await route.fulfill({ response, json: notebooks });
+      });
+
       // Open /review?notebook=<id> (preserving notebook access).
       await page.goto(`${WEB}/review?notebook=${bioNotebook.id}`, {
         waitUntil: 'domcontentloaded',
@@ -499,6 +511,10 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'light');
       }
 
+      // El acceso desde Material usa este mazo. El acceso general mezcla todos.
+      await material.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      assert.equal(await page.getByLabel('Mazo', { exact: true }).inputValue(), bioNotebook.id);
+      await page.getByRole('button', { name: 'Volver al cuaderno' }).click();
       await material.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
       await page.locator('[data-review-mode="study"]').waitFor({ timeout: 15000 });
       await page.getByText('Sesión de repaso').waitFor({ timeout: 10000 });
@@ -539,19 +555,46 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.ok(maxH - minH <= 2, `Deck cards should have uniform height, got ${deckHeights.join(',')}`);
 
       // Create a manual flashcard and verify count increases.
+      const source = page.getByLabel('Cuaderno de origen', { exact: true });
+      assert.equal(await source.inputValue(), bioNotebook.id);
+      const manual = page.getByRole('combobox', { name: 'Destino de la tarjeta', exact: true });
+      assert.equal(await manual.inputValue(), bioNotebook.id);
+      await manual.selectOption('');
+      assert.equal(await manual.inputValue(), '', 'Se puede crear sin cuaderno');
+      assert.equal(await source.inputValue(), bioNotebook.id, 'El generador sigue necesitando apuntes');
+      await manual.selectOption(bioNotebook.id);
       const beforeCardsCount = (await request('/flashcards', token)).length;
       await page.getByLabel('Pregunta de la tarjeta').fill('¿Qué es la ósmosis?');
       await page.getByLabel('Respuesta de la tarjeta').fill('Paso de agua a través de una membrana semipermeable.');
+      // Consultar otra materia no borra el borrador ni lo reasigna silenciosamente.
+      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByLabel('Cuaderno para el examen').selectOption(historyNotebook.id);
+      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      assert.equal(await source.inputValue(), historyNotebook.id);
+      assert.equal(await manual.inputValue(), bioNotebook.id);
+      assert.equal(await page.getByLabel('Pregunta de la tarjeta').inputValue(), '¿Qué es la ósmosis?');
+      assert.equal(await page.getByLabel('Respuesta de la tarjeta').inputValue(), 'Paso de agua a través de una membrana semipermeable.');
       await page.getByRole('button', { name: 'Añadir al mazo' }).click();
       await page.getByText('Tarjeta añadida.').waitFor({ timeout: 10000 });
-      const afterManualCount = (await request('/flashcards', token)).length;
-      assert.equal(afterManualCount, beforeCardsCount + 1, 'Manual flashcard must persist');
+      const afterManual = await request('/flashcards', token);
+      assert.equal(afterManual.length, beforeCardsCount + 1, 'Manual flashcard must persist');
+      assert.equal(afterManual.find(card => card.front === '¿Qué es la ósmosis?')?.notebook_id, bioNotebook.id);
 
       // Generate heuristic flashcards from notebook.
+      assert.equal(await manual.inputValue(), historyNotebook.id);
+      await source.selectOption(bioNotebook.id);
       const generateButton = page.getByRole('button', { name: 'Generar', exact: true });
       await generateButton.waitFor({ state: 'visible', timeout: 10000 });
       await generateButton.click();
       await page.getByText(/tarjetas creadas/i).waitFor({ timeout: 30000 });
+      const generated = (await request('/flashcards', token)).filter(card => !afterManual.some(old => old.id === card.id));
+      assert.ok(generated.length > 1 && generated.every(card => card.notebook_id === bioNotebook.id));
+      await page.getByRole('button', { name: 'Importar tarjetas' }).click();
+      const importer = page.getByRole('dialog', { name: 'Importar tarjetas' });
+      await importer.getByLabel('Texto de las tarjetas').fill('Célula;Unidad de vida');
+      await importer.getByRole('button', { name: 'Ver vista previa' }).click();
+      assert.equal(await importer.getByLabel('Mazo de destino').inputValue(), bioNotebook.id);
+      await importer.getByRole('button', { name: 'Cerrar' }).click();
 
       if (shotDir) {
         await setTheme(page, 'light');
@@ -564,6 +607,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       // Switch to Minijuegos, play Quiz relámpago to completion, verify XP awarded ONCE (no duplicate XP).
       await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
       await page.getByText('Minijuegos de estudio').waitFor({ timeout: 10000 });
+      assert.equal(await page.getByLabel('Mazo', { exact: true }).inputValue(), 'all');
       await assertNoHorizontalOverflow(page, '1920 games');
       if (shotDir) {
         await setTheme(page, 'light');
@@ -615,6 +659,15 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       // Switch to Modo examen, generate exam, answer all questions, grade, and verify history.
       await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      const examSource = page.getByLabel('Cuaderno para el examen');
+      assert.equal(await examSource.inputValue(), bioNotebook.id);
+      await examSource.selectOption(historyNotebook.id);
+      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      assert.equal(await source.inputValue(), historyNotebook.id);
+      await source.selectOption(bioNotebook.id);
+      assert.equal(await manual.inputValue(), bioNotebook.id);
+      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      assert.equal(await examSource.inputValue(), bioNotebook.id);
       await page.getByRole('button', { name: 'Generar desde apuntes' }).click();
       await page.getByLabel('Navegación del examen').waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, '1920 exam');
@@ -694,6 +747,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         const select = page.getByRole('combobox', { name: 'Cuaderno', exact: true });
         await select.selectOption(historyNotebook.id);
         await page.getByText(historyNotebook.content, { exact: true }).waitFor();
+        assert.equal(await page.evaluate(id => localStorage.getItem('atlantium:review-last-notebook:' + id), user.id), historyNotebook.id);
         await page.goto(`${WEB}/review`, { waitUntil: 'domcontentloaded' });
         await page.getByText(historyNotebook.content, { exact: true }).waitFor();
         assert.equal(await select.inputValue(), historyNotebook.id);

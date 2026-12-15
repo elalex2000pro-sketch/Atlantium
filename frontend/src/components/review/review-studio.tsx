@@ -91,7 +91,7 @@ export function ReviewStudio({
                 size="sm"
                 variant="ghost"
                 className={studyRow}
-                onClick={() => onStudy({ tab: "games" })}
+                onClick={() => onStudy({ tab: "games", id: notebook.id })}
               >
                 <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden />
                 <span className="flex-1">Minijuegos</span>

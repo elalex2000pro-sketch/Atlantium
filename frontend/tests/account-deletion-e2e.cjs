@@ -5,7 +5,7 @@ const PASSWORD_B = 'DeleteAccountPassB123!';
 
 const accountPrefixes = [
   'autopilot:focus:prefs:v1:', 'autopilot:focus:timer:v1:', 'autopilot:gamification:',
-  'atlantium:planner-view:', 'atlantium_studio_pending_op:',
+  'atlantium:planner-view:', 'atlantium_studio_pending_op:', 'atlantium:review-last-notebook:',
 ];
 
 function accountKeys(id) {

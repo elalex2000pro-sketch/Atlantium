@@ -147,6 +147,7 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
         `autopilot:focus:timer:v1:${normalized}`,
         `autopilot:gamification:${normalized}`,
         `atlantium:planner-view:${normalized}`,
+        `atlantium:review-last-notebook:${normalized}`,
         `atlantium_studio_pending_op:${normalized}`,
       ];
       // Los borradores e importaciones de Office añaden el documento tras el ID.
