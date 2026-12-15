@@ -31,6 +31,44 @@ async function assertMobileNavUsable(page, label) {
   assert.ok(box.x >= -1 && box.x + box.width <= VIEWPORT.width + 1, `${label}: mobile nav exceeds viewport width`);
 }
 
+async function checkMoreMenu(page, theme) {
+  const bar = page.locator('[data-mobile-nav]');
+  const button = bar.getByRole('button', { name: 'Más secciones' });
+  const sheet = page.getByRole('dialog', { name: 'Más secciones' });
+  const originalOverflow = await page.evaluate(() => document.body.style.overflow);
+  const labels = async (container) => container.locator('a span:last-child').evaluateAll((spans) =>
+    spans.filter((span) => span.scrollWidth > span.clientWidth + 1).map((span) => span.textContent));
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => document.fonts.ready);
+  await button.press('Enter');
+  await sheet.waitFor();
+  assert.deepEqual(await labels(bar), [], theme + ' etiquetas de la barra a 320 px');
+  assert.deepEqual(await labels(sheet), [], theme + ' etiquetas del menú a 320 px');
+  assert.equal(await sheet.evaluate((el) => el.matches(':modal')), true);
+  assert.notEqual(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
+  for (const key of ['Shift+Tab', 'Tab', ...Array(12).fill('Tab')]) {
+    await page.keyboard.press(key);
+    assert.ok(await sheet.evaluate((el) => el.contains(document.activeElement)), 'El teclado se mantiene en Más');
+  }
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+  await page.waitForFunction((overflow) => document.body.style.overflow === overflow, originalOverflow);
+  assert.ok(await button.evaluate((el) => el === document.activeElement));
+
+  await button.click();
+  await sheet.waitFor();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.locator('#mobile-more-sheet').waitFor({ state: 'detached' });
+  await page.setViewportSize(VIEWPORT);
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  await button.click();
+  await sheet.waitFor();
+  await page.mouse.click(4, 4);
+  await sheet.waitFor({ state: 'hidden' });
+}
+
 async function assertDialogFitsViewport(page, label) {
   const dialog = page.getByRole('dialog').last();
   await dialog.waitFor({ state: 'visible', timeout: 15000 });
@@ -164,6 +202,7 @@ async function verifyMobileLayout(browser, { WEB, request, token: existingToken,
       await waitPageReady(page);
       await assertNoHorizontalOverflow(page, `${theme} /`);
       await assertMobileNavUsable(page, `${theme} /`);
+      await checkMoreMenu(page, theme);
 
       const bell = page.getByRole('button', { name: /Notificaciones/i }).first();
       await bell.click();
