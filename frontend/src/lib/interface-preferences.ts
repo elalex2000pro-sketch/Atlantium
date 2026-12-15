@@ -11,11 +11,13 @@ export const SIDEBAR_APPEARANCE_DEFAULTS = {
   sidebarTextScale: 100,
 };
 
+export type TypographyOption = "default" | "system" | "serif" | "freesans";
+
 export const APPEARANCE_DEFAULTS = {
   density: "detailed" as "essential" | "detailed",
   gradients: false,
   accentColor: "" as string,
-  typography: "default" as "default" | "system" | "serif",
+  typography: "default" as TypographyOption,
   textScale: 100,
   ...DASHBOARD_APPEARANCE_DEFAULTS,
   ...SIDEBAR_APPEARANCE_DEFAULTS,
@@ -51,7 +53,10 @@ export function normalizeVisualPreferences(input: Partial<VisualPreferences>): V
     density: input.density === "essential" ? "essential" : "detailed",
     gradients: input.gradients === true,
     accentColor: validAccent(input.accentColor) ? input.accentColor : "",
-    typography: input.typography === "system" || input.typography === "serif" ? input.typography : "default",
+    typography:
+      input.typography === "system" || input.typography === "serif" || input.typography === "freesans"
+        ? input.typography
+        : "default",
     textScale: bounded(input.textScale, 100, 90, 125, 5),
     dashboardMargin: bounded(input.dashboardMargin, DASHBOARD_APPEARANCE_DEFAULTS.dashboardMargin, 8, 64, 4),
     dashboardColumnRatio: bounded(input.dashboardColumnRatio, DASHBOARD_APPEARANCE_DEFAULTS.dashboardColumnRatio, 50, 70, 5),
