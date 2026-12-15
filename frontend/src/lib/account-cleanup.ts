@@ -174,6 +174,11 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
   }
 
   // 5. Sesión y caché de respuestas
+  // Otra pestaña puede haber iniciado una sesión durante la limpieza de IndexedDB.
+  if (!tokenStore.get()) {
+    if (normalized) await clearSessionCache(normalized);
+    return;
+  }
   try {
     tokenStore.clear();
   } catch {

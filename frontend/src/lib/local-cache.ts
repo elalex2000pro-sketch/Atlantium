@@ -10,12 +10,12 @@ const RESPONSES = "responses";
 const DRAFTS = "drafts"; // Registros antiguos sin cuenta identificable.
 const NOTEBOOK_DRAFT_DB = "academic-autopilot-notebook-drafts";
 const PENDING_NOTEBOOKS = "pending";
-const BACKUP_AT_KEY = "autopilot_local_backup_at";
 
 export const LOCAL_CACHE_EVENT = "autopilot-local-cache";
 
 export interface CachedResponse<T = unknown> {
   path: string;
+  accountId: string;
   data: T;
   savedAt: string;
 }
@@ -78,7 +78,7 @@ function openDatabase(): Promise<IDBDatabase | null> {
     return Promise.resolve(null);
   }
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve) => {
+  dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -96,6 +96,9 @@ function openDatabase(): Promise<IDBDatabase | null> {
     } catch {
       resolve(null);
     }
+  }).then((db) => {
+    if (!db) dbPromise = null;
+    return db;
   });
   return dbPromise;
 }
@@ -108,25 +111,32 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function cacheApiResponse<T>(path: string, data: T): Promise<void> {
+export async function cacheApiResponse<T>(
+  path: string,
+  data: T,
+  accountId: string,
+  sessionIsCurrent: () => boolean,
+): Promise<boolean> {
   const db = await openDatabase();
-  if (!db) return;
+  if (!db || !accountId || !sessionIsCurrent()) return false;
   try {
     const tx = db.transaction(RESPONSES, "readwrite");
     tx.objectStore(RESPONSES).put({
       path,
+      accountId,
       data,
       savedAt: new Date().toISOString(),
     } satisfies CachedResponse<T>);
     await transactionDone(tx);
-    markLocalBackupNow();
+    return sessionIsCurrent();
   } catch {
-    // La app sigue funcionando aunque el navegador no permita IndexedDB.
+    return false;
   }
 }
 
 export async function readCachedApiResponse<T>(
   path: string,
+  accountId: string,
 ): Promise<CachedResponse<T> | null> {
   const db = await openDatabase();
   if (!db) return null;
@@ -137,7 +147,8 @@ export async function readCachedApiResponse<T>(
       request.onsuccess = () => resolve(request.result as CachedResponse<T> | undefined);
       request.onerror = () => reject(request.error);
     });
-    return value ?? null;
+    // Las respuestas antiguas sin propietario se renovarán al conectar.
+    return accountId && value?.accountId === accountId ? value : null;
   } catch {
     return null;
   }
@@ -276,54 +287,72 @@ export async function deleteCachedApiResponsesByPrefix(prefix: string): Promise<
   }
 }
 
-export async function clearSessionCache(): Promise<void> {
+// Se recorre solo al consultar Ajustes o gestionar la copia, nunca al arrancar.
+// El cursor evita cargar a la vez el contenido de todos los cuadernos.
+async function accountResponses(db: IDBDatabase, accountId: string, remove = false) {
+  const tx = db.transaction(RESPONSES, remove ? "readwrite" : "readonly");
+  let entries = 0;
+  let lastSavedAt: string | null = null;
+  const request = tx.objectStore(RESPONSES).openCursor();
+  request.onsuccess = () => {
+    const row = request.result;
+    if (!row) return;
+    const value: CachedResponse = row.value;
+    if (value?.accountId === accountId) {
+      entries++;
+      if (value.savedAt && (!lastSavedAt || value.savedAt > lastSavedAt)) lastSavedAt = value.savedAt;
+      if (remove) row.delete();
+    }
+    row.continue();
+  };
+  await transactionDone(tx);
+  return { entries, lastSavedAt };
+}
+
+export async function clearSessionCache(accountId?: string): Promise<boolean> {
   try {
     const db = await openDatabase();
-    if (db) {
+    if (!db) return false;
+    if (accountId) {
+      await accountResponses(db, accountId, true);
+    } else {
       const tx = db.transaction(RESPONSES, "readwrite");
       tx.objectStore(RESPONSES).clear();
       await transactionDone(tx);
     }
+    return true;
   } catch {
-    // La sesion se cierra igualmente.
+    // El cierre de sesión puede continuar aunque se deniegue la escritura.
+    return false;
+  } finally {
+    try {
+      // Sello global antiguo. La fecha actual se obtiene de las respuestas del titular.
+      window.localStorage.removeItem("autopilot_local_backup_at");
+    } catch {
+      // localStorage puede estar restringido.
+    }
   }
-  try {
-    if (typeof window !== "undefined") window.localStorage.removeItem(BACKUP_AT_KEY);
-  } catch {
-    // La sesión se cierra aunque el navegador bloquee localStorage.
-  }
-}
-
-export function markLocalBackupNow(): string {
-  const now = new Date().toISOString();
-  if (typeof window !== "undefined") {
-    window.localStorage.setItem(BACKUP_AT_KEY, now);
-  }
-  return now;
-}
-
-export function getLastLocalBackup(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(BACKUP_AT_KEY);
 }
 
 export async function getLocalCacheStats(accountId?: string): Promise<LocalCacheStats> {
   const empty: LocalCacheStats = {
     entries: 0,
     drafts: 0,
-    lastSavedAt: getLastLocalBackup(),
+    lastSavedAt: null,
     usageBytes: null,
   };
   const db = await openDatabase();
-  if (!db) return empty;
+  if (!accountId) return empty;
 
   try {
     const count = (request: IDBRequest<number>) => new Promise<number>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const entries = await count(db.transaction(RESPONSES).objectStore(RESPONSES).count());
-    const draftDb = accountId ? await openDraftDatabase() : null;
+    const { entries, lastSavedAt } = db
+      ? await accountResponses(db, accountId)
+      : empty;
+    const draftDb = await openDraftDatabase();
     const draftCount = draftDb
       ? await count(draftDb.transaction(PENDING_NOTEBOOKS).objectStore(PENDING_NOTEBOOKS)
           .index("account").count(accountId))
@@ -331,13 +360,13 @@ export async function getLocalCacheStats(accountId?: string): Promise<LocalCache
 
     let usageBytes: number | null = null;
     if (navigator.storage?.estimate) {
-      const estimate = await navigator.storage.estimate();
-      usageBytes = estimate.usage ?? null;
+      const estimate = await navigator.storage.estimate().catch(() => null);
+      usageBytes = estimate?.usage ?? null;
     }
     return {
       entries,
       drafts: draftCount,
-      lastSavedAt: getLastLocalBackup(),
+      lastSavedAt,
       usageBytes,
     };
   } catch {

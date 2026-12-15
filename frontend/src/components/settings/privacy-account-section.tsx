@@ -98,7 +98,8 @@ export function PrivacyAccountSection() {
             </div>
             <p className="text-[11px] leading-4 text-slate-600 dark:text-white/60">
               Tus PDFs de Biblioteca, subrayados, pizarras locales y borradores se almacenan solo en
-              este navegador (IndexedDB y localStorage).
+              este navegador (IndexedDB y localStorage). También puede haber una copia de la
+              pregunta de recuperación asociada a tu correo.
             </p>
           </div>
         </div>

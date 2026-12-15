@@ -37,7 +37,16 @@ function start(command, args, cwd, env) {
   child.on('error', error => collect(error.message));
   return entry;
 }
+// El servidor aislado conserva el límite real de diez altas por minuto.
+// Reservar el turno antes de esperar también cubre altas simultáneas.
+const registrations = [];
 async function request(route, token, method = 'GET', data) {
+  if (route === '/auth/register' && method === 'POST') {
+    const now = Date.now();
+    const slot = registrations.length < 10 ? now : Math.max(now, registrations.shift() + 61_000);
+    registrations.push(slot);
+    if (slot > now) await sleep(slot - now);
+  }
   const result = await fetch(API + '/api/v1' + route, { method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json' }, ...(data ? { body: JSON.stringify(data) } : {}) });
   assert.ok(result.ok, `${route}: ${result.status} ${result.ok ? '' : await result.text()}`);
   return result.status === 204 ? null : result.json();
@@ -106,6 +115,16 @@ async function main() {
     await require('./documents-canvas-e2e.cjs').verifyCanvasIsolation(browser, { WEB, request });
     console.log('PASS Pizarras AUD-04: aislamiento por cuenta, autosave al cambiar de sesión, datos antiguos intactos y fallos IndexedDB');
     if (process.argv.includes('--canvas-isolation-only')) return;
+  }
+  if (process.argv.includes('--local-copy-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./local-copy-e2e.cjs').verifyLocalCopy(browser, { WEB, request });
+    console.log('PASS Copia local: escrituras confirmadas, caída, guardado parcial, cuota y borrado');
+    if (process.argv.includes('--local-copy-only')) return;
+  }
+  if (process.argv.includes('--session-privacy-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+    await require('./session-privacy-e2e.cjs').verifySessionPrivacy(browser, { WEB, request });
+    console.log('PASS Cuenta: cambio de sesión entre pestañas y caché sin conexión por titular');
+    if (process.argv.includes('--session-privacy-only')) return;
   }
   if (process.argv.includes('--account-deletion-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./account-deletion-e2e.cjs').verifyAccountDeletion(browser, { WEB, API, request });

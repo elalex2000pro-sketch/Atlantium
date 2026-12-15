@@ -17,7 +17,7 @@ import {
 
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { refreshLocalCopy } from "@/lib/local-copy";
 import {
   DESKTOP_DOWNLOAD_URL,
   GITHUB_LATEST_RELEASE_URL,
@@ -26,7 +26,6 @@ import {
 import {
   clearSessionCache,
   getLocalCacheStats,
-  markLocalBackupNow,
   requestPersistentLocalStorage,
   type LocalCacheStats,
 } from "@/lib/local-cache";
@@ -192,53 +191,14 @@ export function InstallAppButton({
     setNotice(null);
     try {
       await requestPersistentLocalStorage();
-      const tasks: Array<() => Promise<unknown>> = [
-        () => api.me(),
-        () => api.tasks({ status: "pending" }),
-        () => api.optimizedPlan(),
-        () => api.today(),
-        () => api.courses(),
-        () => api.grades(),
-        () => api.gradeSummary(),
-        () => api.timetable(),
-        () => api.notebooks(),
-        () => api.files(),
-        () => api.books(),
-        () => api.classes(),
-        () => api.scheduleBlocks(),
-        () => api.focusStats(),
-        () => api.focusSessions(20),
-        () => api.flashcardStats(),
-        () => api.quizzes(),
-        () => api.syncStatus(),
-      ];
-      const results = await Promise.allSettled(tasks.map((call) => call()));
-      let saved = results.filter((result) => result.status === "fulfilled").length;
-
-      const classes = await api.classes().catch(() => []);
-      for (const sharedClass of classes) {
-        const calls: Array<() => Promise<unknown>> = [
-          () => api.classDetail(sharedClass.id),
-          () => api.classAssignments(sharedClass.id),
-          () => api.classEvents(sharedClass.id),
-          () => api.classFiles(sharedClass.id),
-          () => api.classMessages(sharedClass.id),
-          () => api.classNotebooks(sharedClass.id),
-        ];
-        const classResults = await Promise.allSettled(calls.map((call) => call()));
-        saved += classResults.filter((result) => result.status === "fulfilled").length;
-      }
-
-      markLocalBackupNow();
+      const { saved, total } = await refreshLocalCopy();
       await refreshStats();
       if (saved === 0) {
-        setNotice(
-          "No se pudo guardar nada. Comprueba la conexión e inténtalo de nuevo cuando el servidor responda.",
-        );
+        setNotice("No se ha actualizado ningún bloque. Comprueba la conexión, el espacio y los permisos del navegador.");
+      } else if (saved < total) {
+        setNotice(`Actualización parcial. Se guardaron ${saved} de ${total} bloques. Los demás pueden estar desactualizados.`);
       } else {
-        setNotice(
-          `Copia local actualizada: ${saved} bloques de datos guardados en este dispositivo.`,
-        );
+        setNotice(`Se han actualizado ${saved} bloques en este dispositivo.`);
       }
     } catch (error) {
       setNotice(
@@ -260,9 +220,11 @@ export function InstallAppButton({
     setClearing(true);
     setNotice(null);
     try {
-      await clearSessionCache();
+      const cleared = await clearSessionCache(accountId);
       await refreshStats();
-      setNotice("Caché borrada. Se conservaron los borradores de Cuadernos.");
+      setNotice(cleared
+        ? "Caché borrada. Se conservaron los borradores de Cuadernos."
+        : "No se pudo borrar la copia. Revisa los permisos del navegador e inténtalo de nuevo.");
     } finally {
       setClearing(false);
     }
@@ -405,22 +367,22 @@ export function InstallAppButton({
             <HardDrive className="h-4 w-4 text-indigo-500" /> Copia local en este dispositivo
           </p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Guarda tus tareas, cuadernos, clases y la información de tu biblioteca para consultarlas sin
-            conexión. Los apuntes que edites sin internet se guardan aquí y se sincronizan al volver la
-            conexión.
+            Actualiza los datos de consulta de tus tareas, cuadernos y clases. La copia se
+            borra al cerrar sesión. No incluye los archivos originales, los PDF locales ni
+            las entregas. Conserva una copia aparte de los archivos importantes.
           </p>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <span>{stats.entries} bloques guardados</span>
             <span>{stats.drafts} borradores locales</span>
-            <span>{formatBytes(stats.usageBytes)} usados</span>
-            <span>Última actualización: {formatDate(stats.lastSavedAt)}</span>
+            <span>{formatBytes(stats.usageBytes)} usados por el sitio</span>
+            <span>Último bloque guardado: {formatDate(stats.lastSavedAt)}</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
               variant="secondary"
               size="sm"
               onClick={() => void saveLocalCopy()}
-              disabled={savingCopy}
+              disabled={savingCopy || clearing || !accountId}
             >
               {savingCopy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -433,7 +395,7 @@ export function InstallAppButton({
               variant="ghost"
               size="sm"
               onClick={() => void clearCopy()}
-              disabled={clearing || (stats.entries === 0 && stats.drafts === 0)}
+              disabled={savingCopy || clearing || !accountId || stats.entries === 0}
               className="text-rose-500 hover:text-rose-700"
             >
               {clearing ? (
@@ -445,6 +407,15 @@ export function InstallAppButton({
             </Button>
           </div>
         </div>
+
+        {notice && (
+          <p
+            role="status"
+            className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-800 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-100"
+          >
+            {notice}
+          </p>
+        )}
 
         {!isDesktopApp && (
           <div className="mt-4 rounded-2xl border border-slate-200/80 p-4 dark:border-slate-700">
@@ -480,15 +451,6 @@ export function InstallAppButton({
               </div>
             )}
           </div>
-        )}
-
-        {notice && (
-          <p
-            role="status"
-            className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-800 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-100"
-          >
-            {notice}
-          </p>
         )}
 
         <div className="mt-4 flex items-center justify-between gap-3">

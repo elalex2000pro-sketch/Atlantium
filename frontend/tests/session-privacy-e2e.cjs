@@ -1,0 +1,73 @@
+const assert = require('node:assert/strict');
+
+async function verifySessionPrivacy(browser, { WEB, request }) {
+  async function student(name) {
+    const { access_token: token } = await request('/auth/register', null, 'POST', {
+      email: `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
+      password: 'LocalTestSession123!',
+      full_name: name,
+    });
+    return { token, user: await request('/auth/me', token) };
+  }
+  const a = await student('Perfil uno');
+  const b = await student('Perfil dos');
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await page.goto(WEB + '/login');
+    const change = (target, session) => target.evaluate(({ token, user }) => {
+      localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+      localStorage.setItem('autopilot_user', JSON.stringify(user));
+      localStorage.setItem('autopilot_token', token);
+    }, session);
+    await change(page, a);
+    await page.goto(WEB + '/settings?tab=account');
+    await page.locator('[data-privacy-notice]').waitFor();
+    await page.waitForFunction(async () => {
+      const db = await new Promise(resolve => {
+        const req = indexedDB.open('academic-autopilot-local');
+        req.onsuccess = () => resolve(req.result);
+      });
+      try {
+        const req = db.transaction('responses').objectStore('responses').get('/api/v1/auth/me');
+        return await new Promise(resolve => { req.onsuccess = () => resolve(Boolean(req.result)); });
+      } finally {
+        db.close();
+      }
+    });
+
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 503, body: '{}' }));
+    await page.evaluate(() => localStorage.removeItem('autopilot_user'));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('[data-privacy-notice]').waitFor();
+    const cachedId = () => page.evaluate(() => JSON.parse(localStorage.getItem('autopilot_user')).id);
+    assert.equal(await cachedId(), a.user.id, 'La copia de A sigue disponible sin red');
+
+    // Una pestaña con otra sesión debe ignorar el perfil previo si falla la red.
+    await change(page, b);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('[data-privacy-notice]').waitFor();
+    assert.equal(await cachedId(), b.user.id, 'La caché de A no puede sustituir el perfil de B');
+    await page.unroute('**/api/v1/auth/me');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('[data-privacy-notice]').waitFor();
+
+    const second = await context.newPage();
+    await second.goto(WEB + '/login');
+    await change(second, a);
+    await page.getByRole('heading', { name: 'La sesión ha cambiado' }).waitFor({ timeout: 10000 });
+    assert.equal(await page.getByText('Perfil dos', { exact: true }).count(), 0);
+    assert.equal(await page.locator('[data-privacy-notice]').count(), 0);
+    await change(second, b);
+    await page.locator('[data-privacy-notice]').waitFor();
+    await second.evaluate(() => localStorage.removeItem('autopilot_token'));
+    await page.getByRole('heading', { name: 'La sesión ha cambiado' }).waitFor();
+    await page.getByRole('button', { name: 'Continuar' }).click();
+    await page.waitForURL(url => url.pathname === '/login');
+    await page.getByRole('tab', { name: 'Entrar' }).waitFor();
+  } finally {
+    await context.close();
+  }
+}
+
+module.exports = { verifySessionPrivacy };

@@ -4,12 +4,16 @@ export interface OfficeDocument extends OfficeData { excerpt?: string; id: strin
 export interface OfficeVersion extends OfficeData { id: string; revision: number; created_at: string }
 export class OfficeError extends Error { constructor(public status: number, message: string) { super(message); } }
 export async function officeRequest<T>(path = "", method = "GET", body?: unknown, keepalive = false): Promise<T> {
-  const response = await fetch(`${apiBase()}/api/v1/office/documents${path}`, { method, headers: { Authorization: `Bearer ${tokenStore.get()}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), keepalive });
+  const token = tokenStore.get();
+  if (!token) throw new OfficeError(401, "Vuelve a entrar para guardar el documento.");
+  const response = await fetch(`${apiBase()}/api/v1/office/documents${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), keepalive });
   if (!response.ok) { const error = await response.json().catch(() => ({})); throw new OfficeError(response.status, error.detail || "No se pudo guardar el documento"); }
   return response.status === 204 ? undefined as T : response.json();
 }
 export function officeUserKey() {
-  try { return JSON.parse(atob((tokenStore.get() || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub as string; } catch { return "sin-sesion"; }
+  // Un guardado de cierre conserva el titular del editor aunque otra pestaña
+  // haya cambiado de cuenta. Las solicitudes siempre usan el token vigente.
+  try { return tokenStore.localAccountId() ?? "sin-sesion"; } catch { return "sin-sesion"; }
 }
 export function officeDraftKey(id: string) { return `academic-office-draft:${officeUserKey()}:${id}`; }
 export function draftImportKey(kind: string, content: string) {

@@ -265,6 +265,11 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
 
     const sourceHandle = page.locator('[data-canvas-node="note"]').first().locator('.react-flow__handle.source');
     const targetHandle = page.locator('[data-canvas-node="note"]').nth(1).locator('.react-flow__handle.target');
+    // En un lienzo ampliado, soltar la nota puede dejar el tirador fuera del área visible.
+    await page.getByRole('button', { name: 'Centrar la pizarra' }).click();
+    for (const handle of [sourceHandle, targetHandle]) {
+      await handle.click({ trial: true });
+    }
     await sourceHandle.dragTo(targetHandle);
     await page.locator('.react-flow__edge').first().waitFor();
 

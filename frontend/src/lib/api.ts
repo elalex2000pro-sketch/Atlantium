@@ -108,16 +108,49 @@ export function realtimeUrl(): string {
   return `${origin}/api/v1/ws`;
 }
 
+// El servidor valida el JWT. Aquí solo usamos el identificador para separar
+// datos locales. Una pestaña ya abierta no debe adoptar otra cuenta en caliente.
+export function sessionAccountId(token: string | null): string | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const { sub } = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof sub === "string" && sub.trim() ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+let tabAccountId: string | null = null;
+
+function storedToken() {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export const tokenStore = {
+  // Solo al arrancar o al autenticarse explícitamente en esta pestaña.
+  bindTab() {
+    tabAccountId = sessionAccountId(storedToken());
+  },
+  localAccountId() {
+    return tabAccountId ?? sessionAccountId(tokenStore.get());
+  },
   get(): string | null {
-    if (typeof window === "undefined") return null;
-    return window.localStorage.getItem(TOKEN_KEY);
+    const token = storedToken();
+    return tabAccountId && sessionAccountId(token) !== tabAccountId ? null : token;
   },
   set(token: string) {
     window.localStorage.setItem(TOKEN_KEY, token);
+    tabAccountId = sessionAccountId(token);
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
   clear() {
+    if (tabAccountId && !tokenStore.get()) return;
     window.localStorage.removeItem(TOKEN_KEY);
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
@@ -178,6 +211,7 @@ async function downloadAuthenticated(path: string, filename: string, errorMessag
     throw new ApiError(0, incomplete);
   }
 
+  if (token !== tokenStore.get()) throw new ApiError(0, "La sesión ha cambiado. Repite la descarga.");
   const url = URL.createObjectURL(blob);
   const anchor = window.document.createElement("a");
   try {
@@ -192,15 +226,32 @@ async function downloadAuthenticated(path: string, filename: string, errorMessag
   }
 }
 
+// Solo la actualización explícita de la copia necesita confirmar la escritura.
+// Las lecturas habituales siguen sirviendo datos aunque no haya espacio local.
+type ReadOptions = Pick<RequestInit, "cache" | "signal"> & { requireLocalCopy?: boolean };
+
 async function request<T>(
   path: string,
-  options: RequestInit = {},
+  { requireLocalCopy, ...options }: RequestInit & ReadOptions = {},
 ): Promise<T> {
   const token = tokenStore.get();
   const method = (options.method ?? "GET").toUpperCase();
   // Los recibos y la presencia requieren datos vivos. Una respuesta guardada
   // tampoco puede confirmar que se haya enviado una mutación sin conexión.
-  const cacheable = method === "GET" && options.cache !== "no-store" && !path.startsWith("/api/v1/chat/") && !path.includes("/assignments");
+  const cacheOwner = method === "GET" && options.cache !== "no-store" &&
+    !path.startsWith("/api/v1/chat/") && !path.includes("/assignments")
+    ? sessionAccountId(token)
+    : null;
+  const sessionIsCurrent = () => tokenStore.get() === token;
+  async function fallback() {
+    if (requireLocalCopy || !cacheOwner || !sessionIsCurrent()) return null;
+    const cached = await readCachedApiResponse<T>(path, cacheOwner);
+    if (!cached || !sessionIsCurrent()) return null;
+    window.dispatchEvent(
+      new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
+    );
+    return cached;
+  }
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -211,22 +262,15 @@ async function request<T>(
   try {
     response = await fetch(`${resolveApiBase()}${path}`, { ...options, headers });
   } catch {
-    const cached = cacheable ? await readCachedApiResponse<T>(path) : null;
-    if (cached) {
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
-        );
-      }
-      return cached.data;
-    }
+    const cached = await fallback();
+    if (cached) return cached.data;
     throw new ApiError(
       0,
       "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
     );
   }
 
-  if (response.status === 204) return undefined as T;
+  if (response.status === 204 && !requireLocalCopy) return undefined as T;
 
   const text = await response.text();
   let data: unknown = null;
@@ -242,27 +286,17 @@ async function request<T>(
   if (!response.ok) {
     // El servidor puede estar despertando (Render) o caido: si ya hay copia
     // local, es mejor mostrar los datos guardados que una pantalla de error.
-    if (cacheable && [502, 503, 504].includes(response.status)) {
-      const cached = await readCachedApiResponse<T>(path);
-      if (cached) {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(
-            new CustomEvent(LOCAL_CACHE_EVENT, {
-              detail: { path, savedAt: cached.savedAt },
-            }),
-          );
-        }
-        return cached.data;
-      }
+    if ([502, 503, 504].includes(response.status)) {
+      const cached = await fallback();
+      if (cached) return cached.data;
     }
     throw new ApiError(response.status, extractErrorMessage(response.status, data));
   }
 
-  if (cacheable && data !== null) {
-    // Se espera la escritura para que "Guardar copia local" no marque la copia
-    // como completa antes de que IndexedDB haya guardado los datos.
-    await cacheApiResponse(path, data);
-  }
+  const saved = cacheOwner && data !== null && sessionIsCurrent() &&
+    await cacheApiResponse(path, data, cacheOwner, sessionIsCurrent);
+  if (requireLocalCopy && !saved) throw new ApiError(0, "No se pudo guardar la copia en el navegador.");
+  if (method === "GET" && !sessionIsCurrent()) throw new ApiError(0, "La sesión ha cambiado.");
   return data as T;
 }
 
@@ -301,7 +335,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  me: (options?: { cache?: RequestCache }) => request<User>("/api/v1/auth/me", options),
+  me: (options?: ReadOptions) => request<User>("/api/v1/auth/me", options),
   recoveryQuestion: (email: string) =>
     request<{ available: boolean; question: string | null }>(
       "/api/v1/auth/recovery/question",
@@ -366,11 +400,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ provider }),
     }),
-  syncStatus: () => request<SyncLog[]>("/api/v1/sync/status"),
+  syncStatus: (options?: ReadOptions) => request<SyncLog[]>("/api/v1/sync/status", options),
   syncLogs: (limit = 20) => request<SyncLog[]>(`/api/v1/sync/logs?limit=${limit}`),
 
   // --- Cursos y tareas ---
-  courses: (options?: { cache?: RequestCache }) => request<Course[]>("/api/v1/courses", options),
+  courses: (options?: ReadOptions) => request<Course[]>("/api/v1/courses", options),
   createCourse: (body: { name: string; code?: string; color?: string; teacher?: string | null }) =>
     request<Course>("/api/v1/courses", { method: "POST", body: JSON.stringify(body) }),
   updateCourse: (
@@ -382,9 +416,9 @@ export const api = {
     request<void>(`/api/v1/courses/${id}`, { method: "DELETE" }),
 
   // --- Notas ---
-  grades: (courseId?: string) =>
-    request<Grade[]>(`/api/v1/grades${courseId ? `?course_id=${courseId}` : ""}`),
-  gradeSummary: () => request<GradeSummary>("/api/v1/grades/summary"),
+  grades: (courseId?: string, options?: ReadOptions) =>
+    request<Grade[]>(`/api/v1/grades${courseId ? `?course_id=${courseId}` : ""}`, options),
+  gradeSummary: (options?: ReadOptions) => request<GradeSummary>("/api/v1/grades/summary", options),
   createGrade: (body: {
     trimester?: number | null;
     unit?: string | null;
@@ -416,7 +450,7 @@ export const api = {
     request<void>(`/api/v1/grades/${id}`, { method: "DELETE" }),
 
   // --- Fechas importantes del calendario ---
-  importantDates: () => request<ImportantDate[]>("/api/v1/important-dates"),
+  importantDates: (options?: ReadOptions) => request<ImportantDate[]>("/api/v1/important-dates", options),
   createImportantDate: (body: { title: string; date: string; notes?: string | null }) =>
     request<ImportantDate>("/api/v1/important-dates", {
       method: "POST",
@@ -487,11 +521,11 @@ export const api = {
       : "";
     return request<void>(`/api/v1/timetable/${id}${query}`, { method: "DELETE" });
   },
-  tasks: (params?: { status?: string; course_id?: string }) => {
+  tasks: (params?: { status?: string; course_id?: string }, options?: ReadOptions) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
-    return request<Task[]>(`/api/v1/tasks${query ? `?${query}` : ""}`);
+    return request<Task[]>(`/api/v1/tasks${query ? `?${query}` : ""}`, options);
   },
-  optimizedPlan: () => request<OptimizedPlan>("/api/v1/tasks/optimized"),
+  optimizedPlan: (options?: ReadOptions) => request<OptimizedPlan>("/api/v1/tasks/optimized", options),
   overduePrompts: () => request<{ tasks: Task[]; remaining: number }>("/api/v1/tasks/overdue-prompts", { method: "POST" }),
   snoozeTask: (id: string, until: string | null) => request<Task>(`/api/v1/tasks/${id}/snooze`, { method: "PUT", body: JSON.stringify({ until }) }),
   replan: () => request<OptimizedPlan>("/api/v1/tasks/replan", { method: "POST" }),
@@ -524,9 +558,9 @@ export const api = {
   ) => request<Task>(`/api/v1/tasks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   // --- Agenda y disponibilidad ---
-  today: () => request<DailyAgenda>("/api/v1/schedule/today"),
+  today: (options?: ReadOptions) => request<DailyAgenda>("/api/v1/schedule/today", options),
   day: (date: string) => request<DailyAgenda>(`/api/v1/schedule/day?date=${date}`),
-  scheduleBlocks: () => request<ScheduleBlock[]>("/api/v1/schedule/blocks"),
+  scheduleBlocks: (options?: ReadOptions) => request<ScheduleBlock[]>("/api/v1/schedule/blocks", options),
   createBlock: (body: Omit<ScheduleBlock, "id">) =>
     request<ScheduleBlock>("/api/v1/schedule/blocks", {
       method: "POST",
@@ -554,13 +588,14 @@ export const api = {
   assistantExport: () => request<AssistantMessage[]>("/api/v1/assistant/messages/export", { cache: "no-store" }),
 
   // --- Archivos (documentos por asignatura) ---
-  files: async (courseId?: string, classId?: string) => {
+  files: async (courseId?: string, classId?: string, options?: ReadOptions) => {
     const params = new URLSearchParams();
     if (courseId) params.set("course_id", courseId);
     if (classId) params.set("class_id", classId);
     const query = params.toString();
     const documents = await request<DocumentFile[]>(
       `/api/v1/files${query ? `?${query}` : ""}`,
+      options,
     );
     return documents.map(normalizeDocumentFilename);
   },
@@ -602,7 +637,7 @@ export const api = {
   // --- Cuadernos de notas ---
   notebookMessages: (id: string) => request<NotebookChatMessage[]>(`/api/v1/notebooks/${id}/messages`),
   notebook: (id: string, cache?: RequestCache) => request<Notebook>(`/api/v1/notebooks/${id}`, { cache }),
-  notebooks: () => request<Notebook[]>("/api/v1/notebooks"),
+  notebooks: (options?: ReadOptions) => request<Notebook[]>("/api/v1/notebooks", options),
   createNotebook: (body: { title?: string; color?: string; content?: string }) =>
     request<Notebook>("/api/v1/notebooks", { method: "POST", body: JSON.stringify(body) }),
   updateNotebook: (
@@ -642,8 +677,8 @@ export const api = {
     }),
   unshareNotebook: (id: string) =>
     request<Notebook>(`/api/v1/notebooks/${id}/share`, { method: "DELETE" }),
-  classNotebooks: (id: string) =>
-    request<Notebook[]>(`/api/v1/classes/${id}/notebooks`),
+  classNotebooks: (id: string, options?: ReadOptions) =>
+    request<Notebook[]>(`/api/v1/classes/${id}/notebooks`, options),
   notebookSources: (id: string) =>
     request<NotebookSource[]>(`/api/v1/notebooks/${id}/sources`),
   addNotebookSource: (id: string, body: { book_id?: string; document_id?: string }) =>
@@ -690,8 +725,8 @@ export const api = {
       `/api/v1/flashcards/${id}/review`,
       { method: "POST", body: JSON.stringify({ quality }) },
     ),
-  flashcardStats: (options?: { cache: "no-store" }) => request<FlashcardStats>("/api/v1/flashcards/stats", options),
-  quizzes: () => request<Quiz[]>("/api/v1/quizzes"),
+  flashcardStats: (options?: ReadOptions) => request<FlashcardStats>("/api/v1/flashcards/stats", options),
+  quizzes: (options?: ReadOptions) => request<Quiz[]>("/api/v1/quizzes", options),
   generateQuiz: (notebookId: string) =>
     request<Quiz>("/api/v1/quizzes/generate", {
       method: "POST",
@@ -710,9 +745,9 @@ export const api = {
     request<void>(`/api/v1/quizzes/${id}`, { method: "DELETE" }),
 
   // --- Enfoque (Pomodoro) ---
-  focusStats: () => request<FocusStats>("/api/v1/focus/stats"),
-  focusSessions: (limit = 20) =>
-    request<FocusSession[]>(`/api/v1/focus/sessions?limit=${limit}`),
+  focusStats: (options?: ReadOptions) => request<FocusStats>("/api/v1/focus/stats", options),
+  focusSessions: (limit = 20, options?: ReadOptions) =>
+    request<FocusSession[]>(`/api/v1/focus/sessions?limit=${limit}`, options),
   logFocusSession: (minutes: number, kind: "focus" | "break" = "focus", clientSessionId?: string, signal?: AbortSignal) =>
     request<FocusSession>("/api/v1/focus/sessions", {
       method: "POST",
@@ -761,7 +796,7 @@ export const api = {
     request<void>(`/api/v1/files/uploads/${id}`, { method: "DELETE" }),
 
   // --- Clases compartidas (codigo, chat, calendario y archivos) ---
-  classes: async () => filterDeletedClasses(await request<SharedClass[]>("/api/v1/classes")),
+  classes: async (options?: ReadOptions) => filterDeletedClasses(await request<SharedClass[]>("/api/v1/classes", options)),
   createClass: async (body: { name: string; description?: string }) => {
     const created = await request<SharedClass>("/api/v1/classes", {
       method: "POST",
@@ -779,7 +814,7 @@ export const api = {
     await deleteCachedApiResponse("/api/v1/classes");
     return joined;
   },
-  classDetail: (id: string) => request<ClassDetail>(`/api/v1/classes/${id}`),
+  classDetail: (id: string, options?: ReadOptions) => request<ClassDetail>(`/api/v1/classes/${id}`, options),
   updateClass: (id: string, body: { name?: string; description?: string | null }) =>
     request<SharedClass>(`/api/v1/classes/${id}`, {
       method: "PATCH",
@@ -801,8 +836,8 @@ export const api = {
     await clearClassLocalCache(id);
     notifyClassDeleted(id);
   },
-  classMessages: (id: string, limit = 100) =>
-    request<ClassMessage[]>(`/api/v1/classes/${id}/messages?limit=${limit}`),
+  classMessages: (id: string, limit = 100, options?: ReadOptions) =>
+    request<ClassMessage[]>(`/api/v1/classes/${id}/messages?limit=${limit}`, options),
   searchClassMessages: (
     id: string,
     query: string,
@@ -831,7 +866,7 @@ export const api = {
     }),
   deleteClassMessage: (id: string, messageId: string) =>
     request<void>(`/api/v1/classes/${id}/messages/${messageId}`, { method: "DELETE" }),
-  classEvents: (id: string) => request<ClassEvent[]>(`/api/v1/classes/${id}/events`),
+  classEvents: (id: string, options?: ReadOptions) => request<ClassEvent[]>(`/api/v1/classes/${id}/events`, options),
   createClassEvent: (
     id: string,
     body: {
@@ -867,7 +902,7 @@ export const api = {
     }),
   deleteClassEvent: (id: string, eventId: string) =>
     request<void>(`/api/v1/classes/${id}/events/${eventId}`, { method: "DELETE" }),
-  classFiles: (id: string) => request<DocumentFile[]>(`/api/v1/files?class_id=${id}`),
+  classFiles: (id: string, options?: ReadOptions) => request<DocumentFile[]>(`/api/v1/files?class_id=${id}`, options),
 
   // --- Trabajo de clase (tareas y entregas) ---
   classAssignments: (id: string) =>
@@ -900,7 +935,7 @@ export const api = {
     }),
 
   // --- Biblioteca de libros completos ---
-  books: () => request<Book[]>("/api/v1/books"),
+  books: (options?: ReadOptions) => request<Book[]>("/api/v1/books", options),
   book: (id: string) => request<BookDetail>(`/api/v1/books/${id}`),
   importBook: (body: {
     document_id: string;
