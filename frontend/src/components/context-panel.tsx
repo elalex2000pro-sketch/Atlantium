@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { capitalize } from "@/lib/dashboard";
 import { formatTimerMinutes } from "@/lib/focus-timer";
+import { applyTaskExclusions, partitionTasks } from "@/lib/task-store";
 import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -114,7 +115,8 @@ export function ContextPanel({
 
   const load = useCallback(async () => {
     try {
-      setTasks(await api.tasks({ status: "pending" }));
+      const current = await api.tasks();
+      setTasks(partitionTasks(applyTaskExclusions(current)).active);
     } catch {
       /* Sin conexión: el panel mantiene lo último que tuviera. */
     }

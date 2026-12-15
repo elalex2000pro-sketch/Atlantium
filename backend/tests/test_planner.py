@@ -87,3 +87,27 @@ def test_no_programa_pasado_el_deadline_efectivo():
     result = build_plan([task], blocks, now=now, user_tz="UTC")
     # El unico hueco cae despues del deadline efectivo -> sin programar.
     assert "t1" in result.unscheduled_task_ids
+
+
+def test_disponibilidad_solapada_no_crea_dos_bloques_a_la_misma_hora():
+    now = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    blocks = [
+        AvailabilityBlock(day_of_week=0, start_time=time(10), end_time=time(11, 30)),
+        AvailabilityBlock(day_of_week=0, start_time=time(9), end_time=time(10, 30)),
+    ]
+    task = PlannerTask(task_id="t1", title="Proyecto", estimated_minutes=180)
+    result = build_plan([task], blocks, now=now, horizon_days=1)
+    assert result.unscheduled_task_ids == ["t1"]
+    assert result.plans[0].scheduled_minutes == 90
+
+
+def test_se_descuentan_bloques_ya_completados_incluso_si_se_solapan():
+    now = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    blocks = [AvailabilityBlock(day_of_week=0, start_time=time(9), end_time=time(13))]
+    occupied = [
+        (now.replace(hour=10), now.replace(hour=11)),
+        (now.replace(hour=10, minute=30), now.replace(hour=12)),
+    ]
+    task = PlannerTask(task_id="t1", title="Ensayo", estimated_minutes=120)
+    plan = build_plan([task], blocks, now=now, horizon_days=1, occupied=occupied).plans[0]
+    assert [(s.start_at.hour, s.end_at.hour) for s in plan.sessions] == [(9, 10), (12, 13)]

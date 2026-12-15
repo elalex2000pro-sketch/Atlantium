@@ -154,7 +154,34 @@ def build_free_intervals(
                 intervals.append([start_utc, end_utc])
 
     intervals.sort(key=lambda item: item[0])
-    return intervals
+    merged: list[list[datetime]] = []
+    for start, end in intervals:
+        if merged and start < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def _exclude_occupied(
+    intervals: list[list[datetime]], occupied: list[tuple[datetime, datetime]]
+) -> list[list[datetime]]:
+    """Conserva el espacio de las sesiones completadas que aún figuran en la agenda."""
+    busy = sorted((start, end) for start, end in occupied if end > start)
+    free: list[list[datetime]] = []
+    index = 0
+    for start, end in intervals:
+        while index < len(busy) and busy[index][0] < end:
+            left, right = busy[index]
+            if left > start:
+                free.append([start, left])
+            start = max(start, right)
+            if start >= end:
+                break
+            index += 1
+        if start < end:
+            free.append([start, end])
+    return free
 
 
 # --------------------------------------------------------------------------- #
@@ -170,6 +197,7 @@ def build_plan(
     max_session_minutes: int = 90,
     min_session_minutes: int = 30,
     horizon_days: int = 14,
+    occupied: list[tuple[datetime, datetime]] | None = None,
 ) -> PlanningResult:
     """Calcula el plan completo de estudio."""
     now = as_utc(now)
@@ -177,6 +205,8 @@ def build_plan(
     intervals = build_free_intervals(
         blocks, now=now, user_tz=user_tz, horizon_days=horizon_days
     )
+    if occupied:
+        intervals = _exclude_occupied(intervals, occupied)
     horizon_end = now + timedelta(days=horizon_days)
 
     # 1-3. Preparar planes y sesiones.

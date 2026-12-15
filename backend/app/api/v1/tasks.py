@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, get_owned_course
@@ -24,7 +24,7 @@ from app.schemas.task import (
     TaskSnooze,
     OverduePrompts,
 )
-from app.services.planner_service import replan_user
+from app.services.planner_service import replan_user, reserve_plan_write
 from app.services.realtime import notify
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -222,14 +222,34 @@ async def undo_delivery(task_id: uuid.UUID, current_user: CurrentUser, db: DbSes
 @router.post("/{task_id}/complete", response_model=TaskRead)
 async def complete_task(task_id: uuid.UUID, current_user: CurrentUser, db: DbSession) -> Task:
     """Marca una tarea como completada (y sus subtareas pendientes si las tiene)."""
+    await reserve_plan_write(db)
+    # Mantener el mismo orden de bloqueo que al recalcular o declarar la entrega.
+    parent_id = await db.scalar(select(Task.parent_task_id).where(
+        Task.id == task_id, Task.user_id == current_user.id,
+    ))
+    parent = await _get_owned_task(db, current_user.id, parent_id) if parent_id else None
     task = await _get_owned_task(db, current_user.id, task_id)
+    if task.status == TaskStatus.archived:
+        raise HTTPException(status_code=409, detail="No se puede completar una tarea archivada.")
     task.status = TaskStatus.completed
+
+    if parent and parent.status in (TaskStatus.pending, TaskStatus.in_progress):
+        # Puede que aún falten partes para las que no hubo hueco en el plan.
+        await db.flush()
+        completed = await db.scalar(select(func.sum(Task.estimated_minutes)).where(
+            Task.user_id == current_user.id,
+            Task.parent_task_id == parent.id,
+            Task.status == TaskStatus.completed,
+        ))
+        if (completed or 0) >= parent.estimated_minutes:
+            parent.status = TaskStatus.completed
 
     # Si el planificador dividio la tarea en subtareas, se completan tambien
     # las que sigan pendientes para no dejar "partes" sueltas en la agenda.
     result = await db.execute(
         select(Task).where(
             Task.parent_task_id == task.id,
+            Task.user_id == current_user.id,
             Task.status.in_([TaskStatus.pending, TaskStatus.in_progress]),
         )
     )
