@@ -289,7 +289,7 @@ async function main() {
         await page.route(endpoint, rejectSave);
         try {
           await quickDialog.getByRole('button', { name: 'Guardar fecha', exact: true }).click();
-          await page.getByText('Error de guardado de prueba', { exact: true }).waitFor();
+          await quickDialog.getByRole('alert').filter({ hasText: 'Error de guardado de prueba' }).waitFor();
           assert.equal(await quickTitle.isVisible(), true);
           assert.equal(await quickTitle.inputValue(), 'Fecha sin guardar');
           assert.equal(await quickDialog.locator('#quick-event-date').inputValue(), tomorrow);
@@ -316,6 +316,7 @@ async function main() {
           await quickDialog.getByRole('button', { name: tab, exact: true }).click();
           await quickTitle.fill(title);
           await quickDialog.locator('#quick-event-date').fill(today);
+          await quickDialog.locator('#quick-event-notes').fill('Anotación de ' + tab);
           if (tab === 'Tarea') {
             await quickDialog.locator('#quick-event-time').fill('23:59');
           }
@@ -324,6 +325,9 @@ async function main() {
           }
           await quickDialog.getByRole('button', { name: submit, exact: true }).click();
           await until(async () => (await request(endpoint, token)).some(x => x.title === title), 'persist ' + tab);
+          const saved = (await request(endpoint, token)).find(x => x.title === title);
+          assert.equal(tab === 'Tarea' ? saved.description : saved.notes, 'Anotación de ' + tab);
+          if (tab === 'Tarea') assert.equal(saved.estimated_minutes, 60);
           await quickDialog.waitFor({ state: 'hidden' });
           await page.getByLabel('Cerrar aviso', { exact: true }).click();
           await page.reload({ waitUntil: 'domcontentloaded' });

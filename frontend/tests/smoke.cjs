@@ -194,6 +194,8 @@ async function main() {
   await require('./dashboard-e2e.cjs').verifyDashboard(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, próxima tarea en su fila y movimiento reducido');
   if (process.argv.includes('--dashboard-only')) return;
+  await require('./planner-quick-e2e.cjs').verifyPlannerQuick(browser, { WEB, request });
+  console.log('PASS Planificador, alta rápida, campos, horario de verano y recarga interrumpida');
   await require('./continue-reading-e2e.cjs').verifyContinueReading(browser, { WEB, request });
   console.log('PASS Continuar leyendo: biblioteca local, última apertura, restauración de página y libros no disponibles');
   if (process.argv.includes('--continue-only')) return;

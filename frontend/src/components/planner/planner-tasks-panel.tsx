@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { formatDueLabel } from "@/lib/task-utils";
 import type { Course, Task } from "@/lib/types";
 import { cn, formatMinutes } from "@/lib/utils";
-import { PRIORITY_COLOR, PRIORITY_LABEL, longDate, selectClass } from "@/lib/planner";
+import { PRIORITY_COLOR, PRIORITY_LABEL, longDate, overdueHint, selectClass } from "@/lib/planner";
 
 type Props = {
   pendingSelected: number;
@@ -62,6 +62,7 @@ export function PlannerTasksPanel({
   setConfirmDeleteId,
   removeTask,
 }: Props) {
+  const warning = showTaskForm ? overdueHint(selectedDay, taskTime) : null;
   return (
     <div className="border-t border-black/[0.06] pt-5 dark:border-white/[0.07]">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -76,6 +77,7 @@ export function PlannerTasksPanel({
         <button
           type="button"
           onClick={() => setShowTaskForm((value) => !value)}
+          disabled={addingTask}
           className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-black/[0.08] bg-white/60 px-2.5 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground active:scale-[0.98] dark:border-white/[0.09] dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
         >
           {showTaskForm ? (
@@ -90,10 +92,12 @@ export function PlannerTasksPanel({
       {showTaskForm ? (
         <form
           onSubmit={addTask}
+          aria-busy={addingTask}
           className="ws-surface mt-3 space-y-2.5 p-3.5"
         >
           <Input
             value={taskTitle}
+            disabled={addingTask}
             onChange={(event) => setTaskTitle(event.target.value)}
             placeholder="Título de la tarea o entrega"
             maxLength={500}
@@ -104,6 +108,7 @@ export function PlannerTasksPanel({
             <select
               className={cn(selectClass, "h-8")}
               value={taskCourseId}
+              disabled={addingTask}
               onChange={(event) => setTaskCourseId(event.target.value)}
               aria-label="Asignatura"
             >
@@ -117,6 +122,7 @@ export function PlannerTasksPanel({
             <Input
               type="time"
               value={taskTime}
+              disabled={addingTask}
               onChange={(event) => setTaskTime(event.target.value)}
               aria-label="Hora de entrega"
               className="h-8 rounded-[7px] tabular"
@@ -124,13 +130,20 @@ export function PlannerTasksPanel({
             <Input
               type="number"
               min={5}
+              max={2400}
               step={5}
               value={taskMinutes}
+              disabled={addingTask}
               onChange={(event) => setTaskMinutes(Number(event.target.value))}
               aria-label="Minutos estimados"
               className="h-8 rounded-[7px] tabular"
             />
           </div>
+          {warning && (
+            <p role="status" className="text-[13px] text-amber-800 dark:text-amber-200">
+              {warning}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11.5px] text-muted-foreground">
               Se guarda para el {longDate(selectedDay).toLowerCase()}.
