@@ -1,17 +1,13 @@
 "use client";
 
 import { lazy, Suspense, useState } from "react";
-import { Check, KeyRound, Loader2 } from "lucide-react";
+import { BookOpen, Check, Clock3, Loader2 } from "lucide-react";
 
-import { useAuth } from "@/components/auth-provider";
 import { Logo } from "@/components/logo";
 import { usePreferences } from "@/components/preferences-provider";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { WindowControls } from "@/components/window-controls";
-import { saveRecoveryHint } from "@/lib/recovery-hint";
-import { cn } from "@/lib/utils";
+import { AccessForm, type AccessMode } from "./access-form";
+import styles from "./login.module.css";
 
 const PasswordRecovery = lazy(() =>
   import("@/components/password-recovery").then((module) => ({
@@ -19,313 +15,126 @@ const PasswordRecovery = lazy(() =>
   })),
 );
 
-const HIGHLIGHTS = [
-  "Horario, tareas y exámenes en un solo plan diario",
-  "Apuntes, libros y cuadernos con búsqueda",
-  "Resúmenes e infografías a partir de tus documentos",
-  "Clases compartidas con chat, archivos y calendario",
-];
-
-function TrafficLights() {
-  return <WindowControls />;
+function Brand() {
+  return (
+    <div className={styles.brand}>
+      <span><Logo className="h-7 w-7" /></span>
+      MiiBoo
+    </div>
+  );
 }
 
+function AgendaPreview() {
+  return (
+    <aside className={styles.cover} aria-label="MiiBoo">
+      <Brand />
+      <div>
+        <p className={styles.handwriting}>
+          Tu día de clase
+          <svg aria-hidden="true" viewBox="0 0 235 15" fill="none">
+            <path d="M3 11Q101-3 232 6M43 13Q117 5 188 9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+        </p>
+        <p className={styles.caption}>Organiza las entregas, abre tus apuntes y reserva tiempo para repasar.</p>
+      </div>
+      <div className={styles.paper}>
+        <div className={styles.date}>Miércoles, 14 de octubre <span>Ejemplo</span></div>
+        <ul>
+          <li>
+            <time>09:00</time><Check aria-hidden="true" />
+            <span>Entregar el comentario<small>Literatura</small></span>
+          </li>
+          <li>
+            <time>11:30</time><BookOpen aria-hidden="true" />
+            <span>Apuntes de genética<small>Biología</small></span>
+          </li>
+          <li>
+            <time>17:00</time><Clock3 aria-hidden="true" />
+            <span>Repasar funciones<small>Matemáticas · 25 min</small></span>
+          </li>
+        </ul>
+      </div>
+    </aside>
+  );
+}
+
+const modes = { login: "Entrar", register: "Crear cuenta" } as const;
+
 export default function LoginPage() {
-  const { login, register } = useAuth();
   const { isDesktop } = usePreferences();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [view, setView] = useState<"auth" | "recovery">("auth");
+  const [mode, setMode] = useState<AccessMode>("login");
+  const [recovery, setRecovery] = useState(false);
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // La pregunta de seguridad es obligatoria: es la única forma de recuperar la
-  // cuenta si se pierde la contraseña (no hay servidor de correo).
-  const [recoveryQuestion, setRecoveryQuestion] = useState("");
-  const [recoveryAnswer, setRecoveryAnswer] = useState("");
-
-  async function handleSubmit(event: React.FormEvent) {
+  function switchTab(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (busy || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    setError(null);
-
-    if (mode === "register") {
-      const cleanQuestion = recoveryQuestion.trim();
-      const cleanAnswer = recoveryAnswer.trim();
-      if (cleanQuestion.length < 4) {
-        setError("Escribe una pregunta de seguridad de al menos 4 caracteres.");
-        return;
-      }
-      if (cleanAnswer.length < 2) {
-        setError("Escribe la respuesta de seguridad.");
-        return;
-      }
-    }
-
-    setBusy(true);
-    try {
-      if (mode === "login") {
-        await login(email, password);
-      } else {
-        const cleanQuestion = recoveryQuestion.trim();
-        const cleanAnswer = recoveryAnswer.trim();
-        await register(email, password, fullName || undefined, {
-          question: cleanQuestion,
-          answer: cleanAnswer,
-        });
-        // La pregunta queda también en este dispositivo para poder mostrarla
-        // como pista si el servidor no está disponible.
-        saveRecoveryHint(email, cleanQuestion);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error inesperado");
-    } finally {
-      setBusy(false);
-    }
+    const next = event.key === "Home" ? "login" : event.key === "End" ? "register"
+      : mode === "login" ? "register" : "login";
+    setMode(next);
+    document.getElementById(`access-${next}`)?.focus();
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-transparent px-3 py-6 sm:px-6 sm:py-10">
-      <div className="mac-window w-full max-w-[880px] overflow-hidden border border-slate-300/40 bg-slate-100/80 backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/90">
-        {isDesktop ? (
-          <div className="app-drag relative flex h-11 items-center border-b border-slate-300/40 bg-slate-100/60 px-4 dark:border-white/[0.06] dark:bg-white/[0.03]">
-            <TrafficLights />
-            <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium text-muted-foreground">
+    <main className={styles.stage}>
+      <div className={styles.window}>
+        {isDesktop && (
+          <div className="app-drag relative flex h-11 items-center border-b border-border px-4">
+            <WindowControls />
+            <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium">
               MiiBoo
             </span>
           </div>
-        ) : null}
-
-        <div className="grid lg:grid-cols-[1.02fr_1fr]">
-          {/* Presentación */}
-          <div className="hidden flex-col justify-between border-r border-slate-300/40 bg-slate-200/40 p-9 dark:border-white/[0.06] dark:bg-white/[0.03] lg:flex">
-            <div>
-              <span className="flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#1b1b1f] text-white shadow-[0_14px_30px_-18px_rgba(20,20,28,0.8),inset_0_1px_0_rgba(255,255,255,0.12)]">
-                <Logo className="h-9 w-9" />
-              </span>
-
-              <h1 className="mt-6 text-[26px] font-semibold leading-[1.15] tracking-[-0.025em]">
-                El curso entero,
-                <br />
-                ordenado en una página.
-              </h1>
-              <p className="mt-3 max-w-xs text-[13px] leading-5 text-muted-foreground">
-                Sincroniza tus asignaturas, reparte el estudio en huecos reales y llega a cada
-                entrega con margen.
-              </p>
-
-              <ul className="mt-8 space-y-3">
-                {HIGHLIGHTS.map((text) => (
-                  <li key={text} className="flex items-start gap-2.5 text-[13px] leading-5">
-                    <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                    </span>
-                    <span className="text-foreground/85">{text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <p className="mt-10 text-[11px] text-muted-foreground">
-              Tus apuntes, tus clases y tu plan, siempre a mano.
-            </p>
-          </div>
-
-          {/* Formulario */}
-          <div className="p-6 sm:p-9">
-            <div className="mb-7 flex items-center gap-2.5 lg:hidden">
-              <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#1b1b1f] text-white shadow-sm">
-                <Logo className="h-6 w-6" />
-              </span>
-              <span className="text-[13px] font-semibold">MiiBoo</span>
-            </div>
-
-            {view === "recovery" ? (
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-center gap-2 py-16 text-[12.5px] text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Preparando la recuperación…
-                  </div>
-                }
-              >
-                <PasswordRecovery
-                  initialEmail={email}
-                  onBack={(value) => {
-                    if (value) setEmail(value);
-                    setError(null);
-                    setView("auth");
-                  }}
-                />
+        )}
+        <div className={styles.split}>
+          <AgendaPreview />
+          <div className={styles.panel}>
+            <div className={styles.mobileBrand}><Brand /></div>
+            {recovery ? (
+              <Suspense fallback={
+                <p role="status" className="flex items-center justify-center gap-2 py-16 text-sm">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Preparando la recuperación…
+                </p>
+              }>
+                <PasswordRecovery initialEmail={email} onBack={(value) => {
+                  setEmail(value ?? email);
+                  setRecovery(false);
+                  requestAnimationFrame(() => document.getElementById("password")?.focus());
+                }} />
               </Suspense>
             ) : (
               <>
-                {/* Control segmentado */}
-                <div
-                  role="tablist"
-                  aria-label="Acceso o registro"
-                  className="flex rounded-md bg-slate-200/60 p-0.5 dark:bg-white/[0.06]"
-                >
-                  {(
-                    [
-                      ["login", "Entrar"],
-                      ["register", "Crear cuenta"],
-                    ] as const
-                  ).map(([value, label]) => (
+                <div role="tablist" aria-label="Acceso o registro" className={styles.tabs}>
+                  {(Object.keys(modes) as AccessMode[]).map((value) => (
                     <button
                       key={value}
                       type="button"
+                      id={`access-${value}`}
                       role="tab"
+                      aria-controls="access-panel"
                       aria-selected={mode === value}
-                      onClick={() => {
-                        setMode(value);
-                        setError(null);
-                      }}
-                      className={cn(
-                        "h-[26px] flex-1 rounded-[5px] text-[12.5px] font-medium transition-all duration-150 ease-mac",
-                        mode === value
-                          ? "bg-card text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
+                      tabIndex={mode === value ? 0 : -1}
+                      disabled={busy}
+                      onClick={() => setMode(value)}
+                      onKeyDown={switchTab}
                     >
-                      {label}
+                      {modes[value]}
                     </button>
                   ))}
                 </div>
-
-                <h2 className="mt-6 text-[20px] font-semibold tracking-[-0.02em]">
-                  {mode === "login" ? "Bienvenido de nuevo" : "Crea tu cuenta"}
-                </h2>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  {mode === "login"
-                    ? "Entra para ver el plan de hoy."
-                    : "Email, contraseña y una pregunta de seguridad."}
-                </p>
-
-                <form onSubmit={handleSubmit} className="mt-6 space-y-3.5">
-                  {mode === "register" && (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="fullName">Nombre</Label>
-                      <Input
-                        id="fullName"
-                        name="name"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Tu nombre"
-                        autoComplete="name"
-                      />
-                    </div>
-                  )}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="email">Email</Label>
-                    <Input
-                      id="email"
-                      name="email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="tu@universidad.edu"
-                      autoComplete="username"
-                      inputMode="email"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="password">Contraseña</Label>
-                    <Input
-                      id="password"
-                      name="password"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Mínimo 8 caracteres"
-                      autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    />
-                  </div>
-
-                  {mode === "login" && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError(null);
-                          setView("recovery");
-                        }}
-                        className="rounded-md px-1 py-0.5 text-[11.5px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                      >
-                        ¿Has olvidado tu contraseña?
-                      </button>
-                    </div>
-                  )}
-
-                  {mode === "register" && (
-                    <fieldset className="space-y-3 rounded-xl border border-slate-300/45 bg-slate-100/45 p-3 dark:border-white/[0.06] dark:bg-white/[0.025]">
-                      <legend className="flex items-center gap-1.5 px-1 text-[11.5px] font-semibold text-slate-700 dark:text-white/70">
-                        <KeyRound className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
-                        Pregunta de seguridad (obligatoria)
-                      </legend>
-                      <p className="text-[10.5px] leading-4 text-muted-foreground">
-                        Es la única forma de recuperar tu cuenta si olvidas la contraseña. La
-                        respuesta se guarda cifrada y nunca se muestra.
-                      </p>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="recoveryQuestion">Pregunta</Label>
-                        <Input
-                          id="recoveryQuestion"
-                          name="recovery-question"
-                          value={recoveryQuestion}
-                          onChange={(event) => setRecoveryQuestion(event.target.value)}
-                          placeholder="¿Cómo se llamaba tu primera mascota?"
-                          minLength={4}
-                          maxLength={200}
-                          required
-                          autoComplete="off"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="recoveryAnswer">Respuesta</Label>
-                        <Input
-                          id="recoveryAnswer"
-                          name="recovery-answer"
-                          value={recoveryAnswer}
-                          onChange={(event) => setRecoveryAnswer(event.target.value)}
-                          placeholder="Tu respuesta secreta"
-                          minLength={2}
-                          maxLength={72}
-                          required
-                          autoComplete="off"
-                        />
-                      </div>
-                    </fieldset>
-                  )}
-
-                  {error && (
-                    <p className="rounded-md border border-destructive/25 bg-destructive/5 px-2.5 py-2 text-[12.5px] text-destructive">
-                      {error}
-                    </p>
-                  )}
-
-                  <Button type="submit" className="w-full" size="lg" disabled={busy}>
-                    {busy ? "Procesando…" : mode === "login" ? "Entrar" : "Crear cuenta"}
-                  </Button>
-                </form>
-
-                <p className="mt-5 text-center text-[11px] leading-4 text-muted-foreground">
-                  Al continuar aceptas el uso responsable de tus datos.
-                  <br />
-                  Tu cuenta es privada: nadie más ve tus apuntes.
-                </p>
+                <div id="access-panel" role="tabpanel" aria-labelledby={`access-${mode}`}>
+                  {/* Desmontar al cambiar de modo evita trasladar secretos a otro formulario. */}
+                  <AccessForm key={mode} mode={mode} email={email} setEmail={setEmail}
+                    busy={busy} setBusy={setBusy} onRecover={() => setRecovery(true)} />
+                </div>
               </>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

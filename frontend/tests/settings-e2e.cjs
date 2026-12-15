@@ -364,7 +364,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       await findSetting('recuperacion de contrasena', 'setting-recovery');
       const question = '¿Cuál es el color de prueba?';
       await panel.getByLabel('Pregunta', { exact: true }).fill(question);
-      await panel.getByLabel('Respuesta nueva').fill('azul de prueba');
+      const newAnswer = panel.getByLabel('Respuesta nueva');
+      assert.equal(await newAnswer.getAttribute('type'), 'password');
+      await newAnswer.fill('azul de prueba');
       const save = page.waitForResponse(response => response.url().endsWith('/auth/recovery') && response.request().method() === 'PUT');
       await panel.getByRole('button', { name: 'Guardar pregunta' }).click();
       assert.equal((await save).ok(), true);
