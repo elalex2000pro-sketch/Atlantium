@@ -186,6 +186,8 @@ export function LocalSendView() {
     [bridge],
   );
 
+  const isDesktopHost = typeof window !== "undefined" && Boolean(window.autopilotDesktop);
+
   if (!bridge) {
     return (
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 py-4">
@@ -201,10 +203,15 @@ export function LocalSendView() {
             <WifiOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base font-semibold">Disponible en la app de escritorio MiiBoo</h2>
+            <h2 className="text-base font-semibold">
+              {isDesktopHost
+                ? "Actualiza la app de escritorio MiiBoo"
+                : "Disponible en la app de escritorio MiiBoo"}
+            </h2>
             <p className="max-w-2xl text-sm text-muted-foreground">
-              Los navegadores web bloquean el descubrimiento multicast UDP y la apertura de servidores locales en tu red WiFi.
-              Abre MiiBoo desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend.
+              {isDesktopHost
+                ? "Estás usando MiiBoo Desktop, pero esta versión instalada aún no incluye el módulo nativo de LocalSend. Instala la última actualización de escritorio para activar el envío y la recepción por red local."
+                : "Los navegadores web bloquean el descubrimiento multicast UDP y la apertura de servidores locales en tu red WiFi. Abre MiiBoo desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend."}
             </p>
           </div>
         </section>
