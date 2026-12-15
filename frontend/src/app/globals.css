@@ -19,6 +19,23 @@
   src: url("/fonts/caveat-brush-latin.woff2") format("woff2");
 }
 
+/* GNU FreeSans (GNU FreeFont · GPL-3.0-or-later con Font Exception), alojada localmente. */
+@font-face {
+  font-family: "FreeSans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/freesans-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "FreeSans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/freesans-bold-latin.woff2") format("woff2");
+}
+
 @layer base {
   /* Paleta Muted Light / Soft Slate: pizarra fría, mate y sin blancos puros. */
   :root {
@@ -1597,6 +1614,7 @@ html[data-gradients="on"][data-interface-style]:not([data-interface-style="glass
 
 html[data-typography="system"] body { font-family: system-ui, sans-serif; }
 html[data-typography="serif"] body { font-family: Georgia, serif; }
+html[data-typography="freesans"] body { font-family: "FreeSans", sans-serif; }
 html { font-size: var(--user-text-scale, 100%); }
 body { font-size: 0.8125rem; }
 html[data-performance-selected="balanced"] { --profile-crystal-scale: 0.6; }

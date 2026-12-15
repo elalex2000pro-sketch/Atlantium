@@ -1158,3 +1158,7 @@ Los metadatos son declaraciones de los paquetes y pueden contener clasificadores
 ## Incorporaciones de Office 1B
 
 Comprobadas antes de instalar: `mammoth@1.13.0` BSD-2-Clause, `docx@9.15.3` MIT y `jszip@3.10.1` (MIT OR GPL-3.0-or-later; se elige MIT). Sus ramas permisivas son compatibles con GPL-3.0-or-later y requieren conservar los avisos. Evidencia local: `frontend/node_modules/{mammoth,docx,jszip}/LICENSE*` y los metadatos fijados en package-lock.json. Fuentes: [Mammoth](https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE), [docx](https://github.com/dolanmiu/docx/blob/master/LICENSE), [JSZip](https://github.com/Stuk/jszip/blob/v3.10.1/LICENSE.markdown). La tabla anterior conserva la instantánea previa y no pretende incluir estas incorporaciones ni sus nuevas transitivas.
+
+## Tipografías alojadas localmente
+
+- `frontend/public/fonts/freesans-latin.woff2` y `frontend/public/fonts/freesans-bold-latin.woff2`: subconjuntos latinos generados a partir de **GNU FreeFont (`FreeSans`)**, bajo licencia **GPL-3.0-or-later con Font Exception** ([GNU FreeFont](https://www.gnu.org/software/freefont/license.html)). Compatible con el objetivo GPL-3.0-or-later del proyecto.
