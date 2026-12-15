@@ -127,6 +127,26 @@ async function verifyDashboardActions(browser, { WEB, request, token, user, cour
     assert.equal(saved.description, 'Corregir la conclusión.');
     assert.equal(saved.due_at, created[0].due_at);
     assert.ok((await request('/important-dates', token)).some(item => item.date === yesterday));
+    const examTrigger = page.getByRole('button', { name: 'Nuevo examen', exact: true });
+    await examTrigger.click();
+    const examDialog = page.getByRole('dialog', { name: 'Nuevo examen', exact: true });
+    const examTitle = examDialog.locator('#exam-title');
+    await examTitle.waitFor();
+    assert.ok(await examTitle.evaluate(node => document.activeElement === node));
+    await page.keyboard.press('Escape');
+    await examDialog.waitFor({ state: 'hidden' });
+    assert.ok(await examTrigger.evaluate(node => document.activeElement === node));
+    await examTrigger.click();
+    await examTitle.fill('Parcial de geometría');
+    await examDialog.locator('#exam-course').selectOption(course.id);
+    await examDialog.locator('#exam-date').fill(later);
+    await examDialog.getByRole('button', { name: 'Añadir examen', exact: true }).click();
+    await examDialog.waitFor({ state: 'hidden' });
+    await page.getByText('Examen guardado, pendiente de nota.', { exact: true }).waitFor();
+    await dates.getByRole('button', { name: 'Ver las 4 fechas' }).click();
+    await dates.getByText('Parcial de geometría', { exact: true }).waitFor();
+    const createdExam = (await request('/grades', token)).find(g => g.title === 'Parcial de geometría');
+    assert.ok(createdExam && createdExam.is_exam && createdExam.course_id === course.id);
     const unavailable = '**/api/v1/{tasks,important-dates}';
     await page.route(unavailable, route => route.fulfill({
       status: 500, json: { detail: 'Servicio temporalmente no disponible' },
@@ -139,6 +159,12 @@ async function verifyDashboardActions(browser, { WEB, request, token, user, cour
     await page.getByRole('button', { name: 'Replanificar' }).click();
     await list.getByText('Ensayo sobre texturas', { exact: true }).waitFor();
     await dates.getByText('Entregar matrícula', { exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Abrir planificador' }).click();
+    await page.waitForURL(url => url.pathname === '/planner');
+    await page.getByRole('button', { name: 'Agenda', exact: true }).click();
+    const plannerAgenda = page.getByRole('complementary', { name: 'Agenda lateral' });
+    await plannerAgenda.getByText('Parcial de geometría', { exact: true }).waitFor();
+    await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
     await page.getByRole('link', { name: 'Configurar disponibilidad' }).click();
     const target = page.locator('#setting-availability');
     await target.waitFor();
