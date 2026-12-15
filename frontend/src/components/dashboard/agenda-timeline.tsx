@@ -26,6 +26,9 @@ export type TimelineItem = {
 
 export function AgendaTimeline({
   loading,
+  outdated = false,
+  available = null,
+  unscheduled = 0,
   dateLabel,
   heading,
   isSelectedToday = true,
@@ -45,6 +48,9 @@ export function AgendaTimeline({
   embedded = false,
 }: {
   loading: boolean;
+  outdated?: boolean;
+  available?: boolean | null;
+  unscheduled?: number;
   dateLabel: string;
   heading?: string;
   isSelectedToday?: boolean;
@@ -57,7 +63,7 @@ export function AgendaTimeline({
   upcomingGroups: Array<[string, TimelineItem[]]>;
   hasMoreUpcoming: boolean;
   onReplan: () => Promise<boolean | void> | void;
-  onComplete: (taskId: string) => void;
+  onComplete: (taskId: string) => Promise<void>;
   density?: "essential" | "detailed";
   animate?: boolean;
   motionDuration?: number;
@@ -71,6 +77,21 @@ export function AgendaTimeline({
     text: string;
   } | null>(null);
   const replanTimerRef = useRef<number | null>(null);
+  const [completing, setCompleting] = useState(false);
+  const [completionError, setCompletionError] = useState<string | null>(null);
+
+  async function completeBlock(item: TimelineItem) {
+    if (item.completed || completing) return;
+    setCompleting(true);
+    setCompletionError(null);
+    try {
+      await onComplete(item.task_id);
+    } catch {
+      setCompletionError("No se pudo completar el bloque. Comprueba tu conexión e inténtalo otra vez.");
+    } finally {
+      setCompleting(false);
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -86,6 +107,7 @@ export function AgendaTimeline({
       replanTimerRef.current = null;
     }
     setReplanStatus(null);
+    setCompletionError(null);
     try {
       const result = await onReplan();
       if (result === false) {
@@ -124,7 +146,7 @@ export function AgendaTimeline({
           <h3 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
             {resolvedHeading}
           </h3>
-          {isDetailed ? (
+          {isDetailed && totalBlocks > 0 ? (
             <p className="mt-0.5 text-[12px] text-muted-foreground">
               {totalBlocks} bloque{totalBlocks === 1 ? "" : "s"} · {formatMinutes(totalMinutes)}
             </p>
@@ -141,6 +163,12 @@ export function AgendaTimeline({
         </button>
       </div>
 
+      {completionError && <p role="alert" className="mt-2 text-[13px] text-rose-700 dark:text-rose-300">{completionError}</p>}
+      {outdated && !loading && !replanStatus ? (
+        <p role="status" className="mt-2 text-[13px] text-amber-800 dark:text-amber-300">
+          No se pudo comprobar el plan. Puede haber datos sin actualizar.
+        </p>
+      ) : null}
       {replanStatus ? (
         <div
           role="status"
@@ -187,28 +215,38 @@ export function AgendaTimeline({
           </div>
         )}
 
-        {!loading && !hasAnything && (
+        {!loading && !hasAnything && !outdated && (
           <div className="flex flex-col items-start py-2">
             <p className="text-[13px] font-medium text-foreground/90">
-              {isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
+              {available === false ? "Elige cuándo estudiar" : isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
             </p>
             {isDetailed ? (
               <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">
-                {isSelectedToday
-                  ? "Añade una tarea o planifica tu estudio desde el planificador"
-                  : "No hay bloques programados en tu plan actual para este día"}
+                {available === false
+                  ? "Indica tus horas libres para que MiiBoo reparta las tareas en tu semana."
+                  : unscheduled > 0
+                    ? "Revisa las horas libres y las fechas de entrega. No hay un hueco suficiente antes del margen de entrega."
+                    : "Cuando tengas tareas y tiempo disponible, aquí verás tus sesiones."}
               </p>
             ) : null}
             <Link
-              href="/planner"
+              href={available === false || unscheduled > 0 ? "/settings?tab=integrations&focus=availability" : "/planner"}
               className="mt-3 inline-flex h-8 items-center justify-center gap-1 rounded-[7px] border border-black/[0.08] bg-white/60 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground dark:border-white/[0.09] dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
             >
-              Abrir planificador
+              {available === false || unscheduled > 0 ? "Configurar disponibilidad" : "Abrir planificador"}
               <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />
             </Link>
           </div>
         )}
 
+        {!loading && hasAnything && !outdated && unscheduled > 0 && (
+          <Link
+            href="/settings?tab=integrations&focus=availability"
+            className="mb-2 block rounded-md bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-900 hover:underline dark:text-amber-200"
+          >
+            {unscheduled === 1 ? "Una tarea sin tiempo suficiente." : `${unscheduled} tareas sin tiempo suficiente.`} Revisar disponibilidad
+          </Link>
+        )}
         {!loading && hasAnything && (
           <div>
             {hasToday ? (
@@ -280,10 +318,12 @@ export function AgendaTimeline({
                       <button
                         type="button"
                         aria-label={`Completar ${item.title}`}
-                        title="Completar bloque"
-                        onClick={() => onComplete(item.task_id)}
+                        title={item.completed ? "Bloque completado" : "Completar bloque"}
+                        aria-pressed={Boolean(item.completed)}
+                        disabled={completing || item.completed}
+                        onClick={() => void completeBlock(item)}
                         className={cn(
-                          "mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors active:scale-95",
+                          "relative mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-[5px] border transition-colors after:absolute after:-inset-2.5 enabled:active:scale-95",
                           item.completed
                             ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                             : "border-black/20 text-transparent hover:border-emerald-500/70 hover:bg-emerald-500/10 hover:text-emerald-700 dark:border-white/25 dark:hover:text-emerald-300",

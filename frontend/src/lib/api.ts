@@ -543,6 +543,7 @@ export const api = {
     due_at?: string;
     estimated_minutes?: number;
     course_id?: string;
+    priority?: TaskPriority;
   }) => request<Task>("/api/v1/tasks", { method: "POST", body: JSON.stringify(body) }),
   updateTask: (
     id: string,
