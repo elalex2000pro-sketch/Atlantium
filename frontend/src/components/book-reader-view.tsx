@@ -783,6 +783,7 @@ export default function BookReaderView() {
   const bookRef = useRef<LocalBook | null>(null);
   const pageRefs = useRef(new Map<number, HTMLDivElement>());
   const lastObservedPageRef = useRef(1);
+  const requestedPageRef = useRef<number | null>(null);
   const currentPageRef = useRef(1);
   const closingRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
@@ -1049,6 +1050,7 @@ export default function BookReaderView() {
     loadedAccountIdRef.current = null;
     pendingPatchRef.current = {};
     lastObservedPageRef.current = 1;
+    requestedPageRef.current = null;
     scrollReadyRef.current = false;
     setScrollReady(false);
 
@@ -1693,7 +1695,22 @@ export default function BookReaderView() {
       if (!scrollReadyRef.current || pageLockRef.current || closingRef.current) return;
       let active = 1;
       let previousTop = -Infinity;
-      const readingLine = window.innerHeight * 0.35;
+      // El salto deja 14 px bajo la barra. En horizontal o con varias filas
+      // el 35 % de la ventana puede quedar incluso dentro de la propia barra.
+      const headerBottom = headerRef.current?.getBoundingClientRect().bottom ?? 0;
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      // Si dos hojas caben enteras al final, el mismo desplazamiento puede
+      // corresponder a las dos. Respetar la elegida hasta salir del extremo.
+      if (atEnd && requestedPageRef.current !== null) {
+        const target = pageRefs.current.get(requestedPageRef.current)?.getBoundingClientRect();
+        if (target && target.height > 0 && target.top >= headerBottom - 1 &&
+          target.bottom <= window.innerHeight + 1) return;
+      }
+      requestedPageRef.current = null;
+      // Al agotar el recorrido, la última hoja puede quedar por debajo de la línea.
+      const readingLine = atEnd && window.scrollY > 0
+        ? window.innerHeight
+        : Math.max(window.innerHeight * 0.35, headerBottom + 16);
       for (let page = 1; page <= numPages; page += 1) {
         const element = pageRefs.current.get(page);
         // Si el layout aún no está completo o las páginas se solapan durante
@@ -1734,6 +1751,7 @@ export default function BookReaderView() {
       cancelPageRestore();
       const next = clamp(value, totalPages);
       zoomAnchorRef.current = null;
+      requestedPageRef.current = next;
       lastObservedPageRef.current = next;
       setReaderPage(next);
       persist({ lastPage: next });
@@ -1771,6 +1789,7 @@ export default function BookReaderView() {
         });
       }
       const initial = clamp(currentPageRef.current, pdf.numPages);
+      requestedPageRef.current = initial;
       lastObservedPageRef.current = initial;
       setReaderPage(initial);
       setPageDraft(String(initial));
@@ -2091,6 +2110,7 @@ export default function BookReaderView() {
   });
   const isBookmarked = bookmarks.includes(pageNumber);
   const compactToolbar = contentSize.viewportWidth < 768;
+  const narrowToolbar = contentSize.viewportWidth < 376;
   const sidebarTabs: Array<{
     id: ReaderTab;
     label: string;
@@ -2125,6 +2145,15 @@ export default function BookReaderView() {
     if (pageDraft.trim() && Number.isFinite(next) && next !== pageNumber) goToPage(next);
     else setPageDraft(String(pageNumber));
   };
+  const searchButton = (
+    <button type="button" className="pdf-reader-button pdf-reader-search"
+      aria-label="Buscar en el documento" aria-keyshortcuts="Control+F Meta+F" title="Buscar en el documento"
+      aria-pressed={sidebarOpen && sidebarTab === "search"}
+      onClick={() => showSidebar("search")}>
+      <Search aria-hidden />
+      <span>Buscar</span>
+    </button>
+  );
   const pageNavigation = (
     <form className="pdf-reader-group pdf-reader-pagination" aria-label="Navegación por páginas"
       onSubmit={(event) => {
@@ -2181,6 +2210,7 @@ export default function BookReaderView() {
             <h1 title={book.title}>{book.title}</h1>
             {book.author && book.author !== "Autor desconocido" && <span>{book.author}</span>}
           </div>
+          {narrowToolbar && searchButton}
           <ThemeCycleButton className="pdf-reader-button" />
           <div className="pdf-reader-window">
             <WindowControls compact />
@@ -2245,13 +2275,7 @@ export default function BookReaderView() {
               onClick={() => sidebarOpen ? closeSidebar() : showSidebar()}>
               {sidebarOpen ? <PanelLeftClose aria-hidden /> : <PanelLeftOpen aria-hidden />}
             </button>
-            <button type="button" className="pdf-reader-button pdf-reader-search"
-              aria-label="Buscar en el documento" aria-keyshortcuts="Control+F Meta+F" title="Buscar en el documento"
-              aria-pressed={sidebarOpen && sidebarTab === "search"}
-              onClick={() => showSidebar("search")}>
-              <Search aria-hidden />
-              <span>Buscar</span>
-            </button>
+            {!narrowToolbar && searchButton}
           </div>
           {!toolbar.navigationRight && pageNavigation}
           <div className="pdf-reader-group" aria-label="Zoom" role="group">

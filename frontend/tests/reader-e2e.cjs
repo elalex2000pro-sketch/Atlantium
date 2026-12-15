@@ -135,6 +135,54 @@ async function verifyExplicitPageJump(page) {
   await assertSameDocument(page);
 }
 
+async function verifyReaderDestinations(page, WEB, href) {
+  const settleScroll = () => page.evaluate(() => new Promise(resolve => {
+    window.dispatchEvent(new Event('scroll'));
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+  const open = async (width, height) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(WEB + href);
+    await reader(page).locator('[data-page] canvas').first().waitFor();
+    // Esperar al cálculo de la página visible, posterior a la restauración diferida.
+    await page.waitForTimeout(650);
+  };
+  await open(320, 568);
+  await page.getByRole('button', { name: 'Mostrar panel lateral' }).click();
+  await sidebar(page).getByRole('button', { name: 'Índice', exact: true }).click();
+  await sidebar(page).getByRole('button', { name: /Lectura guiada/ }).click();
+  await sidebar(page).waitFor({ state: 'hidden' });
+  await pdfPage(page, 2).locator('.textLayer').waitFor();
+  await settleScroll();
+  assert.equal(await pageField(page).inputValue(), '2', 'El índice respeta la altura de la cabecera');
+  await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
+  await page.waitForURL(WEB + '/library');
+  await open(320, 568);
+  assert.equal(await pageField(page).inputValue(), '2', 'El libro se reabre en el destino real');
+  await open(735, 360);
+  await goToPage(page, 5);
+  await settleScroll();
+  assert.equal(await pageField(page).inputValue(), '5', 'La barra no tapa el punto de lectura en horizontal');
+  await open(320, 844);
+  await goToPage(page, 8);
+  await settleScroll();
+  assert.equal(await pageField(page).inputValue(), '8', 'Se puede llegar a la última página en una pantalla alta');
+  await open(320, 1180);
+  await goToPage(page, 4);
+  await goToPage(page, 7);
+  await settleScroll();
+  assert.equal(await pageField(page).inputValue(), '7', 'Con dos hojas completas al final se respeta la elegida');
+  await page.getByRole('button', { name: 'Página siguiente', exact: true }).click();
+  await settleScroll();
+  assert.equal(await pageField(page).inputValue(), '8');
+  await open(1024, 768);
+  const buttons = sidebar(page).locator('.pdf-reader-sidebar-tabs button');
+  await buttons.first().waitFor();
+  assert.deepEqual(await buttons.evaluateAll(items =>
+    items.filter(item => item.scrollWidth > item.clientWidth + 1).map(item => item.innerText)
+  ), [], 'Las pestañas caben en la barra lateral más estrecha');
+}
+
 async function verifyReader(browser, { WEB, request, output }) {
   const { access_token: token } = await request('/auth/register', null, 'POST', {
     email: 'reader-' + Date.now() + '@example.com', password: 'ReaderSmoke2026', full_name: 'Lector de prueba',
@@ -153,6 +201,7 @@ async function verifyReader(browser, { WEB, request, output }) {
     await setup(page, WEB, token, user);
     const smallHref = await importBook(page, 'Biologia celular', 3);
     const largeHref = await importBook(page, 'Manual de biologia', 240);
+    const destinations = await importBook(page, 'Lectura en pantalla pequeña', 8);
     const smallId = smallHref.split('/').at(-1);
     const largeId = largeHref.split('/').at(-1);
     const oldMarks = {
@@ -460,6 +509,7 @@ async function verifyReader(browser, { WEB, request, output }) {
         await page.locator('html.dark').waitFor({ state: 'attached' });
       }
     }
+    await verifyReaderDestinations(page, WEB, destinations);
     assert.deepEqual(errors, []);
   } catch (error) {
     if (shotDir) await page.screenshot({ path: path.join(shotDir, 'fallo.png') }).catch(() => {});

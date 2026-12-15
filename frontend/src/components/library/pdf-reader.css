@@ -308,7 +308,7 @@
 
 .pdf-reader-sidebar-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.46fr) repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 6px 5px;
   border-bottom: 1px solid var(--reader-border);
@@ -320,7 +320,7 @@
   min-width: 0;
   height: 42px;
   padding-inline: 0;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .pdf-reader-sidebar-content {
@@ -469,6 +469,10 @@
     width: min(330px, 90vw);
     animation: pdf-reader-panel-in var(--reader-duration) ease-out;
   }
+
+  .pdf-reader-sidebar-tabs .pdf-reader-button {
+    font-size: 11px;
+  }
 }
 
 @media (max-width: 767px) {
@@ -516,6 +520,18 @@
   .pdf-reader-title span,
   .pdf-reader-search span {
     display: none;
+  }
+}
+
+@media (max-width: 375px) {
+  .pdf-reader-pagination input,
+  .pdf-reader-pagination span {
+    min-width: 28px;
+  }
+
+  .pdf-reader-controls {
+    padding-inline: 5px;
+    column-gap: 3px;
   }
 }
 
