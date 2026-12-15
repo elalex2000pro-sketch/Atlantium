@@ -5,14 +5,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   useEffect,
+  useRef,
   useState,
   type ComponentType,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { LogOut, MoreHorizontal, X } from "lucide-react";
 
 import { usePreferences } from "@/components/preferences-provider";
 import { motionAllowed } from "@/lib/interface-preferences";
+import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
   MOBILE_MORE_ITEMS,
   PRIMARY_NAV_ITEMS,
@@ -67,6 +70,8 @@ export function MobileNavigationBar({
     children: ReactNode;
   }> | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
 
   const allowNavMotion = motionAllowed(
     animationLevel,
@@ -93,13 +98,37 @@ export function MobileNavigationBar({
   }, [pathname]);
 
   useEffect(() => {
-    if (!moreOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMoreOpen(false);
+    const sheet = menu.current;
+    if (!moreOpen || !sheet) return;
+    const desktop = window.matchMedia("(min-width: 768px)");
+    if (desktop.matches) {
+      setMoreOpen(false);
+      return;
+    }
+
+    const trigger = moreButton.current;
+    const closeOnDesktop = () => { if (desktop.matches) setMoreOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    const unlock = lockBodyScroll();
+    sheet.showModal();
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop);
+      sheet.close();
+      unlock();
+      if (!desktop.matches) trigger?.focus({ preventScroll: true });
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
   }, [moreOpen]);
+
+  function cycleMenuFocus(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== "Tab") return;
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]");
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
 
   const moreRouteActive = isMoreNavActive(pathname);
   const moreHighlighted = moreOpen || moreRouteActive;
@@ -111,23 +140,25 @@ export function MobileNavigationBar({
   return (
     <>
       {moreOpen ? (
-        <div
-          aria-hidden="true"
-          onClick={() => setMoreOpen(false)}
-          className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] md:hidden"
-        />
-      ) : null}
-
-      {moreOpen ? (
-        <div
+        <dialog
+          ref={menu}
           id="mobile-more-sheet"
-          role="dialog"
-          aria-modal="true"
           aria-label="Más secciones"
+          onKeyDown={cycleMenuFocus}
+          onCancel={(event) => {
+            event.preventDefault();
+            setMoreOpen(false);
+          }}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right ||
+                event.clientY < rect.top || event.clientY > rect.bottom) setMoreOpen(false);
+          }}
           style={{ bottom: "calc(var(--mobile-nav-offset) + 0.5rem)" }}
-          className="fixed left-4 right-4 z-50 mx-auto max-h-[calc(100dvh-var(--mobile-nav-offset)-4.5rem)] max-w-md overflow-y-auto rounded-[24px] border border-black/[0.08] bg-white/94 p-3 text-foreground shadow-[0_20px_48px_-16px_rgba(15,23,42,0.28)] backdrop-blur-2xl dark:border-white/[0.11] dark:bg-[#1c1c1e]/95 dark:text-white dark:shadow-[0_22px_52px_-16px_rgba(0,0,0,0.72)] md:hidden"
+          className="fixed inset-x-0 top-auto mx-auto my-0 max-h-[calc(100dvh-var(--mobile-nav-offset)-1.5rem-env(safe-area-inset-top,0px))] w-[calc(100%-1.5rem)] max-w-md overflow-y-auto overscroll-contain rounded-[24px] border border-black/[0.08] bg-white/[0.98] p-3 text-foreground shadow-[0_20px_48px_-16px_rgba(15,23,42,0.28)] backdrop-blur-2xl backdrop:bg-black/30 dark:border-white/[0.11] dark:bg-[#1c1c1e]/[0.98] dark:text-white dark:shadow-[0_22px_52px_-16px_rgba(0,0,0,0.72)] md:hidden"
         >
-          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <div className="mb-1 flex items-center justify-between gap-2 pl-1">
             <span className="text-[13px] font-semibold tracking-[-0.015em]">
               Más secciones
             </span>
@@ -135,7 +166,7 @@ export function MobileNavigationBar({
               type="button"
               onClick={() => setMoreOpen(false)}
               aria-label="Cerrar menú"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.08]"
             >
               <X className="h-4 w-4" strokeWidth={1.8} />
             </button>
@@ -171,14 +202,14 @@ export function MobileNavigationBar({
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMoreOpen(false)}
                   className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-2 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex min-h-11 min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2 text-[12.5px] font-medium leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "border-primary/25 bg-primary/[0.1] text-primary dark:border-white/[0.18] dark:bg-white/[0.12] dark:text-white"
                       : "border-transparent bg-black/[0.03] text-foreground/85 hover:bg-black/[0.06] dark:bg-white/[0.04] dark:text-white/80 dark:hover:bg-white/[0.08]",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span className="truncate">{label}</span>
+                  <span className="min-w-0 break-words">{label}</span>
                 </Link>
               );
             })}
@@ -199,18 +230,18 @@ export function MobileNavigationBar({
               </button>
             </div>
           ) : null}
-        </div>
+        </dialog>
       ) : null}
 
       <nav
         aria-label="Navegación principal"
-        className="fixed left-4 right-4 z-40 mx-auto max-w-md md:hidden"
+        className="fixed inset-x-2 z-40 mx-auto max-w-md min-[375px]:inset-x-4 md:hidden"
         style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
       >
         <Group>
           <div
             data-mobile-nav
-            className="gpu-layer flex items-center gap-0.5 rounded-[24px] border border-black/[0.08] bg-white/85 p-1 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl dark:border-white/[0.11] dark:bg-[#1c1c1e]/90 dark:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.58)]"
+            className="gpu-layer grid grid-cols-[1fr_minmax(66px,1fr)_minmax(66px,1fr)_1fr_1fr] items-center gap-0.5 rounded-[24px] border border-black/[0.08] bg-white/[0.97] p-1 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.18)] backdrop-blur-2xl dark:border-white/[0.11] dark:bg-[#1c1c1e]/[0.97] dark:shadow-[0_14px_34px_-14px_rgba(0,0,0,0.58)]"
           >
             {PRIMARY_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = !moreOpen && isActive(pathname, href);
@@ -259,8 +290,10 @@ export function MobileNavigationBar({
             })}
 
             <button
+              ref={moreButton}
               type="button"
               onClick={() => setMoreOpen((current) => !current)}
+              aria-haspopup="dialog"
               aria-expanded={moreOpen}
               aria-controls="mobile-more-sheet"
               aria-label="Más secciones"
