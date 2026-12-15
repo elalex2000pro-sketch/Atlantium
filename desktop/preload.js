@@ -68,4 +68,33 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
       return () => ipcRenderer.removeListener("updater:state", listener);
     },
   },
+
+  // Transferencia directa en red local (protocolo LocalSend v2.1).
+  localSend: {
+    getState: () => ipcRenderer.invoke("localsend:get-state"),
+    setEnabled: (enabled) => ipcRenderer.invoke("localsend:set-enabled", Boolean(enabled)),
+    setAlias: (alias) => ipcRenderer.invoke("localsend:set-alias", alias),
+    chooseDir: () => ipcRenderer.invoke("localsend:choose-dir"),
+    refreshPeers: () => ipcRenderer.invoke("localsend:refresh-peers"),
+    addPeerIp: (ip, port) => ipcRenderer.invoke("localsend:add-peer-ip", ip, port),
+    pickAndSend: (peerFingerprint) => ipcRenderer.invoke("localsend:pick-and-send", peerFingerprint),
+    sendBuffer: (peerFingerprint, payload) =>
+      ipcRenderer.invoke("localsend:send-buffer", peerFingerprint, payload),
+    respondIncoming: (sessionId, accept) =>
+      ipcRenderer.invoke("localsend:respond-incoming", sessionId, Boolean(accept)),
+    cancelTransfer: (transferId) => ipcRenderer.invoke("localsend:cancel-transfer", transferId),
+    openFolder: (folderPath) => ipcRenderer.invoke("localsend:open-folder", folderPath),
+    onState: (callback) => {
+      if (typeof callback !== "function") return () => undefined;
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on("localsend:state", listener);
+      return () => ipcRenderer.removeListener("localsend:state", listener);
+    },
+    onIncoming: (callback) => {
+      if (typeof callback !== "function") return () => undefined;
+      const listener = (_event, request) => callback(request);
+      ipcRenderer.on("localsend:incoming", listener);
+      return () => ipcRenderer.removeListener("localsend:incoming", listener);
+    },
+  },
 });

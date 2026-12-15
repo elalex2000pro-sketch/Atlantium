@@ -39,6 +39,7 @@
       "libreoffice/panel.html",
       "libreoffice/panel.css",
       "libreoffice/panel.js",
+      "localsend/*.cjs",
       "offline.html",
       "assets/**/*",
       "package.json"
