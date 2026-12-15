@@ -1,25 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertCircle,
-  CalendarClock,
-  Check,
-  Loader2,
-  Plus,
-  Trash2,
-  X,
-} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, CalendarClock, Check, Loader2, Plus, Trash2, X } from "lucide-react";
 
 import { GradeClassificationFields, type GradeClassification } from "@/components/grade-classification-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { notifyGradeChange } from "@/lib/grade-events";
+import { gradeChanges, gradeNumbers } from "@/lib/grade-input";
 import type { Course, Grade } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 export type ExamDialogMode = "create" | "edit" | "grade";
 
@@ -34,488 +26,287 @@ interface ExamDialogProps {
   onDeleted?: (id: string) => void;
 }
 
-const fieldClass =
-  "flex h-9 w-full rounded-xl border border-slate-300/40 bg-slate-100/70 px-3 text-[13px] text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-3xl transition-[border-color,box-shadow,background-color] duration-150 focus-visible:border-[#0066FF] focus-visible:bg-slate-100/85 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/20 dark:border-white/10 dark:bg-white/[0.055] dark:text-white/90 dark:focus-visible:bg-white/[0.08]";
+const field = "h-11 min-w-0 rounded-[10px] text-base md:h-10 md:text-sm";
+const label = "mb-1.5 block text-[13px] font-medium";
+const display = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+const displayDate = new Intl.DateTimeFormat("es-ES", { dateStyle: "long" });
+const scores = { score: "exam-score", max_score: "exam-max", weight: "exam-weight" };
 
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
-  return "Error inesperado";
+export function ExamDialog(props: ExamDialogProps) {
+  return props.open ? <ExamForm key={props.exam?.id ?? "new"} {...props} /> : null;
 }
 
-function toNumber(value: string): number | null {
-  if (!value.trim()) return null;
-  const parsed = Number(value.replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function formatPercent(value: number): string {
-  return value.toLocaleString("es-ES", { maximumFractionDigits: 2 });
-}
-
-export function ExamDialog({
-  open,
-  mode,
-  exam,
-  courses,
-  defaultDate,
-  onClose,
-  onSaved,
-  onDeleted,
-}: ExamDialogProps) {
-  const [title, setTitle] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [date, setDate] = useState(defaultDate);
-  const [weight, setWeight] = useState("");
-  const [maxScore, setMaxScore] = useState("10");
-  const [score, setScore] = useState("");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+function ExamForm({ mode, exam, courses, defaultDate, onClose, onSaved, onDeleted }: ExamDialogProps) {
+  // Mantener el original al abrir. Un evento en tiempo real no debe volver a
+  // inicializar el formulario ni cambiar qué campos se consideran editados.
+  const [original] = useState(exam);
+  const [title, setTitle] = useState(exam?.title ?? "");
+  const [courseId, setCourseId] = useState(exam?.course_id ?? "");
+  const [date, setDate] = useState(exam?.graded_at?.slice(0, 10) ?? defaultDate);
+  const [weight, setWeight] = useState(String(exam?.weight ?? ""));
+  const [maxScore, setMaxScore] = useState(String(exam?.max_score ?? 10));
+  const [score, setScore] = useState(String(exam?.score ?? ""));
+  const [notes, setNotes] = useState(exam?.notes ?? "");
+  const [classification, setClassification] = useState<GradeClassification>({
+    trimester: exam?.trimester ?? null,
+    unit: exam?.unit ?? "",
+  });
+  const [units, setUnits] = useState<string[]>([]);
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [classification, setClassification] = useState<GradeClassification>({ trimester: null, unit: "" });
-  const [units, setUnits] = useState<string[]>([]);
-  const scoreRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const submitting = useRef(false);
+
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    modal.querySelector<HTMLInputElement>(mode === "grade" ? "#exam-score" : "#exam-title")?.focus();
+    return () => modal.close();
+  }, [mode]);
 
   useEffect(() => {
-    if (!open) return;
-    setTitle(exam?.title ?? "");
-    setCourseId(exam?.course_id ?? "");
-    setDate(exam?.graded_at?.slice(0, 10) ?? defaultDate);
-    setWeight(exam?.weight !== null && exam?.weight !== undefined ? String(exam.weight) : "");
-    setMaxScore(exam ? String(exam.max_score) : "10");
-    setScore(exam?.score !== null && exam?.score !== undefined ? String(exam.score) : "");
-    setNotes(exam?.notes ?? "");
-    setClassification({ trimester: exam?.trimester ?? null, unit: exam?.unit ?? "" });
-    setError(null);
-    setConfirmDelete(false);
-    setSaving(false);
-    setDeleting(false);
-  }, [open, exam, defaultDate]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving && !deleting) onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [open, saving, deleting, onClose]);
-
-  useEffect(() => {
-    if (!open || mode !== "grade") return;
-    const timer = window.setTimeout(() => scoreRef.current?.focus(), 90);
-    return () => window.clearTimeout(timer);
-  }, [open, mode]);
-
-  const selectedCourse = useMemo(
-    () => courses.find((course) => course.id === courseId) ?? null,
-    [courses, courseId],
-  );
-
-  useEffect(() => {
-    if (!open || !courseId) { setUnits([]); return; }
-    let cancelled = false;
     setUnits([]);
-    void api.grades(courseId).then((grades) => { if (!cancelled) setUnits(Array.from(new Set(grades.map((g) => g.unit).filter((v): v is string => !!v))).sort()); }).catch(() => { if (!cancelled) setUnits([]); });
-    return () => { cancelled = true; };
-  }, [open, courseId]);
+    if (!courseId) return;
+    let active = true;
+    void api.grades(courseId).then((grades) => {
+      if (!active) return;
+      const names = grades.map((g) => g.unit).filter((v): v is string => !!v);
+      setUnits(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, "es", { numeric: true })));
+    }).catch(() => {
+      // Las sugerencias son opcionales. Se puede escribir una unidad igualmente.
+    });
+    return () => { active = false; };
+  }, [courseId]);
 
-  const parsedMax = toNumber(maxScore) ?? 10;
-  const parsedScore = toNumber(score);
-  const parsedWeight = toNumber(weight);
-  const previewPercent =
-    parsedScore !== null && parsedMax > 0
-      ? Math.round((parsedScore / parsedMax) * 10000) / 100
-      : null;
+  function handleTab(event: React.KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== "Tab") return;
+    const elements = event.currentTarget.querySelectorAll<HTMLElement>(
+      "a[href], button:enabled, input:enabled, select:enabled, textarea:enabled",
+    );
+    const first = elements[0];
+    const last = elements[elements.length - 1];
+    if (!first || (event.shiftKey ? first : last) === document.activeElement) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
 
-  const heading =
-    mode === "create"
-      ? "Nuevo examen"
-      : mode === "grade"
-        ? exam?.score === null
-          ? "Registrar nota"
-          : "Corregir nota"
-        : "Editar examen";
+  function cancel() {
+    if (submitting.current) return;
+    if (confirmDelete) {
+      setError(null);
+      setConfirmDelete(false);
+      return;
+    }
+    onClose();
+  }
 
-  const submitLabel =
-    mode === "create" ? "Añadir examen" : mode === "grade" ? "Guardar nota" : "Guardar cambios";
+  const numbers = gradeNumbers(score, maxScore, weight, true);
+  const day = new Date(`${date}T12:00:00`);
+  const heading = mode === "create" ? "Nuevo examen" : mode === "edit" ? "Editar examen"
+    : original?.score == null ? "Registrar nota" : "Corregir nota";
+  const submitLabel = mode === "create" ? "Añadir examen" : mode === "grade" ? "Guardar nota" : "Guardar cambios";
+
+  function invalid(id: string, message: string) {
+    setError(message);
+    dialog.current?.querySelector<HTMLInputElement>(`#${id}`)?.focus();
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (saving || deleting) return;
+    if (submitting.current || confirmDelete) return;
 
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      setError("Ponle un título al examen.");
-      return;
-    }
-    if (!courseId) {
-      setError("Elige la asignatura a la que pertenece el examen.");
-      return;
-    }
-    if (!date) {
-      setError("Indica la fecha del examen para verlo en el calendario.");
-      return;
+    if (!title.trim()) return invalid("exam-title", "Escribe el título del examen.");
+    if (!date) return invalid("exam-date", "Indica la fecha del examen.");
+    if ("error" in numbers) return invalid(scores[numbers.field], numbers.error);
+    if (mode === "grade" && numbers.score === null) {
+      return invalid("exam-score", "Escribe la nota que quieres guardar.");
     }
 
-    const max = toNumber(maxScore);
-    if (max === null || max <= 0) {
-      setError("La puntuación máxima debe ser mayor que 0.");
+    const values = {
+      title: title.trim(),
+      course_id: courseId || null,
+      graded_at: date,
+      notes: notes === original?.notes ? notes : notes.trim() || null,
+      trimester: classification.trimester,
+      unit: classification.unit.trim() || null,
+      ...numbers,
+    };
+    const changes = original ? gradeChanges(original, values) : null;
+    if (changes && Object.keys(changes).length === 0) {
+      onClose();
       return;
     }
-    const scoreValue = toNumber(score);
-    if (scoreValue !== null && scoreValue > max) {
-      setError("La nota no puede superar la puntuación máxima.");
-      return;
-    }
-    const weightValue = toNumber(weight);
-    if (weightValue !== null && (weightValue < 0 || weightValue > 100)) {
-      setError("El peso debe estar entre 0 y 100.");
-      return;
-    }
-
-    setSaving(true);
+    submitting.current = true;
+    setBusy("save");
     setError(null);
+    let saved: Grade;
     try {
-      const body = {
-        title: cleanTitle,
-        course_id: courseId,
-        score: scoreValue,
-        max_score: max,
-        weight: weightValue,
-        graded_at: date,
-        notes: notes.trim() || null,
-        is_exam: true,
-        trimester: classification.trimester,
-        unit: classification.unit.trim() || null,
-      };
-      const saved = exam
-        ? await api.updateGrade(exam.id, body)
-        : await api.createGrade(body);
-      if (!saved || typeof saved.id !== "string" || saved.id.length === 0) {
-        throw new Error("El servidor no devolvió el examen guardado.");
-      }
-      notifyGradeChange();
-      const message =
-        scoreValue === null
-          ? exam
-            ? "Examen actualizado. Sigue pendiente de nota."
-            : "Examen añadido al calendario."
-          : exam
-            ? "Nota del examen actualizada. La media se ha recalculado."
-            : "Examen añadido con nota. La media se ha recalculado.";
-      onSaved(saved, message);
-    } catch (submitError) {
-      setError(errorMessage(submitError));
+      saved = original && changes
+        ? await api.updateGrade(original.id, changes)
+        : await api.createGrade({ ...values, is_exam: true });
+      if (!saved?.id) throw new Error("El servidor no devolvió el examen guardado.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo guardar el examen.");
+      return;
     } finally {
-      setSaving(false);
+      submitting.current = false;
+      setBusy(null);
     }
+    notifyGradeChange();
+    onSaved(saved, saved.score === null ? "Examen guardado, pendiente de nota." : "Examen guardado con nota.");
   }
 
   async function handleDelete() {
-    if (!exam || deleting) return;
-    setDeleting(true);
+    if (submitting.current || !original || !confirmDelete) return;
+    submitting.current = true;
+    setBusy("delete");
     setError(null);
     try {
-      await api.deleteGrade(exam.id);
-      notifyGradeChange();
-      onDeleted?.(exam.id);
-      onClose();
-    } catch (deleteError) {
-      setError(errorMessage(deleteError));
+      await api.deleteGrade(original.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo eliminar el examen.");
+      return;
     } finally {
-      setDeleting(false);
+      submitting.current = false;
+      setBusy(null);
     }
+    notifyGradeChange();
+    onDeleted?.(original.id);
+    onClose();
   }
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
-      onClick={() => {
-        if (!saving && !deleting) onClose();
+    <dialog
+      ref={dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exam-dialog-title"
+      onKeyDown={handleTab}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
       }}
+      onClick={(event) => { if (event.target === event.currentTarget) cancel(); }}
+      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[556px] overflow-hidden rounded-[18px] p-0 text-foreground shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm"
     >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="exam-dialog-title"
-        className="animate-pop flex max-h-[85dvh] w-full max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-3xl border border-slate-300/40 bg-white/95 shadow-[0_28px_80px_-36px_rgba(32,39,48,0.45)] backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/95 sm:max-h-[90dvh] sm:max-w-2xl"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-300/40 p-4 dark:border-white/10 sm:p-5">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FF3B30] to-[#d92b22] text-white shadow-lg">
-              <CalendarClock className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#d92b22] dark:text-[#ff8a80]">
-                Planificador · Examen
-              </p>
-              <h2
-                id="exam-dialog-title"
-                className="mt-1 text-xl font-semibold tracking-[-0.03em] text-slate-800 dark:text-white/95"
-              >
-                {heading}
-              </h2>
+      <form onSubmit={handleSubmit} className="flex max-h-[calc(100dvh-26px)] flex-col">
+        <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5 sm:px-6 sm:py-4">
+          <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+            <CalendarClock size={18} />
+          </span>
+          <h2 id="exam-dialog-title" className="flex-1 text-[18px] font-semibold tracking-tight">
+            {heading}
+          </h2>
+          <Button type="button" variant="ghost" size="icon" aria-label="Cerrar" onClick={cancel} disabled={!!busy}>
+            <X />
+          </Button>
+        </header>
+
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <fieldset disabled={!!busy || confirmDelete} className="min-w-0 space-y-4">
+            <div>
+              <Label htmlFor="exam-title" className={label}>Título del examen</Label>
+              <Input id="exam-title" className={field} value={title} onChange={(event) => setTitle(event.target.value)}
+                placeholder="Ej. Funciones y derivadas" required maxLength={300} />
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving || deleting}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#FF3B30]/20 bg-[#FF3B30]/[0.06] px-3 py-2.5 dark:border-[#FF3B30]/20 dark:bg-[#FF3B30]/10">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FF3B30] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-white shadow-sm">
-              <CalendarClock className="h-3 w-3" /> Examen
-            </span>
-            <p className="min-w-0 flex-1 text-[10.5px] leading-4 text-slate-600 dark:text-white/50">
-              Se verá destacado en el calendario y su nota entrará en la media ponderada de la
-              asignatura.
-            </p>
-          </div>
-
-          {courses.length === 0 && (
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-300/60 bg-amber-50/70 px-3 py-2.5 text-[11px] leading-5 text-amber-800 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-200">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                Todavía no tienes asignaturas.{" "}
-                <Link href="/academics" className="font-semibold underline underline-offset-2">
-                  Crea una en Académico
-                </Link>{" "}
-                para vincular el examen y calcular su media.
-              </span>
-            </div>
-          )}
-
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="exam-title">Título del examen</Label>
-              <Input
-                id="exam-title"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder={
-                  selectedCourse ? `Examen de ${selectedCourse.name}` : "Ej. Examen del Tema 3"
-                }
-                required
-                maxLength={300}
-                autoFocus
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="exam-course">Asignatura de 1.º de SMR</Label>
-              <select
-                id="exam-course"
-                className={fieldClass}
-                value={courseId}
-                onChange={(event) => setCourseId(event.target.value)}
-                required
-              >
-                <option value="">Selecciona una asignatura</option>
-                {courses.map((course) => (
-                  <option key={course.id} value={course.id}>
-                    {course.name}
-                  </option>
-                ))}
-              </select>
-              {selectedCourse && (
-                <p className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-white/35">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: selectedCourse.color ?? "#FF3B30" }}
-                  />
-                  La nota se sumará a la media de {selectedCourse.name}.
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <Label htmlFor="exam-course" className={label}>Asignatura</Label>
+                <select id="exam-course" value={courseId} onChange={(event) => setCourseId(event.target.value)}
+                  className={`inset-field w-full border border-border bg-background px-2.5 text-foreground ${field}`}>
+                  <option value="">Sin asignatura</option>
+                  {courseId && !courses.some((course) => course.id === courseId) && (
+                    <option value={courseId} disabled>Asignatura no disponible</option>
+                  )}
+                  {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
+                </select>
+              </div>
+              <div className="min-w-0">
+                <Label htmlFor="exam-date" className={label}>Fecha del examen</Label>
+                <Input id="exam-date" className={field} type="date" value={date} required aria-describedby="exam-date-caption"
+                  onChange={(event) => setDate(event.target.value)} />
+                <p id="exam-date-caption" className="mt-1 text-[12px] text-muted-foreground">
+                  {Number.isFinite(day.getTime()) ? displayDate.format(day) : "Elige la fecha en el calendario."}
                 </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="exam-date">Fecha del examen</Label>
-              <Input
-                id="exam-date"
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                required
-                className="tabular"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="exam-weight">Peso sobre la nota final</Label>
-              <div className="relative">
-                <Input
-                  id="exam-weight"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.01"
-                  value={weight}
-                  onChange={(event) => setWeight(event.target.value)}
-                  placeholder="30"
-                  className="pr-8 tabular"
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-slate-400 dark:text-white/30">
-                  %
-                </span>
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="exam-max">Puntuación máxima</Label>
-              <Input
-                id="exam-max"
-                type="number"
-                min={0.01}
-                step="0.01"
-                value={maxScore}
-                onChange={(event) => setMaxScore(event.target.value)}
-                className="tabular"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="exam-score">Nota (opcional)</Label>
-              <Input
-                ref={scoreRef}
-                id="exam-score"
-                type="number"
-                min={0}
-                max={parsedMax}
-                step="0.01"
-                value={score}
-                onChange={(event) => setScore(event.target.value)}
-                placeholder="Pendiente"
-                className="tabular"
-              />
-              <p className="text-[10px] text-slate-400 dark:text-white/30">
-                Déjalo vacío si aún no has hecho el examen.
-              </p>
-            </div>
-
-            <div className="sm:col-span-2"><GradeClassificationFields value={classification} onChange={setClassification} units={units} disabled={saving || deleting} /></div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="exam-notes">Notas (opcional)</Label>
-              <Input
-                id="exam-notes"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                placeholder="Temario, aula o comentarios para repasar"
-                maxLength={500}
-              />
-            </div>
-          </div>
-
-          {previewPercent !== null && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#34C759]/25 bg-[#34C759]/[0.08] px-3 py-2.5 text-[11px] text-[#1a7f3a] dark:text-[#7ee69a]">
-              <span className="font-medium">Vista previa de la nota</span>
-              <span className="font-semibold tabular-nums">
-                {(previewPercent / 10).toFixed(1)}/10 · {formatPercent(previewPercent)}%
-                {parsedWeight !== null ? ` · peso ${formatPercent(parsedWeight)}%` : ""}
-              </span>
-            </div>
-          )}
-
-          {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-300/50 bg-rose-500/10 px-3 py-2.5 text-[11px] leading-5 text-rose-700 dark:border-rose-400/20 dark:text-rose-200">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-300/40 p-4 dark:border-white/10 sm:p-5">
-          <div className="min-w-0">
-            {exam ? (
-              confirmDelete ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-[10.5px] font-medium text-rose-700 dark:text-rose-200">
-                    ¿Eliminar este examen de la media?
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    onClick={() => void handleDelete()}
-                    disabled={deleting || saving}
-                  >
-                    {deleting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                    Eliminar
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deleting || saving}
-                  >
-                    Cancelar
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-300 dark:hover:text-rose-200"
-                  onClick={() => setConfirmDelete(true)}
-                  disabled={saving}
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Eliminar examen
-                </Button>
-              )
-            ) : (
-              <p className="text-[10.5px] leading-4 text-slate-400 dark:text-white/30">
-                Se guarda en el calendario y en Académico.
+            {!courseId && (
+              <p className="text-xs leading-5 text-muted-foreground">
+                Este examen se verá en el Planificador. Puedes asignarlo a una materia más adelante.{" "}
+                {!courses.length && <Link href="/academics" className="font-medium text-primary underline">Crear asignatura</Link>}
               </p>
             )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={onClose}
-              disabled={saving || deleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving || deleting || courses.length === 0}
-              className={cn(
-                mode === "grade" && "bg-[#FF3B30] text-white hover:brightness-110",
-              )}
-            >
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : mode === "create" ? (
-                <Plus className="h-4 w-4" />
-              ) : (
-                <Check className="h-4 w-4" />
-              )}
-              {saving ? "Guardando..." : submitLabel}
-            </Button>
-          </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="min-w-0">
+                <Label htmlFor="exam-score" className={label}>Nota{mode !== "grade" && " (opcional)"}</Label>
+                <Input id="exam-score" className={field} inputMode="decimal" value={score}
+                  onChange={(event) => setScore(event.target.value)} placeholder="Pendiente" />
+              </div>
+              <div className="min-w-0">
+                <Label htmlFor="exam-max" className={label}>Máximo</Label>
+                <Input id="exam-max" className={field} inputMode="decimal" value={maxScore}
+                  onChange={(event) => setMaxScore(event.target.value)} />
+              </div>
+              <div className="col-span-2 min-w-0 sm:col-span-1">
+                <Label htmlFor="exam-weight" className={label}>Peso (%)</Label>
+                <Input id="exam-weight" className={field} inputMode="decimal" value={weight}
+                  onChange={(event) => setWeight(event.target.value)} placeholder="Opcional" />
+              </div>
+            </div>
+            {!("error" in numbers) && numbers.score !== null && (
+              <p className="rounded-lg bg-primary/[0.08] px-3 py-2 text-[13px]" role="status">
+                Equivale a <strong className="tabular-nums">{display.format(10 * (numbers.score / numbers.max_score))} sobre 10</strong>
+                {" · "}{display.format(100 * (numbers.score / numbers.max_score))} %
+              </p>
+            )}
+            {original?.score != null && !score.trim() && mode !== "grade" && (
+              <p className="text-sm text-amber-800 dark:text-amber-200">Al guardar sin nota, el examen volverá a estar pendiente.</p>
+            )}
+            <GradeClassificationFields value={classification} onChange={setClassification} units={units}
+              disabled={!!busy || confirmDelete} />
+            <div>
+              <Label htmlFor="exam-notes" className={label}>Apuntes del examen</Label>
+              <textarea id="exam-notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)}
+                className="inset-field block w-full resize-y rounded-[10px] border border-border bg-background p-3 text-base md:text-sm"
+                placeholder="Temario, aula o comentarios para repasar" maxLength={Math.max(500, original?.notes?.length ?? 0)} />
+            </div>
+          </fieldset>
         </div>
+
+        {error && (
+          <p role="alert" className="flex max-h-[20dvh] shrink-0 gap-2 overflow-y-auto bg-rose-500/10 px-4 py-2 text-[13px] text-rose-700 dark:text-rose-200">
+            <AlertCircle size={16} className="shrink-0" /> {error}
+          </p>
+        )}
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-t border-border px-3 py-2 sm:px-6 sm:py-4">
+          {confirmDelete ? (
+            <>
+              <p className="w-full text-center text-sm font-medium sm:text-right">¿Eliminar el examen y su nota?</p>
+              <Button type="button" variant="ghost" onClick={cancel} disabled={!!busy}>Cancelar</Button>
+              <Button type="button" variant="destructive" onClick={() => void handleDelete()} disabled={!!busy}>
+                {busy === "delete" ? "Eliminando…" : "Confirmar eliminación"}
+              </Button>
+            </>
+          ) : (
+            <>
+              {original && (
+                <Button type="button" variant="ghost" aria-label="Eliminar examen" title="Eliminar examen"
+                  className="mr-auto px-2 text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                  disabled={!!busy} onClick={() => { setError(null); setConfirmDelete(true); }}>
+                  <Trash2 /><span className="hidden sm:inline">Eliminar</span>
+                </Button>
+              )}
+              <Button type="button" variant="ghost" onClick={cancel} className="px-2" disabled={!!busy}>Cancelar</Button>
+              <Button type="submit" className="px-2.5 sm:px-4 max-[359px]:[&_svg]:hidden" disabled={!!busy}>
+                {busy === "save" ? <Loader2 className="animate-spin" /> : mode === "create" ? <Plus /> : <Check />}
+                {busy === "save" ? "Guardando…" : submitLabel}
+              </Button>
+            </>
+          )}
+        </footer>
       </form>
-    </div>
+    </dialog>
   );
 }
