@@ -66,6 +66,7 @@ import {
   savePlannerView,
   selectClass,
   subjectName,
+  taskDueAt,
   timeToMinutes,
   weekdayIndex,
   type EnrichedClassEvent,
@@ -76,7 +77,7 @@ import {
   type PlannerSourceFilter,
   type PlannerViewMode,
 } from "@/lib/planner";
-import type { Course, Grade, ImportantDate, Task, TimetableEntry } from "@/lib/types";
+import type { Course, Grade, ImportantDate, Task, TaskPriority, TimetableEntry } from "@/lib/types";
 import { cn, formatMinutes } from "@/lib/utils";
 
 const VIEW_MODES: { id: PlannerViewMode; label: string }[] = [
@@ -168,6 +169,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const {
     activeTasks,
     refresh: refreshTasks,
+    includeCreatedTask,
     completeTask: completeManagedTask,
     deleteTask: deleteManagedTask,
   } = useTaskManager({ autoLoad: false });
@@ -221,6 +223,9 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [quickDate, setQuickDate] = useState(todayKey);
   const [quickCourseId, setQuickCourseId] = useState("");
   const [quickTime, setQuickTime] = useState("18:00");
+  const [quickMinutes, setQuickMinutes] = useState("60");
+  const [quickPriority, setQuickPriority] = useState<TaskPriority | "">("");
+  const [quickError, setQuickError] = useState<string | null>(null);
   const [quickNotes, setQuickNotes] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [deletingImportantId, setDeletingImportantId] = useState<string | null>(null);
@@ -761,10 +766,11 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   const monthPendingExamCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
-    return filteredExams.filter(
-      (exam) => exam.score === null && examDateKey(exam)?.startsWith(prefix),
-    ).length;
-  }, [cursor, filteredExams]);
+    return filteredExams.filter((exam) => {
+      const key = examDateKey(exam);
+      return exam.score === null && key?.startsWith(prefix) && key < todayKey;
+    }).length;
+  }, [cursor, filteredExams, todayKey]);
 
   const monthImportantCount = useMemo(() => {
     const prefix = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
@@ -829,6 +835,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   function toggleQuickAdd(trigger?: HTMLButtonElement | null) {
     if (trigger) quickAddTriggerRef.current = trigger;
+    setQuickError(null);
     setQuickAddOpen((current) => !current);
   }
 
@@ -839,14 +846,15 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
 
   async function addQuickEvent(event: React.FormEvent) {
     event.preventDefault();
-    if (!quickTitle.trim() || quickBusy) return;
+    if (!quickTitle.trim() || quickBusy || !currentUserId) return;
     const date = parseKey(quickDate);
-    if (!date) {
-      setNotice({ tone: "error", text: "Elige una fecha válida para el evento." });
+    if (!date || keyOf(date.getFullYear(), date.getMonth(), date.getDate()) !== quickDate) {
+      setQuickError("Elige una fecha válida para el evento.");
       return;
     }
 
     setQuickBusy(true);
+    setQuickError(null);
     setNotice(null);
     try {
       const title = quickTitle.trim();
@@ -862,28 +870,35 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
           score: null,
           max_score: 10,
         });
-        setGrades((current) => [...current, created]);
+        if (activeUserIdRef.current !== currentUserId) return;
+        setGrades((current) =>
+          current.some((grade) => grade.id === created.id) ? current : [...current, created],
+        );
         notifyGradeChange();
       } else if (quickType === "task") {
-        const due = new Date(`${quickDate}T${quickTime || "23:59"}:00`);
-        if (Number.isNaN(due.getTime())) {
-          throw new Error("La hora de entrega no es válida");
-        }
-        await api.createTask({
+        const created = await api.createTask({
           title,
-          due_at: due.toISOString(),
-          estimated_minutes: 60,
+          description: notes ?? undefined,
+          due_at: taskDueAt(quickDate, quickTime),
+          estimated_minutes: Number(quickMinutes),
+          priority: quickPriority || undefined,
           course_id: quickCourseId || undefined,
         });
-        await refreshTasks({ silent: true });
+        if (activeUserIdRef.current !== currentUserId) return;
+        includeCreatedTask(created);
+        setQuickMinutes("60");
+        setQuickPriority("");
       } else {
         const created = await api.createImportantDate({
           title,
           date: quickDate,
           notes,
         });
+        if (activeUserIdRef.current !== currentUserId) return;
         setImportantDates((current) =>
-          [...current, created].sort((a, b) => a.date.localeCompare(b.date)),
+          current.some((item) => item.id === created.id)
+            ? current
+            : [...current, created].sort((a, b) => a.date.localeCompare(b.date)),
         );
       }
 
@@ -902,7 +917,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
               : `Fecha importante guardada para el ${longDate(quickDate).toLowerCase()}.`,
       });
     } catch (error) {
-      setNotice({ tone: "error", text: errorMessage(error) });
+      if (activeUserIdRef.current === currentUserId) setQuickError(errorMessage(error));
     } finally {
       setQuickBusy(false);
     }
@@ -962,21 +977,19 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
     setAddingTask(true);
     setNotice(null);
     try {
-      const time = taskTime || "23:59";
-      const due = new Date(`${selectedDay}T${time}:00`);
-      if (Number.isNaN(due.getTime())) throw new Error("La hora de entrega no es válida");
-      await api.createTask({
+      const created = await api.createTask({
         title: taskTitle.trim(),
-        due_at: due.toISOString(),
+        due_at: taskDueAt(selectedDay, taskTime),
         estimated_minutes: Math.max(5, Number(taskMinutes) || 60),
         course_id: taskCourseId || undefined,
       });
+      if (activeUserIdRef.current !== currentUserId) return;
+      includeCreatedTask(created);
       setTaskTitle("");
       setTaskCourseId("");
       setTaskMinutes(60);
       setTaskTime("23:59");
       setShowTaskForm(false);
-      await load(true);
       setNotice({
         tone: "success",
         text: `Tarea añadida al ${longDate(selectedDay).toLowerCase()}.`,
@@ -1957,6 +1970,12 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
         setQuickDate={setQuickDate}
         quickTime={quickTime}
         setQuickTime={setQuickTime}
+        quickMinutes={quickMinutes}
+        setQuickMinutes={setQuickMinutes}
+        quickPriority={quickPriority}
+        setQuickPriority={setQuickPriority}
+        quickError={quickError}
+        setQuickError={setQuickError}
         quickCourseId={quickCourseId}
         setQuickCourseId={setQuickCourseId}
         courses={courses}

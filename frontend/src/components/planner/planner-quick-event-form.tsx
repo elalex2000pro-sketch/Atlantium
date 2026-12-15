@@ -1,16 +1,16 @@
 "use client";
 
 import type * as React from "react";
-import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Loader2, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { selectClass } from "@/lib/planner";
+import { overdueHint, selectClass } from "@/lib/planner";
 import { lockBodyScroll } from "@/lib/scroll-lock";
-import type { Course } from "@/lib/types";
+import type { Course, TaskPriority } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type QuickEventType = "exam" | "task" | "important_date";
@@ -37,6 +37,12 @@ type Props = {
   setQuickDate: Dispatch<SetStateAction<string>>;
   quickTime: string;
   setQuickTime: Dispatch<SetStateAction<string>>;
+  quickMinutes: string;
+  setQuickMinutes: Dispatch<SetStateAction<string>>;
+  quickPriority: TaskPriority | "";
+  setQuickPriority: Dispatch<SetStateAction<TaskPriority | "">>;
+  quickError: string | null;
+  setQuickError: Dispatch<SetStateAction<string | null>>;
   quickCourseId: string;
   setQuickCourseId: Dispatch<SetStateAction<string>>;
   courses: Course[];
@@ -45,8 +51,15 @@ type Props = {
   quickBusy: boolean;
 };
 
-export function PlannerQuickEventForm({
-  open,
+export function PlannerQuickEventForm(props: Props) {
+  return (
+    <AnimatePresence>
+      {props.open ? <QuickEventDialog key="planner-quick-event" {...props} /> : null}
+    </AnimatePresence>
+  );
+}
+
+function QuickEventDialog({
   onClose,
   triggerRef,
   allowMotion,
@@ -61,6 +74,12 @@ export function PlannerQuickEventForm({
   setQuickDate,
   quickTime,
   setQuickTime,
+  quickMinutes,
+  setQuickMinutes,
+  quickPriority,
+  setQuickPriority,
+  quickError,
+  setQuickError,
   quickCourseId,
   setQuickCourseId,
   courses,
@@ -68,121 +87,88 @@ export function PlannerQuickEventForm({
   setQuickNotes,
   quickBusy,
 }: Props) {
-  const dialogRef = useRef<HTMLElement>(null);
-  const wasOpenRef = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    if (!open) {
-      if (wasOpenRef.current) {
-        wasOpenRef.current = false;
-        triggerRef?.current?.focus({ preventScroll: true });
-      }
-      return;
-    }
-
-    wasOpenRef.current = true;
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = triggerRef?.current;
     const releaseScroll = lockBodyScroll();
-    const frame = window.requestAnimationFrame(() => {
-      quickTitleRef.current?.focus({ preventScroll: true });
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const items = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((item) => item.getClientRects().length > 0);
-      const first = items[0];
-      const last = items.at(-1);
-      if (!first || !last) return;
-      if (
-        event.shiftKey
-          ? document.activeElement === first || document.activeElement === dialogRef.current
-          : document.activeElement === last
-      ) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
+    dialog.showModal();
+    quickTitleRef.current?.focus({ preventScroll: true });
     return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onKeyDown);
+      dialog.close();
       releaseScroll();
+      trigger?.focus({ preventScroll: true });
     };
-  }, [open, onClose, quickTitleRef, triggerRef]);
+  }, [quickTitleRef, triggerRef]);
 
+  const close = () => {
+    if (!quickBusy) onClose();
+  };
+  const inputStyle = "min-w-0 rounded-[9px] px-2.5 text-base sm:text-sm";
+  const labelStyle = "text-[13px] font-medium text-foreground";
+  const warning = quickType === "task" ? overdueHint(quickDate, quickTime) : null;
   return (
-    <AnimatePresence>
-      {open ? (
-        <motion.div
-          key="planner-quick-event-backdrop"
-          initial={allowMotion ? { opacity: 0 } : false}
-          animate={{ opacity: 1 }}
-          exit={allowMotion ? { opacity: 0 } : { opacity: 0 }}
-          transition={{ duration: allowMotion ? motionDuration * 0.85 : 0 }}
-          onClick={onClose}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/35 p-3 pb-[calc(var(--mobile-nav-offset)+0.75rem)] backdrop-blur-sm sm:p-4 sm:pb-4"
-        >
-          <motion.section
-            ref={dialogRef}
-            id="planner-quick-event"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="planner-quick-event-title"
-            tabIndex={-1}
-            initial={allowMotion ? { opacity: 0, y: 12, scale: 0.98 } : false}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={allowMotion ? { opacity: 0, y: 8, scale: 0.98 } : { opacity: 0 }}
-            transition={{ duration: allowMotion ? motionDuration : 0, ease: [0.22, 1, 0.36, 1] }}
-            onClick={(event) => event.stopPropagation()}
-            className="ws-surface max-h-[85dvh] w-full max-w-[calc(100vw-1.5rem)] overflow-y-auto !bg-white/95 p-5 shadow-lg outline-none dark:!bg-[#202020]/95 sm:max-w-md"
+    <motion.dialog
+      ref={dialogRef}
+      id="planner-quick-event"
+      aria-labelledby="planner-quick-event-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+      initial={allowMotion ? { opacity: 0, y: 12, scale: 0.98 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={allowMotion ? { opacity: 0, y: 8, scale: 0.98 } : { opacity: 0 }}
+      transition={{ duration: allowMotion ? motionDuration : 0, ease: [0.22, 1, 0.36, 1] }}
+      className="ws-surface m-auto max-h-[calc(100dvh-20px)] w-[calc(100%-20px)] max-w-[474px] overflow-hidden rounded-[18px] !bg-white/[0.98] p-0 text-foreground shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm dark:!bg-[#202124]/[0.98]"
+    >
+      <form
+        className="flex max-h-[calc(100dvh-22px)] flex-col"
+        onChange={() => {
+          if (quickError) setQuickError(null);
+        }}
+        onSubmit={addQuickEvent}
+        aria-busy={quickBusy}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 pl-4 pr-2 pt-2 sm:pl-6 sm:pr-3 sm:pt-3">
+          <h2 id="planner-quick-event-title" className="text-[17px] font-semibold tracking-[-0.02em]">
+            Añadir al calendario
+          </h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={close}
+            disabled={quickBusy}
+            aria-label="Cerrar formulario de evento"
+            className="h-10 w-10 rounded-full text-muted-foreground"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2
-                  id="planner-quick-event-title"
-                  className="text-[17px] font-semibold tracking-[-0.02em] text-[#1f1f1d] dark:text-[#eeeeec]"
-                >
-                  Añadir al calendario
-                </h2>
-                <p className="mt-0.5 text-[12px] text-[#787774] dark:text-[#8f8e8a]">
-                  Crea un examen, una tarea o una fecha señalada.
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-touch-compact=""
-                onClick={onClose}
-                aria-label="Cerrar formulario de evento"
-                className="h-8 w-8 rounded-[7px] text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+            <X className="h-[18px] w-[18px]" />
+          </Button>
+        </div>
 
-            <div className="mt-3.5 grid grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]">
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
+          <fieldset className="min-w-0 space-y-3" disabled={quickBusy}>
+            <div className="grid grid-cols-[0.85fr_0.8fr_1.35fr] gap-0.5 rounded-[11px] bg-slate-500/[0.09] p-1 dark:bg-white/[0.08]">
               {QUICK_EVENT_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
-                  data-touch-compact=""
-                  onClick={() => setQuickType(tab.id)}
+                  onClick={() => {
+                    setQuickError(null);
+                    setQuickType(tab.id);
+                  }}
                   aria-pressed={quickType === tab.id}
                   className={cn(
-                    "rounded-[5px] px-2 py-1.5 text-[11.5px] font-medium transition-colors",
+                    "min-h-9 rounded-[8px] px-1 py-1 text-[12px] font-medium leading-tight transition-colors focus-visible:outline-ring sm:text-[13px]",
                     quickType === tab.id
-                      ? "bg-white text-[#1f1f1d] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28] dark:text-[#eeeeec]"
-                      : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
+                      ? "bg-white text-blue-700 shadow-sm dark:bg-white/[0.12] dark:text-blue-200"
+                      : "text-slate-600 hover:text-foreground dark:text-slate-300",
                   )}
                 >
                   {tab.label}
@@ -190,113 +176,186 @@ export function PlannerQuickEventForm({
               ))}
             </div>
 
-            <form onSubmit={addQuickEvent} className="mt-3.5 space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="quick-event-title">Título</Label>
+            <div className="space-y-1">
+              <Label htmlFor="quick-event-title" className={labelStyle}>
+                Título
+              </Label>
+              <Input
+                id="quick-event-title"
+                ref={quickTitleRef}
+                value={quickTitle}
+                onChange={(event) => setQuickTitle(event.target.value)}
+                placeholder={
+                  quickType === "exam"
+                    ? "Examen de Redes"
+                    : quickType === "task"
+                      ? "Entregar práctica"
+                      : "Matrícula, defensa, aviso…"
+                }
+                maxLength={300}
+                className={inputStyle}
+                required
+              />
+            </div>
+
+            {quickType !== "important_date" && (
+              <div className="min-w-0 space-y-1">
+                <Label className={labelStyle} htmlFor="quick-event-course">
+                  Asignatura
+                </Label>
+                <select
+                  id="quick-event-course"
+                  className={cn(selectClass, inputStyle)}
+                  value={quickCourseId}
+                  onChange={(event) => setQuickCourseId(event.target.value)}
+                >
+                  <option value="">Sin asignatura</option>
+                  {courses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className={cn("grid gap-2.5", quickType === "task" && "grid-cols-[1.25fr_1fr]")}>
+              <div className="min-w-0 space-y-1">
+                <Label className={labelStyle} htmlFor="quick-event-date">
+                  Fecha
+                </Label>
                 <Input
-                  id="quick-event-title"
-                  ref={quickTitleRef}
-                  value={quickTitle}
-                  onChange={(event) => setQuickTitle(event.target.value)}
-                  placeholder={
-                    quickType === "exam"
-                      ? "Examen de Redes"
-                      : quickType === "task"
-                        ? "Entregar práctica"
-                        : "Matrícula, defensa, aviso..."
-                  }
-                  maxLength={300}
+                  id="quick-event-date"
+                  type="date"
+                  min="1000-01-01"
+                  max="9999-12-31"
+                  value={quickDate}
+                  onChange={(event) => setQuickDate(event.target.value)}
+                  required
+                  className={cn(inputStyle, "tabular px-1 text-[14px] sm:px-2.5")}
                 />
               </div>
-
-              <div className={cn("grid gap-2.5", quickType === "task" && "grid-cols-2")}>
-                <div className="space-y-1.5">
-                  <Label htmlFor="quick-event-date">Fecha</Label>
+              {quickType === "task" && (
+                <div className="min-w-0 space-y-1">
+                  <Label className={labelStyle} htmlFor="quick-event-time">
+                    Hora
+                  </Label>
                   <Input
-                    id="quick-event-date"
-                    type="date"
-                    value={quickDate}
-                    onChange={(event) => setQuickDate(event.target.value)}
-                    required
-                    className="tabular"
+                    id="quick-event-time"
+                    type="time"
+                    value={quickTime}
+                    onChange={(event) => setQuickTime(event.target.value)}
+                    className={cn(inputStyle, "tabular px-1 text-[14px] sm:px-2.5")}
                   />
                 </div>
-                {quickType === "task" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="quick-event-time">Hora</Label>
-                    <Input
-                      id="quick-event-time"
-                      type="time"
-                      value={quickTime}
-                      onChange={(event) => setQuickTime(event.target.value)}
-                      className="tabular"
-                    />
-                  </div>
-                )}
-              </div>
+              )}
+            </div>
 
-              {quickType !== "important_date" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="quick-event-course">Asignatura</Label>
+            {warning && (
+              <p role="status" className="text-[13px] text-amber-800 dark:text-amber-200">
+                {warning}
+              </p>
+            )}
+
+            {quickType === "task" && (
+              <div className="grid grid-cols-[1fr_1.25fr] gap-2.5">
+                <div className="min-w-0 space-y-1">
+                  <Label className={labelStyle} htmlFor="quick-event-minutes">
+                    Duración
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="quick-event-minutes"
+                      aria-label="Duración en minutos"
+                      type="number"
+                      inputMode="numeric"
+                      min={5}
+                      max={2400}
+                      required
+                      value={quickMinutes}
+                      onChange={(event) => setQuickMinutes(event.target.value)}
+                      className={cn(inputStyle, "pr-10 tabular-nums")}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[12px] text-muted-foreground"
+                    >
+                      min
+                    </span>
+                  </div>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label className={labelStyle} htmlFor="quick-event-priority">
+                    Prioridad
+                  </Label>
                   <select
-                    id="quick-event-course"
-                    className={selectClass}
-                    value={quickCourseId}
-                    onChange={(event) => setQuickCourseId(event.target.value)}
+                    id="quick-event-priority"
+                    className={cn(selectClass, inputStyle, "px-1 text-[14px] sm:px-2.5")}
+                    value={quickPriority}
+                    onChange={(event) => setQuickPriority(event.target.value as TaskPriority | "")}
                   >
-                    <option value="">Sin asignatura</option>
-                    {courses.map((course) => (
-                      <option key={course.id} value={course.id}>
-                        {course.name}
-                      </option>
-                    ))}
+                    <option value="">Automática</option>
+                    <option value="urgent">Urgente</option>
+                    <option value="long_project">Proyecto largo</option>
+                    <option value="short_task">Tarea corta</option>
                   </select>
                 </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="quick-event-notes">Notas</Label>
-                <Input
-                  id="quick-event-notes"
-                  value={quickNotes}
-                  onChange={(event) => setQuickNotes(event.target.value)}
-                  placeholder="Opcional"
-                  maxLength={500}
-                />
               </div>
+            )}
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 rounded-[7px] text-[12px]"
-                  onClick={onClose}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={!quickTitle.trim() || quickBusy}
-                  className="h-8 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-[#fcfbfa] hover:bg-[#32322f] dark:bg-[#eeeeec] dark:text-[#1f1f1d] dark:hover:bg-[#d8d8d4]"
-                >
-                  {quickBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  {quickType === "exam"
-                    ? "Añadir examen"
-                    : quickType === "task"
-                      ? "Añadir tarea"
-                      : "Guardar fecha"}
-                </Button>
-              </div>
-            </form>
-          </motion.section>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
+            <div className="space-y-1">
+              <Label htmlFor="quick-event-notes" className={labelStyle}>
+                Notas
+              </Label>
+              <textarea
+                id="quick-event-notes"
+                value={quickNotes}
+                onChange={(event) => setQuickNotes(event.target.value)}
+                placeholder="Opcional"
+                maxLength={500}
+                rows={2}
+                className={cn(selectClass, inputStyle, "h-auto min-h-14 resize-y py-2")}
+              />
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="shrink-0 border-t border-black/[0.07] px-3 py-2.5 dark:border-white/[0.09] sm:px-6 sm:py-3.5">
+          {quickError && (
+            <p
+              role="alert"
+              className="mb-2 max-h-[16dvh] overflow-y-auto px-1 text-[13px] text-rose-700 dark:text-rose-300"
+            >
+              {quickError}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={quickBusy}
+              className="h-10 rounded-[9px] px-3 text-[13px]"
+              onClick={close}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!quickTitle.trim() || quickBusy}
+              className="h-10 rounded-[9px] bg-[#075dcc] px-3 text-[13px] font-medium text-white hover:bg-[#064fac] dark:bg-blue-300 dark:text-slate-950 dark:hover:bg-blue-200"
+            >
+              {quickBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {quickType === "exam"
+                ? "Añadir examen"
+                : quickType === "task"
+                  ? "Añadir tarea"
+                  : "Guardar fecha"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </motion.dialog>
   );
 }

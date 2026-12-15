@@ -92,6 +92,33 @@ export function parseKey(key: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function localDeadline(day: string, time: string): Date | null {
+  const clock = time || "23:59";
+  const due = new Date(`${day}T${clock}:00`);
+  if (
+    !Number.isFinite(due.getTime()) ||
+    keyOf(due.getFullYear(), due.getMonth(), due.getDate()) !== day ||
+    `${pad(due.getHours())}:${pad(due.getMinutes())}` !== clock
+  ) {
+    return null;
+  }
+  return due;
+}
+
+/** Rechaza horas inexistentes que Date adelantaría durante el cambio de hora. */
+export function taskDueAt(day: string, time: string): string {
+  const due = localDeadline(day, time);
+  if (!due) throw new Error("Esa hora no existe en la fecha elegida. Revisa la entrega.");
+  return due.toISOString();
+}
+
+export function overdueHint(day: string, time: string): string | null {
+  const due = localDeadline(day, time);
+  return due && due.getTime() < Date.now()
+    ? "El plazo ya pasó. Verás esta tarea en Inicio, en Historial / Vencidas."
+    : null;
+}
+
 export function dayKey(iso: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);

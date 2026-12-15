@@ -43,6 +43,7 @@ export interface TaskManager {
   loading: boolean;
   error: string | null;
   refresh: (options?: { silent?: boolean }) => Promise<Task[]>;
+  includeCreatedTask: (saved: Task) => void;
   completeTask: (id: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   declareDelivery: (id: string, body: { note?: string; url?: string }) => Promise<void>;
@@ -130,6 +131,12 @@ export function useTaskManager({
     return rawTasks.filter((task) => !deleted.has(task.id) && task.status !== "archived" && !task.parent_task_id);
   }, [rawTasks, exclusions.deletedTaskIds]);
 
+  const includeCreatedTask = useCallback((saved: Task) => {
+    if (!user?.id || saved.user_id !== user.id) return;
+    // El aviso en tiempo real puede haber traído ya una versión más reciente.
+    setRawTasks((current) => current.some((task) => task.id === saved.id) ? current : [...current, saved]);
+  }, [user?.id]);
+
   const declareDelivery = useCallback(async (id: string, body: { note?: string; url?: string }) => {
     const saved = await api.declareTaskDelivery(id, body);
     setRawTasks((current) => current.map((task) => task.id === id ? saved : task));
@@ -185,6 +192,7 @@ export function useTaskManager({
     loading,
     error,
     refresh,
+    includeCreatedTask,
     completeTask,
     deleteTask,
     declareDelivery,
