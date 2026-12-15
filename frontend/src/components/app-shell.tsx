@@ -48,7 +48,7 @@ const HEADER_CONTROL =
 // blanca que rompía la continuidad del fondo.
 const HEADER_CONTROL_FLAT = "flex items-center justify-center";
 
-const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review"]);
+const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review", "/localsend"]);
 
 const HEADER_BUTTON =
   "h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.045] hover:text-foreground dark:text-white/60 dark:hover:bg-white/[0.06] dark:hover:text-white";

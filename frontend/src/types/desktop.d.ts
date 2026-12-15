@@ -123,6 +123,96 @@ declare global {
       }) => Promise<{ ok: boolean }>;
       /** Actualizaciones silenciosas gestionadas por electron-updater. */
       updater?: DesktopUpdaterBridge;
+      /** Transferencia directa en red local (protocolo LocalSend v2.1). */
+      localSend?: LocalSendBridge;
     };
   }
 }
+
+export interface LocalSendPeer {
+  alias: string;
+  version: string;
+  deviceModel: string;
+  deviceType: string;
+  fingerprint: string;
+  ip: string;
+  port: number;
+  protocol: "http" | "https";
+  lastSeen: number;
+}
+
+export interface LocalSendIncomingFile {
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+}
+
+export interface LocalSendIncomingRequest {
+  sessionId: string;
+  sender: {
+    alias: string;
+    deviceModel: string;
+    deviceType: string;
+    fingerprint: string;
+    ip: string;
+  };
+  files: LocalSendIncomingFile[];
+  expiresAt: number;
+}
+
+export interface LocalSendTransferFile {
+  id: string;
+  name: string;
+  size: number;
+  received: number;
+  status: string;
+  savedPath?: string | null;
+}
+
+export interface LocalSendTransfer {
+  id: string;
+  sessionId?: string;
+  direction: "send" | "receive";
+  peerAlias: string;
+  peerIp: string;
+  peerFingerprint: string;
+  status: "waiting" | "pending" | "active" | "completed" | "rejected" | "canceled" | "error";
+  files: LocalSendTransferFile[];
+  error?: string | null;
+  updatedAt: number;
+}
+
+export interface LocalSendState {
+  supported: boolean;
+  enabled: boolean;
+  scanning: boolean;
+  alias: string;
+  fingerprint: string;
+  port: number;
+  downloadDir: string;
+  peers: LocalSendPeer[];
+  incoming: LocalSendIncomingRequest[];
+  transfers: LocalSendTransfer[];
+  error?: string | null;
+}
+
+export interface LocalSendBridge {
+  getState: () => Promise<LocalSendState>;
+  setEnabled: (enabled: boolean) => Promise<LocalSendState>;
+  setAlias: (alias: string) => Promise<LocalSendState>;
+  chooseDir: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; state: LocalSendState }>;
+  refreshPeers: () => Promise<LocalSendState>;
+  addPeerIp: (ip: string, port?: number) => Promise<{ ok: boolean; peer?: LocalSendPeer | null; state: LocalSendState }>;
+  pickAndSend: (peerFingerprint: string) => Promise<{ ok: boolean; canceled?: boolean; rejected?: boolean; error?: string }>;
+  sendBuffer: (
+    peerFingerprint: string,
+    payload: { name: string; mimeType?: string; data: ArrayBuffer },
+  ) => Promise<{ ok: boolean; rejected?: boolean; error?: string }>;
+  respondIncoming: (sessionId: string, accept: boolean) => Promise<{ ok: boolean; state: LocalSendState }>;
+  cancelTransfer: (transferId: string) => Promise<{ ok: boolean }>;
+  openFolder: (folderPath?: string) => Promise<{ ok: boolean; error?: string | null }>;
+  onState: (callback: (state: LocalSendState) => void) => () => void;
+  onIncoming: (callback: (request: LocalSendIncomingRequest) => void) => () => void;
+}
+

@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Settings,
+  Share2,
   Target,
   Users,
   type LucideIcon,
@@ -50,6 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/classes", label: "Aulas", icon: Users },
       { href: "/chat", label: "Chat", icon: MessageCircle },
+      { href: "/localsend", label: "LocalSend", icon: Share2 },
     ],
   },
 ];

@@ -12,6 +12,7 @@ Revisión local del 11 de noviembre de 2026, sobre el commit `3824597`. El proye
 - `psycopg2-binary` declara LGPL con excepción. La documentación de Psycopg especifica LGPL-3.0-or-later con excepción para OpenSSL; los binarios y bibliotecas incluidos en cada plataforma requieren inventario y avisos propios. [Licencia de Psycopg](https://www.psycopg.org/docs/license.html).
 - MPL-2.0, CC-BY-4.0 y expresiones alternativas deben conservar sus avisos y condiciones; revisar en particular los archivos MPL y la posible cláusula de incompatibilidad con licencias secundarias. La FSF explica esta excepción para MPL. [Compatibilidad de licencias](https://www.gnu.org/licenses/license-compatibility.en.html).
 - Los paquetes Electron, ejecutables, instaladores y bibliotecas nativas pueden incorporar componentes y avisos que no aparecen como entradas npm; falta contrastar los artefactos distribuidos para cada plataforma. Las licencias de fuentes, imágenes y contenido del repositorio no se deducen de las dependencias.
+- La integración de LocalSend (`desktop/localsend/`) implementa el protocolo abierto LocalSend v2.1 (referencia oficial bajo Apache-2.0, sin redistribuir binarios ni código de terceros de LocalSend).
 
 ## Método y límites
 

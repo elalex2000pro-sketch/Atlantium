@@ -1,0 +1,583 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+  Check,
+  FolderOpen,
+  Laptop,
+  Loader2,
+  Plus,
+  Radio,
+  RefreshCw,
+  Send,
+  Share2,
+  ShieldCheck,
+  Smartphone,
+  Upload,
+  WifiOff,
+  X,
+} from "lucide-react";
+
+import { usePreferences } from "@/components/preferences-provider";
+import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import {
+  formatLocalSendBytes,
+  getLocalSendBridge,
+  transferProgressPercent,
+  transferStatusLabel,
+} from "@/lib/local-send";
+import { cn } from "@/lib/utils";
+import type { LocalSendPeer, LocalSendState } from "@/types/desktop";
+
+const GLASS_PANEL =
+  "rounded-[18px] border border-border/60 bg-card/75 backdrop-blur-xl shadow-sm";
+const CONTROL_BTN =
+  "inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3 py-2 text-[0.8125rem] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+
+function PeerIcon({ deviceType }: { deviceType: string }) {
+  const normalized = deviceType.toLowerCase();
+  if (normalized.includes("mobile") || normalized.includes("phone") || normalized.includes("android") || normalized.includes("ios")) {
+    return <Smartphone className="h-4 w-4 text-primary" aria-hidden="true" />;
+  }
+  return <Laptop className="h-4 w-4 text-primary" aria-hidden="true" />;
+}
+
+export function LocalSendView() {
+  const bridge = getLocalSendBridge();
+  const systemReduced = useReducedMotion();
+  const {
+    animationLevel,
+    systemReducedMotion,
+    effectivePerformanceProfile,
+    performanceProfile,
+    panelMotion,
+    animationSpeed,
+  } = usePreferences();
+  const animate = motionAllowed(
+    animationLevel,
+    Boolean(systemReduced || systemReducedMotion),
+    effectivePerformanceProfile,
+    panelMotion,
+    performanceProfile,
+  );
+  const duration = animationDuration(0.2, animationSpeed);
+
+  const [state, setState] = useState<LocalSendState | null>(null);
+  const [loading, setLoading] = useState(Boolean(bridge));
+  const [aliasDraft, setAliasDraft] = useState("");
+  const [manualIp, setManualIp] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
+
+  useEffect(() => {
+    if (!bridge) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    void bridge
+      .getState()
+      .then((initial) => {
+        if (!active) return;
+        setState(initial);
+        setAliasDraft(initial.alias);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    const unsubState = bridge.onState((next) => {
+      if (!active) return;
+      setState(next);
+    });
+    const unsubIncoming = bridge.onIncoming(() => {
+      if (!active) return;
+      setFeedback(null);
+    });
+
+    return () => {
+      active = false;
+      unsubState();
+      unsubIncoming();
+    };
+  }, [bridge]);
+
+  const handleToggleEnabled = useCallback(async () => {
+    if (!bridge || !state) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const next = await bridge.setEnabled(!state.enabled);
+      setState(next);
+    } finally {
+      setBusyAction(false);
+    }
+  }, [bridge, state]);
+
+  const handleSaveAlias = useCallback(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      if (!bridge || !aliasDraft.trim()) return;
+      setBusyAction(true);
+      setFeedback(null);
+      try {
+        const next = await bridge.setAlias(aliasDraft.trim());
+        setState(next);
+        setAliasDraft(next.alias);
+        setFeedback("Nombre del dispositivo actualizado.");
+      } finally {
+        setBusyAction(false);
+      }
+    },
+    [aliasDraft, bridge],
+  );
+
+  const handleRefreshPeers = useCallback(async () => {
+    if (!bridge) return;
+    setFeedback(null);
+    const next = await bridge.refreshPeers();
+    setState(next);
+  }, [bridge]);
+
+  const handleAddIp = useCallback(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      if (!bridge || !manualIp.trim()) return;
+      setBusyAction(true);
+      setFeedback(null);
+      try {
+        const res = await bridge.addPeerIp(manualIp.trim());
+        setState(res.state);
+        if (res.ok && res.peer) {
+          setManualIp("");
+          setFeedback(`Dispositivo añadido: ${res.peer.alias} (${res.peer.ip}).`);
+        } else {
+          setFeedback("No se encontró ningún dispositivo LocalSend en esa dirección IP.");
+        }
+      } finally {
+        setBusyAction(false);
+      }
+    },
+    [bridge, manualIp],
+  );
+
+  const handleSendToPeer = useCallback(
+    async (peer: LocalSendPeer) => {
+      if (!bridge) return;
+      setFeedback(null);
+      const res = await bridge.pickAndSend(peer.fingerprint);
+      if (res.canceled) return;
+      if (res.rejected) {
+        setFeedback(`${peer.alias} rechazó la transferencia.`);
+      } else if (!res.ok && res.error) {
+        setFeedback(res.error);
+      }
+    },
+    [bridge],
+  );
+
+  const handleRespondIncoming = useCallback(
+    async (sessionId: string, accept: boolean) => {
+      if (!bridge) return;
+      const res = await bridge.respondIncoming(sessionId, accept);
+      setState(res.state);
+    },
+    [bridge],
+  );
+
+  if (!bridge) {
+    return (
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 py-4">
+        <header className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">LocalSend</h1>
+          <p className="text-sm text-muted-foreground">
+            Transferencia directa de archivos en tu red local sin subir nada a la nube.
+          </p>
+        </header>
+
+        <section className={cn(GLASS_PANEL, "flex flex-col items-start gap-4 p-6")}>
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <WifiOff className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-semibold">Disponible en la app de escritorio MiiBoo</h2>
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              Los navegadores web bloquean el descubrimiento multicast UDP y la apertura de servidores locales en tu red WiFi.
+              Abre MiiBoo desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend.
+            </p>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 py-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">LocalSend</h1>
+          <p className="text-sm text-muted-foreground">
+            Envía y recibe archivos por WiFi o cable en tu red local, compatible con LocalSend oficial.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleEnabled}
+            disabled={loading || busyAction}
+            className={cn(
+              CONTROL_BTN,
+              state?.enabled
+                ? "bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-300"
+                : "bg-primary text-primary-foreground hover:bg-primary/90",
+            )}
+          >
+            <Radio className="h-4 w-4" aria-hidden="true" />
+            {state?.enabled ? "Visible en red local" : "Activar LocalSend"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRefreshPeers}
+            disabled={loading || state?.scanning}
+            className={cn(
+              CONTROL_BTN,
+              "border border-border/70 bg-background/60 hover:bg-accent",
+            )}
+          >
+            {state?.scanning ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            )}
+            Buscar dispositivos
+          </button>
+        </div>
+      </header>
+
+      <AnimatePresence>
+        {state?.error && (
+          <motion.div
+            key="localsend-error"
+            initial={animate ? { opacity: 0, y: -6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={animate ? { opacity: 0, y: -6 } : undefined}
+            transition={{ duration }}
+            className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {state.error}
+          </motion.div>
+        )}
+
+        {feedback && (
+          <motion.div
+            key="localsend-feedback"
+            initial={animate ? { opacity: 0, y: -6 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            exit={animate ? { opacity: 0, y: -6 } : undefined}
+            transition={{ duration }}
+            className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/80 px-4 py-2.5 text-sm"
+          >
+            <span>{feedback}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="rounded-md p-1 text-muted-foreground hover:bg-accent"
+              aria-label="Cerrar aviso"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Solicitudes entrantes: siempre requieren aceptación explícita */}
+      <AnimatePresence>
+        {state?.incoming.map((req) => (
+          <motion.section
+            key={req.sessionId}
+            initial={animate ? { opacity: 0, scale: 0.98 } : false}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={animate ? { opacity: 0, scale: 0.98 } : undefined}
+            transition={{ duration }}
+            className={cn(
+              GLASS_PANEL,
+              "border-primary/40 bg-primary/5 p-5",
+            )}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  Solicitud de envío entrante
+                </div>
+                <p className="text-sm">
+                  <span className="font-medium">{req.sender.alias}</span>{" "}
+                  <span className="text-muted-foreground">({req.sender.ip})</span> quiere enviarte{" "}
+                  {req.files.length} {req.files.length === 1 ? "archivo" : "archivos"}:
+                </p>
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {req.files.map((f) => (
+                    <li key={f.id}>
+                      • {f.name} ({formatLocalSendBytes(f.size)})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRespondIncoming(req.sessionId, false)}
+                  className={cn(
+                    CONTROL_BTN,
+                    "border border-border/70 bg-background/70 hover:bg-destructive/10 hover:text-destructive",
+                  )}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  Rechazar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRespondIncoming(req.sessionId, true)}
+                  className={cn(
+                    CONTROL_BTN,
+                    "bg-primary text-primary-foreground hover:bg-primary/90",
+                  )}
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  Aceptar
+                </button>
+              </div>
+            </div>
+          </motion.section>
+        ))}
+      </AnimatePresence>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* Identidad y carpeta de destino */}
+        <section className={cn(GLASS_PANEL, "flex flex-col gap-4 p-5")}>
+          <div className="flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-primary" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">Este dispositivo</h2>
+          </div>
+
+          <form onSubmit={handleSaveAlias} className="flex flex-col gap-2">
+            <label htmlFor="localsend-alias" className="text-xs font-medium text-muted-foreground">
+              Nombre visible en la red
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="localsend-alias"
+                type="text"
+                value={aliasDraft}
+                onChange={(e) => setAliasDraft(e.target.value)}
+                maxLength={48}
+                className="min-w-0 flex-1 rounded-[10px] border border-border/70 bg-background/70 px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <button
+                type="submit"
+                disabled={busyAction || !aliasDraft.trim()}
+                className={cn(CONTROL_BTN, "border border-border/70 bg-background/70 hover:bg-accent")}
+              >
+                Guardar
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              Estado:{" "}
+              <span className="font-medium text-foreground">
+                {state?.enabled ? `Activo (puerto ${state.port})` : "En pausa"}
+              </span>
+            </p>
+            <p className="truncate" title={state?.fingerprint}>
+              Huella: <span className="font-mono">{state?.fingerprint.slice(0, 12) ?? "—"}</span>
+            </p>
+          </div>
+
+          <div className="space-y-2 border-t border-border/50 pt-3">
+            <p className="text-xs font-medium text-muted-foreground">Carpeta de descargas</p>
+            <p className="truncate rounded-lg bg-background/50 px-2.5 py-1.5 text-xs" title={state?.downloadDir}>
+              {state?.downloadDir || "Descargas"}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void bridge.chooseDir().then((r) => setState(r.state))}
+                className={cn(CONTROL_BTN, "flex-1 border border-border/70 bg-background/60 hover:bg-accent")}
+              >
+                Cambiar carpeta
+              </button>
+              <button
+                type="button"
+                onClick={() => void bridge.openFolder(state?.downloadDir)}
+                className={cn(CONTROL_BTN, "border border-border/70 bg-background/60 hover:bg-accent")}
+                aria-label="Abrir carpeta de descargas"
+              >
+                <FolderOpen className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Dispositivos cercanos */}
+        <section className={cn(GLASS_PANEL, "flex flex-col gap-4 p-5 lg:col-span-2")}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">
+              Dispositivos en tu red ({state?.peers.length ?? 0})
+            </h2>
+
+            <form onSubmit={handleAddIp} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={manualIp}
+                onChange={(e) => setManualIp(e.target.value)}
+                placeholder="Añadir IP (ej. 192.168.1.45)"
+                className="w-44 rounded-[9px] border border-border/70 bg-background/70 px-2.5 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <button
+                type="submit"
+                disabled={busyAction || !manualIp.trim()}
+                className={cn(CONTROL_BTN, "border border-border/70 bg-background/70 px-2.5 py-1.5 text-xs hover:bg-accent")}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Añadir
+              </button>
+            </form>
+          </div>
+
+          {loading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Cargando estado de LocalSend…
+            </div>
+          ) : !state?.enabled ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 py-10 text-center">
+              <Radio className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm font-medium">LocalSend está en pausa</p>
+              <p className="max-w-md text-xs text-muted-foreground">
+                Pulsa «Activar LocalSend» para descubrir dispositivos en tu WiFi/Ethernet y recibir archivos con tu confirmación.
+              </p>
+            </div>
+          ) : state.peers.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 py-10 text-center">
+              <Upload className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm font-medium">No hay dispositivos detectados todavía</p>
+              <p className="max-w-md text-xs text-muted-foreground">
+                Abre LocalSend en tu móvil u otro PC conectado a la misma red, o pulsa «Buscar dispositivos». Si la red del centro bloquea multicast, añádelo por IP.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {state.peers.map((peer) => (
+                <div
+                  key={peer.fingerprint}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/55 p-3.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                      <PeerIcon deviceType={peer.deviceType} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{peer.alias}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {peer.ip}:{peer.port}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToPeer(peer)}
+                    className={cn(
+                      CONTROL_BTN,
+                      "shrink-0 bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:bg-primary/90",
+                    )}
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    Enviar
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Transferencias recientes */}
+      <section className={cn(GLASS_PANEL, "flex flex-col gap-3 p-5")}>
+        <h2 className="text-sm font-semibold">Transferencias de esta sesión</h2>
+        {!state?.transfers.length ? (
+          <p className="text-xs text-muted-foreground">
+            Aún no has enviado ni recibido archivos en esta sesión.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {state.transfers.map((transfer) => {
+              const pct = transferProgressPercent(transfer);
+              const inProgress = transfer.status === "waiting" || transfer.status === "active";
+              const firstSaved = transfer.files.find((f) => f.savedPath)?.savedPath;
+              return (
+                <div
+                  key={transfer.id}
+                  className="flex flex-col gap-2 rounded-xl border border-border/60 bg-background/50 p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm">
+                      <span className="font-medium">
+                        {transfer.direction === "send" ? "Enviado a" : "Recibido de"} {transfer.peerAlias}
+                      </span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        · {transfer.files.length} {transfer.files.length === 1 ? "archivo" : "archivos"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {transferStatusLabel(transfer.status)} ({pct}%)
+                      </span>
+                      {inProgress && (
+                        <button
+                          type="button"
+                          onClick={() => void bridge.cancelTransfer(transfer.id)}
+                          className="rounded-md border border-border/70 px-2 py-0.5 text-xs hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                      {transfer.status === "completed" && firstSaved && (
+                        <button
+                          type="button"
+                          onClick={() => void bridge.openFolder(state.downloadDir)}
+                          className="rounded-md border border-border/70 px-2 py-0.5 text-xs hover:bg-accent"
+                        >
+                          Abrir carpeta
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        "h-full transition-all",
+                        transfer.status === "error" || transfer.status === "rejected"
+                          ? "bg-destructive"
+                          : "bg-primary",
+                      )}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  {transfer.error && (
+                    <p className="text-xs text-destructive">{transfer.error}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

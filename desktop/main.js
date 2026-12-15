@@ -81,6 +81,7 @@ const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 
 
 let mainWindow = null;
 let nativeOffice = null;
+let localSendHost = null;
 let smokeFinished = false;
 let smokeTimer = null;
 
@@ -121,6 +122,17 @@ if (!gotTheLock) {
     registerWindowControls();
     registerFileControls();
     registerUpdaterControls();
+    const { registerLocalSend } = require("./localsend/host.cjs");
+    localSendHost = registerLocalSend({
+      app,
+      BrowserWindow,
+      Notification,
+      ipcMain,
+      dialog,
+      shell,
+      isTrustedRenderer,
+      iconPath: ICON_PATH,
+    });
     if (NATIVE_OFFICE || LOCAL_OFFICE_PANEL) {
       const root = app.isPackaged ? process.resourcesPath : __dirname;
       const getWindow = () => mainWindow;
@@ -978,6 +990,10 @@ app.on("will-quit", () => {
   if (updateCheckTimer) {
     clearInterval(updateCheckTimer);
     updateCheckTimer = null;
+  }
+  if (localSendHost) {
+    void localSendHost.shutdown();
+    localSendHost = null;
   }
 });
 
