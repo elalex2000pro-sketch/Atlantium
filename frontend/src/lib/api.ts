@@ -1,5 +1,6 @@
 // Cliente HTTP tipado para la API de Academic Autopilot.
 import type {
+  AccountDataSummary,
   AiOutput,
   AssistantMessage,
   Book,
@@ -658,6 +659,14 @@ export const api = {
       `/api/v1/studio/outputs/${id}/word`,
       filename.endsWith(".docx") ? filename : `${filename}.docx`,
       "No se pudo exportar a Word",
+    ),
+  exportDataSummary: () =>
+    request<AccountDataSummary>("/api/v1/exports/summary", { cache: "no-store" }),
+  exportAccountJson: () =>
+    downloadAuthenticated(
+      "/api/v1/exports/account.json",
+      "miiboo-mis-datos.json",
+      "No se pudo exportar la copia completa en JSON",
     ),
   exportTasksExcel: () =>
     downloadAuthenticated(

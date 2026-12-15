@@ -651,3 +651,18 @@ export interface NotebookChatMessage {
   actions: NotebookToolAction[];
   created_at: string;
 }
+
+export interface AccountDataSummary {
+  courses: number;
+  tasks: number;
+  grades: number;
+  important_dates: number;
+  timetable_entries: number;
+  schedule_blocks: number;
+  notebooks: number;
+  flashcards: number;
+  quizzes: number;
+  focus_sessions: number;
+  office_documents: number;
+  documents: number;
+}
