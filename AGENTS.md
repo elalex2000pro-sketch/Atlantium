@@ -24,16 +24,19 @@ El proyecto es un monorepo con tres partes:
 
 ## Reglas de trabajo
 
-- Lee el código relacionado, sus llamadas y sus pruebas antes de cambiar nada.
+- Lee el código, las llamadas y las pruebas pertinentes al objetivo; no hagas una auditoría global por defecto.
+- Una tarea de implementación autorizada permite analizar, implementar y probar sin pedir aprobación en cada paso. Si se pide solo diagnóstico o diseño, no cambies código. Agrupa los ATL estrechamente relacionados cuando se apruebe su alcance.
+- Puedes ajustar frontend, backend, navegación, dependencias o añadir migraciones no destructivas si es necesario para el objetivo aprobado, justificándolo y comprobando compatibilidad. Consulta antes de ampliar el objetivo, asumir costes, cambiar políticas de acceso/privacidad, hacer migraciones destructivas o introducir riesgos difíciles de revertir.
+- Trabaja en ramas independientes; usa worktrees separados para tareas simultáneas. No hagas commits directos a main ni force-push. No sobrescribas cambios ajenos.
 - Puedes refactorizar o reescribir componentes y archivos completos cuando lo justifique el objetivo. Separa la reorganización y los cambios de comportamiento en commits revisables.
 - No modifiques migraciones ya aplicadas. Crea nuevas migraciones con Alembic.
 
 ## Memoria compartida
 
 - **Acceso según entorno:** accede a la memoria compartida de MiiBoo mediante la bóveda local de Obsidian o Google Drive autorizado, según corresponda al entorno.
-- **Consulta previa obligatoria:** al iniciar o retomar un ciclo y cuando cambie el contexto, lee `00-INDICE.md`, `12-HANDOFF.md`, `10-PREFERENCIAS-USUARIO.md` y `13-INSTRUCCIONES-IA.md`. Consulta `GASTOS-IA.md` de la bóveda antes de elegir modelo, `16-PROTOCOLO-MULTI-IA.md` al colaborar y `15-CODIGO-PROTEGIDO.md` antes de planificar cambios de código, rendimiento o dependencias. Consulta también el estado actual y el registro vivo. Reutiliza el contexto vigente entre subtareas.
+- **Consulta proporcional:** al iniciar un ciclo consulta el índice, el relevo, el roadmap vigente y las reglas aplicables; confirma en GitHub lo necesario. Reutiliza el contexto ya leído durante el ciclo; vuelve a consultar solo si cambia el alcance, el estado o hay indicios de desactualización. Consulta `GASTOS-IA.md` si debes elegir modelo, `16-PROTOCOLO-MULTI-IA.md` cuando haya trabajo paralelo y `15-CODIGO-PROTEGIDO.md` si afecta a garantías protegidas.
 - **Memoria inaccesible:** informa y continúa con la última copia disponible contrastada con el repositorio. Registra las actualizaciones pendientes y sincronízalas al recuperar acceso. Si falta información esencial, aplaza solo la parte afectada y sigue con tareas independientes.
-- **Registro al finalizar:** al concluir la tarea, actualiza `12-HANDOFF.md`, `14-HISTORIAL.md` y las notas afectadas con los avances, las decisiones tomadas y las pruebas confirmadas, siempre dentro de la autorización concedida por el usuario.
+- **Registro al finalizar:** actualiza el registro vivo y las notas afectadas al cerrar un bloque, entregar un PR o detectar un bloqueo relevante. Agrupa los avances intermedios; evita releer o reescribir notas sin novedades. Conserva evidencias, pendientes y cambios ajenos.
 - Puedes editar código de cualquier autor. Comprueba el estado de Git y conserva los cambios pendientes o concurrentes de terceros. No descartes su trabajo ni modifiques reglas permanentes sin autorización expresa.
 - **Despliegues, fusiones y publicaciones:** cualquier despliegue, fusión o publicación requiere autorización específica del usuario.
 
@@ -62,7 +65,7 @@ Las rutas son relativas a `frontend/src/app`; los componentes, a `frontend/src/c
 
 - Puedes agrupar los avisos por objetivo sin enumerar previamente cada archivo. Resume los archivos modificados al cierre.
 - Puedes modificar código protegido dentro del alcance autorizado. Identifica la garantía de `15-CODIGO-PROTEGIDO.md`, compara antes y después con pruebas y, para rendimiento, mediciones equivalentes. Documenta resultados y cómo revertir. Si hay regresión o falta evidencia, deja el cambio aislado, pendiente de validación.
-- Si un cambio afecta a otra sección, explica esa relación antes de tocarla. `lib/api.ts`, `lib/types.ts`, providers, navegación y CSS global son compartidos.
+- Si un cambio afecta a otra sección, revisa sus consumidores y documenta el impacto. Consulta antes de extender el alcance o si hay conflicto con trabajo concurrente. `lib/api.ts`, `lib/types.ts`, providers, navegación y CSS global son compartidos.
 - Autenticación y privacidad: revisar permisos del backend, aislamiento por usuario/clase, JWT, recuperación y claves de caché. La app es solo para alumnos, sin vista de profesor.
 - Tiempo real: preservar eventos REST/WS, reconexión, estados optimistas, mensajes fijados y respuestas. Revisar `chat.py`, `classes.py`, `classwork.py` y ambos servicios/providers realtime conjuntamente.
 - Persistencia: no alterar migraciones aplicadas. Cuidar restauraciones, revisiones optimistas, borradores, guardados diferidos y cierres de Office. El lector local y el backend `/books` son almacenes distintos.
@@ -88,7 +91,7 @@ Si existe `.codegraph/` en la raíz del repositorio, usar `codegraph_explore` o 
 
 ## Cierre
 
-- Ejecuta `npm run typecheck` y `npm run lint` en `frontend/`; informa de cualquier fallo o comprobación que no pueda ejecutarse. Ejecuta también las pruebas pertinentes al cambio.
+- Ejecuta comprobaciones proporcionales al cambio: documentación sola → diff y coherencia; frontend → typecheck/lint y pruebas afectadas; backend → pruebas pertinentes; cambios transversales o de riesgo → smoke/E2E y verificación más amplia. Informa de los fallos y de lo no ejecutado; no declares pruebas ni cierres sin evidencia.
 - Resume los archivos tocados y el resultado de las verificaciones.
 - Para desplegar cambios funcionales, actualiza la versión y las notas, crea el commit y el tag y haz push. Sincroniza `frontend/package.json`, `frontend/package-lock.json`, `desktop/package.json`, `desktop/package-lock.json` y `frontend/public/version.json`. Comprueba el resultado del workflow de release. Respeta cualquier instrucción explícita del usuario sobre el despliegue y el alcance de la tarea.
 
