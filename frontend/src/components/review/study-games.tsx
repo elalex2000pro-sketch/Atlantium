@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   ArrowLeft,
   Brain,
@@ -746,75 +746,72 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
       <div className="mx-auto max-w-4xl space-y-4">
         {renderGameHeader("Rellenar huecos", clozeProgress, `${round + 1} / ${cloze.length} · ${score} aciertos`)}
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.section
-            key={`cloze-${round}-${currentCloze.card.id}`}
-            initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={allowPanelMotion ? { opacity: 0, y: -4 } : { opacity: 1 }}
-            transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
-            className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
-                Concepto
-              </span>
-              {difficulty === "normal" && !feedback && !hintRevealed && clozeHint && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setHintRevealed(true)}>
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Ver pista
-                </Button>
-              )}
-            </div>
-            <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
-              {currentCloze.card.front}
-            </h3>
-            <p className="mt-3 break-words rounded-lg bg-foreground/[0.04] p-3 text-[14px] leading-6 text-foreground">
-              {currentCloze.prompt}
-            </p>
-            {showHint && clozeHint && !feedback && (
-              <p className="mt-2.5 text-[12px] text-muted-foreground">
-                Pista: <span className="font-medium text-foreground">{clozeHint}</span>
-              </p>
+        <motion.section
+          key={`cloze-${round}-${currentCloze.card.id}`}
+          initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
+          className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
+              Concepto
+            </span>
+            {difficulty === "normal" && !feedback && !hintRevealed && clozeHint && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setHintRevealed(true)}>
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Ver pista
+              </Button>
             )}
-            <form
-              className="mt-4 flex flex-wrap gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!feedback) checkCloze();
-              }}
-            >
-              <input
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                disabled={Boolean(feedback)}
-                placeholder="Escribe la palabra que falta"
-                aria-label="Palabra que falta"
-                className="h-10 min-w-0 basis-40 flex-1 rounded-lg border border-border bg-background/80 px-3.5 text-[13.5px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:opacity-60"
-              />
-              {feedback ? (
-                <Button key="next" type="button" onClick={nextQuestion}>
-                  {round + 1 >= cloze.length ? "Ver resultado" : "Siguiente"}
-                </Button>
-              ) : (
-                <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
-              )}
-            </form>
+          </div>
+          <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
+            {currentCloze.card.front}
+          </h3>
+          <p className="mt-3 break-words rounded-lg bg-foreground/[0.04] p-3 text-[14px] leading-6 text-foreground">
+            {currentCloze.prompt}
+          </p>
+          {showHint && clozeHint && !feedback && (
+            <p className="mt-2.5 text-[12px] text-muted-foreground">
+              Pista: <span className="font-medium text-foreground">{clozeHint}</span>
+            </p>
+          )}
+          <form
+            className="mt-4 flex flex-wrap gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!feedback) checkCloze();
+            }}
+          >
+            <input
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              disabled={Boolean(feedback)}
+              placeholder="Escribe la palabra que falta"
+              aria-label="Palabra que falta"
+              className="h-10 min-w-0 basis-40 flex-1 rounded-lg border border-border bg-background/80 px-3.5 text-[13.5px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:opacity-60"
+            />
             {feedback ? (
-              <div
-                className={cn(
-                  "mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px] font-medium",
-                  feedback === "correct"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-amber-400/35 bg-amber-500/10 text-amber-800 dark:text-amber-200",
-                )}
-              >
-                {feedback === "correct"
-                  ? "¡Correcto! La palabra encaja."
-                  : `La respuesta era «${currentCloze.answer}».`}
-              </div>
-            ) : null}
-          </motion.section>
-        </AnimatePresence>
+              <Button key="next" type="button" onClick={nextQuestion}>
+                Siguiente
+              </Button>
+            ) : (
+              <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
+            )}
+          </form>
+          {feedback ? (
+            <div
+              className={cn(
+                "mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px] font-medium",
+                feedback === "correct"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-amber-400/35 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+              )}
+            >
+              {feedback === "correct"
+                ? "¡Correcto! La palabra encaja."
+                : `La respuesta era «${currentCloze.answer}».`}
+            </div>
+          ) : null}
+        </motion.section>
       </div>
     );
   }
@@ -826,72 +823,69 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
       <div className="mx-auto max-w-4xl space-y-4">
         {renderGameHeader("Respuesta escrita", recallProgress, `${round + 1} / ${recall.length} · ${score} aciertos`)}
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.section
-            key={`recall-${round}-${currentRecall.card.id}`}
-            initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={allowPanelMotion ? { opacity: 0, y: -4 } : { opacity: 1 }}
-            transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
-            className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
-                {currentRecall.reversed ? "Definición · escribe el concepto" : "Pregunta"}
-              </span>
-              {difficulty === "normal" && !feedback && !hintRevealed && currentRecall.hint && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setHintRevealed(true)}>
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Ver pista
-                </Button>
-              )}
-            </div>
-            <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
-              {currentRecall.prompt}
-            </h3>
-            {showHint && currentRecall.hint && !feedback && (
-              <p className="mt-2.5 text-[12px] text-muted-foreground">
-                Pista: <span className="font-medium text-foreground">{currentRecall.hint}</span>
-              </p>
+        <motion.section
+          key={`recall-${round}-${currentRecall.card.id}`}
+          initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
+          className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
+              {currentRecall.reversed ? "Definición · escribe el concepto" : "Pregunta"}
+            </span>
+            {difficulty === "normal" && !feedback && !hintRevealed && currentRecall.hint && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setHintRevealed(true)}>
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Ver pista
+              </Button>
             )}
-            <form
-              className="mt-4 flex flex-wrap gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!feedback) checkRecall();
-              }}
-            >
-              <input
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                disabled={Boolean(feedback)}
-                placeholder={currentRecall.reversed ? "Escribe el concepto" : "Escribe tu respuesta"}
-                aria-label="Tu respuesta"
-                className="h-10 min-w-0 basis-40 flex-1 rounded-lg border border-border bg-background/80 px-3.5 text-[13.5px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:opacity-60"
-              />
-              {feedback ? (
-                <Button key="next" type="button" onClick={nextQuestion}>
-                  {round + 1 >= recall.length ? "Ver resultado" : "Siguiente"}
-                </Button>
-              ) : (
-                <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
-              )}
-            </form>
+          </div>
+          <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
+            {currentRecall.prompt}
+          </h3>
+          {showHint && currentRecall.hint && !feedback && (
+            <p className="mt-2.5 text-[12px] text-muted-foreground">
+              Pista: <span className="font-medium text-foreground">{currentRecall.hint}</span>
+            </p>
+          )}
+          <form
+            className="mt-4 flex flex-wrap gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!feedback) checkRecall();
+            }}
+          >
+            <input
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              disabled={Boolean(feedback)}
+              placeholder={currentRecall.reversed ? "Escribe el concepto" : "Escribe tu respuesta"}
+              aria-label="Tu respuesta"
+              className="h-10 min-w-0 basis-40 flex-1 rounded-lg border border-border bg-background/80 px-3.5 text-[13.5px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:opacity-60"
+            />
             {feedback ? (
-              <div
-                className={cn(
-                  "mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px] font-medium",
-                  feedback === "correct"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-amber-400/35 bg-amber-500/10 text-amber-800 dark:text-amber-200",
-                )}
-              >
-                {feedback === "correct"
-                  ? "¡Correcto!"
-                  : `La respuesta era «${currentRecall.answer}».`}
-              </div>
-            ) : null}
-          </motion.section>
-        </AnimatePresence>
+              <Button key="next" type="button" onClick={nextQuestion}>
+                {round + 1 >= recall.length ? "Ver resultado" : "Siguiente"}
+              </Button>
+            ) : (
+              <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
+            )}
+          </form>
+          {feedback ? (
+            <div
+              className={cn(
+                "mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px] font-medium",
+                feedback === "correct"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-amber-400/35 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+              )}
+            >
+              {feedback === "correct"
+                ? "¡Correcto!"
+                : `La respuesta era «${currentRecall.answer}».`}
+            </div>
+          ) : null}
+        </motion.section>
       </div>
     );
   }
@@ -902,85 +896,82 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
       <div className="mx-auto max-w-4xl space-y-4">
         {renderGameHeader("Verdadero o Falso", tfProgress, `${round + 1} / ${trueFalse.length} · ${score} aciertos`)}
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.section
-            key={`tf-${round}-${currentTrueFalse.card.id}`}
-            initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={allowPanelMotion ? { opacity: 0, y: -4 } : { opacity: 1 }}
-            transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
-            className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
-          >
-            <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
-              ¿Encaja esta respuesta?
-            </span>
-            <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
-              {currentTrueFalse.card.front}
-            </h3>
-            <p className="mt-3 break-words rounded-lg bg-foreground/[0.04] p-3.5 text-[14px] leading-6 text-foreground">
-              {currentTrueFalse.statement}
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              {(
-                [
-                  { value: true, label: "Verdadero", keyHint: "V", Icon: Check },
-                  { value: false, label: "Falso", keyHint: "F", Icon: X },
-                ] as const
-              ).map(({ value, label, keyHint, Icon }) => {
-                const isCorrectChoice = value === currentTrueFalse.isTrue;
-                const isPicked = pickedBool === value;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    disabled={Boolean(feedback)}
-                    onClick={() => answerTrueFalse(value)}
-                    className={cn(
-                      "flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-[13.5px] font-semibold transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      feedback && isCorrectChoice
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : feedback && isPicked
-                          ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                          : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                    <span>{label}</span>
-                    <span className="hidden rounded border border-current/25 px-1.5 py-0.5 text-[10px] font-medium opacity-60 sm:inline">
-                      {keyHint}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {feedback ? (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <span
+        <motion.section
+          key={`tf-${round}-${currentTrueFalse.card.id}`}
+          initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
+          className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
+        >
+          <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
+            ¿Encaja esta respuesta?
+          </span>
+          <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
+            {currentTrueFalse.card.front}
+          </h3>
+          <p className="mt-3 break-words rounded-lg bg-foreground/[0.04] p-3.5 text-[14px] leading-6 text-foreground">
+            {currentTrueFalse.statement}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {(
+              [
+                { value: true, label: "Verdadero", keyHint: "V", Icon: Check },
+                { value: false, label: "Falso", keyHint: "F", Icon: X },
+              ] as const
+            ).map(({ value, label, keyHint, Icon }) => {
+              const isCorrectChoice = value === currentTrueFalse.isTrue;
+              const isPicked = pickedBool === value;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={Boolean(feedback)}
+                  onClick={() => answerTrueFalse(value)}
                   className={cn(
-                    "flex items-center gap-1.5 text-[12.5px] font-medium",
-                    feedback === "correct"
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : "text-rose-600 dark:text-rose-300",
+                    "flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-[13.5px] font-semibold transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    feedback && isCorrectChoice
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : feedback && isPicked
+                        ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                        : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
                   )}
                 >
-                  {feedback === "correct" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-                  ) : (
-                    <XCircle className="h-4 w-4 shrink-0" aria-hidden />
-                  )}
-                  {feedback === "correct"
-                    ? currentTrueFalse.isTrue
-                      ? "¡Correcto! La respuesta coincide."
-                      : `¡Correcto! La respuesta real era «${currentTrueFalse.card.back.trim()}».`
-                    : `La respuesta correcta es «${currentTrueFalse.card.back.trim()}».`}
-                </span>
-                <Button size="sm" onClick={nextQuestion}>
-                  {round + 1 >= trueFalse.length ? "Ver resultado" : "Siguiente"}
-                </Button>
-              </div>
-            ) : null}
-          </motion.section>
-        </AnimatePresence>
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                  <span>{label}</span>
+                  <span className="hidden rounded border border-current/25 px-1.5 py-0.5 text-[10px] font-medium opacity-60 sm:inline">
+                    {keyHint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {feedback ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+              <span
+                className={cn(
+                  "flex items-center gap-1.5 text-[12.5px] font-medium",
+                  feedback === "correct"
+                    ? "text-emerald-700 dark:text-emerald-300"
+                    : "text-rose-600 dark:text-rose-300",
+                )}
+              >
+                {feedback === "correct" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                ) : (
+                  <XCircle className="h-4 w-4 shrink-0" aria-hidden />
+                )}
+                {feedback === "correct"
+                  ? currentTrueFalse.isTrue
+                    ? "¡Correcto! La respuesta coincide."
+                    : `¡Correcto! La respuesta real era «${currentTrueFalse.card.back.trim()}».`
+                  : `La respuesta correcta es «${currentTrueFalse.card.back.trim()}».`}
+              </span>
+              <Button size="sm" onClick={nextQuestion}>
+                {round + 1 >= trueFalse.length ? "Ver resultado" : "Siguiente"}
+              </Button>
+            </div>
+          ) : null}
+        </motion.section>
       </div>
     );
   }
@@ -993,84 +984,81 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
       <div className="mx-auto max-w-4xl space-y-4">
         {renderGameHeader("Quiz relámpago", quizProgress, `${round + 1} / ${quiz.length} · ${score} aciertos`)}
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.section
-            key={`quiz-${round}-${currentQuiz.card.id}`}
-            initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            exit={allowPanelMotion ? { opacity: 0, y: -4 } : { opacity: 1 }}
-            transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
-            className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
-                Pregunta
-              </span>
-              {canUseFiftyFifty && (
-                <Button type="button" variant="ghost" size="sm" onClick={useQuizFiftyFifty}>
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Descartar 2 opciones
-                </Button>
-              )}
-            </div>
-            <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
-              {currentQuiz.card.front}
-            </h3>
-            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-              {currentQuiz.options.map((option, index) => {
-                const isCorrect = index === currentQuiz.answer;
-                const isPicked = picked === index;
-                const isEliminated = eliminatedOptions.includes(index);
-                return (
-                  <button
-                    key={`${option}-${index}`}
-                    type="button"
-                    disabled={Boolean(feedback) || isEliminated}
-                    onClick={() => answerQuiz(index)}
-                    className={cn(
-                      "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-left text-[13px] leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isEliminated
-                        ? "border-transparent bg-foreground/[0.02] text-muted-foreground/45 line-through opacity-45"
-                        : feedback && isCorrect
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : feedback && isPicked
-                            ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                            : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
-                    )}
-                  >
-                    <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-semibold">
-                      {String.fromCharCode(65 + index)}
-                    </span>
-                    <span className="min-w-0 flex-1 break-words">{option}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {feedback ? (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <span
+        <motion.section
+          key={`quiz-${round}-${currentQuiz.card.id}`}
+          initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: cardTransitionS, ease: [0.22, 1, 0.36, 1] }}
+          className={cn("ws-surface", isDetailed ? "p-6" : "p-4 sm:p-5")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-primary">
+              Pregunta
+            </span>
+            {canUseFiftyFifty && (
+              <Button type="button" variant="ghost" size="sm" onClick={useQuizFiftyFifty}>
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden /> Descartar 2 opciones
+              </Button>
+            )}
+          </div>
+          <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
+            {currentQuiz.card.front}
+          </h3>
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+            {currentQuiz.options.map((option, index) => {
+              const isCorrect = index === currentQuiz.answer;
+              const isPicked = picked === index;
+              const isEliminated = eliminatedOptions.includes(index);
+              return (
+                <button
+                  key={`${option}-${index}`}
+                  type="button"
+                  disabled={Boolean(feedback) || isEliminated}
+                  onClick={() => answerQuiz(index)}
                   className={cn(
-                    "flex items-center gap-1.5 text-[12.5px] font-medium",
-                    feedback === "correct"
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : "text-rose-600 dark:text-rose-300",
+                    "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-left text-[13px] leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isEliminated
+                      ? "border-transparent bg-foreground/[0.02] text-muted-foreground/45 line-through opacity-45"
+                      : feedback && isCorrect
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : feedback && isPicked
+                          ? "border-rose-400/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                          : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
                   )}
                 >
-                  {feedback === "correct" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-                  ) : (
-                    <XCircle className="h-4 w-4 shrink-0" aria-hidden />
-                  )}
-                  {feedback === "correct"
-                    ? "¡Correcto!"
-                    : `La respuesta era «${currentQuiz.card.back.trim()}».`}
-                </span>
-                <Button size="sm" onClick={nextQuestion}>
-                  {round + 1 >= quiz.length ? "Ver resultado" : "Siguiente"}
-                </Button>
-              </div>
-            ) : null}
-          </motion.section>
-        </AnimatePresence>
+                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-semibold">
+                    {String.fromCharCode(65 + index)}
+                  </span>
+                  <span className="min-w-0 flex-1 break-words">{option}</span>
+                </button>
+              );
+            })}
+          </div>
+          {feedback ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+              <span
+                className={cn(
+                  "flex items-center gap-1.5 text-[12.5px] font-medium",
+                  feedback === "correct"
+                    ? "text-emerald-700 dark:text-emerald-300"
+                    : "text-rose-600 dark:text-rose-300",
+                )}
+              >
+                {feedback === "correct" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                ) : (
+                  <XCircle className="h-4 w-4 shrink-0" aria-hidden />
+                )}
+                {feedback === "correct"
+                  ? "¡Correcto!"
+                  : `La respuesta era «${currentQuiz.card.back.trim()}».`}
+              </span>
+              <Button size="sm" onClick={nextQuestion}>
+                {round + 1 >= quiz.length ? "Ver resultado" : "Siguiente"}
+              </Button>
+            </div>
+          ) : null}
+        </motion.section>
       </div>
     );
   }
