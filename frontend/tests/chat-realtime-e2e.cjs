@@ -253,6 +253,21 @@ async function main() {
     await advance(60000); assert.equal(reads.length, before);
     pass('salir de Chat limpia consultas y temporizadores de mensajes');
 
+    await page.evaluate(() => {
+      window.autopilotDesktop = { background: async () => true };
+    });
+    await hidden(true);
+    const hiddenAttempts = socketAttempts;
+    await receiver.context.setOffline(true);
+    await until(() => page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.CLOSED), 'hidden offline');
+    await receiver.context.setOffline(false);
+    await until(async () => socketAttempts === hiddenAttempts + 1 &&
+      await page.evaluate(() => window.lastChatSocket?.readyState === WebSocket.OPEN), 'hidden desktop online');
+    await hidden(false);
+    assert.equal(socketAttempts, hiddenAttempts + 1, 'restoring does not duplicate the socket');
+    await page.evaluate(() => { delete window.autopilotDesktop; });
+    pass('Electron reconecta oculto sin duplicar la conexión al volver');
+
     // A second page on the same origin sends a real cross-tab storage event.
     const storageTab = await receiver.context.newPage();
     const storagePage = WEB + '/__chat-test-storage';

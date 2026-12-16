@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
   // Alias explícito para integraciones que llaman a setFrameless.
   setFrameless: (enabled) => ipcRenderer.invoke("window:set-frameless", Boolean(enabled)),
   getWindowPreferences: () => ipcRenderer.invoke("window:get-preferences"),
+  background: (enabled) => ipcRenderer.invoke("background:preference", enabled),
   autostart: {
     get: () => ipcRenderer.invoke("autostart:get"),
     set: (payload) => ipcRenderer.invoke("autostart:set", payload),

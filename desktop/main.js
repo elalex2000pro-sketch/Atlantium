@@ -7,6 +7,7 @@ const {
   dialog,
   Menu,
   Notification,
+  Tray,
   ipcMain,
   nativeTheme,
   session,
@@ -110,12 +111,8 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  app.on("second-instance", showMainWindow);
+  app.on("before-quit", () => { quitting = true; });
 
   app.whenReady().then(() => {
     configureSession(session.fromPartition(PARTITION));
@@ -154,7 +151,8 @@ if (!gotTheLock) {
     createWindow({ startMinimized: shouldStartWindowMinimized(), nativeOfficeEnabled: NATIVE_OFFICE || officeEnabled });
     scheduleUpdateChecks();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE || officeEnabled });
+      if (mainWindow) showMainWindow();
+      else if (BrowserWindow.getAllWindows().length === 0) createWindow({ nativeOfficeEnabled: NATIVE_OFFICE || officeEnabled });
     });
   });
 }
@@ -322,12 +320,75 @@ function createWindow(options = {}) {
     }
   });
 
+  win.on("close", closeToTray);
+  win.webContents.on("will-prevent-unload", () => {
+    // Si hay cambios sin guardar, respeta la cancelación y permite volver a la bandeja.
+    if (!quitting) return;
+    quitting = false;
+    updateInstallStarted = false;
+    showMainWindow();
+  });
   win.on("closed", () => {
+    destroyTray();
     if (mainWindow === win) mainWindow = null;
   });
 
   win.loadURL(APP_URL);
   return win;
+}
+
+let tray = null;
+let quitting = false;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function destroyTray() {
+  tray?.destroy();
+  tray = null;
+}
+
+function backgroundEnabled(prefs) {
+  // En Linux puede no haber un anfitrión de bandeja en el escritorio.
+  return prefs.background ?? (process.platform !== "linux");
+}
+
+function closeToTray(event) {
+  if (quitting || SMOKE || NATIVE_OFFICE || !mainWindow) return;
+  const prefs = readWindowPreferences();
+  if (!backgroundEnabled(prefs)) return;
+  if (!tray) {
+    try {
+      tray = new Tray(ICON_PATH);
+      tray.setToolTip("MiiBoo");
+      tray.on("click", showMainWindow);
+      tray.setContextMenu(Menu.buildFromTemplate([
+        { label: "Abrir MiiBoo", click: showMainWindow },
+        { type: "separator" },
+        { label: "Salir de MiiBoo", click: () => app.quit() },
+      ]));
+    } catch (error) {
+      destroyTray();
+      console.warn("Bandeja no disponible", error);
+      return;
+    }
+  }
+  event.preventDefault();
+  mainWindow.hide();
+  if (!prefs.backgroundExplained && Notification.isSupported()) {
+    const hint = new Notification({
+      title: "MiiBoo sigue en segundo plano",
+      body: "Usa el icono de la bandeja para abrir o salir de MiiBoo. Puedes cambiarlo en Ajustes.",
+      icon: ICON_PATH,
+    });
+    hint.on("click", showMainWindow);
+    hint.show();
+    writeWindowPreferences({ backgroundExplained: true });
+  }
 }
 
 const AUTOSTART_ARG = "--autostart";
@@ -342,6 +403,8 @@ function readWindowPreferences() {
     const raw = fs.readFileSync(windowPreferencesPath(), "utf8");
     const parsed = JSON.parse(raw);
     return {
+      ...(typeof parsed.background === "boolean" && { background: parsed.background }),
+      ...(parsed.backgroundExplained === true && { backgroundExplained: true }),
       useCustomTitlebar: parsed.useCustomTitlebar !== false,
       openAtLogin: parsed.openAtLogin === true,
       startMinimized: parsed.startMinimized === true,
@@ -522,6 +585,21 @@ function registerWindowControls() {
   ipcMain.handle("window:set-frameless", (event, enabled) =>
     saveCustomTitlebar(event, enabled),
   );
+  ipcMain.handle("background:preference", (event, enabled) => {
+    if (!isTrustedRenderer(event) || event.sender !== mainWindow?.webContents ||
+        event.senderFrame !== event.sender.mainFrame || SMOKE || NATIVE_OFFICE) {
+      throw new Error("Origen no autorizado");
+    }
+    if (enabled === undefined) return backgroundEnabled(readWindowPreferences());
+    if (typeof enabled !== "boolean" || !writeWindowPreferences({ background: enabled })) {
+      throw new Error("No se pudo guardar la preferencia");
+    }
+    if (!enabled) {
+      if (!mainWindow.isVisible()) showMainWindow();
+      destroyTray();
+    }
+    return enabled;
+  });
   ipcMain.handle("autostart:get", (event) => {
     if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
     return getAutostartState();
@@ -749,6 +827,10 @@ function configureAutoUpdater() {
   });
 
   autoUpdater.on("error", (error) => {
+    if (updateInstallStarted) {
+      quitting = false;
+      updateInstallStarted = false;
+    }
     console.error("Error del actualizador:", error);
     setUpdateState({
       status: "error",
@@ -848,7 +930,11 @@ function registerUpdaterControls() {
 
     updateInstallStarted = true;
     // Instalación silenciosa y relanzado automático al terminar.
-    setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    setImmediate(() => {
+      // El actualizador cierra las ventanas antes de emitir before-quit.
+      quitting = true;
+      autoUpdater.quitAndInstall(true, true);
+    });
     return { ok: true };
   });
 }
@@ -987,6 +1073,7 @@ if (SMOKE) {
 }
 
 app.on("will-quit", () => {
+  destroyTray();
   if (updateCheckTimer) {
     clearInterval(updateCheckTimer);
     updateCheckTimer = null;

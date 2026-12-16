@@ -38,6 +38,7 @@ const RESULTS: SettingsResult[] = [
   { tab: "general", id: "setting-notifications", label: "Notificaciones", keywords: "permiso probar aviso sistema chat" },
   { tab: "general", id: "setting-overdue", label: "Atenuar actividades vencidas", keywords: "estudio historial tareas entregas" },
   { tab: "desktop", id: "setting-window", label: "Barra de título personalizada", keywords: "marco transparente ventana escritorio macOS Windows maximizar restaurar minimizar cerrar snap pantalla dividida" },
+  { tab: "desktop", id: "setting-desktop-background", label: "Mantener MiiBoo en segundo plano", keywords: "bandeja cerrar mensajes notificaciones", fallback: "setting-window" },
   { tab: "desktop", id: "setting-desktop-autostart", label: "Iniciar con Windows", keywords: "inicio automático arranque iniciar sesión", fallback: "setting-window" },
   { tab: "desktop", id: "setting-desktop-start-minimized", label: "Iniciar minimizado", keywords: "inicio automático arranque Windows", fallback: "setting-window" },
   { tab: "desktop", id: "setting-libreoffice", label: "LibreOffice", keywords: "activar detectar instalar Writer Calc Office" },

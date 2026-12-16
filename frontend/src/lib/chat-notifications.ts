@@ -92,7 +92,9 @@ export async function notifyChatMessage(
     title: titleFor(data, message),
     body: bodyFor(message),
       tag: `chat-${data.conversation_id}`,
-      url: "/chat",
+      url: window.autopilotDesktop?.background
+        ? `/chat?conversation=${encodeURIComponent(data.conversation_id)}`
+        : "/chat",
     });
   } catch (error) {
     console.warn("No se pudo mostrar el aviso del chat", error);
