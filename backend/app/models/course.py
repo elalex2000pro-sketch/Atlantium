@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,6 +38,7 @@ class Course(UUIDPkMixin, TimestampMixin, Base):
     color: Mapped[str | None] = mapped_column(String(16))
     # Profesor/a de la asignatura. Puede venir vacio en cursos sincronizados.
     teacher: Mapped[str | None] = mapped_column(String(200))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship(back_populates="courses")
     tasks: Mapped[list["Task"]] = relationship(back_populates="course")

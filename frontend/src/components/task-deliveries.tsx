@@ -1,13 +1,45 @@
 "use client";
 
+import { useState } from "react";
+import { RefreshCw } from "lucide-react";
+
 import { TaskDeliveryControls, type TaskDeliveryActions } from "@/components/task-delivery-controls";
+import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
 import { groupTaskDeliveries } from "@/lib/task-delivery";
 import type { Course, Task } from "@/lib/types";
 
-export function TaskDeliveries({ tasks, courses, ...actions }: TaskDeliveryActions & { tasks: Task[]; courses: Course[] }) {
+export function TaskDeliveries({
+  tasks,
+  courses,
+  onSynced,
+  ...actions
+}: TaskDeliveryActions & {
+  tasks: Task[];
+  courses: Course[];
+  onSynced?: () => Promise<void> | void;
+}) {
   const groups = groupTaskDeliveries(tasks);
   const now = Date.now();
   const courseNames = new Map(courses.map((course) => [course.id, course.name]));
+  const [checking, setChecking] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  async function checkDeliveries() {
+    if (checking) return;
+    setChecking(true);
+    setSyncMessage(null);
+    try {
+      const results = await api.triggerSync("all");
+      if (onSynced) await onSynced();
+      const summary = results.map((r) => r.message).filter(Boolean).join(" · ");
+      setSyncMessage(summary || "Entregas comprobadas.");
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? error.message : "No se pudieron comprobar las entregas.");
+    } finally {
+      setChecking(false);
+    }
+  }
 
   function card(task: Task, pending: boolean) {
     const overdue = pending && task.due_at && Date.parse(task.due_at) < now;
@@ -26,7 +58,14 @@ export function TaskDeliveries({ tasks, courses, ...actions }: TaskDeliveryActio
 
   return (
     <div className="mt-3 min-w-0 space-y-5">
-      <p className="text-xs text-muted-foreground">Marcar una entrega aquí no envía documentos a ninguna plataforma.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">Marcar una entrega aquí no envía documentos a ninguna plataforma.</p>
+        <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => void checkDeliveries()}>
+          <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} aria-hidden="true" />
+          {checking ? "Comprobando…" : "Comprobar entregas"}
+        </Button>
+      </div>
+      {syncMessage && <p className="text-xs text-muted-foreground">{syncMessage}</p>}
       <section aria-label="Por entregar" className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">Por entregar ({groups.pending.length})</h3>
         {groups.pending.length ? groups.pending.map((task) => card(task, true)) : <p className="text-xs text-muted-foreground">No hay tareas por entregar.</p>}

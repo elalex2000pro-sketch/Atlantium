@@ -33,6 +33,7 @@ export interface Course {
   code: string | null;
   color: string | null;
   teacher?: string | null;
+  archived_at?: string | null;
 }
 
 export interface Grade {

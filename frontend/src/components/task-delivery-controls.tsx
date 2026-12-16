@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { CheckCircle2, Paperclip, ShieldCheck, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
 import { deliveryLabel } from "@/lib/task-delivery";
-import type { Task } from "@/lib/types";
+import type { DocumentFile, Task } from "@/lib/types";
 
 export interface TaskDeliveryActions {
   onDeclareDelivery: (id: string, body: { note?: string; url?: string }) => Promise<void>;
@@ -18,14 +19,54 @@ export function TaskDeliveryControls({ task, onDeclareDelivery, onUndoDelivery }
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
   const [url, setUrl] = useState("");
+  const [docs, setDocs] = useState<DocumentFile[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const delivered = task.delivery_status === "declared" || task.delivery_status === "confirmed";
   const confirmed = task.delivery_status === "confirmed";
   const link = task.delivery_url && /^https?:\/\//i.test(task.delivery_url) ? task.delivery_url : null;
 
+  useEffect(() => {
+    if (!editing) return;
+    let active = true;
+    void api
+      .files(task.course_id ?? undefined)
+      .then((list) => {
+        if (active) setDocs(list);
+      })
+      .catch(() => {
+        // Si falla la carga de documentos, se mantiene la entrega por enlace o nota.
+      });
+    return () => {
+      active = false;
+    };
+  }, [editing, task.course_id]);
+
+  function attachDocument(doc: DocumentFile) {
+    if (typeof window !== "undefined") {
+      setUrl(`${window.location.origin}/api/v1/files/${doc.id}/download`);
+    }
+    setNote((prev) => (prev.trim() ? prev : `Documento adjunto: ${doc.filename}`));
+  }
+
+  async function handleUpload(file: File | undefined) {
+    if (!file || uploading) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const uploaded = await api.uploadFile(file, task.course_id ?? null);
+      setDocs((prev) => [uploaded, ...prev]);
+      attachDocument(uploaded);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo subir el documento.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function save(undo: boolean) {
-    if (busy) return;
+    if (busy || uploading) return;
     setBusy(true);
     setError(null);
     try {
@@ -61,9 +102,50 @@ export function TaskDeliveryControls({ task, onDeclareDelivery, onUndoDelivery }
           <Input id={`${formId}-note`} value={note} maxLength={2000} onChange={(event) => setNote(event.target.value)} disabled={busy} placeholder="Por ejemplo: entregada en papel" />
           <label className="block text-foreground" htmlFor={`${formId}-url`}>Enlace al documento (opcional)</label>
           <Input id={`${formId}-url`} type="url" value={url} maxLength={2048} onChange={(event) => setUrl(event.target.value)} disabled={busy} placeholder="https://…" />
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {docs.length > 0 && (
+              <label className="inline-flex items-center gap-1 text-foreground">
+                <Paperclip className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                <select
+                  aria-label="Elegir documento de MiiBoo"
+                  defaultValue=""
+                  disabled={busy || uploading}
+                  onChange={(e) => {
+                    const doc = docs.find((d) => d.id === e.target.value);
+                    if (doc) attachDocument(doc);
+                  }}
+                  className="max-w-[180px] rounded-md border border-border bg-background/80 px-2 py-1 text-xs"
+                >
+                  <option value="">Elegir documento…</option>
+                  {docs.map((doc) => (
+                    <option key={doc.id} value={doc.id}>
+                      {doc.filename}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent">
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{uploading ? "Subiendo…" : "Subir archivo"}</span>
+              <input
+                type="file"
+                className="sr-only"
+                disabled={busy || uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  void handleUpload(f);
+                }}
+              />
+            </label>
+          </div>
+
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={busy}>{busy ? "Guardando…" : "Confirmar entrega"}</Button>
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setEditing(false); setError(null); }}>Cancelar</Button>
+            <Button type="submit" size="sm" disabled={busy || uploading}>{busy ? "Guardando…" : "Confirmar entrega"}</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy || uploading} onClick={() => { setEditing(false); setError(null); }}>Cancelar</Button>
           </div>
         </form>
       ) : (

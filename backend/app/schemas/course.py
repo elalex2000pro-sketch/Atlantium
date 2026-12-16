@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,7 @@ class CourseRead(BaseModel):
     code: str | None
     color: str | None
     teacher: str | None = None
+    archived_at: datetime | None = None
 
 
 class CourseCreate(BaseModel):
