@@ -1073,10 +1073,28 @@ export function AcademicsView() {
     }
   }
 
+  async function updateCourseColor(nextColor: string) {
+    if (!selectedCourse || !/^#[0-9a-fA-F]{6}$/.test(nextColor)) return;
+    try {
+      const updated = await api.updateCourse(selectedCourse.id, { color: nextColor });
+      setCourses((current) =>
+        current.map((course) =>
+          course.id === updated.id ? { ...course, ...updated, color: updated.color ?? nextColor } : course,
+        ),
+      );
+      setNotice({ tone: "success", text: "Color de la asignatura actualizado." });
+    } catch (error) {
+      setNotice({ tone: "error", text: errorMessage(error) });
+    }
+  }
+
   async function removeCourse() {
     if (!selectedCourse || deletingCourse) return;
+    const isSynced = selectedCourse.source !== "manual";
     const confirmed = window.confirm(
-      `¿Eliminar "${selectedCourse.name}"? Las notas asociadas quedarán sin asignatura.`,
+      isSynced
+        ? `¿Ocultar "${selectedCourse.name}"? Sus notas se conservarán y no volverá a aparecer al sincronizar.`
+        : `¿Eliminar "${selectedCourse.name}"? Las notas asociadas quedarán sin asignatura.`,
     );
     if (!confirmed) return;
     setDeletingCourse(true);
@@ -1085,7 +1103,10 @@ export function AcademicsView() {
       await api.deleteCourse(selectedCourse.id);
       setCourses((current) => current.filter((course) => course.id !== selectedCourse.id));
       setSelectedCourseId(null);
-      setNotice({ tone: "success", text: "Asignatura eliminada." });
+      setNotice({
+        tone: "success",
+        text: isSynced ? "Asignatura ocultada." : "Asignatura eliminada.",
+      });
       await load(true);
     } catch (error) {
       setNotice({ tone: "error", text: errorMessage(error) });
@@ -1947,6 +1968,17 @@ export function AcademicsView() {
                       {showGradeForm ? "Plegar formulario" : "Añadir nota"}
                     </Button>
 
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-black/[0.08] px-2.5 py-1 text-[12px] font-medium text-slate-700 hover:bg-black/[0.04] dark:border-white/[0.1] dark:text-white/80 dark:hover:bg-white/[0.06]">
+                      <span>Color</span>
+                      <input
+                        type="color"
+                        aria-label="Color de la asignatura"
+                        value={selectedCourse.color || "#0066FF"}
+                        onChange={(event) => void updateCourseColor(event.target.value)}
+                        className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                      />
+                    </label>
+
                     <button
                       type="button"
                       onClick={() => void removeCourse()}
@@ -1958,7 +1990,7 @@ export function AcademicsView() {
                       ) : (
                         <Trash2 className="h-3.5 w-3.5" />
                       )}
-                      Eliminar asignatura
+                      {selectedCourse.source !== "manual" ? "Ocultar asignatura" : "Eliminar asignatura"}
                     </button>
                   </div>
 

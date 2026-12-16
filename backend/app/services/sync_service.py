@@ -220,6 +220,8 @@ async def _upsert_courses(
                 )
             )
         else:
+            if current.archived_at is not None:
+                continue
             current.name = course.name
             current.code = course.code or current.code
     await session.flush()
@@ -241,6 +243,8 @@ async def _upsert_tasks(
         current = existing.get(item.external_id)
 
         if current is None:
+            if course is not None and course.archived_at is not None:
+                continue
             session.add(
                 Task(
                     user_id=user.id,
@@ -291,6 +295,14 @@ async def _upsert_tasks(
             current.delivery_status = DeliveryStatus.confirmed
             current.delivered_at = current.delivered_at or utcnow()
             current.delivery_previous_status = None
+            sub_result = await session.execute(
+                select(Task).where(
+                    Task.parent_task_id == current.id,
+                    Task.status.in_([TaskStatus.pending, TaskStatus.in_progress]),
+                )
+            )
+            for subtask in sub_result.scalars().all():
+                subtask.status = TaskStatus.completed
             changed = True
 
         if changed:

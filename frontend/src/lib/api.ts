@@ -405,7 +405,11 @@ export const api = {
   syncLogs: (limit = 20) => request<SyncLog[]>(`/api/v1/sync/logs?limit=${limit}`),
 
   // --- Cursos y tareas ---
-  courses: (options?: ReadOptions) => request<Course[]>("/api/v1/courses", options),
+  courses: (options?: ReadOptions & { includeArchived?: boolean }) =>
+    request<Course[]>(
+      options?.includeArchived ? "/api/v1/courses?include_archived=true" : "/api/v1/courses",
+      options,
+    ),
   createCourse: (body: { name: string; code?: string; color?: string; teacher?: string | null }) =>
     request<Course>("/api/v1/courses", { method: "POST", body: JSON.stringify(body) }),
   updateCourse: (
@@ -415,6 +419,8 @@ export const api = {
     request<Course>(`/api/v1/courses/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteCourse: (id: string) =>
     request<void>(`/api/v1/courses/${id}`, { method: "DELETE" }),
+  restoreCourse: (id: string) =>
+    request<Course>(`/api/v1/courses/${id}/restore`, { method: "POST" }),
 
   // --- Notas ---
   grades: (courseId?: string, options?: ReadOptions) =>
