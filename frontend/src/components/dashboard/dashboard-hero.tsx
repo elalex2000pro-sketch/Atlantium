@@ -23,7 +23,6 @@ export function DashboardHero({
   greeting,
   name,
   onCreate,
-  onCreateExam,
   taskCount,
   planProgress,
   urgentCount,
@@ -40,7 +39,6 @@ export function DashboardHero({
   greeting: string;
   name: string;
   onCreate: () => void;
-  onCreateExam: () => void;
   taskCount: number;
   planProgress: number;
   impulse?: string;
@@ -137,24 +135,14 @@ export function DashboardHero({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button type="button" onClick={onCreate} aria-haspopup="dialog" className="rounded-[9px] px-3">
             <Plus strokeWidth={2} />
             Nueva tarea
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onCreateExam}
-            aria-haspopup="dialog"
-            className="rounded-[9px] px-3"
-          >
-            <Plus strokeWidth={2} />
-            Nuevo examen
-          </Button>
           <Link
             href="/planner"
-            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] px-1 text-[12.5px] font-medium text-foreground/80 transition-colors hover:text-primary hover:underline md:h-9"
+            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] text-[12.5px] font-medium text-foreground/80 transition-colors hover:text-primary hover:underline md:h-9"
           >
             Abrir planificador
             <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />

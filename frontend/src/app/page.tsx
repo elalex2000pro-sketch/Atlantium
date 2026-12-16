@@ -105,10 +105,7 @@ export default function DashboardPage() {
   const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
   const [gradesCollapsed, setGradesCollapsed] = useState(false);
   const [gradeNotice, setGradeNotice] = useState<string | null>(null);
-  const [examDialog, setExamDialog] = useState<{
-    mode: "create" | "edit";
-    exam: Grade | null;
-  } | null>(null);
+  const [editingExam, setEditingExam] = useState<Grade | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -566,11 +563,8 @@ export default function DashboardPage() {
             name={name}
             onCreate={() => {
               setTaskNotice(null);
-              setCreatingTask(true);
-            }}
-            onCreateExam={() => {
               setGradeNotice(null);
-              setExamDialog({ mode: "create", exam: null });
+              setCreatingTask(true);
             }}
             taskCount={tasks.length}
             planProgress={planProgress}
@@ -593,7 +587,7 @@ export default function DashboardPage() {
             courses={courseById}
             today={todayKey}
             detailed={isDetailed}
-            onEdit={(exam) => setExamDialog({ mode: "edit", exam })}
+            onEdit={setEditingExam}
           />
 
           {taskNotice && (
@@ -709,7 +703,7 @@ export default function DashboardPage() {
                                 </p>
                                 <button
                                   type="button"
-                                  onClick={() => setExamDialog({ mode: "edit", exam })}
+                                  onClick={() => setEditingExam(exam)}
                                   aria-label={`Editar ${exam.title}`}
                                   title="Editar examen"
                                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
@@ -1021,6 +1015,7 @@ export default function DashboardPage() {
         open={creatingTask}
         task={null}
         courses={courses}
+        defaultExamDate={activeDayKey}
         onClose={() => setCreatingTask(false)}
         onSaved={(saved, message) => {
           setCreatingTask(false);
@@ -1029,18 +1024,29 @@ export default function DashboardPage() {
             : message);
           void load();
         }}
+        onExamSaved={(saved, message) => {
+          setCreatingTask(false);
+          setGrades((current) => {
+            const exists = current.some((grade) => grade.id === saved.id);
+            return exists
+              ? current.map((grade) => (grade.id === saved.id ? saved : grade))
+              : [...current, saved];
+          });
+          setGradeNotice(message);
+          void refreshGradeData();
+        }}
       />
 
-      {examDialog ? (
+      {editingExam ? (
         <ExamDialog
           open
-          mode={examDialog.mode}
-          exam={examDialog.exam}
+          mode="edit"
+          exam={editingExam}
           courses={courses}
           defaultDate={activeDayKey}
-          onClose={() => setExamDialog(null)}
+          onClose={() => setEditingExam(null)}
           onSaved={(saved, message) => {
-            setExamDialog(null);
+            setEditingExam(null);
             setGrades((current) => {
               const exists = current.some((grade) => grade.id === saved.id);
               return exists
@@ -1051,7 +1057,7 @@ export default function DashboardPage() {
             void refreshGradeData();
           }}
           onDeleted={(id) => {
-            setExamDialog(null);
+            setEditingExam(null);
             setGrades((current) => current.filter((grade) => grade.id !== id));
             setGradeNotice("Examen eliminado del calendario y de la media.");
             void refreshGradeData();
