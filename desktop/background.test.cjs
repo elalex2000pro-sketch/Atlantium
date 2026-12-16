@@ -6,9 +6,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "main.js"), "utf8");
 
-function fixture() {
+function fixture(prefs = { background: true }) {
   const calls = [];
-  const prefs = {};
   const frame = {};
   const mainWindow = {
     webContents: { mainFrame: frame },
@@ -41,6 +40,21 @@ function fixture() {
   const event = { sender: mainWindow.webContents, senderFrame: frame, trusted: true };
   const close = () => ctx.closeToTray({ preventDefault: () => calls.push("prevent") });
   return { calls, ctx, event, close, preference };
+}
+
+for (const platform of ["win32", "darwin", "linux"]) {
+  test(`${platform}: solo una preferencia explícita activa la bandeja`, () => {
+    for (const prefs of [{}, { backgroundExplained: true }, { background: "true" },
+      { background: false }, { background: true }]) {
+      const { calls, ctx, close, event, preference } = fixture(prefs);
+      ctx.process.platform = platform;
+      const enabled = prefs.background === true;
+      assert.equal(preference(event), enabled);
+      close();
+      assert.equal(calls.includes("prevent"), enabled);
+      assert.equal(calls.includes("tray"), enabled);
+    }
+  });
 }
 
 test("reutiliza la bandeja, explica una vez y permite abrir y salir", () => {

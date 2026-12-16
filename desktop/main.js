@@ -353,8 +353,7 @@ function destroyTray() {
 }
 
 function backgroundEnabled(prefs) {
-  // En Linux puede no haber un anfitrión de bandeja en el escritorio.
-  return prefs.background ?? (process.platform !== "linux");
+  return prefs.background === true;
 }
 
 function closeToTray(event) {
