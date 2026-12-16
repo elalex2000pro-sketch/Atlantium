@@ -10,6 +10,7 @@ import { ClassPeopleTab } from "@/components/class/class-people-tab";
 
 import { ClassworkBoard } from "@/components/class/classwork-board";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1496,6 +1497,8 @@ export default function ClassDetailView() {
   );
 }
 
+const ClassPdfPreview = dynamic(() => import("./class/class-pdf-preview"), { ssr: false });
+
 const SharedFileRow = memo(function SharedFileRow({
   file,
   canDelete,
@@ -1508,6 +1511,7 @@ const SharedFileRow = memo(function SharedFileRow({
   onRemove: (file: DocumentFile) => void;
 }) {
   const filename = normalizeFilename(file.filename);
+  const [reading, setReading] = useState(false);
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2 text-sm last:border-b-0">
       <span className="flex min-w-0 items-center gap-2.5">
@@ -1524,6 +1528,15 @@ const SharedFileRow = memo(function SharedFileRow({
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
+        {file.class_id && /\.pdf$/i.test(filename) && (
+          <>
+            <Button size="sm" variant="ghost" className="h-8 px-2 text-xs"
+              aria-label={`Abrir ${filename}`} onClick={() => setReading(true)}>
+              Abrir
+            </Button>
+            {reading && <ClassPdfPreview file={file} onClose={() => setReading(false)} />}
+          </>
+        )}
         <Button
           variant="ghost"
           size="icon"
