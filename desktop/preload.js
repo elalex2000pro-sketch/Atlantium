@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
     install: () => ipcRenderer.invoke("libreoffice:installation", "install"),
     cancel: () => ipcRenderer.invoke("libreoffice:installation", "cancel"),
   } } : {}),
-  // Guarda el marco para la próxima apertura de Atlantium.
+  // Guarda el marco para la próxima apertura de MiiBoo.
   setWindowTitlebarPreference: (enabled) =>
     ipcRenderer.invoke("window:set-custom-titlebar", Boolean(enabled)),
   setCustomTitlebar: (enabled) =>

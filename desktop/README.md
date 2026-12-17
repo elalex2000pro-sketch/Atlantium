@@ -101,7 +101,7 @@ actualizaciones**.
 ## Datos y comportamiento
 
 - La app usa la partición persistente `persist:academic-autopilot`; la sesión y el almacenamiento
-  local quedan en `%APPDATA%\Academic Autopilot`.
+  local quedan en `%APPDATA%\academic-autopilot-desktop`.
 - Los enlaces a otras webs se abren en el navegador del sistema. Las rutas internas se quedan en la
   app.
 - Las descargas se guardan en la carpeta Descargas del usuario.

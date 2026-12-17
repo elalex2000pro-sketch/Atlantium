@@ -1,4 +1,4 @@
-// Cliente HTTP tipado para la API de Academic Autopilot.
+// Cliente HTTP tipado para la API de MiiBoo.
 import type {
   AccountDataSummary,
   AiOutput,
@@ -678,13 +678,13 @@ export const api = {
   exportTasksExcel: () =>
     downloadAuthenticated(
       "/api/v1/exports/tasks.xlsx",
-      "tareas-academic-autopilot.xlsx",
+      "tareas-miiboo.xlsx",
       "No se pudo exportar las tareas a Excel",
     ),
   exportNotebooksExcel: () =>
     downloadAuthenticated(
       "/api/v1/exports/notebooks.xlsx",
-      "cuadernos-academic-autopilot.xlsx",
+      "cuadernos-miiboo.xlsx",
       "No se pudo exportar los cuadernos a Excel",
     ),
   shareNotebook: (id: string, body: { class_id: string; permission: "read" | "edit" }) =>

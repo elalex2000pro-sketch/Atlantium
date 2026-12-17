@@ -3,11 +3,10 @@ import type { SVGProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Isotipo de Academic Autopilot.
+ * Isotipo de MiiBoo.
  *
- * Dos chevrones ascendentes superpuestos —despegue y progreso— trazados con un
- * degradado azul→violeta. Es SVG puro, sin fondo ni dependencias: se ve igual
- * sobre el rail carbón, el cristal claro o el login.
+ * Flor geométrica de seis pétalos alrededor de un hexágono, trazada en SVG
+ * puro sin fondo ni dependencias para adaptarse al rail, la cabecera y el login.
  */
 export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
@@ -20,13 +19,19 @@ export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
       {...props}
     >
       <g
+        transform="translate(32 32) scale(0.92) translate(-32 -32)"
         stroke="var(--ws-brand-mark, #2383e2)"
-        strokeWidth="6.5"
+        strokeWidth="3.6"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d="M12 50L32 14L52 50" />
-        <path d="M23 45L32 29L41 45" />
+        <path d="M42 32L37 40.66L27 40.66L22 32L27 23.34L37 23.34Z" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(60 32 32)" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(120 32 32)" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(180 32 32)" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(240 32 32)" />
+        <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(300 32 32)" />
       </g>
     </svg>
   );

@@ -45,6 +45,24 @@ test('el feed público cambia a Atlantium-Releases sin cambiar identidad ni inst
   assert.equal(config.build.mac.artifactName, 'Academic-Autopilot-${version}-mac.${ext}');
   assert.equal(config.build.nsis.guid, '7D4A2C91-3B6E-4F8A-9C1D-2E5B7A9F4C60');
   assert.equal(config.build.nsis.shortcutName, 'MiiBoo');
+  assert.equal(config.description, 'App de escritorio de MiiBoo');
+  assert.equal(config.author, 'MiiBoo');
+  assert.equal(config.build.copyright, 'Copyright © 2026 MiiBoo');
   assert.equal(config.build.nsis.deleteAppDataOnUninstall, false);
   assert.deepEqual(config.build.publish, [{ provider: 'github', owner: 'elalex2000pro-sketch', repo: 'Atlantium-Releases', releaseType: 'release' }]);
+});
+
+test('los iconos de escritorio e instalador coinciden con la marca MiiBoo', () => {
+  const webIcon = fs.readFileSync(path.join(__dirname, '../frontend/public/icons/icon-512.png'));
+  const desktopAssetIcon = fs.readFileSync(path.join(__dirname, 'assets/icon.png'));
+  const desktopBuildIcon = fs.readFileSync(path.join(__dirname, 'build/icon.png'));
+  const desktopIco = fs.readFileSync(path.join(__dirname, 'build/icon.ico'));
+  const desktopSvg = fs.readFileSync(path.join(__dirname, 'build/icon.svg'), 'utf8');
+
+  assert.equal(desktopAssetIcon.equals(webIcon), true);
+  assert.equal(desktopBuildIcon.equals(webIcon), true);
+  assert.equal(desktopIco.readUInt16LE(0), 0);
+  assert.equal(desktopIco.readUInt16LE(2), 1);
+  assert.ok(desktopIco.readUInt16LE(4) >= 6, 'icon.ico debe incluir múltiples resoluciones');
+  assert.match(desktopSvg, /M42 32L37 40\.66L27 40\.66L22 32L27 23\.34L37 23\.34Z/);
 });

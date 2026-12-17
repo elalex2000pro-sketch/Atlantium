@@ -1,4 +1,4 @@
-/* Service worker de Academic Autopilot.
+/* Service worker de MiiBoo.
  *
  * - Guarda el armazon de la app y los recursos de Next para abrirla sin conexion.
  * - Las respuestas de la API se cachean aparte, en IndexedDB, desde el cliente

@@ -1,4 +1,4 @@
-# Arquitectura de Atlantium
+# Arquitectura de MiiBoo
 
 Identidad comercial y nombres técnicos se distinguen en
 [Identificadores que no se renombran y por qué](README.md#identificadores-que-no-se-renombran-y-por-qué).

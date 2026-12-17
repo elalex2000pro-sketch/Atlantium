@@ -1,10 +1,10 @@
 ========================================================================
-  ACADEMIC AUTOPILOT - MANUAL DE INSTALACION Y USO
+  MIIBOO - MANUAL DE INSTALACION Y USO
 ========================================================================
 
 Que es esto
 -----------
-Esta carpeta contiene la aplicacion completa "Academic Autopilot" lista
+Esta carpeta contiene la aplicacion completa "MiiBoo" lista
 para ejecutarse en tu ordenador. Incluye todo el codigo, la configuracion
 y unos asistentes que instalan solos los programas necesarios.
 

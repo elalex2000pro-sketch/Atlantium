@@ -12,7 +12,7 @@ const formats = {
 const odf = { writer: "odt", calc: "ods", impress: "odp", draw: "odg", base: "odb", math: "odf" };
 const extension = file => extname(file).slice(1).toLowerCase();
 const draftId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const conflict = () => new Error("El archivo cambió fuera de Atlantium. Usa Guardar como para conservar ambas versiones.");
+const conflict = () => new Error("El archivo cambió fuera de MiiBoo. Usa Guardar como para conservar ambas versiones.");
 const samePath = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 async function localPath(file) {

@@ -1,24 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a2a33"/>
-      <stop offset="1" stop-color="#141418"/>
+      <stop offset="0" stop-color="#26262c"/>
+      <stop offset="1" stop-color="#17171b"/>
     </linearGradient>
-    <linearGradient id="mark" x1="96" y1="400" x2="416" y2="112" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4F86FF"/>
-      <stop offset="0.55" stop-color="#7B8CFF"/>
-      <stop offset="1" stop-color="#B57BFF"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.58">
-      <stop stop-color="#7B8CFF" stop-opacity="0.20"/>
-      <stop offset="1" stop-color="#7B8CFF" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
-  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="8"/>
-  <g fill="none" stroke="url(#mark)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M96 400L256 112L416 400"/>
-    <path d="M184 360L256 232L328 360"/>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+  <g transform="translate(32 32) scale(0.8) translate(-32 -32)" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M42 32L37 40.66L27 40.66L22 32L27 23.34L37 23.34Z"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(60 32 32)"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(120 32 32)"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(180 32 32)"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(240 32 32)"/>
+    <path d="M27 23.34C23.8 16 26 9.6 32 5.6C38 9.6 40.2 16 37 23.34" transform="rotate(300 32 32)"/>
   </g>
 </svg>

@@ -1,4 +1,4 @@
-# Atlantium — versión [PENDIENTE]
+# MiiBoo — versión [PENDIENTE]
 
 ## Novedades
 - [PENDIENTE] Explica qué puede hacer ahora el alumno.

@@ -363,7 +363,7 @@ async def export_tasks_excel(current_user: CurrentUser, db: DbSession) -> Respon
         sheet.cell(row=row, column=5, value=_fmt(task.due_at, zone))
         sheet.cell(row=row, column=6, value=task.estimated_minutes)
         _write_text(sheet, row, 7, task.description or "", continuation="Descripción")
-    return _xlsx_response(workbook, "tareas-academic-autopilot.xlsx")
+    return _xlsx_response(workbook, "tareas-miiboo.xlsx")
 
 
 @router.get("/notebooks.xlsx")
@@ -386,4 +386,4 @@ async def export_notebooks_excel(current_user: CurrentUser, db: DbSession) -> Re
         _write_text(sheet, row, 1, notebook.title)
         sheet.cell(row=row, column=2, value=_fmt(notebook.updated_at, zone))
         _write_text(sheet, row, 3, notebook.content or "", continuation="Contenido")
-    return _xlsx_response(workbook, "cuadernos-academic-autopilot.xlsx")
+    return _xlsx_response(workbook, "cuadernos-miiboo.xlsx")

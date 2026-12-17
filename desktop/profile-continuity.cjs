@@ -13,7 +13,7 @@ const pdf=pdfFixture();
 const results=[];let active;
 const server=http.createServer((req,res)=>{
  if(req.url==='/localforage.js'){res.setHeader('Content-Type','text/javascript');fs.createReadStream(path.join(appRoot,'frontend/node_modules/localforage/dist/localforage.js')).pipe(res);return;}
- res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Atlantium</title><h1>Atlantium</h1><script src="/localforage.js"></script>');
+ res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>MiiBoo</title><h1>MiiBoo</h1><script src="/localforage.js"></script>');
 });
 function protocol(ws){let id=0;const pending=new Map();const api={paused:null};ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Debugger.paused')api.paused=m.params;if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result);}});api.send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});return api;}
 async function run(exe,version,seed){
@@ -38,7 +38,7 @@ async function run(exe,version,seed){
   async function evaluate(expression){const r=await api.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;}
   const identity=await evaluate("(()=>{const e=process.mainModule.require('electron');return {name:e.app.getName(),userData:e.app.getPath('userData'),sessionData:e.app.getPath('sessionData'),partitionPath:e.BrowserWindow.getAllWindows()[0].webContents.session.storagePath}})()");
   assert.equal(identity.userData,profile);assert.equal(identity.sessionData,profile);
-  if(!seed){assert.equal(identity.name,'Atlantium');assert.equal(identity.partitionPath,results[0].identity.partitionPath);}
+  if(!seed){assert.equal(identity.name,'MiiBoo');assert.equal(identity.partitionPath,results[0].identity.partitionPath);}
   const nativePreferences=JSON.parse(fs.readFileSync(path.join(profile,'window-preferences.json'),'utf8'));assert.equal(nativePreferences.useCustomTitlebar,false);
   results.push({version,profile,identity,data,nativePreferences});fs.writeFileSync(path.join(root,'continuity-results.json'),JSON.stringify(results,null,2));
   await evaluate("(async()=>{const s=process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].webContents.session;s.flushStorageData();await s.cookies.flushStore();return true})()");void evaluate('global.__realExit(0)').catch(()=>{});await delay(100);ws.close();ws=null;await until(()=>active.exitCode!==null);console.log('PASS native isolated',version);

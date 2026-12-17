@@ -372,7 +372,7 @@ async def export_notebook_word(
 
     meta = document.add_paragraph()
     run = meta.add_run(
-        f"Academic Autopilot · Actualizado: {notebook.updated_at.strftime('%d/%m/%Y %H:%M')}"
+        f"MiiBoo · Actualizado: {notebook.updated_at.strftime('%d/%m/%Y %H:%M')}"
     )
     run.font.size = Pt(9)
     run.font.color.rgb = _GREY
