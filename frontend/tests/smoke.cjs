@@ -65,6 +65,7 @@ async function main() {
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-delivery.test.cjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-snooze.test.cjs')], { stdio: 'inherit' });
   execFileSync(process.execPath, ['--test', path.join(__dirname, 'gamification.test.cjs')], { stdio: 'inherit' });
+  execFileSync(process.execPath, ['--test', path.join(__dirname, 'review-import-parsers.test.cjs')], { stdio: 'inherit' });
   const output = process.env.SMOKE_OUTPUT || await fs.mkdtemp(path.join(os.tmpdir(), 'academic-smoke-'));
   await fs.mkdir(output, { recursive: true });
   console.log('Smoke artifacts: ' + output);
@@ -175,6 +176,11 @@ async function main() {
     console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
     if (process.argv.includes('--flashcard-import-only')) return;
   }
+  if (process.argv.includes('--quiz-import-only') || process.argv.includes('--review-only')) {
+    await require('./quiz-import-e2e.cjs').verifyQuizImport(browser, { WEB, request });
+    console.log('PASS Importación de exámenes en Chromium: 1440/390 px, texto/CSV/JSON, duplicados, errores y progreso intacto');
+    if (process.argv.includes('--quiz-import-only')) return;
+  }
   if (process.argv.includes('--review-only')) {
     await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
     console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
@@ -248,6 +254,8 @@ async function main() {
   console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
   await require('./flashcard-import-e2e.cjs').verifyFlashcardImport(browser, { WEB, request });
   console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
+  await require('./quiz-import-e2e.cjs').verifyQuizImport(browser, { WEB, request });
+  console.log('PASS Importación de exámenes en Chromium: 1440/390 px, texto/CSV/JSON, duplicados, errores y progreso intacto');
   await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
   console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
   await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });

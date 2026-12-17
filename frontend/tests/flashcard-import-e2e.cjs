@@ -171,6 +171,47 @@ async function verifyFlashcardImport(browser, { WEB, request }) {
       await preview.click();
       await dialog.getByText(/La pregunta admite 2.000 caracteres/).waitFor();
       assert.ok(await revise.isDisabled());
+
+      // JSON import: invalid syntax, file upload with duplicates/errors, quick exclude, and pasted JSON.
+      await changeSource.click();
+      await separator.selectOption('auto');
+      await loadFile('roto.json', '{ invalido');
+      await preview.click();
+      await dialog.getByRole('alert').filter({ hasText: 'El JSON no es válido' }).waitFor();
+
+      await loadFile('tarjetas.json', JSON.stringify({
+        tarjetas: [
+          { pregunta: 'Mitocondria', respuesta: 'Central energética celular' },
+          { front: 'Tarjeta anterior', back: 'Respuesta anterior' },
+          { front: 'Mitocondria', back: 'Central energética celular' },
+          { front: 42, back: 'No texto' },
+        ],
+      }));
+      await preview.click();
+      await dialog.getByText('JSON', { exact: true }).waitFor();
+      await dialog.getByLabel('Mazo de destino').selectOption(notebook.id);
+      await dialog.getByText('Ya está en el mazo de destino.').waitFor();
+      await dialog.getByText('Esta tarjeta se repite en el lote.').waitFor();
+      await dialog.getByText('La pregunta y la respuesta deben ser texto.').waitFor();
+      assert.ok(await revise.isDisabled());
+      await dialog.getByRole('button', { name: 'Excluir con errores o duplicadas' }).click();
+      assert.ok(await revise.isEnabled());
+      await revise.click();
+      await confirm.click();
+      await dialog.getByText('Se ha importado 1 tarjeta.').waitFor();
+
+      await text.fill(JSON.stringify([['Ribosoma', 'Sintetiza proteínas']]));
+      await preview.click();
+      await dialog.getByLabel('Mazo de destino').selectOption(notebook.id);
+      await revise.click();
+      await confirm.click();
+      await dialog.getByText('Se ha importado 1 tarjeta.').waitFor();
+
+      const afterJson = await request('/flashcards', token);
+      assert.equal(afterJson.length, 11);
+      assert.equal(afterJson.find((card) => card.front === 'Mitocondria').back, 'Central energética celular');
+      assert.equal(afterJson.find((card) => card.front === 'Ribosoma').back, 'Sintetiza proteínas');
+      assert.deepEqual(afterJson.find((card) => card.id === existing.id), reviewed, 'Existing SM-2 progress must remain intact after JSON import');
       assert.deepEqual(errors, []);
     } finally {
       await context.close();

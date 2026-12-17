@@ -11,6 +11,9 @@ export const SEPARATOR_NAMES: Record<CardSeparator, string> = {
   "\t": "Tabulación",
 };
 
+export type ImportFormat = "auto" | "csv" | "json";
+export type ResolvedImportFormat = "csv" | "json";
+
 export type ImportRow = {
   line: number;
   front: string;
@@ -20,6 +23,10 @@ export type ImportRow = {
 };
 
 type HeaderMode = "auto" | "yes" | "no";
+
+const JSON_CARD_COLLECTION_KEYS = ["flashcards", "cards", "tarjetas", "items", "data", "datos"];
+const JSON_FRONT_KEYS = ["front", "pregunta", "question", "term", "termino", "término", "frente", "anverso", "q"];
+const JSON_BACK_KEYS = ["back", "respuesta", "answer", "definition", "definicion", "definición", "reverso", "a"];
 
 function readRows(text: string, separator: CardSeparator): ImportRow[] {
   const rows: ImportRow[] = [];
@@ -86,16 +93,110 @@ function readRows(text: string, separator: CardSeparator): ImportRow[] {
   return rows;
 }
 
+function findPropertyCaseInsensitive(record: Record<string, unknown>, keys: string[]): { found: boolean; value: unknown } {
+  const entries = Object.entries(record);
+  for (const key of keys) {
+    const match = entries.find(([candidate]) => candidate.trim().toLowerCase() === key);
+    if (match) return { found: true, value: match[1] };
+  }
+  return { found: false, value: undefined };
+}
+
+function readJsonCards(text: string): ImportRow[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("El JSON no es válido. Revisa comas, llaves o comillas.");
+  }
+
+  let items: unknown[] | null = null;
+  if (Array.isArray(parsed)) {
+    items = parsed;
+  } else if (parsed && typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    for (const key of JSON_CARD_COLLECTION_KEYS) {
+      const match = Object.entries(record).find(([candidate]) => candidate.trim().toLowerCase() === key);
+      if (match && Array.isArray(match[1])) {
+        items = match[1];
+        break;
+      }
+    }
+    if (!items) {
+      throw new Error("El JSON debe ser una lista de tarjetas o un objeto con la propiedad «flashcards» o «tarjetas».");
+    }
+  } else {
+    throw new Error("El JSON debe contener una lista de tarjetas.");
+  }
+
+  if (!items.length) {
+    throw new Error("El JSON no contiene ninguna tarjeta.");
+  }
+  if (items.length > MAX_PREVIEW_ROWS) {
+    throw new Error("El archivo tiene más de 500 filas. Divídelo para revisar e importar hasta 100 tarjetas por lote.");
+  }
+
+  return items.map((entry, index) => {
+    const line = index + 1;
+    if (Array.isArray(entry)) {
+      const validTuple = entry.length === 2 && typeof entry[0] === "string" && typeof entry[1] === "string";
+      return {
+        line,
+        front: typeof entry[0] === "string" ? entry[0] : "",
+        back: typeof entry[1] === "string" ? entry[1] : "",
+        formatError: validTuple ? undefined : "Cada elemento debe contener exactamente pregunta y respuesta de texto.",
+        excluded: false,
+      };
+    }
+
+    if (entry && typeof entry === "object") {
+      const record = entry as Record<string, unknown>;
+      const frontProp = findPropertyCaseInsensitive(record, JSON_FRONT_KEYS);
+      const backProp = findPropertyCaseInsensitive(record, JSON_BACK_KEYS);
+      const frontInvalid = frontProp.found && typeof frontProp.value !== "string";
+      const backInvalid = backProp.found && typeof backProp.value !== "string";
+      return {
+        line,
+        front: typeof frontProp.value === "string" ? frontProp.value : "",
+        back: typeof backProp.value === "string" ? backProp.value : "",
+        formatError: frontInvalid || backInvalid
+          ? "La pregunta y la respuesta deben ser texto."
+          : undefined,
+        excluded: false,
+      };
+    }
+
+    return {
+      line,
+      front: "",
+      back: "",
+      formatError: "Esta entrada no tiene un formato de tarjeta válido.",
+      excluded: false,
+    };
+  });
+}
+
+export function looksLikeJson(source: string): boolean {
+  const trimmed = source.replace(/^\uFEFF/, "").trim();
+  return trimmed.startsWith("[") || trimmed.startsWith("{");
+}
+
 export function previewImport(
   source: string,
   separator: CardSeparator | "auto",
   header: HeaderMode,
-): { rows: ImportRow[]; separator: CardSeparator; headerLine?: number } {
+  format: ImportFormat = "auto",
+): { rows: ImportRow[]; format: ResolvedImportFormat; separator?: CardSeparator; headerLine?: number } {
   if (new TextEncoder().encode(source).length > MAX_IMPORT_BYTES) {
     throw new Error("El texto supera el límite de 3 MB.");
   }
   const text = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!text.trim()) throw new Error("Selecciona un archivo o pega el texto de las tarjetas.");
+
+  const useJson = format === "json" || (format === "auto" && separator === "auto" && looksLikeJson(text));
+  if (useJson) {
+    return { rows: readJsonCards(text), format: "json" };
+  }
 
   if (separator === "auto") {
     const candidates = CARD_SEPARATORS.filter((candidate) =>
@@ -125,7 +226,7 @@ export function previewImport(
   }
   const preview = rows.filter((row) => row !== headerRow);
   if (!preview.length) throw new Error("El archivo solo contiene la cabecera. Añade alguna tarjeta.");
-  return { rows: preview, separator, headerLine: headerRow?.line };
+  return { rows: preview, format: "csv", separator, headerLine: headerRow?.line };
 }
 
 export function validateImportRow(row: ImportRow): string | undefined {
