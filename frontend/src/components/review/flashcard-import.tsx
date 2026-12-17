@@ -154,6 +154,7 @@ export function FlashcardImport({
   function complete(count: number) {
     setPreview(null);
     setSource("");
+    setFormat("auto");
     setMessage(count === 1 ? "Se ha importado 1 tarjeta." : `Se han importado ${count} tarjetas.`);
   }
 

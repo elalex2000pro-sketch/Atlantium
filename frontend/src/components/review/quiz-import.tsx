@@ -35,15 +35,6 @@ const field =
   "inset-field w-full min-w-0 rounded-xl border border-border bg-background/65 px-3 py-2 text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 let quizImportInProgress = false;
 
-function isEditablePendingQuiz(quiz: Quiz): boolean {
-  return quiz.source === "manual" && !quiz.completed_at;
-}
-
-function existingQuestionKeys(quiz: Quiz | null): Set<string> {
-  if (!quiz) return new Set();
-  return new Set(quiz.questions.map((item) => quizQuestionKey(item.question, item.options)));
-}
-
 function hasIdenticalQuiz(quizzes: Quiz[], title: string, rows: QuizImportRow[]): boolean {
   const targetTitle = normalizeQuizText(title);
   const targetKeys = rows.map((row) => quizQuestionKey(row.question, row.options)).sort();
@@ -55,19 +46,14 @@ function hasIdenticalQuiz(quizzes: Quiz[], title: string, rows: QuizImportRow[])
   });
 }
 
-function inspectQuizRows(rows: QuizImportRow[], targetQuiz: Quiz | null) {
-  const existing = existingQuestionKeys(targetQuiz);
+function inspectQuizRows(rows: QuizImportRow[]) {
   const seen = new Set<string>();
   return rows.map((row) => {
     const key = quizQuestionKey(row.question, row.options);
     const invalid = validateQuizImportRow(row);
-    const duplicate = !invalid && (
-      existing.has(key)
-        ? "Ya existe en el examen de destino."
-        : seen.has(key)
-          ? "Esta pregunta se repite en el lote."
-          : undefined
-    );
+    const duplicate = !invalid && seen.has(key)
+      ? "Esta pregunta se repite en el lote."
+      : undefined;
     if (!invalid && !row.excluded) seen.add(key);
     return { ...row, invalid, duplicate };
   });
@@ -107,7 +93,6 @@ export function QuizImport({
   const [separator, setSeparator] = useState<CardSeparator | "auto">("auto");
   const [header, setHeader] = useState<QuizHeaderMode>("auto");
   const [preview, setPreview] = useState<ReturnType<typeof previewQuizImport> | null>(null);
-  const [targetQuizId, setTargetQuizId] = useState("");
   const [title, setTitle] = useState("");
   const [notebook, setNotebook] = useState("");
   const [fileHintTitle, setFileHintTitle] = useState("");
@@ -118,39 +103,25 @@ export function QuizImport({
   const [message, setMessage] = useState("");
   const [recovery, setRecovery] = useState<"uncertain" | string | null>(null);
 
-  const pendingManualQuizzes = useMemo(
-    () => quizzes.filter(isEditablePendingQuiz),
-    [quizzes],
-  );
-  const targetQuiz = useMemo(
-    () => (targetQuizId ? pendingManualQuizzes.find((item) => item.id === targetQuizId) ?? null : null),
-    [pendingManualQuizzes, targetQuizId],
-  );
-
   const destinationNotebook = notebook || null;
   const destinationNotebookTitle = notebooks.find((item) => item.id === notebook)?.title;
-  const rows = useMemo(() => inspectQuizRows(preview?.rows ?? [], targetQuiz), [preview, targetQuiz]);
+  const rows = useMemo(() => inspectQuizRows(preview?.rows ?? []), [preview]);
   const selected = rows.filter((row) => !row.excluded);
   const invalidCount = selected.filter((row) => row.invalid).length;
   const duplicateCount = selected.filter((row) => row.duplicate).length;
-  const remainingSlots = targetQuiz
-    ? Math.max(0, MAX_IMPORT_QUESTIONS - targetQuiz.questions.length)
-    : MAX_IMPORT_QUESTIONS;
-  const exceedsLimit = selected.length > remainingSlots;
-  const titleError = targetQuizId ? undefined : validateQuizTitle(title);
-  const duplicateQuiz = !targetQuizId && !titleError && selected.length > 0 && !invalidCount && !duplicateCount
+  const exceedsLimit = selected.length > MAX_IMPORT_QUESTIONS;
+  const titleError = validateQuizTitle(title);
+  const duplicateQuiz = !titleError && selected.length > 0 && !invalidCount && !duplicateCount
     && hasIdenticalQuiz(quizzes, title, selected);
-  const missingTargetQuiz = Boolean(targetQuizId && !targetQuiz);
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
 
   const canConfirm = selected.length > 0
     && !exceedsLimit
     && !invalidCount
     && !duplicateCount
-    && !missingTargetQuiz
     && !titleError
     && !duplicateQuiz
-    && (Boolean(targetQuizId) || !notebook || Boolean(destinationNotebookTitle));
+    && (!notebook || Boolean(destinationNotebookTitle));
 
   function invalidatePreview() {
     setPreview(null);
@@ -173,6 +144,7 @@ export function QuizImport({
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       setSource(text);
+      setTitle("");
       setFileHintTitle(titleFromFilename(file.name));
       if (/\.json$/i.test(file.name)) {
         setFormat("json");
@@ -232,9 +204,11 @@ export function QuizImport({
   function complete(summaryMessage: string) {
     setPreview(null);
     setSource("");
+    setFormat("auto");
+    setSeparator("auto");
+    setHeader("auto");
     setTitle("");
     setFileHintTitle("");
-    setTargetQuizId("");
     setMessage(summaryMessage);
   }
 
@@ -247,65 +221,41 @@ export function QuizImport({
       return;
     }
 
+    const trimmedTitle = title.trim();
+    if (hasIdenticalQuiz(latestQuizzes, trimmedTitle, selected)) {
+      setError("Ya existe un examen idéntico con ese título y las mismas preguntas.");
+      return;
+    }
+
     const batchQuestions = selected.map(toManualQuizQuestion);
 
+    // La importación crea siempre un examen nuevo (POST /quizzes) para no sobrescribir
+    // preguntas editadas simultáneamente desde otro dispositivo ni alterar exámenes existentes.
     let savedQuiz: Quiz;
-    let successText: string;
-
-    if (targetQuizId) {
-      const freshTarget = latestQuizzes.find((item) => item.id === targetQuizId);
-      if (!freshTarget) {
-        setError("El examen de destino ya no existe. Elige otro destino.");
-        return;
+    try {
+      savedQuiz = await api.createManualQuiz({
+        title: trimmedTitle,
+        notebook_id: destinationNotebook,
+        questions: batchQuestions,
+      });
+    } catch (reason) {
+      if (reason instanceof ApiError && [400, 401, 403, 404, 409, 413, 415, 422, 429].includes(reason.status)) {
+        const detail = reason.status === 401
+          ? "La sesión ha caducado."
+          : reason.status === 413
+            ? "El lote es demasiado grande."
+            : reason.message;
+        setError(`No se pudo importar el examen. ${detail}`);
+      } else {
+        setRecovery("uncertain");
+        setError("Se perdió la confirmación del servidor. Actualiza los exámenes antes de volver a importar.");
       }
-      if (!isEditablePendingQuiz(freshTarget)) {
-        setError("El examen de destino ya se completó y no se puede modificar para conservar su progreso.");
-        return;
-      }
-      if (freshTarget.questions.length + batchQuestions.length > MAX_IMPORT_QUESTIONS) {
-        setError(`El examen superaría el máximo de ${MAX_IMPORT_QUESTIONS} preguntas. Excluye alguna pregunta.`);
-        return;
-      }
-      const existingKeys = existingQuestionKeys(freshTarget);
-      if (batchQuestions.some((item) => existingKeys.has(quizQuestionKey(item.question, item.options)))) {
-        setError("Hay preguntas repetidas en el examen actualizado. Revisa las preguntas marcadas.");
-        return;
-      }
-
-      try {
-        savedQuiz = await api.updateManualQuiz(freshTarget.id, {
-          title: freshTarget.title,
-          notebook_id: freshTarget.notebook_id,
-          questions: [...freshTarget.questions, ...batchQuestions],
-        });
-        successText = batchQuestions.length === 1
-          ? `Se ha añadido 1 pregunta a «${savedQuiz.title}».`
-          : `Se han añadido ${batchQuestions.length} preguntas a «${savedQuiz.title}».`;
-      } catch (reason) {
-        handleSaveError(reason);
-        return;
-      }
-    } else {
-      const trimmedTitle = title.trim();
-      if (hasIdenticalQuiz(latestQuizzes, trimmedTitle, selected)) {
-        setError("Ya existe un examen idéntico con ese título y las mismas preguntas.");
-        return;
-      }
-
-      try {
-        savedQuiz = await api.createManualQuiz({
-          title: trimmedTitle,
-          notebook_id: destinationNotebook,
-          questions: batchQuestions,
-        });
-        successText = batchQuestions.length === 1
-          ? `Se ha creado el examen «${savedQuiz.title}» con 1 pregunta.`
-          : `Se ha creado el examen «${savedQuiz.title}» con ${batchQuestions.length} preguntas.`;
-      } catch (reason) {
-        handleSaveError(reason);
-        return;
-      }
+      return;
     }
+
+    const successText = batchQuestions.length === 1
+      ? `Se ha creado el examen «${savedQuiz.title}» con 1 pregunta.`
+      : `Se ha creado el examen «${savedQuiz.title}» con ${batchQuestions.length} preguntas.`;
 
     onImported(savedQuiz);
 
@@ -315,20 +265,6 @@ export function QuizImport({
     } catch {
       setRecovery(successText);
       setError("El examen se guardó. Actualiza los exámenes para ver el resultado.");
-    }
-  }
-
-  function handleSaveError(reason: unknown) {
-    if (reason instanceof ApiError && [400, 401, 403, 404, 409, 413, 415, 422, 429].includes(reason.status)) {
-      const detail = reason.status === 401
-        ? "La sesión ha caducado."
-        : reason.status === 413
-          ? "El lote es demasiado grande."
-          : reason.message;
-      setError(`No se pudo importar el examen. ${detail}`);
-    } else {
-      setRecovery("uncertain");
-      setError("Se perdió la confirmación del servidor. Actualiza los exámenes antes de volver a importar.");
     }
   }
 
@@ -371,7 +307,7 @@ export function QuizImport({
       setRecovery(null);
       setError("");
       if (pendingMessage !== "uncertain") complete(pendingMessage);
-      else setMessage("Exámenes actualizados. Revisa si ya aparece el examen o preguntas duplicadas antes de confirmar otro envío.");
+      else setMessage("Exámenes actualizados. Revisa si ya aparece el examen antes de confirmar otro envío.");
     } catch {
       setError("No se pudieron actualizar los exámenes. Comprueba la conexión y vuelve a intentarlo.");
     } finally {
@@ -435,48 +371,6 @@ export function QuizImport({
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block space-y-1 text-sm">
-                      <span>Destino</span>
-                      <select
-                        className={field}
-                        value={targetQuizId}
-                        onChange={(event) => {
-                          setTargetQuizId(event.target.value);
-                          setConfirming(false);
-                          setError("");
-                        }}
-                      >
-                        <option value="">Crear examen nuevo</option>
-                        {pendingManualQuizzes.map((quiz) => (
-                          <option key={quiz.id} value={quiz.id}>
-                            Añadir a «{quiz.title}» ({quiz.questions.length}/{MAX_IMPORT_QUESTIONS})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    {!targetQuizId && (
-                      <label className="block space-y-1 text-sm">
-                        <span>Cuaderno (opcional)</span>
-                        <select
-                          className={field}
-                          value={notebook}
-                          onChange={(event) => {
-                            setNotebook(event.target.value);
-                            setConfirming(false);
-                            setError("");
-                          }}
-                        >
-                          <option value="">Sin cuaderno</option>
-                          {notebooks.map(({ id, title: nbTitle }) => (
-                            <option key={id} value={id}>{nbTitle}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-
-                  {!targetQuizId ? (
-                    <label className="block space-y-1 text-sm">
                       <span>Título del examen</span>
                       <Input
                         value={title}
@@ -489,18 +383,31 @@ export function QuizImport({
                         }}
                       />
                     </label>
-                  ) : targetQuiz ? (
-                    <p className="text-xs text-muted-foreground">
-                      Las {targetQuiz.questions.length} preguntas existentes se conservarán sin cambios. Puedes añadir hasta {remainingSlots} más.
-                    </p>
-                  ) : null}
 
-                  {missingTargetQuiz && (
-                    <p role="alert" className="text-sm text-destructive">
-                      El examen seleccionado ya no está disponible para editar. Elige otro destino.
-                    </p>
-                  )}
-                  {!targetQuizId && notebook && !destinationNotebookTitle && (
+                    <label className="block space-y-1 text-sm">
+                      <span>Cuaderno (opcional)</span>
+                      <select
+                        className={field}
+                        value={notebook}
+                        onChange={(event) => {
+                          setNotebook(event.target.value);
+                          setConfirming(false);
+                          setError("");
+                        }}
+                      >
+                        <option value="">Sin cuaderno</option>
+                        {notebooks.map(({ id, title: nbTitle }) => (
+                          <option key={id} value={id}>{nbTitle}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground">
+                    Se creará un examen nuevo sin modificar tus exámenes ni resultados anteriores.
+                  </p>
+
+                  {notebook && !destinationNotebookTitle && (
                     <p role="alert" className="text-sm text-destructive">Selecciona un cuaderno disponible.</p>
                   )}
                   {titleError && <p role="alert" className="text-sm text-destructive">{titleError}</p>}
@@ -525,9 +432,7 @@ export function QuizImport({
 
                   {exceedsLimit && (
                     <p role="alert" className="text-sm text-destructive">
-                      {targetQuiz
-                        ? `Solo caben ${remainingSlots} preguntas más en este examen (máximo ${MAX_IMPORT_QUESTIONS}). Excluye preguntas para continuar.`
-                        : `El máximo es de ${MAX_IMPORT_QUESTIONS} preguntas por examen. Excluye preguntas para continuar.`}
+                      El máximo es de {MAX_IMPORT_QUESTIONS} preguntas por examen. Excluye preguntas para continuar.
                     </p>
                   )}
 
@@ -749,9 +654,7 @@ export function QuizImport({
             {working && <p role="status" className="text-sm text-muted-foreground">Procesando…</p>}
             {confirming && (
               <p role="status" className="break-words text-sm">
-                {targetQuiz
-                  ? `¿Añadir ${selected.length} ${selected.length === 1 ? "pregunta" : "preguntas"} a «${targetQuiz.title}»? Las ${targetQuiz.questions.length} preguntas existentes no se modificarán.`
-                  : `¿Guardar el examen «${title.trim()}» con ${selected.length} ${selected.length === 1 ? "pregunta" : "preguntas"} en «${destinationNotebookTitle ?? "Sin cuaderno"}»?`}
+                ¿Guardar el examen «{title.trim()}» con {selected.length} {selected.length === 1 ? "pregunta" : "preguntas"} en «{destinationNotebookTitle ?? "Sin cuaderno"}»?
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
