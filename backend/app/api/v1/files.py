@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.core.text import normalize_filename
 from app.models.course import Course
 from app.models.document import Document
-from app.models.shared_class import ClassMembership, SharedClass
+from app.models.shared_class import ClassMembership
 from app.schemas.file import DocumentRead, StorageModuleUsage, StorageUsageRead
 from app.services import class_service, object_lifecycle, quota_service, storage_service, upload_service
 from app.services.realtime import notify
@@ -144,17 +144,17 @@ async def download_file(
 async def delete_file(
     document_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> None:
-    """Borra un documento: quien lo subio o el propietario de la clase."""
+    """Borra un documento: autor o gestor del aula."""
     document = await _get_readable_document(db, current_user.id, document_id)
     if document.user_id != current_user.id:
-        is_owner = (
+        can_manage = (
             document.class_id is not None
-            and await _is_class_owner(db, current_user.id, document.class_id)
+            and await _can_manage_documents(db, current_user.id, document.class_id)
         )
-        if not is_owner:
+        if not can_manage:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Solo quien lo subio o el propietario de la clase pueden borrarlo",
+                detail="Solo autor o gestor del aula pueden borrarlo",
             )
 
     owner_id = document.user_id
@@ -201,15 +201,13 @@ async def _ensure_class_member(
         )
 
 
-async def _is_class_owner(
+async def _can_manage_documents(
     db: DbSession, user_id: uuid.UUID, class_id: uuid.UUID
 ) -> bool:
-    result = await db.execute(
-        select(SharedClass.id).where(
-            SharedClass.id == class_id, SharedClass.owner_id == user_id
-        )
-    )
-    return result.scalar_one_or_none() is not None
+    membership = await db.scalar(select(ClassMembership).where(
+        ClassMembership.class_id == class_id, ClassMembership.user_id == user_id
+    ))
+    return membership is not None and membership.allows("documents")
 
 
 async def _get_readable_document(
@@ -219,7 +217,7 @@ async def _get_readable_document(
     result = await db.execute(select(Document).where(Document.id == document_id))
     document = result.scalar_one_or_none()
     if document is not None:
-        if document.user_id == user_id:
+        if document.class_id is None and document.user_id == user_id:
             return document
         if document.class_id is not None:
             membership = await db.execute(

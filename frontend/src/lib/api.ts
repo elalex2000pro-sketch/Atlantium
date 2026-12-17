@@ -10,6 +10,7 @@ import type {
   ChatResponse,
   ClassAssignment,
   ClassDetail,
+  ClassPermission,
   ClassEvent,
   ClassMessage,
   ClassMessageSearchCursor,
@@ -846,6 +847,13 @@ export const api = {
     await clearClassLocalCache(id);
     notifyClassDeleted(id);
   },
+  setClassPermission: (id: string, userId: string, permission: ClassPermission, enabled: boolean) =>
+    request<ClassDetail>(`/api/v1/classes/${id}/members/${userId}/permissions`, {
+      method: "PATCH",
+      body: JSON.stringify({ permission, enabled }),
+    }),
+  expelClassMember: (id: string, userId: string) =>
+    request<ClassDetail>(`/api/v1/classes/${id}/members/${userId}`, { method: "DELETE" }),
   leaveClass: async (id: string) => {
     await request<void>(`/api/v1/classes/${id}/leave`, { method: "POST" });
     markClassDeleted(id);

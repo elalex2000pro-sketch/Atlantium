@@ -460,8 +460,17 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     // People tab: verify owner and member roles.
     await ownerPage.getByRole('tab', { name: 'Personas', exact: true }).click();
     await ownerPage.locator('[data-class-tab="people"]').waitFor();
-    await ownerPage.getByText('Administrador/a', { exact: true }).waitFor();
-    await ownerPage.getByText('Compañero/a', { exact: true }).waitFor();
+    await ownerPage.getByText('Propietario · Control total', { exact: true }).waitFor();
+    await ownerPage.getByText('Alumno', { exact: true }).waitFor();
+    const grant = ownerPage.getByRole('button', { name: /Eliminar documentos · Miembro Aulas/ });
+    await grant.click();
+    await ownerPage.locator('button[aria-pressed="true"]').filter({ hasText: 'Eliminar documentos' }).waitFor();
+    await memberPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).waitFor();
+    await grant.click();
+    await memberPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).waitFor({ state: 'hidden' });
+    await memberPage.getByRole('tab', { name: 'Personas', exact: true }).click();
+    await memberPage.getByText('Sin permisos adicionales').waitFor();
+    assert.equal(await memberPage.getByRole('button', { name: 'Expulsar' }).count(), 0);
 
     if (shotDir) {
       await setTheme(ownerPage, 'light');

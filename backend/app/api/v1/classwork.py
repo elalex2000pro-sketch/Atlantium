@@ -45,6 +45,11 @@ class TaskInput(BaseModel):
     attachment_ids: list[uuid.UUID] = Field(default_factory=list, max_length=30)
 
 
+class TaskPatch(TaskInput):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+
+
 class WorkInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -277,24 +282,24 @@ async def assignments(class_id: uuid.UUID, current_user: CurrentUser, db: DbSess
 
 
 async def fill_task(db, cid, task, payload):
-    if not payload.title.strip():
-        raise HTTPException(422, "Escribe un título")
-
+    fields = payload.model_fields_set
+    if "title" in fields:
+        if not payload.title or not payload.title.strip():
+            raise HTTPException(422, "Escribe un título")
+        task.title = payload.title.strip()
     if payload.topic_id:
         await item(db, ClassTopic, cid, payload.topic_id)
+    for field in ("description", "due_at", "topic_id"):
+        if field in fields:
+            setattr(task, field, getattr(payload, field))
 
+    if "attachment_ids" not in fields:
+        return
     documents = []
-
     for ident in set(payload.attachment_ids):
         documents.append(await item(db, Document, cid, ident))
 
-    task.title = payload.title.strip()
-    task.description = payload.description
-    task.due_at = payload.due_at
-    task.topic_id = payload.topic_id
-
     await db.flush()
-
     previous = (
         (
             await db.execute(
@@ -334,12 +339,18 @@ async def create_assignment(
 async def edit_assignment(
     class_id: uuid.UUID,
     assignment_id: uuid.UUID,
-    payload: TaskInput,
+    payload: TaskPatch,
     current_user: CurrentUser,
     db: DbSession,
 ):
     task = await item(db, ClassAssignment, class_id, assignment_id)
-    await editor(db, class_id, current_user.id, task)
+    membership = await member(db, class_id, current_user.id, lock=True)
+    if task.created_by != current_user.id:
+        fields = payload.model_fields_set
+        if fields - {"due_at"} and not membership.allows("assignments"):
+            raise HTTPException(403, "No puedes editar esta tarea")
+        if "due_at" in fields and not membership.allows("deadlines"):
+            raise HTTPException(403, "No puedes cambiar la fecha de entrega")
 
     await fill_task(db, class_id, task, payload)
     await db.commit()

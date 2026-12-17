@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ClassCreate(BaseModel):
@@ -21,9 +22,18 @@ class ClassJoin(BaseModel):
     code: str = Field(min_length=4, max_length=12)
 
 
+ClassPermission = Literal["events", "assignments", "deadlines", "documents"]
+
+
+class PermissionChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    permission: ClassPermission
+    enabled: bool
+
+
 class ClassMemberRead(BaseModel):
     user_id: uuid.UUID
-    email: str
+    permissions: list[ClassPermission]
     full_name: str | None
     role: str
     username: str | None = None

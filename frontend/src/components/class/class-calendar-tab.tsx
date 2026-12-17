@@ -56,6 +56,7 @@ export function ClassCalendarTab({
   formatEventRange,
   user,
   isOwner,
+  canEditEvents,
   startEditEvent,
   removeEvent,
 }: {
@@ -92,6 +93,7 @@ export function ClassCalendarTab({
   formatEventRange: (event: ClassEvent) => string;
   user: import("@/lib/types").User | null;
   isOwner: boolean;
+  canEditEvents: boolean;
   startEditEvent: (event: ClassEvent) => void;
   removeEvent: (event: ClassEvent) => Promise<void>;
 }) {
@@ -435,7 +437,7 @@ export function ClassCalendarTab({
                     </p>
                   )}
                 </div>
-                {(event.created_by === user?.id || isOwner) && (
+                {(event.created_by === user?.id || isOwner || canEditEvents) && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
@@ -446,7 +448,7 @@ export function ClassCalendarTab({
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    {(event.created_by === user?.id || isOwner) && <button
                       type="button"
                       onClick={() => removeEvent(event)}
                       title="Eliminar evento"
@@ -454,7 +456,7 @@ export function ClassCalendarTab({
                       className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>

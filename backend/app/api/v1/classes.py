@@ -52,6 +52,7 @@ from app.schemas.classroom import (
     MessageSearchHit,
     MessageSearchPage,
     MessageUpdate,
+    PermissionChange,
 )
 from app.schemas.file import DocumentRead
 from app.schemas.notebook import NotebookRead
@@ -331,7 +332,7 @@ async def join_class(
 ) -> ClassRead:
     """Entra (de forma permanente) en la clase cuyo codigo coincida."""
     code = payload.code.strip().upper()
-    result = await db.execute(select(SharedClass).where(SharedClass.code == code))
+    result = await db.execute(select(SharedClass).where(SharedClass.code == code).with_for_update())
     shared_class = result.scalar_one_or_none()
     if shared_class is None:
         raise HTTPException(
@@ -372,7 +373,7 @@ async def class_detail(
     members = [
         ClassMemberRead(
             user_id=m.user_id,
-            email=u.email,
+            permissions=m.permissions,
             username=u.username,
             full_name=u.full_name,
             role=m.role,
@@ -434,6 +435,50 @@ async def delete_class(
     await object_lifecycle.retry_cleanup(db)
     for user_id in member_user_ids:
         notify(user_id, "classes", {"class_id": str(class_id), "action": "deleted"})
+
+
+async def _managed_member(db: DbSession, class_id: uuid.UUID, actor: uuid.UUID, user_id: uuid.UUID):
+    # Serializar con la salida y transferencia de propiedad.
+    await db.execute(select(SharedClass).where(SharedClass.id == class_id).with_for_update())
+    classroom = await _require_owner(db, class_id, actor)
+    target = await _get_membership(db, class_id, user_id)
+    if target is None:
+        raise HTTPException(404, "Miembro no encontrado")
+    if classroom.owner_id != actor or user_id == actor or target.role != "member":
+        raise HTTPException(403, "No puedes modificar al propietario")
+    return classroom, target
+
+
+@router.patch("/{class_id}/members/{user_id}/permissions", response_model=ClassDetail)
+async def change_permission(
+    class_id: uuid.UUID, user_id: uuid.UUID, payload: PermissionChange,
+    current_user: CurrentUser, db: DbSession,
+) -> ClassDetail:
+    _, target = await _managed_member(db, class_id, current_user.id, user_id)
+    permissions = set(target.permissions)
+    if payload.enabled:
+        permissions.add(payload.permission)
+    else:
+        permissions.discard(payload.permission)
+    target.permissions = sorted(permissions)
+    await db.commit()
+    await class_service.notify_class(
+        db, class_id, "permissions_updated", user_id=str(user_id), permissions=sorted(permissions)
+    )
+    return await class_detail(class_id, current_user, db)
+
+
+@router.delete("/{class_id}/members/{user_id}", response_model=ClassDetail)
+async def expel_member(
+    class_id: uuid.UUID, user_id: uuid.UUID, current_user: CurrentUser, db: DbSession,
+) -> ClassDetail:
+    classroom, target = await _managed_member(db, class_id, current_user.id, user_id)
+    classroom.code = await _generate_unique_code(db)
+    await db.delete(target)
+    await db.commit()
+    notify(user_id, "classes", {"class_id": str(class_id), "action": "left"})
+    await class_service.notify_class(db, class_id, "member_left", user_id=str(user_id))
+    return await class_detail(class_id, current_user, db)
 
 
 @router.post("/{class_id}/leave", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
@@ -792,13 +837,13 @@ async def update_event(
     current_user: CurrentUser,
     db: DbSession,
 ) -> EventRead:
-    """Edita un evento (su creador o el propietario de la clase)."""
+    """Edita un evento propio o con permiso del aula."""
     membership = await _require_member(db, class_id, current_user.id)
     event = await _get_event(db, class_id, event_id)
-    if event.created_by != current_user.id and membership.role != "owner":
+    if event.created_by != current_user.id and not membership.allows("events"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Solo su creador o el propietario pueden editar el evento",
+            detail="No puedes editar este evento",
         )
     data = payload.model_dump(exclude_unset=True)
     for field, value in data.items():
