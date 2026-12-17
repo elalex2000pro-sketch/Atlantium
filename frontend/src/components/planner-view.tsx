@@ -185,6 +185,18 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [addingTask, setAddingTask] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
+  useEffect(() => {
+    if (loading || !user) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("task");
+    if (!id) return;
+    url.searchParams.delete("task");
+    window.history.replaceState(window.history.state, "", url);
+    const task = tasks.find((item) => item.id === id && item.user_id === user.id);
+    if (task) setEditingTask(task);
+    else setNotice({ tone: "error", text: "La tarea ya no está disponible en el planificador." });
+  }, [loading, tasks, user]);
+
   const [classCourseId, setClassCourseId] = useState("");
   const [classTitle, setClassTitle] = useState("");
   const [classDay, setClassDay] = useState(() => weekdayIndex(today));

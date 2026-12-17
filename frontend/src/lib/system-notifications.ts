@@ -84,7 +84,7 @@ export async function showSystemNotification(
   }
 
   if (!supportsSystemNotifications()) return false;
-  if (Notification.permission !== "granted") return false;
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
 
   try {
     // getRegistration no espera indefinidamente si el worker aún no existe.
@@ -125,14 +125,14 @@ export function wasNotified(key: string): boolean {
   return readSent()[key] === todayKey();
 }
 
-export function markNotified(key: string): void {
+export function markNotified(key: string | string[]): void {
   if (typeof window === "undefined") return;
   const today = todayKey();
   const pruned: Record<string, string> = {};
   for (const [name, date] of Object.entries(readSent())) {
     if (date === today) pruned[name] = date;
   }
-  pruned[key] = today;
+  for (const id of Array.isArray(key) ? key : [key]) pruned[id] = today;
   try {
     window.localStorage.setItem(SENT_KEY, JSON.stringify(pruned));
   } catch {

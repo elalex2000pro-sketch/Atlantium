@@ -64,6 +64,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { setTaskAlertsEnabled, taskAlertsEnabled } from "@/lib/new-task-notifications";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -175,6 +176,10 @@ export function SettingsView() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [busy, setBusy] = useState(false);
+  const [taskAlerts, setTaskAlerts] = useState(false);
+  useEffect(() => {
+    if (user) setTaskAlerts(taskAlertsEnabled(user.id));
+  }, [user]);
   const [background, setBackground] = useState<boolean | null>(null);
   const [backgroundBusy, setBackgroundBusy] = useState(false);
   const [backgroundError, setBackgroundError] = useState(false);
@@ -525,7 +530,7 @@ export function SettingsView() {
     const granted = await ensureSystemNotificationPermission();
     setNotice(
       granted
-        ? "Notificaciones activadas: los mensajes del chat avisarán en el sistema."
+        ? "Notificaciones activadas: el sistema podrá mostrar los avisos habilitados."
         : "El sistema bloqueó las notificaciones. Actívalas para MiiBoo en los ajustes de tu navegador u ordenador.",
     );
   }, []);
@@ -675,14 +680,25 @@ export function SettingsView() {
               id="setting-notifications"
               title="Notificaciones"
               collapsible
-              description="Avisos del sistema para los mensajes nuevos del chat, exámenes y entregas."
+              description="Avisos del sistema para los mensajes nuevos del chat, tareas, exámenes y entregas."
             >
               <div className="space-y-3">
                 <p className="text-[11px] leading-4 text-slate-500 dark:text-white/40">
-                  En el ordenador los avisos necesitan permiso del sistema. Actívalos una vez y
-                  llegarán aunque estés en otra sección de la app; solo se silencian si tienes ese
-                  chat abierto y la ventana en primer plano.
+                  Los avisos necesitan permiso del sistema. Para recibirlos al cerrar la ventana
+                  de escritorio, activa el segundo plano. Al salir de la aplicación dejan de llegar.
                 </p>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  Tareas nuevas en este dispositivo
+                  <Switch checked={taskAlerts} onCheckedChange={(enabled) => {
+                    if (!user) return;
+                    try {
+                      setTaskAlertsEnabled(user.id, enabled);
+                      setTaskAlerts(enabled);
+                    } catch {
+                      setNotice("No se pudo guardar la preferencia de tareas.");
+                    }
+                  }} />
+                </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => void handleEnableNotifications()}>
                     <BellRing className="h-3.5 w-3.5" />

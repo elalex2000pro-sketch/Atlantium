@@ -9,6 +9,9 @@
 
 import { useEffect } from "react";
 
+import { useAuth } from "@/components/auth-provider";
+import { notifyNewTasks } from "@/lib/new-task-notifications";
+import { applyTaskExclusions } from "@/lib/task-store";
 import { api } from "@/lib/api";
 import { buildNotifications } from "@/lib/notifications";
 import { isPastSchoolDay, TASK_REMINDER_EVENT } from "@/lib/task-snooze";
@@ -39,7 +42,9 @@ function markPrompted(): void {
 }
 
 export function SystemNotifications() {
+  const userId = useAuth().user?.id;
   useEffect(() => {
+    if (!userId) return;
     if (!supportsSystemNotifications()) return;
 
     let cancelled = false;
@@ -47,20 +52,21 @@ export function SystemNotifications() {
     let timer: ReturnType<typeof setInterval> | null = null;
 
     async function check(): Promise<void> {
-      if (checking || cancelled) return;
+      if (!userId || checking || cancelled) return;
       checking = true;
       try {
-        const [tasks, grades, courses] = await Promise.all([
+        const [allTasks, grades, courses] = await Promise.all([
           api.tasks(),
           api.grades(),
           api.courses(),
         ]);
         if (cancelled) return;
 
+        const tasks = applyTaskExclusions(allTasks);
+        await notifyNewTasks(userId, tasks, () => cancelled);
         for (const item of buildNotifications({ tasks, grades, courses })) {
           if (cancelled) return;
-          // Los avisos "task" son novedades recientes; el sistema solo debe
-          // interrumpir por examenes y entregas.
+          // Las novedades ya se procesaron antes del recorte del panel.
           if (item.kind === "task") continue;
           // El dialogo de la app se encarga de las vencidas por dia local.
           if (item.kind === "deadline" && tasks.some((task) => item.id === `deadline:${task.id}` && isPastSchoolDay(task))) continue;
@@ -101,7 +107,7 @@ export function SystemNotifications() {
       window.removeEventListener(TASK_REMINDER_EVENT, changed);
       if (timer) clearInterval(timer);
     };
-  }, []);
+  }, [userId]);
 
   return null;
 }
