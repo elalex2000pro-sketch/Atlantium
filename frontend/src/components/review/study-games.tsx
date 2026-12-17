@@ -7,6 +7,7 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  Clock,
   Flame,
   HelpCircle,
   Keyboard,
@@ -29,11 +30,14 @@ import { awardXp } from "@/lib/gamification";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import {
   buildAnswerHint,
+  buildClozeRounds,
+  buildMatchPairs,
   buildQuiz,
   buildRecall,
   buildTrueFalse,
   clozeAnswerKey,
   prepareStudyGames,
+  recallAnswerMatches,
   shuffle,
   type ClozeRound,
   type QuizRound,
@@ -56,6 +60,7 @@ interface MissedItem {
   clozeRound?: ClozeRound;
   trueFalseRound?: TrueFalseRound;
   recallRound?: RecallRound;
+  matchCard?: Flashcard;
 }
 
 const DIFFICULTIES: Record<
@@ -65,7 +70,7 @@ const DIFFICULTIES: Record<
   easy: {
     label: "Fácil",
     target: 3,
-    summary: "Rondas cortas (3), pistas visibles, descarte 50/50 en Quiz y distractores claros.",
+    summary: "Rondas cortas (3), pistas visibles, banco de palabras, descarte 50/50 y distractores claros.",
   },
   normal: {
     label: "Normal",
@@ -75,7 +80,7 @@ const DIFFICULTIES: Record<
   hard: {
     label: "Difícil",
     target: 10,
-    summary: "Rondas largas (10), distractores más parecidos, sin pistas y recuerdo inverso.",
+    summary: "Rondas largas (10), distractores y parejas más parecidos, sin pistas y recuerdo inverso.",
   },
 };
 
@@ -194,6 +199,8 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
   const [matchAnswers, setMatchAnswers] = useState<Flashcard[]>([]);
   const [matched, setMatched] = useState<string[]>([]);
   const [selected, setSelected] = useState<MatchSelection | null>(null);
+  const [wrongMatchPair, setWrongMatchPair] = useState<{ frontId: string; backId: string } | null>(null);
+  const [matchMistakes, setMatchMistakes] = useState(0);
 
   const [round, setRound] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
@@ -209,8 +216,11 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
   const [isRetryRound, setIsRetryRound] = useState(false);
   const [finished, setFinished] = useState(false);
   const [earnedXp, setEarnedXp] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const awardedRef = useRef(false);
+  const startedAtRef = useRef(0);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const answeredRef = useRef<QuizRound | ClozeRound | TrueFalseRound | RecallRound | null>(null);
   const advancedRef = useRef<QuizRound | ClozeRound | TrueFalseRound | RecallRound | null>(null);
   const selectedRef = useRef<MatchSelection | null>(null);
@@ -235,12 +245,14 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
 
   const resetRoundState = useCallback(() => {
     awardedRef.current = false;
+    startedAtRef.current = Date.now();
     answeredRef.current = null;
     advancedRef.current = null;
     selectedRef.current = null;
     matchedRef.current.clear();
     setFinished(false);
     setEarnedXp(0);
+    setElapsedSeconds(0);
     setRound(0);
     setScore(0);
     setStreak(0);
@@ -254,6 +266,8 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
     setInput("");
     setMatched([]);
     setSelected(null);
+    setWrongMatchPair(null);
+    setMatchMistakes(0);
   }, []);
 
   function canStart(game: (typeof GAME_MODES)[number]) {
@@ -270,11 +284,11 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
     if (nextMode === "quiz") {
       setQuiz(buildQuiz(material, target, difficulty));
     } else if (nextMode === "match") {
-      const pairs = shuffle(material.match).slice(0, target);
+      const pairs = buildMatchPairs(material, target, difficulty);
       setMatchPairs(pairs);
       setMatchAnswers(shuffle(pairs));
     } else if (nextMode === "cloze") {
-      setCloze(shuffle(material.cloze).slice(0, target));
+      setCloze(buildClozeRounds(material, target, difficulty));
     } else if (nextMode === "trueFalse") {
       setTrueFalse(buildTrueFalse(material, target, difficulty));
     } else {
@@ -299,6 +313,14 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
             return { ...item, options, answer: options.indexOf(correctText) };
           }),
       );
+    } else if (mode === "match") {
+      const pairs = retryItems
+        .map((item) => item.matchCard)
+        .filter((item): item is Flashcard => Boolean(item));
+      if (pairs.length >= 2) {
+        setMatchPairs(pairs);
+        setMatchAnswers(shuffle(pairs));
+      }
     } else if (mode === "cloze") {
       setCloze(
         retryItems
@@ -331,6 +353,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
     awardedRef.current = true;
     const xp = Math.max(10, 20 + Math.round((finalScore / Math.max(1, totalCount)) * 50));
     setEarnedXp(finalScore > 0 ? xp : 0);
+    setElapsedSeconds(Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)));
     setFinished(true);
     if (userId && finalScore > 0) {
       awardXp(userId, xp, `Minijuego: ${label}`);
@@ -416,7 +439,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
 
   const checkRecall = useCallback(() => {
     if (!currentRecall || answeredRef.current === currentRecall || !input.trim()) return;
-    const correct = clozeAnswerKey(input) === clozeAnswerKey(currentRecall.answer);
+    const correct = recallAnswerMatches(input, currentRecall.answer);
     recordAnswer(
       currentRecall,
       correct,
@@ -469,6 +492,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
   function chooseMatch(pairId: string, side: "front" | "back") {
     const found = matchedRef.current;
     if (awardedRef.current || found.has(pairId)) return;
+    setWrongMatchPair(null);
     const previous = selectedRef.current;
     if (!previous || previous.side === side) {
       const next = { id: pairId, side };
@@ -481,8 +505,28 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
     selectedRef.current = null;
     setSelected(null);
     if (previous.id !== pairId) {
+      const frontId = previous.side === "front" ? previous.id : pairId;
+      const backId = previous.side === "back" ? previous.id : pairId;
+      setWrongMatchPair({ frontId, backId });
+      setMatchMistakes((count) => count + 1);
       setStreak(0);
       setFeedback("wrong");
+      const missedCard = matchPairs.find((item) => item.id === frontId);
+      if (missedCard) {
+        setMissed((current) =>
+          current.some((item) => item.id === `match-${missedCard.id}`)
+            ? current
+            : [
+                ...current,
+                {
+                  id: `match-${missedCard.id}`,
+                  prompt: missedCard.front.trim(),
+                  answer: missedCard.back.trim(),
+                  matchCard: missedCard,
+                },
+              ],
+        );
+      }
       return;
     }
 
@@ -499,6 +543,12 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
       finishGame(found.size, matchPairs.length, "Unir conceptos");
     }
   }
+
+  useEffect(() => {
+    if ((mode === "cloze" || mode === "recall") && !feedback && !finished) {
+      textInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [feedback, finished, mode, round]);
 
   useEffect(() => {
     if (!mode || finished || mode === "match") return;
@@ -542,7 +592,13 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
   }, [answerQuiz, answerTrueFalse, currentQuiz, currentTrueFalse, eliminatedOptions, feedback, finished, mode, nextQuestion]);
 
   if (finished) {
-    const canRetryMissed = Boolean(mode && mode !== "match" && missed.length > 0);
+    const canRetryMissed = Boolean(
+      mode && (mode === "match" ? missed.length >= 2 : missed.length > 0),
+    );
+    const accuracy =
+      mode === "match"
+        ? Math.round((total / Math.max(1, total + matchMistakes)) * 100)
+        : Math.round((score / Math.max(1, total)) * 100);
     return (
       <section className="ws-surface mx-auto max-w-2xl p-6 text-center sm:p-8">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300">
@@ -563,6 +619,14 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
           ) : (
             <p className="text-[12px] text-muted-foreground">
               Sigue practicando para sumar EXP.
+            </p>
+          )}
+          <p className="inline-flex items-center gap-1 rounded-full border border-border bg-foreground/[0.04] px-3 py-1 text-[12px] font-semibold tabular-nums text-foreground">
+            {accuracy}% precisión
+          </p>
+          {elapsedSeconds > 0 && (
+            <p className="inline-flex items-center gap-1 rounded-full border border-border bg-foreground/[0.04] px-3 py-1 text-[12px] font-medium tabular-nums text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" aria-hidden /> {elapsedSeconds} s
             </p>
           )}
           {bestStreak >= 2 && (
@@ -670,6 +734,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
                 const isMatched = matched.includes(pair.id);
                 const isSelected =
                   selected?.id === pair.id && selected.side === "front";
+                const isWrong = wrongMatchPair?.frontId === pair.id;
                 return (
                   <button
                     key={pair.id}
@@ -678,12 +743,14 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
                     aria-pressed={isSelected}
                     onClick={() => chooseMatch(pair.id, "front")}
                     className={cn(
-                      "w-full break-words rounded-lg border px-3.5 py-2.5 text-left text-[13px] font-medium leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full break-words rounded-lg border px-2.5 py-2 text-left text-[12.5px] font-medium leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5 sm:py-2.5 sm:text-[13px]",
                       isMatched
                         ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : isSelected
-                          ? "border-primary/45 bg-primary/10 text-primary"
-                          : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
+                        : isWrong
+                          ? "border-rose-400/50 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                          : isSelected
+                            ? "border-primary/45 bg-primary/10 text-primary"
+                            : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
                     )}
                   >
                     {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
@@ -700,6 +767,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
                 const isMatched = matched.includes(pair.id);
                 const isSelected =
                   selected?.id === pair.id && selected.side === "back";
+                const isWrong = wrongMatchPair?.backId === pair.id;
                 return (
                   <button
                     key={`answer-${pair.id}`}
@@ -708,12 +776,14 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
                     aria-pressed={isSelected}
                     onClick={() => chooseMatch(pair.id, "back")}
                     className={cn(
-                      "w-full break-words rounded-lg border px-3.5 py-2.5 text-left text-[13px] leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full break-words rounded-lg border px-2.5 py-2 text-left text-[12.5px] leading-5 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5 sm:py-2.5 sm:text-[13px]",
                       isMatched
                         ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : isSelected
-                          ? "border-primary/45 bg-primary/10 text-primary"
-                          : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
+                        : isWrong
+                          ? "border-rose-400/50 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+                          : isSelected
+                            ? "border-primary/45 bg-primary/10 text-primary"
+                            : "border-transparent bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]",
                     )}
                   >
                     {isMatched ? <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5" aria-hidden /> : null}
@@ -782,6 +852,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
             }}
           >
             <input
+              ref={textInputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               disabled={Boolean(feedback)}
@@ -797,6 +868,33 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
               <Button key="check" type="submit" disabled={!input.trim()}>Comprobar</Button>
             )}
           </form>
+          {difficulty === "easy" && !feedback && currentCloze.choices && currentCloze.choices.length >= 2 && (
+            <div className="mt-3 space-y-1.5" role="group" aria-label="Banco de palabras">
+              <p className="text-[11.5px] font-medium text-muted-foreground">
+                Banco de palabras (opcional):
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {currentCloze.choices.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => {
+                      setInput(choice);
+                      textInputRef.current?.focus({ preventScroll: true });
+                    }}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      clozeAnswerKey(input) === clozeAnswerKey(choice)
+                        ? "border-primary/45 bg-primary/10 text-primary"
+                        : "border-border bg-foreground/[0.03] text-foreground hover:bg-foreground/[0.07]",
+                    )}
+                  >
+                    {choice}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {feedback ? (
             <div
               className={cn(
@@ -856,6 +954,7 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
             }}
           >
             <input
+              ref={textInputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               disabled={Boolean(feedback)}
@@ -1129,8 +1228,8 @@ function StudyGameSession({ cards, notebooks, initialDeck, userId }: StudyGamesP
                   <Icon className="h-4 w-4" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span className="min-w-0 break-words text-[14px] font-semibold tracking-[-0.015em] text-foreground sm:text-[14.5px]">
                       {game.title}
                     </span>
                     <span className="shrink-0 text-[12px] font-semibold tabular-nums text-muted-foreground">

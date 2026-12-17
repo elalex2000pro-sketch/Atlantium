@@ -27,6 +27,7 @@ import { ManualQuizEditor } from "@/components/review/manual-quiz-editor";
 import { QuizImport } from "@/components/review/quiz-import";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import type { StudyTarget } from "@/components/review/review-studio";
+import { RuleQuestionGenerator } from "@/components/review/rule-question-generator";
 import { StudyGames } from "@/components/review/study-games";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -444,6 +445,7 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         <ExamsTab
           initialId={study.id}
           notebooks={notebooks}
+          cards={cards}
           notebookId={selectedId}
           onNotebookChange={setSelectedId}
           notify={setNotice}
@@ -1049,10 +1051,22 @@ function DecksView({
               Mazos
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="text-[12px] font-medium text-slate-500 dark:text-white/45">
               {decks.length} mazo{decks.length === 1 ? "" : "s"}
             </span>
+            <RuleQuestionGenerator
+              mode="flashcards"
+              notebooks={notebooks}
+              cards={cards}
+              defaultNotebook={defaultDestination}
+              detailed={isDetailed}
+              disabled={loading || adding || busy}
+              buttonVariant="outline"
+              onFlashcardsCreated={async () => {
+                await refreshImportedDecks();
+              }}
+            />
             <FlashcardImport cards={cards} notebooks={notebooks} defaultNotebook={defaultDestination} detailed={isDetailed} disabled={loading || adding || busy}
               refresh={refreshImportedDecks} />
           </div>
@@ -1282,6 +1296,7 @@ function DecksView({
 // --------------------------------------------------------------------------- //
 function ExamsTab({
   notebooks,
+  cards,
   notebookId,
   onNotebookChange,
   initialId,
@@ -1290,6 +1305,7 @@ function ExamsTab({
   setBusy,
 }: {
   notebooks: Notebook[];
+  cards: Flashcard[];
   notebookId: string;
   onNotebookChange: (id: string) => void;
   initialId?: string;
@@ -1435,6 +1451,21 @@ function ExamsTab({
             {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <GraduationCap className="h-4 w-4" />}
             Generar desde apuntes
           </Button>
+          <RuleQuestionGenerator
+            mode="quiz"
+            notebooks={notebooks}
+            cards={cards}
+            defaultNotebook={notebookId}
+            detailed={isDetailed}
+            disabled={busy}
+            onQuizCreated={(saved) => {
+              setQuizzes((current) => [saved, ...current]);
+              setActive(saved);
+              setAnswers(new Array(saved.questions.length).fill(-1));
+              setResult(null);
+              notify(null);
+            }}
+          />
           <QuizImport
             defaultNotebook={notebookId}
             notebooks={notebooks}

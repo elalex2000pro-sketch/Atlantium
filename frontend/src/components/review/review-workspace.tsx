@@ -261,10 +261,16 @@ export function ReviewWorkspace({
               >
                 <ReviewStudio
                   notebook={notebook}
+                  cards={cards}
                   cardCount={notebookCards.length}
                   quizzes={quizzes}
                   generationDisabled={generationDisabled}
                   onGenerateMaterial={(kind) => void generateMaterial(kind)}
+                  onQuizCreated={(quiz) => {
+                    setQuizzes((previous) => [quiz, ...previous]);
+                    setNotice("Examen creado por reglas.");
+                  }}
+                  onFlashcardsCreated={onMaterialChanged}
                   onStudy={onStudy}
                   onCollapse={() => setMaterialOpen(false)}
                   density={density}

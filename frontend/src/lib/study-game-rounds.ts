@@ -21,6 +21,7 @@ export interface ClozeRound {
   card: Flashcard;
   prompt: string;
   answer: string;
+  choices?: string[];
 }
 
 export interface TrueFalseRound {
@@ -50,6 +51,13 @@ export function clozeAnswerKey(value: string): string {
   return value.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
 }
 
+export function recallAnswerMatches(input: string, expected: string): boolean {
+  const stripTrailingPunct = (value: string) =>
+    clozeAnswerKey(value).replace(/^[¿¡]+|[.,;:!?…]+$/gu, "").trim();
+  return clozeAnswerKey(input) === clozeAnswerKey(expected) ||
+    stripTrailingPunct(input) === stripTrailingPunct(expected);
+}
+
 function comparisonKey(value: string): string {
   // Fold Spanish vowel marks for duplicate detection while preserving ñ and symbols.
   return clozeAnswerKey(value)
@@ -76,7 +84,7 @@ function wordSet(value: string): Set<string> {
   );
 }
 
-function distractorSimilarity(target: string, candidate: string): number {
+export function distractorSimilarity(target: string, candidate: string): number {
   const targetLen = Array.from(target.trim()).length;
   const candidateLen = Array.from(candidate.trim()).length;
   const maxLen = Math.max(1, targetLen, candidateLen);
@@ -252,5 +260,82 @@ export function buildRecall(
       reversed,
       hint: buildAnswerHint(answer),
     };
+  });
+}
+
+export function buildMatchPairs(
+  material: ReturnType<typeof prepareStudyGames>,
+  count: number,
+  difficulty: StudyGameDifficulty = "normal",
+): Flashcard[] {
+  const pool = shuffle(material.match);
+  if (pool.length <= count || difficulty === "normal") {
+    return pool.slice(0, count);
+  }
+
+  // Greedy selection relative to a shuffled anchor card:
+  // Easy maximizes dissimilarity; Hard maximizes similarity among definitions.
+  const selected: Flashcard[] = [pool[0]];
+  const remaining = pool.slice(1);
+  while (selected.length < count && remaining.length > 0) {
+    let bestIndex = 0;
+    let bestScore = difficulty === "hard" ? -Infinity : Infinity;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const candidate = remaining[i];
+      let avgSim = 0;
+      for (const picked of selected) {
+        avgSim += distractorSimilarity(picked.back, candidate.back);
+      }
+      avgSim /= selected.length;
+      if (difficulty === "hard" ? avgSim > bestScore : avgSim < bestScore) {
+        bestScore = avgSim;
+        bestIndex = i;
+      }
+    }
+    selected.push(remaining.splice(bestIndex, 1)[0]);
+  }
+  return shuffle(selected);
+}
+
+export function buildClozeRounds(
+  material: ReturnType<typeof prepareStudyGames>,
+  count: number,
+  difficulty: StudyGameDifficulty = "normal",
+): ClozeRound[] {
+  const base = shuffle(material.cloze);
+  if (!base.length) return [];
+
+  let ordered: ClozeRound[];
+  if (difficulty === "easy") {
+    ordered = [...base].sort(
+      (a, b) => Array.from(a.answer).length - Array.from(b.answer).length,
+    );
+  } else if (difficulty === "hard") {
+    ordered = [...base].sort(
+      (a, b) => Array.from(b.answer).length - Array.from(a.answer).length,
+    );
+  } else {
+    ordered = base;
+  }
+
+  const picked = shuffle(ordered.slice(0, count));
+  if (difficulty !== "easy") return picked;
+
+  const wordPool = Array.from(
+    new Map(
+      material.cloze.map((item) => [clozeAnswerKey(item.answer), item.answer]),
+    ).entries(),
+  ).map(([key, text]) => ({ key, text }));
+
+  return picked.map((round) => {
+    const distractors = pickDistractors(
+      wordPool,
+      clozeAnswerKey(round.answer),
+      round.answer,
+      3,
+      "easy",
+    );
+    const choices = distractors.length >= 1 ? shuffle([round.answer, ...distractors]) : undefined;
+    return { ...round, choices };
   });
 }

@@ -202,6 +202,7 @@ async function verifyStudyGames(browser, { WEB, request }) {
       async function verifyResult(score, count, label) {
         await page.getByRole('heading', { name: `${score} de ${count} aciertos`, exact: true }).waitFor();
         await page.getByText(label, { exact: true }).waitFor();
+        await page.getByText(/% precisión$/).waitFor();
         const events = await awards();
         assert.equal(events.length, ++completed);
         assert.equal(events.at(-1).userId, user.id);
@@ -334,6 +335,13 @@ async function verifyStudyGames(browser, { WEB, request }) {
       const reverseAnswers = new Map([...answers.entries()].map(([front, back]) => [back, front]));
 
       await difficulty.selectOption('easy');
+      await cloze.click();
+      const wordBank = page.getByRole('group', { name: 'Banco de palabras' });
+      await wordBank.waitFor();
+      await wordBank.getByRole('button').first().click();
+      assert.ok((await missing.inputValue()).length > 0);
+      await change.click();
+
       await quiz.click();
       await page.getByRole('button', { name: /Descartar 2 opciones/ }).click();
       assert.equal(await question.locator('..').getByRole('button', { name: /^[A-D] /, disabled: true }).count(), 2);
@@ -662,6 +670,20 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(await importer.getByLabel('Mazo de destino').inputValue(), bioNotebook.id);
       await importer.getByRole('button', { name: 'Cerrar' }).click();
 
+      // Fase 8 final: Extraer tarjetas por reglas desde texto en prosa sin IA.
+      await page.getByRole('button', { name: 'Extraer con reglas', exact: true }).click();
+      const cardRuleDialog = page.getByRole('dialog', { name: 'Generador por reglas sin IA' });
+      await cardRuleDialog.waitFor();
+      await cardRuleDialog.getByLabel('Origen del material').selectOption('text');
+      await cardRuleDialog.getByLabel('Apuntes o texto estructurado').fill(
+        'La meiosis genera células haploides.\nEn 1953 se describió la doble hélice del ADN.',
+      );
+      await cardRuleDialog.getByRole('button', { name: 'Generar vista previa' }).click();
+      await cardRuleDialog.getByText('2 tarjetas preparadas', { exact: true }).waitFor();
+      await cardRuleDialog.getByRole('button', { name: /Guardar tarjetas \(2\)/ }).click();
+      await cardRuleDialog.getByText(/Se han guardado 2 tarjetas generadas por reglas/).waitFor();
+      await cardRuleDialog.getByRole('button', { name: 'Cerrar' }).click();
+
       if (shotDir) {
         await setTheme(page, 'light');
         await page.screenshot({ path: path.join(shotDir, '1920-light-decks.png'), animations: 'disabled' });
@@ -946,6 +968,28 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByLabel('Navegación del examen').waitFor();
       await assertNoHorizontalOverflow(page, '390 exam');
       await verifyManualQuiz(page, { width: 390, token, request, shotDir });
+
+      // Fase 8 final: Generador por reglas sin IA (390px claro/oscuro, sin desbordamiento).
+      await page.getByRole('button', { name: 'Generar con reglas', exact: true }).click();
+      const ruleDialog = page.getByRole('dialog', { name: 'Generador por reglas sin IA' });
+      await ruleDialog.waitFor();
+      await ruleDialog.getByRole('button', { name: 'Generar vista previa' }).click();
+      await ruleDialog.getByText(/Reglas aplicadas:/).waitFor();
+      const genOverflow = await ruleDialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+      assert.ok(genOverflow <= 2, `390 rule generator overflow ${genOverflow}px`);
+      if (shotDir) {
+        await setTheme(page, 'light');
+        await page.screenshot({ path: path.join(shotDir, '390-light-rule-generator.png'), animations: 'disabled' });
+        await setTheme(page, 'dark');
+        await page.screenshot({ path: path.join(shotDir, '390-dark-rule-generator.png'), animations: 'disabled' });
+        await setTheme(page, 'light');
+      }
+      await ruleDialog.getByLabel('Título del examen').fill('Examen reglas 390');
+      await ruleDialog.getByRole('button', { name: /Guardar examen/ }).click();
+      await ruleDialog.waitFor({ state: 'hidden' });
+      await page.getByRole('heading', { name: 'Examen reglas 390', exact: true }).waitFor();
+      await page.getByLabel('Navegación del examen').waitFor();
+      await assertNoHorizontalOverflow(page, '390 rule exam');
 
       assert.deepEqual(errors, [], `Page errors on 390: ${errors.join('; ')}`);
     } finally {
