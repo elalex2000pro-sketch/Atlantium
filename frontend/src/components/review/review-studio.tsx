@@ -7,8 +7,9 @@ import {
   StickyNote,
 } from "lucide-react";
 import { NotebookHistory } from "@/components/notebook-history";
+import { RuleQuestionGenerator } from "@/components/review/rule-question-generator";
 import { Button } from "@/components/ui/button";
-import type { Notebook, Quiz } from "@/lib/types";
+import type { Flashcard, Notebook, Quiz } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type StudyTarget = {
@@ -18,19 +19,25 @@ export type StudyTarget = {
 
 export function ReviewStudio({
   notebook,
+  cards,
   cardCount,
   quizzes,
   generationDisabled,
   onGenerateMaterial,
+  onQuizCreated,
+  onFlashcardsCreated,
   onStudy,
   onCollapse,
   density = "detailed",
 }: {
   notebook: Notebook;
+  cards: Flashcard[];
   cardCount: number;
   quizzes: Quiz[];
   generationDisabled: boolean;
   onGenerateMaterial: (kind: "cards" | "quiz") => void;
+  onQuizCreated: (quiz: Quiz) => void;
+  onFlashcardsCreated: () => Promise<void>;
   onStudy: (target: StudyTarget) => void;
   onCollapse?: () => void;
   density?: "essential" | "detailed";
@@ -120,6 +127,18 @@ export function ReviewStudio({
                 {label}
               </Button>
             ))}
+            <RuleQuestionGenerator
+              mode="quiz"
+              notebooks={[notebook]}
+              cards={cards}
+              defaultNotebook={notebook.id}
+              detailed={isDetailed}
+              disabled={generationDisabled}
+              buttonLabel="Por reglas"
+              buttonVariant="outline"
+              onQuizCreated={onQuizCreated}
+              onFlashcardsCreated={onFlashcardsCreated}
+            />
           </div>
         </div>
 
