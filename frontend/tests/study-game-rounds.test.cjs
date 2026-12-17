@@ -19,11 +19,15 @@ vm.runInNewContext(
 
 const {
   buildAnswerHint,
+  buildClozeRounds,
+  buildMatchPairs,
   buildQuiz,
   buildRecall,
   buildTrueFalse,
   clozeAnswerKey,
+  distractorSimilarity,
   prepareStudyGames,
+  recallAnswerMatches,
 } = exported;
 
 const card = (id, front, back) => ({
@@ -115,9 +119,49 @@ test("buildRecall invierte solo en Difícil cuando la respuesta es única y gene
   assert.equal(reversed[0].answer, "Concepto C");
 });
 
-test("buildAnswerHint y clozeAnswerKey preservan ñ, tildes y símbolos", () => {
+test("buildAnswerHint, clozeAnswerKey y recallAnswerMatches preservan ñ, tildes y símbolos", () => {
   assert.equal(buildAnswerHint("C++"), "Empieza por «C» · 3 caracteres");
   assert.equal(buildAnswerHint("Ácido desoxirribonucleico"), "2 palabras · Á… d…");
   assert.notEqual(clozeAnswerKey("cañon"), clozeAnswerKey("cañón"));
   assert.equal(clozeAnswerKey("  C++  "), clozeAnswerKey("c++"));
+  assert.equal(recallAnswerMatches("Almendra en contexto", "Almendra en contexto."), true);
+  assert.equal(recallAnswerMatches("C++", "C++"), true);
+  assert.equal(recallAnswerMatches("cañon", "cañón"), false);
+});
+
+test("buildMatchPairs y buildClozeRounds diferencian Fácil frente a Difícil", () => {
+  const richMaterial = prepareStudyGames([
+    card("1", "Célula A", "Orgánulo celular que produce energía rápida"),
+    card("2", "Célula B", "Orgánulo celular que produce proteínas nuevas"),
+    card("3", "Célula C", "Orgánulo celular que produce lípidos suaves"),
+    card("4", "Volcán", "Abertura en la corteza terrestre con magma"),
+    card("5", "Río", "Corriente natural de agua continua"),
+    card("6", "Átomo", "Partícula elemental indivisible"),
+  ]);
+
+  const avgSim = (items) => {
+    let sum = 0;
+    let pairs = 0;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        sum += distractorSimilarity(items[i].back, items[j].back);
+        pairs++;
+      }
+    }
+    return sum / Math.max(1, pairs);
+  };
+
+  let easySum = 0;
+  let hardSum = 0;
+  for (let run = 0; run < 10; run++) {
+    easySum += avgSim(buildMatchPairs(richMaterial, 3, "easy"));
+    hardSum += avgSim(buildMatchPairs(richMaterial, 3, "hard"));
+  }
+  assert.ok(hardSum > easySum, "Hard match should select closer definitions on average");
+
+  const easyCloze = buildClozeRounds(richMaterial, 2, "easy");
+  const hardCloze = buildClozeRounds(richMaterial, 2, "hard");
+  assert.equal(easyCloze.length, 2);
+  assert.ok(easyCloze.every((r) => Array.isArray(r.choices) && r.choices.includes(r.answer)));
+  assert.ok(hardCloze.every((r) => r.choices === undefined));
 });
