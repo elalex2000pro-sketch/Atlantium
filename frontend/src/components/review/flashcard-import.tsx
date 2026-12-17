@@ -17,6 +17,7 @@ import {
   previewImport,
   validateImportRow,
   type CardSeparator,
+  type ImportFormat,
   type ImportRow,
 } from "./flashcard-import-parser";
 
@@ -61,6 +62,7 @@ export function FlashcardImport({
   const headingId = useId();
   const running = useRef(false);
   const [source, setSource] = useState("");
+  const [format, setFormat] = useState<ImportFormat>("auto");
   const [separator, setSeparator] = useState<CardSeparator | "auto">("auto");
   const [header, setHeader] = useState<"auto" | "yes" | "no">("auto");
   const [preview, setPreview] = useState<ReturnType<typeof previewImport> | null>(null);
@@ -93,8 +95,8 @@ export function FlashcardImport({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || running.current) return;
-    if (!/\.(csv|tsv|txt)$/i.test(file.name) || file.size > MAX_IMPORT_BYTES) {
-      setError("Selecciona un archivo CSV, TSV o TXT de hasta 3 MB.");
+    if (!/\.(csv|tsv|txt|json)$/i.test(file.name) || file.size > MAX_IMPORT_BYTES) {
+      setError("Selecciona un archivo CSV, TSV, TXT o JSON de hasta 3 MB.");
       return;
     }
 
@@ -103,6 +105,11 @@ export function FlashcardImport({
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       setSource(text);
+      if (/\.json$/i.test(file.name)) {
+        setFormat("json");
+      } else if (format === "json") {
+        setFormat("auto");
+      }
       invalidatePreview();
     } catch {
       setError("No se pudo leer el archivo. Guárdalo con codificación UTF-8 y vuelve a seleccionarlo.");
@@ -117,11 +124,22 @@ export function FlashcardImport({
     setMessage("");
     setError("");
     try {
-      setPreview(previewImport(source, separator, header));
+      setPreview(previewImport(source, separator, header, format));
       setPage(0);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo leer el texto.");
     }
+  }
+
+  function excludeFlaggedRows() {
+    setConfirming(false);
+    setError("");
+    const flagged = new Set(rows.filter((row) => !row.excluded && (row.invalid || row.duplicate)).map((row) => row.line));
+    if (!flagged.size) return;
+    setPreview((current) => current && {
+      ...current,
+      rows: current.rows.map((row) => flagged.has(row.line) ? { ...row, excluded: true } : row),
+    });
   }
 
   function editRow(line: number, patch: Partial<ImportRow>) {
@@ -259,7 +277,9 @@ export function FlashcardImport({
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm text-muted-foreground">
-                      {SEPARATOR_NAMES[preview.separator]}
+                      {preview.format === "json"
+                        ? "JSON"
+                        : preview.separator ? SEPARATOR_NAMES[preview.separator] : "CSV"}
                       {preview.headerLine !== undefined && ` · Cabecera en la fila ${preview.headerLine}`}
                     </p>
                     <Button type="button" variant="ghost" size="sm" onClick={invalidatePreview}>Cambiar origen o formato</Button>
@@ -276,11 +296,18 @@ export function FlashcardImport({
                     </select>
                   </label>
                   {notebook && !destinationTitle && <p role="alert" className="text-sm text-destructive">Selecciona un cuaderno disponible.</p>}
-                  <p role="status" className="text-sm text-muted-foreground">
-                    {selected.length} de {rows.length} filas seleccionadas
-                    {invalidCount > 0 && ` · ${invalidCount} con errores`}
-                    {duplicateCount > 0 && ` · ${duplicateCount} duplicadas`}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {selected.length} de {rows.length} filas seleccionadas
+                      {invalidCount > 0 && ` · ${invalidCount} con errores`}
+                      {duplicateCount > 0 && ` · ${duplicateCount} duplicadas`}
+                    </p>
+                    {(invalidCount > 0 || duplicateCount > 0) && (
+                      <Button type="button" variant="ghost" size="sm" onClick={excludeFlaggedRows}>
+                        Excluir con errores o duplicadas
+                      </Button>
+                    )}
+                  </div>
                   {selected.length > MAX_IMPORT_CARDS && (
                     <p role="alert" className="text-sm text-destructive">El máximo es de 100 tarjetas. Excluye filas para continuar.</p>
                   )}
@@ -326,26 +353,34 @@ export function FlashcardImport({
               ) : (
                 <>
                   <label className="block space-y-1 text-sm">
-                    <span>Archivo CSV, TSV o TXT (UTF-8, hasta 3 MB)</span>
-                    <input type="file" accept=".csv,.tsv,.txt" className={field} onChange={(event) => void readFile(event)} />
+                    <span>Archivo CSV, TSV, TXT o JSON (UTF-8, hasta 3 MB)</span>
+                    <input type="file" accept=".csv,.tsv,.txt,.json" className={field} onChange={(event) => void readFile(event)} />
                   </label>
                   <label className="block space-y-1 text-sm">
                     <span>Texto de las tarjetas</span>
                     <textarea className={field} rows={5} value={source}
-                      placeholder={'Pregunta;Respuesta\n"¿Qué estudia la botánica?";"Las plantas"'}
+                      placeholder={'Pregunta;Respuesta\n"¿Qué estudia la botánica?";"Las plantas"\n\nO JSON: [{"front": "Mitocondria", "back": "Produce ATP"}]'}
                       onChange={(event) => { setSource(event.target.value); setError(""); setMessage(""); }} />
                   </label>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="space-y-1 text-sm">
+                      <span>Formato</span>
+                      <select className={field} value={format} onChange={(event) => setFormat(event.target.value as ImportFormat)}>
+                        <option value="auto">Detectar automáticamente</option>
+                        <option value="csv">CSV / TSV / Texto</option>
+                        <option value="json">JSON</option>
+                      </select>
+                    </label>
                     <label className="space-y-1 text-sm">
                       <span>Separador</span>
-                      <select className={field} value={separator} onChange={(event) => setSeparator(event.target.value as typeof separator)}>
+                      <select className={field} disabled={format === "json"} value={separator} onChange={(event) => setSeparator(event.target.value as typeof separator)}>
                         <option value="auto">Detectar automáticamente</option>
                         {CARD_SEPARATORS.map((item) => <option key={item} value={item}>{SEPARATOR_NAMES[item]}</option>)}
                       </select>
                     </label>
                     <label className="space-y-1 text-sm">
                       <span>Cabecera</span>
-                      <select className={field} value={header} onChange={(event) => setHeader(event.target.value as typeof header)}>
+                      <select className={field} disabled={format === "json"} value={header} onChange={(event) => setHeader(event.target.value as typeof header)}>
                         <option value="auto">Detectar «Pregunta / Respuesta»</option>
                         <option value="yes">La primera fila es cabecera</option>
                         <option value="no">Sin cabecera</option>

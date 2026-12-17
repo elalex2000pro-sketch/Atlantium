@@ -24,6 +24,7 @@ import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { FlashcardImport } from "@/components/review/flashcard-import";
 import { ManualQuizEditor } from "@/components/review/manual-quiz-editor";
+import { QuizImport } from "@/components/review/quiz-import";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import type { StudyTarget } from "@/components/review/review-studio";
 import { StudyGames } from "@/components/review/study-games";
@@ -1326,6 +1327,15 @@ function ExamsTab({
     }
   }, [notify]);
 
+  const refreshImportedQuizzes = useCallback(async () => {
+    const quizList = await api.quizzes({ cache: "no-store" });
+    if (!Array.isArray(quizList)) {
+      throw new Error("No se pudieron actualizar los exámenes.");
+    }
+    setQuizzes(quizList);
+    return quizList;
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -1425,6 +1435,25 @@ function ExamsTab({
             {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <GraduationCap className="h-4 w-4" />}
             Generar desde apuntes
           </Button>
+          <QuizImport
+            defaultNotebook={notebookId}
+            notebooks={notebooks}
+            quizzes={quizzes}
+            detailed={isDetailed}
+            disabled={busy}
+            refresh={refreshImportedQuizzes}
+            onImported={(saved) => {
+              if (active?.id === saved.id) {
+                setActive(null);
+                setResult(null);
+              }
+              setQuizzes((current) =>
+                current.some((quiz) => quiz.id === saved.id)
+                  ? current.map((quiz) => (quiz.id === saved.id ? saved : quiz))
+                  : [saved, ...current],
+              );
+            }}
+          />
           <Button onClick={() => setEditor({ quiz: null })} disabled={busy}>
             <Plus className="h-4 w-4" aria-hidden /> Crear examen
           </Button>
