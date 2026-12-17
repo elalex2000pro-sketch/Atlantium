@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Paperclip, Pencil, Trash2 } from "lucide-react";
 
+import type { ClassPermission } from "@/lib/types";
 import { useAuth } from "@/components/auth-provider";
 import { api as mainApi, classworkApi as api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export function AssignmentCard({
   classId,
   topics,
   isOwner,
+  permissions,
   onChange,
 }: {
   task?: Task;
@@ -37,9 +39,13 @@ export function AssignmentCard({
   classId: string;
   topics: Topic[];
   isOwner: boolean;
+  permissions?: ClassPermission[];
   onChange: () => Promise<void>;
 }) {
   const { user } = useAuth();
+  const fullAccess = !task || isOwner || task.created_by === user?.id;
+  const editContent = fullAccess || permissions?.includes("assignments");
+  const editDate = fullAccess || permissions?.includes("deadlines");
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,12 +72,12 @@ export function AssignmentCard({
   }, [loadComments, task]);
 
   useEffect(() => {
-    if (editing)
+    if (editing && editContent)
       void mainApi
         .classFiles(classId)
         .then(setFiles)
         .catch((e) => setError(String(e)));
-  }, [editing, classId]);
+  }, [editing, classId, editContent]);
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -80,13 +86,17 @@ export function AssignmentCard({
     setError("");
     try {
       await api.mutate(path, task ? "PATCH" : "POST", {
-        title: form.get("title"),
-        description: form.get("description"),
-        due_at: form.get("due_at")
-          ? new Date(String(form.get("due_at"))).toISOString()
-          : null,
-        topic_id: form.get("topic_id") || null,
-        attachment_ids: form.getAll("attachments"),
+        ...(editContent && {
+          title: form.get("title"),
+          description: form.get("description"),
+          topic_id: form.get("topic_id") || null,
+          ...(files.length > 0 && { attachment_ids: form.getAll("attachments") }),
+        }),
+        ...(editDate && {
+          due_at: form.get("due_at")
+            ? new Date(String(form.get("due_at"))).toISOString()
+            : null,
+        }),
       });
       setEditing(false);
       await onChange();
@@ -225,22 +235,22 @@ export function AssignmentCard({
             </div>
           )}
 
-          {(isOwner || task.created_by === user?.id) && (
+          {(editContent || editDate) && (
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => setEditing(true)}
                 className="inline-flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                <Pencil className="h-3 w-3" /> Editar tarea
+                <Pencil className="h-3 w-3" /> {editContent ? "Editar tarea" : "Editar entrega"}
               </button>
-              <button
+              {fullAccess && <button
                 type="button"
                 onClick={() => void remove()}
                 className="inline-flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 className="h-3 w-3" /> Eliminar tarea
-              </button>
+              </button>}
             </div>
           )}
 
@@ -283,28 +293,30 @@ export function AssignmentCard({
         </details>
       )}
 
-      {editing && (
+      {editing && (editDate || editContent) && (
         <form onSubmit={save} className="mt-3 space-y-3 rounded-lg border border-border/60 bg-background/50 p-3">
-          <input
-            name="title"
-            aria-label="Título de la tarea"
-            placeholder="Título de la tarea"
-            defaultValue={task?.title}
-            required
-            maxLength={300}
-            className="h-9 w-full rounded-lg border border-border/70 bg-background px-3 text-sm outline-none focus:border-primary/50"
-          />
-          <textarea
-            name="description"
-            aria-label="Descripción"
-            placeholder="Descripción o indicaciones (opcional)"
-            defaultValue={task?.description ?? ""}
-            maxLength={4000}
-            rows={3}
-            className="w-full rounded-lg border border-border/70 bg-background px-3 py-2 text-sm outline-none focus:border-primary/50"
-          />
-          <div className="flex flex-wrap gap-2">
+          {editContent && <>
             <input
+              name="title"
+              aria-label="Título de la tarea"
+              placeholder="Título de la tarea"
+              defaultValue={task?.title}
+              required
+              maxLength={300}
+              className="h-9 w-full rounded-lg border border-border/70 bg-background px-3 text-sm outline-none focus:border-primary/50"
+            />
+            <textarea
+              name="description"
+              aria-label="Descripción"
+              placeholder="Descripción o indicaciones (opcional)"
+              defaultValue={task?.description ?? ""}
+              maxLength={4000}
+              rows={3}
+              className="w-full rounded-lg border border-border/70 bg-background px-3 py-2 text-sm outline-none focus:border-primary/50"
+            />
+          </>}
+          <div className="flex flex-wrap gap-2">
+            {editDate && <input
               type="datetime-local"
               name="due_at"
               aria-label="Fecha límite"
@@ -319,8 +331,8 @@ export function AssignmentCard({
                       .slice(0, 16)
                   : ""
               }
-            />
-            <select
+            />}
+            {editContent && <select
               name="topic_id"
               aria-label="Tema"
               defaultValue={task?.topic_id ?? ""}
@@ -332,9 +344,9 @@ export function AssignmentCard({
                   {t.title}
                 </option>
               ))}
-            </select>
+            </select>}
           </div>
-          {files.length > 0 && (
+          {editContent && files.length > 0 && (
             <fieldset className="space-y-1 rounded-lg border border-border/50 p-2.5">
               <legend className="px-1 text-xs font-medium text-muted-foreground">
                 Adjuntos de los archivos de la clase

@@ -55,7 +55,7 @@ import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/components/auth-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { api, ApiError } from "@/lib/api";
-import { getDeletedClassIds } from "@/lib/class-cache";
+import { clearClassLocalCache, getDeletedClassIds } from "@/lib/class-cache";
 import { normalizeFilename } from "@/lib/filename";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { uploadFileInChunks, type UploadProgress } from "@/lib/upload";
@@ -65,6 +65,7 @@ import type {
   ClassDetail,
   ClassEvent,
   ClassMessage,
+  ClassPermission,
   DocumentFile,
   Notebook,
 } from "@/lib/types";
@@ -158,6 +159,7 @@ function toTimeInput(iso: string | null): string {
 type ClassRealtimePayload = {
   class_id?: string;
   action?: string;
+  permissions?: ClassPermission[];
   message?: ClassMessage;
   message_id?: string;
   assignment?: ClassAssignment;
@@ -269,6 +271,8 @@ export default function ClassDetailView() {
   const navPreview = navExpanded && !navPinned;
 
   const isOwner = detail?.my_role === "owner";
+  const permissions = detail?.members.find((m) => m.user_id === user?.id)?.permissions;
+  const manageDocuments = isOwner || !!permissions?.includes("documents");
 
   const loadAll = useCallback(async () => {
     if (!classId) return;
@@ -303,8 +307,21 @@ export default function ClassDetailView() {
     if (data?.class_id !== classId) return;
 
     switch (data.action) {
+      case "permissions_updated":
+        if (data.permissions) {
+          const grants = data.permissions;
+          setDetail((prev) => prev?.id === classId ? {
+            ...prev,
+            members: prev.members.map((m) =>
+              m.user_id === data.user_id ? { ...m, permissions: grants } : m,
+            ),
+          } : prev);
+        }
+        return;
       case "deleted":
       case "left":
+        setDetail(null);
+        void clearClassLocalCache(classId);
         router.push("/classes");
         return;
       case "message_created": {
@@ -940,8 +957,8 @@ export default function ClassDetailView() {
   }, []);
 
   const canDeleteFile = useCallback(
-    (file: DocumentFile) => file.user_id === user?.id || isOwner,
-    [user?.id, isOwner],
+    (file: DocumentFile) => file.user_id === user?.id || manageDocuments,
+    [user?.id, manageDocuments],
   );
 
   // -------------------------------------------------------------- cuadernos
@@ -1362,13 +1379,14 @@ export default function ClassDetailView() {
                   formatEventRange={formatEventRange}
                   user={user}
                   isOwner={isOwner}
+                  canEditEvents={!!permissions?.includes("events")}
                   startEditEvent={startEditEvent}
                   removeEvent={removeEvent}
                 />
               )}
 
               {/* ----------------------------------------------------------- Trabajo */}
-              {tab === "work" && <ClassworkBoard key={`${classId}:${user?.id ?? ""}`} classId={classId} isOwner={isOwner} />}
+              {tab === "work" && <ClassworkBoard key={`${classId}:${user?.id ?? ""}`} classId={classId} isOwner={isOwner} permissions={permissions} />}
 
               {tab === "notebooks" && (
                 <ClassResourcesTab key={`${classId}:${user?.id ?? ""}`} notebooks={notebooks} files={files}>
@@ -1402,6 +1420,7 @@ export default function ClassDetailView() {
               {tab === "people" && (
                 <ClassPeopleTab
                   detail={detail}
+                  onChange={setDetail}
                   userId={user?.id ?? ""}
                   onLeave={isOwner && detail.members.length === 1 ? deleteClass : leaveClass}
                 />

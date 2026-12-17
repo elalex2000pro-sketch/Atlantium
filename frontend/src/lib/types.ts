@@ -202,10 +202,12 @@ export interface SharedClass {
   my_role: "owner" | "member" | string;
 }
 
+export type ClassPermission = "events" | "assignments" | "deadlines" | "documents";
+
 export interface ClassMember {
   username?: string | null;
   user_id: string;
-  email: string;
+  permissions: ClassPermission[];
   full_name: string | null;
   role: string;
   joined_at: string;

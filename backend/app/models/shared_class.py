@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -70,6 +71,11 @@ class ClassMembership(UUIDPkMixin, TimestampMixin, Base):
     )
     # "owner" (quien creo la clase) o "member" (el resto).
     role: Mapped[str] = mapped_column(String(16), default="member", nullable=False)
+
+    permissions: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+
+    def allows(self, permission: str) -> bool:
+        return self.role == "owner" or permission in self.permissions
 
     shared_class: Mapped["SharedClass"] = relationship(back_populates="memberships")
     user: Mapped["User"] = relationship()

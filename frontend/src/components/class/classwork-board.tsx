@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ClipboardCheck, FolderPlus, Kanban, List, Pencil, Trash2 } from "lucide-react";
 
+import type { ClassPermission } from "@/lib/types";
 import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
@@ -21,9 +22,11 @@ const BOARD_COLUMNS: { state: WorkState; label: string; accent: string }[] = [
 export function ClassworkBoard({
   classId,
   isOwner,
+  permissions,
 }: {
   classId: string;
   isOwner: boolean;
+  permissions?: ClassPermission[];
 }) {
   const { user } = useAuth();
   const { density } = usePreferences();
@@ -199,7 +202,7 @@ export function ClassworkBoard({
       <AssignmentCard
         classId={classId}
         topics={topics}
-        isOwner={isOwner}
+        isOwner={isOwner} permissions={permissions}
         onChange={load}
       />
 
@@ -254,7 +257,7 @@ export function ClassworkBoard({
                           hidden={matchingIds !== null && !matchingIds.has(task.id)}
                           classId={classId}
                           topics={topics}
-                          isOwner={isOwner}
+                          isOwner={isOwner} permissions={permissions}
                           onChange={load}
                         />
                       ))
@@ -300,7 +303,7 @@ export function ClassworkBoard({
                     hidden={matchingIds !== null && !matchingIds.has(task.id)}
                     classId={classId}
                     topics={topics}
-                    isOwner={isOwner}
+                    isOwner={isOwner} permissions={permissions}
                     onChange={load}
                   />
                 ))}
