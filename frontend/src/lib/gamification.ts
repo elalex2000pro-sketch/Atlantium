@@ -12,6 +12,10 @@ export const COSMETICS_EVENT = "autopilot:cosmetics";
 export const TASK_XP = 15;
 export const FOCUS_XP = 25;
 export const MAX_LEVEL = 99;
+export const WEEKLY_STUDY_GOAL = 3;
+
+const LEVEL_COST_CAP_START = 13;
+const MAX_XP_PER_LEVEL = 1200;
 
 const TITLES = [
   "Aprendiz",
@@ -27,6 +31,7 @@ export interface GamificationState {
   xp: number;
   awardedTasks: string[];
   awardedFocusSessions?: string[];
+  studyDays?: number[];
   equippedBadge: string | null;
   equippedTheme: string | null;
 }
@@ -150,7 +155,8 @@ function storageKey(userId: string): string {
 /** EXP acumulada necesaria para alcanzar un nivel. Nivel 1 = 0. */
 export function xpForLevel(level: number): number {
   const safe = Math.max(1, Math.floor(level));
-  return 50 * (safe - 1) * safe;
+  const rampLevel = Math.min(safe, LEVEL_COST_CAP_START);
+  return 50 * (rampLevel - 1) * rampLevel + (safe - rampLevel) * MAX_XP_PER_LEVEL;
 }
 
 export function getLevelInfo(xp: number): LevelInfo {
@@ -159,7 +165,8 @@ export function getLevelInfo(xp: number): LevelInfo {
   while (level < MAX_LEVEL && safeXp >= xpForLevel(level + 1)) level += 1;
 
   const currentLevelXp = xpForLevel(level);
-  const nextLevelXp = xpForLevel(level + 1);
+  const atMaxLevel = level === MAX_LEVEL;
+  const nextLevelXp = atMaxLevel ? currentLevelXp : xpForLevel(level + 1);
   const span = Math.max(1, nextLevelXp - currentLevelXp);
   const progress = Math.max(0, Math.min(1, (safeXp - currentLevelXp) / span));
 
@@ -169,19 +176,41 @@ export function getLevelInfo(xp: number): LevelInfo {
     title: TITLES[Math.min(level - 1, TITLES.length - 1)],
     currentLevelXp,
     nextLevelXp,
-    progress,
+    progress: atMaxLevel ? 1 : progress,
     toNext: Math.max(0, nextLevelXp - safeXp),
   };
+}
+
+function studyDayKey(date: Date): number {
+  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+export function getStudyDaysThisWeek(days: readonly number[] = [], today = new Date()): number {
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const start = studyDayKey(monday);
+  const end = studyDayKey(today);
+  return new Set(days.filter((day) => day >= start && day <= end)).size;
+}
+
+export function getStudyMilestones(state: GamificationState) {
+  return [
+    { title: "Plan en marcha", goal: "Completa 5 tareas distintas", target: 5, count: new Set(state.awardedTasks).size },
+    { title: "Tiempo para concentrarte", goal: "Completa 3 sesiones de enfoque", target: 3, count: new Set(state.awardedFocusSessions).size },
+  ];
 }
 
 export function getUnlockedRewards(level: number): CosmeticReward[] {
   return COSMETIC_REWARDS.filter((reward) => reward.level <= level);
 }
 
-export function getNextReward(level: number): CosmeticReward | null {
-  return (
-    COSMETIC_REWARDS.find((reward) => reward.level > level) ?? null
-  );
+export function getNextReward(level: number): Pick<CosmeticReward, "name" | "level"> | null {
+  const reward = COSMETIC_REWARDS.find((entry) => entry.level > level);
+  const sticker = CHAT_STICKERS.find((entry) => entry.level > level);
+  if (sticker && (!reward || sticker.level < reward.level)) {
+    return { name: `Sticker ${sticker.name}`, level: sticker.level };
+  }
+  return reward ?? null;
 }
 
 export function getUnlockedStickers(level: number): ChatSticker[] {
@@ -206,26 +235,15 @@ export function parseStickerMessage(content: string): ChatSticker | null {
 }
 
 export function getGamification(userId: string): GamificationState {
-  if (typeof window === "undefined" || !userId) {
-    return {
-      xp: 0,
-      awardedTasks: [],
-      equippedBadge: null,
-      equippedTheme: null,
-    };
-  }
+  const empty = { xp: 0, awardedTasks: [], equippedBadge: null, equippedTheme: null };
+  if (typeof window === "undefined" || !userId) return empty;
   try {
     const raw = window.localStorage.getItem(storageKey(userId));
-    if (!raw) {
-      return {
-        xp: 0,
-        awardedTasks: [],
-        equippedBadge: null,
-        equippedTheme: null,
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<GamificationState>;
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<GamificationState> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return empty;
     return {
+      ...parsed,
       xp: typeof parsed.xp === "number" && Number.isFinite(parsed.xp) ? Math.max(0, parsed.xp) : 0,
       awardedTasks: Array.isArray(parsed.awardedTasks)
         ? parsed.awardedTasks.filter((value): value is string => typeof value === "string")
@@ -233,27 +251,26 @@ export function getGamification(userId: string): GamificationState {
       awardedFocusSessions: Array.isArray(parsed.awardedFocusSessions)
         ? parsed.awardedFocusSessions.filter((value): value is string => typeof value === "string")
         : undefined,
+      studyDays: Array.isArray(parsed.studyDays)
+        ? parsed.studyDays.filter((day) => Number.isInteger(day))
+        : undefined,
       equippedBadge:
         typeof parsed.equippedBadge === "string" ? parsed.equippedBadge : null,
       equippedTheme:
         typeof parsed.equippedTheme === "string" ? parsed.equippedTheme : null,
     };
   } catch {
-    return {
-      xp: 0,
-      awardedTasks: [],
-      equippedBadge: null,
-      equippedTheme: null,
-    };
+    return empty;
   }
 }
 
-function writeGamification(userId: string, state: GamificationState): void {
-  if (typeof window === "undefined" || !userId) return;
+function writeGamification(userId: string, state: GamificationState): boolean {
+  if (typeof window === "undefined" || !userId) return false;
   try {
     window.localStorage.setItem(storageKey(userId), JSON.stringify(state));
+    return true;
   } catch {
-    /* Sin almacenamiento, el progreso no persiste. */
+    return false;
   }
 }
 
@@ -267,7 +284,7 @@ export function setEquippedBadge(userId: string, badgeId: string | null): boolea
       (reward) => reward.kind === "badge" && reward.id === badgeId,
     );
   if (!valid) return false;
-  writeGamification(userId, { ...state, equippedBadge: badgeId });
+  if (!writeGamification(userId, { ...state, equippedBadge: badgeId })) return false;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(COSMETICS_EVENT));
   }
@@ -284,7 +301,7 @@ export function setEquippedTheme(userId: string, themeId: string | null): boolea
       (reward) => reward.kind === "theme" && reward.id === themeId,
     );
   if (!valid) return false;
-  writeGamification(userId, { ...state, equippedTheme: themeId });
+  if (!writeGamification(userId, { ...state, equippedTheme: themeId })) return false;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(COSMETICS_EVENT));
   }
@@ -302,24 +319,38 @@ export function awardXp(
   reason: string,
   focusSessionId?: string,
 ): LevelInfo | null {
-  if (!userId || amount <= 0) return null;
+  return awardActivityXp(userId, amount, reason, undefined, focusSessionId);
+}
+
+function awardActivityXp(
+  userId: string,
+  amount: number,
+  reason: string,
+  taskId?: string,
+  focusSessionId?: string,
+): LevelInfo | null {
+  const gainedXp = Math.round(amount);
+  if (!userId || !Number.isFinite(gainedXp) || gainedXp <= 0) return null;
 
   const state = getGamification(userId);
+  if (taskId && state.awardedTasks.includes(taskId)) return null;
   if (focusSessionId && state.awardedFocusSessions?.includes(focusSessionId)) return null;
   const before = getLevelInfo(state.xp);
-  const nextXp = state.xp + Math.round(amount);
+  const nextXp = state.xp + gainedXp;
   const after = getLevelInfo(nextXp);
 
-  if (focusSessionId) {
-    // The timer holds its account lock. Store XP and its receipt together so
-    // recovering a save after a tab closes cannot award XP twice.
-    window.localStorage.setItem(storageKey(userId), JSON.stringify({
-      ...state,
-      xp: nextXp,
-      awardedFocusSessions: [...(state.awardedFocusSessions ?? []), focusSessionId],
-    }));
-  } else {
-    writeGamification(userId, { ...state, xp: nextXp });
+  // Persist the receipt and XP together. The focus timer retries a failed write.
+  const next = { ...state, xp: nextXp };
+  if (taskId) next.awardedTasks = [...state.awardedTasks, taskId];
+  if (focusSessionId) next.awardedFocusSessions = [...(state.awardedFocusSessions ?? []), focusSessionId];
+  if (taskId || focusSessionId) {
+    const today = studyDayKey(new Date());
+    next.studyDays = Array.from(new Set([...(state.studyDays ?? []), today]))
+      .sort((a, b) => a - b).slice(-14);
+  }
+  if (!writeGamification(userId, next)) {
+    if (focusSessionId) throw new Error("No se pudo guardar la experiencia de la sesión de enfoque");
+    return null;
   }
 
   if (typeof window !== "undefined") {
@@ -332,7 +363,7 @@ export function awardXp(
           userId,
           previousLevel: before.level,
           xp: after.xp,
-          amount: Math.round(amount),
+          amount: gainedXp,
           reason,
           level: after.level,
           title: after.title,
@@ -361,18 +392,9 @@ export function awardXp(
 
 /** Premia una tarea una única vez. Devuelve true si se otorgó EXP. */
 export function awardTaskXp(userId: string, taskId: string): boolean {
-  if (!userId || !taskId) return false;
-  const state = getGamification(userId);
-  if (state.awardedTasks.includes(taskId)) return false;
-
-  writeGamification(userId, {
-    ...state,
-    awardedTasks: [...state.awardedTasks, taskId].slice(-2000),
-  });
-  awardXp(userId, TASK_XP, "Tarea completada");
-  return true;
+  return Boolean(taskId && awardActivityXp(userId, TASK_XP, "Tarea completada", taskId));
 }
 
 export function awardFocusXp(userId: string, sessionId: string): void {
-  awardXp(userId, FOCUS_XP, "Sesión de enfoque completada", sessionId);
+  if (sessionId) awardXp(userId, FOCUS_XP, "Sesión de enfoque completada", sessionId);
 }

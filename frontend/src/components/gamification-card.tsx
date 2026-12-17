@@ -9,16 +9,25 @@ import { RewardShelf } from "@/components/reward-shelf";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { DASHBOARD_ITEM } from "@/lib/dashboard";
 import {
+  MAX_LEVEL,
+  WEEKLY_STUDY_GOAL,
   XP_EVENT,
   getGamification,
   getLevelInfo,
-  type LevelInfo,
+  getStudyDaysThisWeek,
+  type XpEventDetail,
 } from "@/lib/gamification";
 import { cn } from "@/lib/utils";
 
-function readLevel(userId: string | undefined): LevelInfo | null {
+function readProgress(userId: string | undefined) {
   if (!userId || typeof window === "undefined") return null;
-  return getLevelInfo(getGamification(userId).xp);
+  const state = getGamification(userId);
+  return {
+    userId,
+    state,
+    info: getLevelInfo(state.xp),
+    studyDays: getStudyDaysThisWeek(state.studyDays),
+  };
 }
 
 /** Tarjeta de progreso: nivel, título y EXP, integrada en el cristal del Dashboard. */
@@ -36,28 +45,45 @@ export function GamificationCard({
   variants?: Variants;
 } = {}) {
   const { user } = useAuth();
-  const [info, setInfo] = useState<LevelInfo | null>(() => readLevel(user?.id));
+  const userId = user?.id;
+  const [progress, setProgress] = useState(() => readProgress(userId));
   const [rewardsOpen, setRewardsOpen] = useState(false);
 
   useEffect(() => {
-    if (!user) {
-      setInfo(null);
-      return;
-    }
-    const sync = () => setInfo(getLevelInfo(getGamification(user.id).xp));
-    sync();
-    window.addEventListener(XP_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(XP_EVENT, sync);
-      window.removeEventListener("storage", sync);
+    if (!userId) return;
+    const sync = () => setProgress(readProgress(userId));
+    const onXp = (event: Event) => {
+      if ((event as CustomEvent<XpEventDetail>).detail?.userId === userId) sync();
     };
-  }, [user]);
+    let midnightTimer: number;
+    const syncDay = () => {
+      window.clearTimeout(midnightTimer);
+      sync();
+      const midnight = new Date();
+      midnight.setHours(24, 0, 0, 0);
+      midnightTimer = window.setTimeout(syncDay, midnight.getTime() - Date.now());
+    };
+    syncDay();
+    window.addEventListener(XP_EVENT, onXp);
+    window.addEventListener("storage", sync);
+    document.addEventListener("visibilitychange", syncDay);
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.removeEventListener(XP_EVENT, onXp);
+      window.removeEventListener("storage", sync);
+      document.removeEventListener("visibilitychange", syncDay);
+    };
+  }, [userId]);
 
-  if (!user) return null;
+  if (!userId) return null;
+  const current = progress?.userId === userId ? progress : null;
+  const info = current?.info;
+  const atMaxLevel = info?.level === MAX_LEVEL;
+  const levelLabel = atMaxLevel ? "Nivel máximo alcanzado" : `Progreso al nivel ${(info?.level ?? 1) + 1}`;
+  const levelRemaining = info ? (atMaxLevel ? "Nivel máximo" : `Faltan ${info.toNext} XP para el nivel ${info.level + 1}`) : "";
 
   if (compact) {
-    if (!info) {
+    if (!current) {
       return (
         <motion.section
           variants={variants}
@@ -69,6 +95,7 @@ export function GamificationCard({
       );
     }
 
+    const { info, state, studyDays } = current;
     const progressPct = Math.round(info.progress * 100);
     const isDetailed = density === "detailed";
 
@@ -85,7 +112,7 @@ export function GamificationCard({
             </span>
             <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
               <AnimatedCounter value={info.xp} />
-              {info.nextLevelXp !== null ? ` / ${info.nextLevelXp}` : ""} XP
+              {" "}XP
             </span>
           </div>
 
@@ -95,7 +122,7 @@ export function GamificationCard({
             aria-expanded={rewardsOpen}
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
           >
-            {isDetailed ? "Recompensas" : "Logros"}
+            {isDetailed ? "Logros y recompensas" : "Logros"}
             <ChevronDown
               className={cn(
                 "h-3 w-3 transition-transform",
@@ -110,7 +137,8 @@ export function GamificationCard({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(info.progress * 100)}
-          aria-label={`Progreso al nivel ${info.level + 1}`}
+          aria-label={levelLabel}
+          aria-valuetext={levelRemaining}
           className="h-2 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]"
         >
           <div
@@ -122,16 +150,25 @@ export function GamificationCard({
           />
         </div>
 
+        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground">
+          <span>{levelRemaining}</span>
+          <span>
+            {studyDays >= WEEKLY_STUDY_GOAL
+              ? "Meta semanal cumplida"
+              : `${studyDays} de ${WEEKLY_STUDY_GOAL} días de estudio esta semana`}
+          </span>
+        </div>
+
         {rewardsOpen ? (
-          <div className="mt-3 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
-            <RewardShelf level={info.level} />
+          <div className="mt-2">
+            <RewardShelf level={info.level} progress={state} studyDays={studyDays} expanded />
           </div>
         ) : null}
       </motion.section>
     );
   }
 
-  if (!info) {
+  if (!current || !info) {
     return (
       <motion.section
         variants={variants}
@@ -200,20 +237,22 @@ export function GamificationCard({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(info.progress * 100)}
-            aria-label={`Progreso al nivel ${info.level + 1}`}
+            aria-label={levelLabel}
+            aria-valuetext={levelRemaining}
             className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/10"
           >
             <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${Math.max(4, Math.round(info.progress * 100))}%` }}
-              transition={{ duration: 0.6, ease: "easeOut" }}
+              initial={false}
+              animate={{ width: `${Math.round(info.progress * 100)}%` }}
+              transition={{ duration: animate ? motionDuration : 0, ease: "easeOut" }}
               className="h-full rounded-full bg-gradient-to-r from-[#0066FF] to-[#c084fc]"
             />
           </div>
+          <p className="mt-1 text-[11.5px] text-muted-foreground">{levelRemaining}</p>
         </div>
       </div>
 
-      <RewardShelf level={info.level} />
+      <RewardShelf level={info.level} progress={current.state} studyDays={current.studyDays} />
     </motion.section>
   );
 }
