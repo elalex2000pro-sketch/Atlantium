@@ -562,6 +562,12 @@ export function ChatView() {
     [refreshPresence],
   );
 
+  useEffect(() => {
+    if (!window.autopilotDesktop?.background) return;
+    const id = new URLSearchParams(window.location.search).get("conversation");
+    if (id && /^[a-f0-9-]{36}$/i.test(id)) void openConversation(id);
+  }, [openConversation]);
+
   async function openSearchResult(id: string, anchorId?: string) {
     selectionRequest.current?.controller.abort();
     const controller = new AbortController();
@@ -698,7 +704,9 @@ export function ChatView() {
   useEffect(() => {
     if (!activeId) return;
     const timer = window.setInterval(
-      () => void refreshPresence(activeId),
+      () => {
+        if (document.visibilityState === "visible") void refreshPresence(activeId);
+      },
       30_000,
     );
     return () => window.clearInterval(timer);

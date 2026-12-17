@@ -71,6 +71,7 @@ declare global {
       /** Marco efectivo y preferencia guardada, si el puente los distingue. */
       getWindowPreferences?: () => Promise<{ useCustomTitlebar: boolean } & Partial<DesktopTitlebarState>>;
       /** Inicio automático con Windows e inicio minimizado. */
+      background?: (enabled?: boolean) => Promise<boolean>;
       autostart?: {
         get: () => Promise<{
           supported: boolean;

@@ -175,6 +175,20 @@ export function SettingsView() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [busy, setBusy] = useState(false);
+  const [background, setBackground] = useState<boolean | null>(null);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
+  const [backgroundError, setBackgroundError] = useState(false);
+  useEffect(() => {
+    const preference = window.autopilotDesktop?.background;
+    if (!preference) return;
+    let active = true;
+    void preference().then(value => {
+      if (active) setBackground(value);
+    }).catch(() => {
+      if (active) setBackgroundError(true);
+    });
+    return () => { active = false; };
+  }, []);
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [autostartError, setAutostartError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1034,6 +1048,37 @@ export function SettingsView() {
                 {desktopTitlebarError && <p role="alert">No se pudo guardar la preferencia de ventana.</p>}
               </div>
             </SettingsCard>
+
+            {background !== null && (
+              <SettingsCard icon={AppWindow} title="Segundo plano" className="settings-group-flush">
+                <SettingRow
+                  id="setting-desktop-background"
+                  title="Mantener MiiBoo en segundo plano"
+                  titleId="desktop-background-label"
+                  description="Al cerrar la ventana seguirás recibiendo mensajes y avisos. Usa el icono de la bandeja para volver o salir de MiiBoo."
+                >
+                  <Switch
+                    checked={background}
+                    disabled={backgroundBusy}
+                    aria-labelledby="desktop-background-label"
+                    onCheckedChange={async (checked) => {
+                      const preference = window.autopilotDesktop?.background;
+                      if (!preference) return;
+                      setBackgroundBusy(true);
+                      setBackgroundError(false);
+                      try {
+                        setBackground(await preference(checked));
+                      } catch {
+                        setBackgroundError(true);
+                      } finally {
+                        setBackgroundBusy(false);
+                      }
+                    }}
+                  />
+                </SettingRow>
+              </SettingsCard>
+            )}
+            {backgroundError && <p role="alert">No se pudo acceder al ajuste de segundo plano.</p>}
 
             {desktopAutostart.supported && (
               <SettingsCard

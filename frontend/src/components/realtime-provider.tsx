@@ -196,8 +196,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         ws.close();
       }
     }, 10_000);
-    const resume = () => {
-      if (document.visibilityState !== "visible" || !canReconnect()) return;
+    const resume = (event: Event) => {
+      // La recuperación de red en Electron no depende de volver a mostrar la ventana.
+      const desktopOnline = event.type === "online" && window.autopilotDesktop?.background;
+      if ((!desktopOnline && document.visibilityState !== "visible") || !canReconnect()) return;
       if (!ws || ws.readyState === WebSocket.CLOSED || Date.now() - lastActivity > 45_000)
         connect();
     };
