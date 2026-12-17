@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -117,6 +118,13 @@ export default function FocusPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [view, setView] = useState<FocusView>("habitual");
+  // Un transform de la entrada de ruta convierte su contenedor en referencia
+  // de los elementos fijos. Al salir la vista habitual, ese contenedor mide
+  // cero de alto. El portal conserva el árbol de React y el ámbito de main.
+  const immersiveHost = useMemo(() => {
+    if (view !== "immersive" || typeof document === "undefined") return null;
+    return document.querySelector(".app-shell main") ?? document.body;
+  }, [view]);
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [immersiveMenuOpen, setImmersiveMenuOpen] = useState(false);
@@ -576,8 +584,8 @@ export default function FocusPage() {
     </div>
   );
 
-  if (view === "immersive") {
-    return (
+  if (immersiveHost) {
+    return createPortal(
       <section
         aria-label="Modo inmersivo"
         data-focus-view="immersive"
@@ -725,7 +733,8 @@ export default function FocusPage() {
 
           {timerFeedback ? <div className="mt-5">{timerFeedback}</div> : null}
         </div>
-      </section>
+      </section>,
+      immersiveHost,
     );
   }
 

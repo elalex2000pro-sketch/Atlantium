@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "codex/focus-immersive": false,
       "codex/atl-006": false,
       "codex/aulas-permisos": false,
       "codex/atlantium-library-3-4a": false,
