@@ -13,11 +13,11 @@ function compile(module) {
 
 const gamificationCode = compile('gamification');
 
-function loadGamification(values = new Map()) {
+function loadGamification(values = new Map(), { now = new Date(2026, 11, 16, 12), save = (id, value) => values.set(id, value) } = {}) {
   const xp = {};
   const events = [];
   const window = {
-    localStorage: { getItem: id => values.get(id) ?? null, setItem: (id, value) => values.set(id, value) },
+    localStorage: { getItem: id => values.get(id) ?? null, setItem: save },
     dispatchEvent: event => events.push(event),
   };
   class CustomEvent {
@@ -25,7 +25,12 @@ function loadGamification(values = new Map()) {
       Object.assign(this, { type, detail });
     }
   }
-  vm.runInNewContext(gamificationCode, { exports: xp, window, CustomEvent, Event: CustomEvent });
+  class Clock extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+  }
+  vm.runInNewContext(gamificationCode, { exports: xp, window, CustomEvent, Event: CustomEvent, Date: Clock });
   return { xp, events };
 }
 
@@ -40,7 +45,16 @@ test('La curva de EXP conserva los niveles y su progreso', () => {
     assert.equal(xp.getLevelInfo(threshold - 1).level, level - 1);
     assert.equal(xp.getLevelInfo(threshold).level, level);
   }
-  assert.equal(xp.getLevelInfo(xp.xpForLevel(xp.MAX_LEVEL + 1)).level, xp.MAX_LEVEL);
+  for (let level = 1; level <= 13; level += 1) {
+    assert.equal(xp.xpForLevel(level), 50 * (level - 1) * level);
+  }
+  assert.equal(xp.xpForLevel(50) - xp.xpForLevel(49), 1200);
+  const max = xp.getLevelInfo(xp.xpForLevel(xp.MAX_LEVEL) + 25);
+  assert.equal(max.level, xp.MAX_LEVEL);
+  assert.equal(max.progress, 1);
+  assert.equal(max.toNext, 0);
+  assert.equal(xp.getNextReward(7).name, 'Sticker Corona');
+  assert.equal(xp.getNextReward(9), null);
 });
 
 test('La gamificación conserva progreso, premios, recibos y datos antiguos', () => {
@@ -51,6 +65,7 @@ test('La gamificación conserva progreso, premios, recibos y datos antiguos', ()
     [key, JSON.stringify({
       xp: 970, awardedTasks: ['previa'], awardedFocusSessions: ['anterior'],
       equippedBadge: 'badge-architect', equippedTheme: null,
+      legacyField: 'se conserva',
     })],
     [outfitKey, '{"eyes":"glasses"}'],
     [noticeKey, '8'],
@@ -83,6 +98,7 @@ test('La gamificación conserva progreso, premios, recibos y datos antiguos', ()
   assert.deepEqual(JSON.parse(values.get(key)), {
     xp: 1010, awardedTasks: ['previa', 'nueva'], awardedFocusSessions: ['anterior', 'actual'],
     equippedBadge: 'badge-architect', equippedTheme: 'theme-aurora',
+    studyDays: [20261216], legacyField: 'se conserva',
   });
   assert.equal(reloaded.xp.awardTaskXp('leo', 'nueva'), true);
   reloaded.xp.awardFocusXp('leo', 'actual');
@@ -92,4 +108,45 @@ test('La gamificación conserva progreso, premios, recibos y datos antiguos', ()
   assert.equal(reloaded.xp.getGamification('leo').equippedTheme, null);
   assert.equal(values.get(outfitKey), '{"eyes":"glasses"}');
   assert.equal(values.get(noticeKey), '8');
+});
+
+test('La meta semanal cuenta días distintos sin otorgar XP extra ni borrar logros al cambiar de semana', () => {
+  const values = new Map();
+  const onDay = (month, day) => loadGamification(values, { now: new Date(2026, month - 1, day, 12) }).xp;
+  const saturday = onDay(12, 26);
+  saturday.awardTaskXp('ana', 'primera');
+  const monday = onDay(12, 28);
+  monday.awardTaskXp('ana', 'segunda');
+  monday.awardFocusXp('ana', 'enfoque');
+  assert.equal(monday.getStudyDaysThisWeek(monday.getGamification('ana').studyDays), 1);
+  const friday = loadGamification(values, { now: new Date(2027, 0, 1, 12) }).xp;
+  friday.awardTaskXp('ana', 'tercera');
+  const sunday = loadGamification(values, { now: new Date(2027, 0, 3, 12) }).xp;
+  sunday.awardXp('ana', 10, 'Minijuego');
+  assert.equal(sunday.getStudyDaysThisWeek(sunday.getGamification('ana').studyDays), 2);
+  sunday.awardTaskXp('ana', 'cuarta');
+  sunday.awardTaskXp('ana', 'quinta');
+  assert.equal(sunday.getStudyDaysThisWeek(sunday.getGamification('ana').studyDays), 3);
+  const nextMonday = loadGamification(values, { now: new Date(2027, 0, 4, 12) }).xp;
+  const state = nextMonday.getGamification('ana');
+  assert.equal(nextMonday.getStudyDaysThisWeek(state.studyDays), 0);
+  assert.deepEqual(Array.from(nextMonday.getStudyMilestones(state), milestone => milestone.count), [5, 1]);
+  assert.equal(state.xp, 110);
+});
+
+test('La tarea conserva sus recibos antiguos y solo notifica cuando la escritura funciona', () => {
+  const key = 'autopilot:gamification:ana';
+  const tasks = Array.from({ length: 2000 }, (_, i) => String(i));
+  const values = new Map([[key, JSON.stringify({ xp: 500, awardedTasks: tasks })]]);
+  const { xp, events } = loadGamification(values, { save: () => { throw new Error('Cuota'); } });
+  assert.equal(xp.awardTaskXp('ana', 'nueva'), false);
+  assert.throws(() => xp.awardFocusXp('ana', 'sesión nueva'), /No se pudo guardar/);
+  assert.equal(events.length, 0);
+  assert.equal(values.get(key), JSON.stringify({ xp: 500, awardedTasks: tasks }));
+
+  const { xp: retried } = loadGamification(values);
+  assert.equal(retried.awardTaskXp('ana', 'nueva'), true);
+  assert.equal(retried.awardTaskXp('ana', '0'), false);
+  retried.awardFocusXp('ana', 'sesión nueva');
+  assert.equal(retried.getGamification('ana').xp, 540);
 });

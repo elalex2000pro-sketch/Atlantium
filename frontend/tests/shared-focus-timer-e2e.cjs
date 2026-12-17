@@ -35,10 +35,12 @@ async function verifyGamificationNotices(browser, { WEB, request }) {
       localStorage.setItem(`autopilot:cookie-notified-level:${user.id}`, '2');
     }, { token, user });
     const page = await context.newPage();
-    await page.clock.install();
+    await page.clock.install({ time: new Date().setHours(12, 0, 0, 0) });
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });
     await button(page.getByRole('main'), `Completar ${task.title}`).click();
     await page.getByText('+15 EXP', { exact: true }).waitFor();
+    await page.getByText('Faltan 15 XP para el nivel 2', { exact: true }).waitFor();
+    await page.getByText('1 de 3 días de estudio esta semana', { exact: true }).waitFor();
 
     await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
     const main = page.getByRole('main');
@@ -50,10 +52,24 @@ async function verifyGamificationNotices(browser, { WEB, request }) {
     const levelNotice = page.getByRole('status').filter({ hasText: '¡Subiste al nivel 2!' });
     await levelNotice.getByText('Desbloqueado: Explorador', { exact: true }).waitFor();
     assert.equal(await levelNotice.getByText('Cookie desbloqueó:', { exact: false }).count(), 0);
-    assert.deepEqual(await page.evaluate(userId =>
-      JSON.parse(localStorage.getItem(`autopilot:gamification:${userId}`)), user.id), {
+    const { studyDays, ...progress } = await page.evaluate(userId =>
+      JSON.parse(localStorage.getItem(`autopilot:gamification:${userId}`)), user.id);
+    assert.equal(studyDays.length, 1, 'Completar una tarea y una sesión el mismo día cuenta una sola vez');
+    assert.deepEqual(progress, {
       xp: 110, awardedTasks: [task.id], awardedFocusSessions: [id], equippedBadge: null, equippedTheme: null,
     });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(WEB, { waitUntil: 'domcontentloaded' });
+    const card = page.getByRole('region', { name: /Nivel 2, Explorador, 110 EXP/ });
+    await card.getByRole('button', { name: /^Logros/ }).click();
+    const achievements = card.getByRole('region', { name: 'Logros de estudio' });
+    await achievements.getByText('1/5', { exact: true }).waitFor();
+    await achievements.getByText('1/3', { exact: true }).waitFor();
+    await card.getByText('1 día de estudio', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Equipar insignia Explorador' }).click();
+    await card.getByRole('button', { name: 'Equipar insignia Explorador', pressed: true }).waitFor();
+    assert.ok(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Los logros caben en móvil');
   } finally {
     await context.close();
   }
