@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { SyncLog } from "@/lib/types";
+import { useVisiblePolling } from "@/hooks/use-visible-polling";
 
 const PROVIDER_LABEL: Record<string, string> = {
   moodle: "Moodle",
@@ -33,22 +34,25 @@ export function SyncStatus({ onSynced }: { onSynced?: () => void }) {
   const [logs, setLogs] = useState<SyncLog[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const pending = useRef<Promise<void> | null>(null);
+  const syncingRef = useRef(false);
 
-  const refresh = useCallback(async () => {
-    try {
-      setLogs(await api.syncStatus());
-    } catch {
+  const refresh = useCallback(() => {
+    if (pending.current) return pending.current;
+    pending.current = api.syncStatus().then(setLogs).catch(() => {
       /* silencio: el indicador no debe romper la UI */
-    }
+    }).finally(() => { pending.current = null; });
+    return pending.current;
   }, []);
 
-  useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 20000);
-    return () => clearInterval(timer);
+  const poll = useCallback(() => {
+    if (!syncingRef.current) void refresh();
   }, [refresh]);
+  useVisiblePolling(poll, 20_000);
 
   const handleSync = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     setMessage(null);
     try {
@@ -57,11 +61,14 @@ export function SyncStatus({ onSynced }: { onSynced?: () => void }) {
         .map((r) => `${PROVIDER_LABEL[r.provider]}: +${r.created} ~${r.updated} -${r.removed}`)
         .join(" · ");
       setMessage(summary || "Sincronizado");
+      // Si había una lectura anterior a la sincronización, esperar su fin.
+      await pending.current;
       await refresh();
       onSynced?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Error al sincronizar");
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   }, [refresh, onSynced]);

@@ -6,11 +6,11 @@ import asyncio
 import json
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from anyio import CancelScope
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -22,6 +22,7 @@ from app.services.realtime import manager
 router = APIRouter(tags=["realtime"])
 
 _KEEPALIVE_SECONDS = 15
+_PRESENCE_CHECKPOINT_INTERVAL = timedelta(minutes=1)
 _AUTH_TIMEOUT_SECONDS = 5.0
 _MAX_AUTH_MESSAGE_BYTES = 4096
 
@@ -85,9 +86,23 @@ async def _receive_auth_token(websocket: WebSocket) -> str | None:
     return raw_token
 
 
-async def _presence_changed(
-    user_id: uuid.UUID, broadcast: bool = True, *, token_version: int | None = None,
-) -> bool:
+async def _check_session_and_checkpoint_presence(user_id: uuid.UUID, token_version: int) -> bool:
+    now = datetime.now(tz=UTC)
+    cutoff = now - _PRESENCE_CHECKPOINT_INTERVAL
+    stale = or_(User.last_seen_at.is_(None), User.last_seen_at <= cutoff)
+    current_session = (User.id == user_id, User.token_version == token_version)
+    async with AsyncSessionLocal() as session:
+        needs_checkpoint = await session.scalar(select(stale).where(*current_session))
+        if needs_checkpoint is None:
+            return False
+        if needs_checkpoint:
+            # Recheck on write so concurrent sockets cannot overwrite a newer timestamp.
+            await session.execute(update(User).where(*current_session, stale).values(last_seen_at=now))
+            await session.commit()
+    return True
+
+
+async def _presence_changed(user_id: uuid.UUID, *, token_version: int | None = None) -> bool:
     now = datetime.now(tz=UTC)
     async with AsyncSessionLocal() as session:
         user = await session.get(User, user_id)
@@ -95,8 +110,6 @@ async def _presence_changed(
             return False
         user.last_seen_at = now
         await session.commit()
-        if not broadcast:
-            return True
         conversations = select(ChatMember.conversation_id).where(ChatMember.user_id == user_id)
         peers = (
             (
@@ -180,7 +193,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 if time.time() >= expires_at or connection.revoked:
                     await _safe_close(websocket, code=1008)
                     return
-                valid = await _presence_changed(user_id, broadcast=False, token_version=token_version)
+                valid = await _check_session_and_checkpoint_presence(user_id, token_version)
                 if not valid or connection.revoked or time.time() >= expires_at:
                     await _safe_close(websocket, code=1008)
                     return

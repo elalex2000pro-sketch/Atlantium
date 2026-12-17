@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarDays,
@@ -18,6 +18,7 @@ import {
 
 import { useFocusTimer } from "@/components/focus/focus-timer-provider";
 import { Button } from "@/components/ui/button";
+import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import { api } from "@/lib/api";
 import { capitalize } from "@/lib/dashboard";
 import { formatTimerMinutes } from "@/lib/focus-timer";
@@ -113,22 +114,25 @@ export function ContextPanel({
     </>
   );
 
+  const loading = useRef(false);
   const load = useCallback(async () => {
+    if (loading.current || document.visibilityState !== "visible") return;
+    loading.current = true;
     try {
       const current = await api.tasks();
       setTasks(partitionTasks(applyTaskExclusions(current)).active);
     } catch {
       /* Sin conexión: el panel mantiene lo último que tuviera. */
+    } finally {
+      loading.current = false;
     }
   }, []);
 
+  useVisiblePolling(load, 120_000);
   useEffect(() => {
-    void load();
-    const interval = window.setInterval(() => void load(), 120_000);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => {
-      window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
     };
   }, [load]);
