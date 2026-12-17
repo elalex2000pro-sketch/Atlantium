@@ -31,6 +31,7 @@ import { useAuth } from "@/components/auth-provider";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { useRealtime } from "@/components/realtime-provider";
 import { Button } from "@/components/ui/button";
+import { notifyNewTasks } from "@/lib/new-task-notifications";
 import { api } from "@/lib/api";
 import {
   GRADE_CHANGE_EVENT,
@@ -95,14 +96,15 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  const requestRef = useRef(0);
+  const requestRef = useRef<symbol | null>(null);
   const loadStartedRef = useRef(false);
 
   const load = useCallback(
     async (options: { silent?: boolean } = {}) => {
       if (!user) return;
       loadStartedRef.current = true;
-      const requestId = ++requestRef.current;
+      const requestId = Symbol();
+      requestRef.current = requestId;
 
       if (options.silent) setRefreshing(true);
       else setLoading(true);
@@ -119,7 +121,9 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
 
         let loadedSomething = false;
         if (tasksResult.status === "fulfilled") {
-          setTasks(applyTaskExclusions(tasksResult.value));
+          const available = applyTaskExclusions(tasksResult.value);
+          setTasks(available);
+          void notifyNewTasks(user.id, available, () => requestId !== requestRef.current);
           loadedSomething = true;
         }
         if (gradesResult.status === "fulfilled") {
@@ -167,6 +171,7 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
     }, REFRESH_INTERVAL_MS);
 
     return () => {
+      requestRef.current = null;
       window.clearTimeout(timer);
       window.clearInterval(interval);
     };
