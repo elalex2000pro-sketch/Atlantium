@@ -327,6 +327,72 @@ async function verifyStudyGames(browser, { WEB, request }) {
         await verifyResult(count, count, label);
         await toMenu.click();
       }
+
+      // Fase 8 Bloque 1: Verdadero o Falso, Respuesta escrita, ayudas por dificultad y repaso de fallos.
+      const trueFalse = page.getByRole('button', { name: /Verdadero o Falso/ });
+      const recall = page.getByRole('button', { name: /Respuesta escrita/ });
+      const reverseAnswers = new Map([...answers.entries()].map(([front, back]) => [back, front]));
+
+      await difficulty.selectOption('easy');
+      await quiz.click();
+      await page.getByRole('button', { name: /Descartar 2 opciones/ }).click();
+      assert.equal(await question.locator('..').getByRole('button', { name: /^[A-D] /, disabled: true }).count(), 2);
+      await change.click();
+
+      await trueFalse.getByText('3 preguntas', { exact: true }).waitFor();
+      await trueFalse.click();
+      await assertNoHorizontalOverflow(page, `${width} trueFalse`);
+      for (let step = 0; step < 3; step += 1) {
+        const front = await question.textContent();
+        const statement = (await question.locator('..').locator('p').first().textContent()).trim();
+        const isMatch = statement === answers.get(front);
+        await page.getByRole('button', { name: isMatch ? /Verdadero/ : /Falso/ }).click();
+        await doubleClick(next);
+      }
+      await verifyResult(3, 3, 'Fácil');
+      await page.getByText('Mejor racha: 3', { exact: true }).waitFor();
+      await toMenu.click();
+
+      await recall.getByText('3 preguntas', { exact: true }).waitFor();
+      await recall.click();
+      await assertNoHorizontalOverflow(page, `${width} recall easy`);
+      await page.getByText(/^Pista:/).waitFor();
+      const recallInput = page.getByRole('textbox', { name: 'Tu respuesta' });
+      for (let step = 0; step < 3; step += 1) {
+        const front = await question.textContent();
+        await recallInput.fill(step === 0 ? 'respuesta incorrecta' : answers.get(front));
+        await check.click();
+        await next.click();
+      }
+      await page.getByRole('heading', { name: '2 de 3 aciertos', exact: true }).waitFor();
+      await page.getByText('Para repasar (1)', { exact: true }).waitFor();
+      const expectedAfterPartial = (await awards()).at(-1).amount;
+      assert.equal(expectedAfterPartial, 53);
+      completed += 1;
+      await page.getByRole('button', { name: 'Practicar fallos (1)' }).click();
+      const retryFront = await question.textContent();
+      await recallInput.fill(answers.get(retryFront));
+      await check.click();
+      await next.click();
+      await page.getByRole('heading', { name: '1 de 1 aciertos', exact: true }).waitFor();
+      completed += 1;
+      assert.equal((await awards()).length, completed);
+      await toMenu.click();
+
+      await difficulty.selectOption('normal');
+      await recall.click();
+      await page.getByRole('button', { name: 'Ver pista' }).click();
+      await page.getByText(/^Pista:/).waitFor();
+      await change.click();
+
+      await difficulty.selectOption('hard');
+      await recall.click();
+      await page.getByText('Definición · escribe el concepto', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Ver pista' }).count(), 0);
+      const reversedPrompt = (await page.getByRole('heading', { level: 3 }).textContent()).trim();
+      assert.ok(reverseAnswers.has(reversedPrompt), 'Hard recall prompts with unique definition');
+      await change.click();
+
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
