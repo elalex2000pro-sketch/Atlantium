@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "perf/reducir-consumo-realtime": false,
       "codex/miiboo-fase-10": false,
       "codex/focus-immersive": false,
       "codex/atl-006": false,

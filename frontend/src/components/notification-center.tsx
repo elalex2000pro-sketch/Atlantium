@@ -75,6 +75,16 @@ interface NotificationCenterValue {
 }
 
 const NotificationCenterContext = createContext<NotificationCenterValue | null>(null);
+interface NotificationData {
+  tasks: Task[];
+  grades: Grade[];
+  courses: Course[];
+}
+const NotificationDataContext = createContext<NotificationData | null>(null);
+
+export function useNotificationData() {
+  return useContext(NotificationDataContext);
+}
 
 /**
  * Proveedor global del centro de avisos.
@@ -84,7 +94,11 @@ const NotificationCenterContext = createContext<NotificationCenterValue | null>(
  * superior de escritorio, a la cabecera móvil y a las vistas inmersivas.
  */
 export function NotificationCenter({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const userId = useAuth().user?.id;
+  return <AccountNotificationCenter key={userId} userId={userId}>{children}</AccountNotificationCenter>;
+}
+
+function AccountNotificationCenter({ userId, children }: { userId?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
@@ -95,18 +109,22 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [data, setData] = useState<NotificationData | null>(null);
 
   const requestRef = useRef<symbol | null>(null);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const refreshPending = useRef(false);
   const loadStartedRef = useRef(false);
+  const hasConnected = useRef(false);
 
-  const load = useCallback(
-    async (options: { silent?: boolean } = {}) => {
-      if (!user) return;
+  const loadOnce = useCallback(
+    async (silent: boolean) => {
+      if (!userId) return;
       loadStartedRef.current = true;
       const requestId = Symbol();
       requestRef.current = requestId;
 
-      if (options.silent) setRefreshing(true);
+      if (silent) setRefreshing(true);
       else setLoading(true);
       setError(null);
 
@@ -120,10 +138,11 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
         if (requestId !== requestRef.current) return;
 
         let loadedSomething = false;
+        let taskAlerts: Promise<void> | undefined;
         if (tasksResult.status === "fulfilled") {
           const available = applyTaskExclusions(tasksResult.value);
           setTasks(available);
-          void notifyNewTasks(user.id, available, () => requestId !== requestRef.current);
+          taskAlerts = notifyNewTasks(userId, available, () => requestId !== requestRef.current);
           loadedSomething = true;
         }
         if (gradesResult.status === "fulfilled") {
@@ -140,6 +159,15 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
           setUpdatedAt(Date.now());
         }
         setNow(Date.now());
+        if (tasksResult.status === "fulfilled" && gradesResult.status === "fulfilled" &&
+            coursesResult.status === "fulfilled") {
+          const snapshot = { tasks: tasksResult.value, grades: gradesResult.value, courses: coursesResult.value };
+          void taskAlerts?.then(() => {
+            if (requestId === requestRef.current) setData(snapshot);
+          });
+        } else {
+          setData(null);
+        }
       } catch {
         if (requestId === requestRef.current) {
           setError("No se pudieron cargar los avisos. Inténtalo de nuevo.");
@@ -151,18 +179,37 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
         }
       }
     },
-    [user],
+    [userId],
   );
+
+  const load = useCallback((options: { silent?: boolean; invalidated?: boolean } = {}) => {
+    if (inFlight.current) {
+      // The response in flight might predate the change announced by WebSocket.
+      if (options.invalidated) refreshPending.current = true;
+      return inFlight.current;
+    }
+    const request = Promise.resolve().then(async () => {
+      if (inFlight.current !== request) return;
+      await loadOnce(options.silent ?? false);
+      while (inFlight.current === request && refreshPending.current) {
+        refreshPending.current = false;
+        await loadOnce(true);
+      }
+    }).finally(() => {
+      if (inFlight.current === request) inFlight.current = null;
+    });
+    inFlight.current = request;
+    return request;
+  }, [loadOnce]);
 
   // Primera carga diferida para no competir con el dashboard. Después se
   // actualiza cada diez minutos y cuando llega un cambio por WebSocket.
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setLoading(false);
       return;
     }
 
-    loadStartedRef.current = false;
     const timer = window.setTimeout(() => {
       if (!loadStartedRef.current) void load();
     }, INITIAL_LOAD_DELAY_MS);
@@ -172,21 +219,29 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
 
     return () => {
       requestRef.current = null;
+      inFlight.current = null;
+      refreshPending.current = false;
+      loadStartedRef.current = false;
       window.clearTimeout(timer);
       window.clearInterval(interval);
     };
-  }, [load, user]);
+  }, [load, userId]);
 
   useRealtime((event) => {
-    if (event.event === "tasks" || event.event === "grades" || event.event === "courses") {
-      void load({ silent: true });
+    if (event.event === "reconnected" && !hasConnected.current) {
+      hasConnected.current = true;
+      return;
+    }
+    if (event.event === "tasks" || event.event === "grades" || event.event === "courses" ||
+        event.event === "reconnected") {
+      void load({ silent: true, invalidated: true });
     }
   });
 
   // Cambios locales (tareas completadas/eliminadas, notas) y sincronización
   // entre pestañas. El evento "storage" no se dispara en la pestaña actual.
   useEffect(() => {
-    const refresh = () => void load({ silent: true });
+    const refresh = () => void load({ silent: true, invalidated: true });
     const onStorage = (event: StorageEvent) => {
       if (event.key === NOTIFICATIONS_SEEN_KEY) {
         setSeenIds(readSeenNotificationIds());
@@ -290,7 +345,7 @@ export function NotificationCenter({ children }: { children: ReactNode }) {
 
   return (
     <NotificationCenterContext.Provider value={value}>
-      {children}
+      <NotificationDataContext.Provider value={data}>{children}</NotificationDataContext.Provider>
       {open && typeof document !== "undefined"
         ? createPortal(
             <NotificationPanel

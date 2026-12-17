@@ -10,13 +10,14 @@ import socket
 import threading
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
 import uvicorn
 import websockets
 from fastapi import WebSocketDisconnect
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
@@ -316,6 +317,49 @@ def test_cross_worker_revocation_closes_first_message_socket(client, monkeypatch
         assert closed.value.code == 1008
 
     assert not client.portal.call(manager.is_online, user_id)
+
+
+def test_heartbeat_checks_each_session_and_checkpoints_shared_presence(client, monkeypatch):
+    now = datetime.now(tz=UTC)
+
+    class PresenceClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(realtime, "datetime", PresenceClock)
+    monkeypatch.setattr(realtime, "_KEEPALIVE_SECONDS", 0.1)
+    _, _, token = account(client, "ws-presence-checkpoint")
+    reads = 0
+    writes = 0
+
+    def count(_, cursor, statement, *args):
+        nonlocal reads, writes
+        if statement.startswith("SELECT") and "FROM users" in statement:
+            reads += 1
+        if statement.startswith("UPDATE users") and "last_seen_at=" in statement:
+            writes += cursor.rowcount
+
+    engine = realtime.AsyncSessionLocal.kw["bind"].sync_engine
+    event.listen(engine, "after_cursor_execute", count)
+    try:
+        with client.websocket_connect("/api/v1/ws") as first, client.websocket_connect("/api/v1/ws") as second:
+            for ws in (first, second):
+                ws.send_json({"type": "auth", "token": token})
+                assert ws.receive_json() == {"event": "authenticated"}
+
+            reads = writes = 0
+            for ws in (first, second):
+                assert ws.receive_json() == {"event": "ping"}
+            assert reads >= 2
+            assert writes == 0
+
+            now += timedelta(minutes=1)
+            for ws in (first, second):
+                assert ws.receive_json() == {"event": "ping"}
+            assert writes == 1
+    finally:
+        event.remove(engine, "after_cursor_execute", count)
 
 
 def test_real_uvicorn_first_message_auth_has_no_token_in_url_or_logs(monkeypatch):

@@ -7,12 +7,11 @@
 // el aviso nativo y el panel nunca dicen cosas distintas. Cada elemento se
 // avisa como maximo una vez al dia.
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/auth-provider";
-import { notifyNewTasks } from "@/lib/new-task-notifications";
+import { useNotificationCenter, useNotificationData } from "@/components/notification-center";
 import { applyTaskExclusions } from "@/lib/task-store";
-import { api } from "@/lib/api";
 import { buildNotifications } from "@/lib/notifications";
 import { isPastSchoolDay, TASK_REMINDER_EVENT } from "@/lib/task-snooze";
 import {
@@ -43,28 +42,44 @@ function markPrompted(): void {
 
 export function SystemNotifications() {
   const userId = useAuth().user?.id;
+  const { refresh } = useNotificationCenter();
+  const data = useNotificationData();
+  const [enabled, setEnabled] = useState(false);
+  const checkQueue = useRef(Promise.resolve());
+
   useEffect(() => {
-    if (!userId) return;
-    if (!supportsSystemNotifications()) return;
+    if (!userId || !supportsSystemNotifications()) return;
+    let active = true;
 
+    const changed = () => {
+      const granted = systemNotificationPermission() === "granted";
+      setEnabled(granted);
+      if (granted) void refresh();
+    };
+    async function start() {
+      if (!wasPrompted()) {
+        markPrompted();
+        await ensureSystemNotificationPermission();
+      }
+      if (active) changed();
+    }
+    void start();
+    window.addEventListener(TASK_REMINDER_EVENT, changed);
+    return () => {
+      active = false;
+      window.removeEventListener(TASK_REMINDER_EVENT, changed);
+    };
+  }, [userId, refresh]);
+
+  useEffect(() => {
+    if (!enabled || !data) return;
+    const snapshot = data;
     let cancelled = false;
-    let checking = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    async function check(): Promise<void> {
-      if (!userId || checking || cancelled) return;
-      checking = true;
-      try {
-        const [allTasks, grades, courses] = await Promise.all([
-          api.tasks(),
-          api.grades(),
-          api.courses(),
-        ]);
-        if (cancelled) return;
-
-        const tasks = applyTaskExclusions(allTasks);
-        await notifyNewTasks(userId, tasks, () => cancelled);
-        for (const item of buildNotifications({ tasks, grades, courses })) {
+    function check() {
+      checkQueue.current = checkQueue.current.then(async () => {
+        if (cancelled || systemNotificationPermission() !== "granted") return;
+        const tasks = applyTaskExclusions(snapshot.tasks);
+        for (const item of buildNotifications({ ...snapshot, tasks })) {
           if (cancelled) return;
           // Las novedades ya se procesaron antes del recorte del panel.
           if (item.kind === "task") continue;
@@ -77,37 +92,17 @@ export function SystemNotifications() {
             url: item.href,
           });
         }
-      } catch {
+      }).catch(() => {
         // Sin red o sin sesion: se reintenta en el siguiente ciclo.
-      } finally {
-        checking = false;
-      }
+      });
     }
-
-    async function start(): Promise<void> {
-      if (!wasPrompted()) {
-        markPrompted();
-        const granted = await ensureSystemNotificationPermission();
-        if (!granted || cancelled) return;
-      } else if (systemNotificationPermission() !== "granted") {
-        return;
-      }
-
-      await check();
-      if (cancelled) return;
-      timer = setInterval(() => void check(), CHECK_INTERVAL_MS);
-    }
-
-    void start();
-    const changed = () => { if (systemNotificationPermission() === "granted") void check(); };
-    window.addEventListener(TASK_REMINDER_EVENT, changed);
-
+    check();
+    const timer = setInterval(check, CHECK_INTERVAL_MS);
     return () => {
       cancelled = true;
-      window.removeEventListener(TASK_REMINDER_EVENT, changed);
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
     };
-  }, [userId]);
+  }, [data, enabled]);
 
   return null;
 }
