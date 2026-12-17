@@ -150,6 +150,20 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="immersive"]').waitFor();
       await main.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
+      // Una transformación residual en la entrada de ruta crea un bloque de
+      // referencia para los descendientes fijos, incluso si mide cero de alto.
+      const route = main.locator('[data-page-transition="/focus"]');
+      await route.waitFor({ state: 'attached' });
+      const residualTransform = await page.addStyleTag({
+        content: '[data-page-transition="/focus"] { transform: translateY(-0.245px) !important; }',
+      });
+      try {
+        const bounds = await main.locator('[data-focus-view="immersive"]').boundingBox();
+        assert.ok(bounds && bounds.x === 0 && bounds.y === 0 && bounds.height === page.viewportSize().height,
+          `Inmersivo debe ocupar el alto de la ventana aunque la ruta siga transformada: ${JSON.stringify(bounds)}`);
+      } finally {
+        await residualTransform.evaluate(el => el.remove());
+      }
       const immersiveSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
       assert.equal(immersiveSnapshot.id, startedSnapshot.id);
       assert.equal(immersiveSnapshot.status, 'running');
