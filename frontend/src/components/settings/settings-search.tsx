@@ -35,7 +35,7 @@ const RESULTS: SettingsResult[] = [
   { tab: "general", id: "setting-wallpaper", label: "Fondo de pantalla", keywords: "imagen ambiente wallpaper", fallback: "setting-interface" },
   { tab: "general", id: "setting-sidebar-side", label: "Lado de la barra", keywords: "navegación izquierda derecha" },
   { tab: "general", id: "setting-sidebar-names", label: "Mostrar nombres en la barra", keywords: "etiquetas navegación" },
-  { tab: "general", id: "setting-notifications", label: "Notificaciones", keywords: "permiso probar aviso sistema chat" },
+  { tab: "general", id: "setting-notifications", label: "Notificaciones", keywords: "permiso probar aviso sistema chat tareas nuevas" },
   { tab: "general", id: "setting-overdue", label: "Atenuar actividades vencidas", keywords: "estudio historial tareas entregas" },
   { tab: "desktop", id: "setting-window", label: "Barra de título personalizada", keywords: "marco transparente ventana escritorio macOS Windows maximizar restaurar minimizar cerrar snap pantalla dividida" },
   { tab: "desktop", id: "setting-desktop-background", label: "Mantener MiiBoo en segundo plano", keywords: "bandeja cerrar mensajes notificaciones", fallback: "setting-window" },

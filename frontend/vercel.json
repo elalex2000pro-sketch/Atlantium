@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "codex/focus-immersive": false,
+      "codex/atl-006": false,
       "codex/aulas-permisos": false,
       "codex/atlantium-library-3-4a": false,
       "feat/remove-telegram": false,
