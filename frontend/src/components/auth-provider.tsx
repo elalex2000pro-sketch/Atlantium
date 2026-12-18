@@ -86,6 +86,10 @@ function clearCachedUser(): void {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restorationFailure, setRestorationFailure] = useState<{
+    token: string;
+    retry: () => void;
+  } | null>(null);
   const router = useRouter();
   const activeToken = useSyncExternalStore(tokenStore.subscribe, tokenStore.get, () => null);
 
@@ -100,27 +104,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const cached = readCachedUser();
-    if (cached && cached.id === sessionAccountId(token)) {
+    const savedProfile = readCachedUser();
+    const cached = savedProfile?.id === sessionAccountId(token) ? savedProfile : null;
+    if (cached) {
       setUser(cached);
       setLoading(false);
     }
 
-    fetchCurrentProfile()
-      .then((profile) => {
+    let disposed = false;
+    let restoring = false;
+    const isCurrent = () => !disposed && tokenStore.get() === token;
+    const restore = async () => {
+      if (restoring || !isCurrent()) return;
+      restoring = true;
+      window.removeEventListener("online", retry);
+      if (!cached) setLoading(true);
+      try {
+        const profile = await fetchCurrentProfile();
+        if (!isCurrent()) return;
         setUser(profile);
         writeCachedUser(profile);
-      })
-      .catch((error) => {
-        if (tokenStore.get() === token && error instanceof ApiError && error.status === 401) {
+        setRestorationFailure(null);
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error instanceof ApiError && error.status === 401) {
           tokenStore.clear();
           clearCachedUser();
           clearTaskExclusions();
           void clearSessionCache();
           setUser(null);
+          setRestorationFailure(null);
+        } else if (!cached) {
+          // Conserva el token hasta que el servidor pueda comprobarlo.
+          setRestorationFailure({ token, retry });
+          window.addEventListener("online", retry);
         }
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        restoring = false;
+        if (!disposed) setLoading(false);
+      }
+    };
+    function retry() {
+      void restore();
+    }
+    retry();
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", retry);
+    };
   }, []);
 
   const login = useCallback(
@@ -194,6 +225,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearTaskExclusions();
     void clearSessionCache();
     setUser(null);
+    setRestorationFailure(null);
     router.push("/login");
   }, [router]);
 
@@ -220,6 +252,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [user, loading, login, register, recover, refreshUser, logout, completeAccountDeletion],
   );
+
+  if (!user && restorationFailure && activeToken === restorationFailure.token) {
+    return (
+      <main className="grid min-h-dvh place-items-center p-6">
+        <div className="app-glass-soft max-w-sm rounded-2xl border border-border p-6" aria-busy={loading}>
+          <h1 className="text-xl font-semibold">No se pudo comprobar tu sesión</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Comprueba tu conexión. Si el servidor tarda en responder, vuelve a intentarlo en unos instantes.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" className="min-h-11 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              onClick={restorationFailure.retry} disabled={loading}>
+              {loading ? "Comprobando…" : "Reintentar"}
+            </button>
+            <button type="button" className="min-h-11 rounded-xl px-5 text-sm font-medium" onClick={logout}>
+              Cerrar sesión
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   // Al cambiar de titular en otra pestaña se desmontan las vistas privadas.
   // Renovar la sesión del mismo titular mantiene el editor y la conexión.
