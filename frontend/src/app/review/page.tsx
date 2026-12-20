@@ -37,6 +37,8 @@ import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Flashcard, FlashcardStats, Notebook, Quiz, QuizResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import studyStyles from "./study-card.module.css";
+
 const LAST_NOTEBOOK_KEY = "atlantium:review-last-notebook";
 type CardDraft = { front: string; back: string; destination: string };
 
@@ -664,6 +666,22 @@ function DecksView({
     }
   }
 
+  const studyCard = useRef<HTMLDivElement>(null);
+  const studyAction = useRef<HTMLDivElement>(null);
+  const currentCardId = activeDeckData && queue[index]?.id;
+  useEffect(() => {
+    if (!currentCardId) return;
+    // Desplazar solo lo necesario, también al girar el móvil con la respuesta abierta.
+    const revealActions = () => {
+      const options = { block: "nearest", behavior: "instant" } as const;
+      studyCard.current?.scrollIntoView(options);
+      studyAction.current?.scrollIntoView(options);
+    };
+    revealActions();
+    window.addEventListener("resize", revealActions);
+    return () => window.removeEventListener("resize", revealActions);
+  }, [currentCardId, flipped]);
+
   useEffect(() => {
     if (!activeDeckData) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -672,6 +690,7 @@ function DecksView({
         return;
       }
       if (event.code === "Space" || event.key === "Enter") {
+        if (target?.closest("button")) return;
         event.preventDefault();
         setFlipped((value) => !value);
         return;
@@ -889,7 +908,10 @@ function DecksView({
               </button>
             </div>
 
-            <div className="mx-auto mt-5 max-w-3xl [perspective:1400px]">
+            <div
+              ref={studyCard}
+              className={cn(studyStyles.card, "mx-auto mt-5 max-w-3xl scroll-mt-[calc(var(--mobile-header-height)+0.5rem)] [perspective:1400px]")}
+            >
               <button
                 type="button"
                 onClick={() => setFlipped((value) => !value)}
@@ -904,28 +926,31 @@ function DecksView({
                 aria-label={flipped ? "Ver pregunta" : "Ver respuesta"}
               >
                 <span className="col-start-1 row-start-1 rounded-xl border border-border bg-background/80 shadow-sm flex min-w-0 flex-col items-center justify-center p-5 text-center [backface-visibility:hidden] sm:p-8">
-                  <span className="rounded-full bg-[#0066FF]/10 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]">
+                  <span className={cn(studyStyles.hint, "rounded-full bg-[#0066FF]/10 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#0066FF]/20 dark:text-[#8ab9ff]")}>
                     Pregunta
                   </span>
-                  <span className="mt-4 max-w-full whitespace-pre-wrap break-words text-[22px] font-semibold leading-snug tracking-[-0.025em] text-slate-900 sm:text-[28px] dark:text-white/95">
+                  <span key={current.id} className={cn(studyStyles.text, "mt-4 max-w-full text-[22px] font-semibold leading-snug tracking-[-0.025em] text-slate-900 sm:text-[28px] dark:text-white/95")}>
                     {current.front}
                   </span>
-                  <span className="mt-5 text-[12px] text-muted-foreground">
+                  <span className={cn(studyStyles.hint, "mt-5 text-[12px] text-muted-foreground")}>
                     Toca la tarjeta o pulsa Espacio para ver la respuesta
                   </span>
                 </span>
                 <span className="col-start-1 row-start-1 rounded-xl border border-border bg-background/80 shadow-sm flex min-w-0 flex-col items-center justify-center p-5 text-center [backface-visibility:hidden] [transform:rotateY(180deg)] sm:p-8">
-                  <span className="rounded-full bg-[#0066FF]/12 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#6ea8ff]/20 dark:text-[#8ab9ff]">
+                  <span className={cn(studyStyles.hint, "rounded-full bg-[#0066FF]/12 px-3 py-1 text-[11px] font-semibold text-[#0066FF] dark:bg-[#6ea8ff]/20 dark:text-[#8ab9ff]")}>
                     Respuesta
                   </span>
-                  <span className="mt-4 max-w-full whitespace-pre-wrap break-words text-[20px] font-medium leading-relaxed text-slate-900 sm:text-[24px] dark:text-white/95">
+                  <span key={current.id} className={cn(studyStyles.text, "mt-4 max-w-full text-[20px] font-medium leading-relaxed text-slate-900 sm:text-[24px] dark:text-white/95")}>
                     {current.back}
                   </span>
                 </span>
               </button>
             </div>
 
-            <div className="mx-auto mt-5 flex max-w-3xl justify-center">
+            <div
+              ref={flipped ? null : studyAction}
+              className={cn(studyStyles.actions, "mx-auto mt-5 flex max-w-3xl scroll-mb-[var(--mobile-nav-offset)] justify-center md:scroll-mb-4")}
+            >
               <Button
                 type="button"
                 variant={flipped ? "secondary" : "default"}
@@ -938,13 +963,18 @@ function DecksView({
             </div>
 
             {flipped && (
-              <div className="mx-auto mt-4 max-w-3xl border-t border-border pt-3">
+              <div
+                ref={studyAction}
+                role="group"
+                aria-label="Valorar respuesta"
+                className={cn(studyStyles.actions, "mx-auto mt-4 max-w-3xl scroll-mb-[var(--mobile-nav-offset)] border-t border-border pt-3 md:scroll-mb-4")}
+              >
                 {isDetailed && (
-                  <p className="mb-2.5 text-center text-[12px] font-medium text-slate-600 dark:text-white/60">
+                  <p className={cn(studyStyles.hint, "mb-2.5 text-center text-[12px] font-medium text-slate-600 dark:text-white/60")}>
                     ¿Qué tan bien lo recordaste?
                   </p>
                 )}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 min-[520px]:grid-cols-4 max-sm:[&>button]:gap-1 max-sm:[&>button]:px-1">
                   <Button
                     variant="secondary"
                     onClick={() => void review(1)}
