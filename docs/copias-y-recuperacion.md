@@ -1,69 +1,70 @@
-# Copias de seguridad cifradas y prueba de recuperación (Fase 4)
+# Copias cifradas y simulacro de recuperación
 
-Esta guía complementa `docs/storage-recuperacion.md` con el procedimiento operativo para copias externas cifradas de **MiiBoo**, política de retención, simulacro de recuperación aislado y checklist de validación real (`ATL-049`).
+Esta guía cubre el respaldo de base de datos y archivos del servidor. Para recuperar archivos heredados de un volumen anterior, consulta [Recuperación de archivos](storage-recuperacion.md).
 
----
+## Preparar una copia coherente
 
-## 1. Política de retención recomendada
+1. Pausa escrituras, subidas y tareas de limpieza mientras preparas los orígenes y creas la copia. Usa volúmenes o espejos de solo lectura y un directorio de salida separado. PostgreSQL comparte una instantánea entre el inventario y `pg_dump`. La base y el almacenamiento siguen siendo sistemas independientes.
+2. Prepara el origen local con la estructura de `FILES_DIR`. Para cada bucket S3 referenciado, prepara un espejo bajo `<raíz>/<bucket>/<clave>`. Un cambio en el backend de escritura puede dejar objetos repartidos entre disco y S3.
+3. Los archivos declarados por la base deben existir y tener el tamaño registrado. El respaldo omite archivos sin referencia. Una base con el esquema de MiiBoo y sin archivos declarados permite una copia sin directorios. Una ruta indicada en la configuración debe ser accesible aunque el inventario esté vacío.
+4. Si necesitas detectar corrupción previa a la copia, proporciona huellas SHA-256 de origen tomadas de un inventario confiable. No regeneres las huellas a partir del mismo espejo que pretendes comprobar. Sin esas huellas, la base permite validar existencia y tamaño y la copia protege los bytes archivados. Una alteración previa que conserve el tamaño puede pasar inadvertida. Los ETag de S3 no ofrecen una huella SHA-256 uniforme.
 
-| Frecuencia | Retención | Alcance |
-|---|---|---|
-| Diaria | 7 días (`--keep-days 7`) | Volcado PostgreSQL (`pg_dump --format=custom`) + objetos sincronizados del bucket `atlantium-files` |
-| Semanal (domingos) | 4 semanas (`--keep-days 28`) | Copia completa cifrada fuera de Neon/Render |
-| Mensual (día 1) | 3 meses (`--keep-days 90`) | Copia de archivo cifrada en almacenamiento externo separado |
-
-> **Regla de privacidad:** los volcados y archivos de respaldo **nunca** se suben al repositorio Git ni a logs. La clave de cifrado (`BACKUP_ENCRYPTION_PASSPHRASE`) se guarda solo en un gestor de contraseñas o secreto de entorno autorizado.
-
----
-
-## 2. Cómo crear una copia cifrada (`AES-256-GCM`)
-
-La utilidad `scripts/backup/encrypted_backup.py` empaqueta el volcado de BD y los archivos junto con un `manifest.json` de huellas `SHA-256` y los cifra con **AES-256-GCM** (`PBKDF2-HMAC-SHA256`, 310 000 iteraciones).
+Para preparar un espejo en una intervención autorizada, repite el paso para cada bucket referenciado sin borrar objetos:
 
 ```bash
-export BACKUP_ENCRYPTION_PASSPHRASE="<clave-larga-segura>"
+aws s3 sync "s3://${S3_BUCKET}" "/ruta/espejo/${S3_BUCKET}" --endpoint-url "${S3_ENDPOINT_URL}"
+```
 
+| Origen | Qué incluye y qué requiere |
+| --- | --- |
+| PostgreSQL y SQLite | PostgreSQL genera un volcado lógico en formato custom. SQLite usa su copia en línea y comprueba la integridad del fichero. El inventario requiere las tablas de documentos, adjuntos de Chat, archivos de entregas y sesiones de subida. Los cuadernos, las versiones de Office del servidor y otras filas se conservan en el volcado. |
+| Disco local y rutas heredadas | Incluye documentos, adjuntos de Chat y entregas referenciados. Si hay una subida local activa con bytes recibidos, exige el `.part` del tamaño confirmado. Finaliza o reconcilia subidas interrumpidas si su fichero temporal ya no está. |
+| S3 privado | Usa el espejo por bucket y conserva los objetos bajo `s3/<bucket>/<clave>` en la extracción. Finaliza o cancela subidas multipart con bytes pendientes antes de copiar. La utilidad no se conecta a S3 ni restaura configuración, credenciales, versiones históricas o partes sin publicar. |
+| Navegador y Electron | Biblioteca PDF en IndexedDB, anotaciones, borradores y archivos solo locales requieren sus propias exportaciones o copias del perfil. Usa la copia ZIP de Biblioteca donde corresponda. |
+
+## Crear y verificar
+
+Ejecuta la utilidad con el entorno Python del backend. Para PostgreSQL se requiere un `pg_dump` compatible con el servidor. Guarda `BACKUP_ENCRYPTION_PASSPHRASE` en un gestor de secretos autorizado. Mantén fuera de Git y de los logs los volcados, directorios de archivos, manifiestos y claves.
+
+```bash
 python3 scripts/backup/encrypted_backup.py create \
   --database-url "$DATABASE_URL" \
-  --files-dir /ruta/espejo-s3-atlantium-files \
-  --output /ruta/respaldos/$(date -u +%Y-%m-%d).miiboo-backup.enc \
+  --files-dir /ruta/archivos-locales \
+  --s3-mirror-dir /ruta/espejo \
+  --output "/ruta/respaldos/$(date -u +%Y-%m-%d).miiboo-backup.enc" \
   --keep-days 7
 ```
 
-Para sincronizar previamente los objetos del bucket S3 (`atlantium-files`) a un directorio espejo incremental local (sin borrar objetos de forma destructiva):
+Omite el directorio de un backend si el inventario no tiene archivos de ese backend. Para SQLite usa `--sqlite-path` en lugar de `--database-url`. `--source-checksums` acepta un JSON de huellas SHA-256 hexadecimales en minúsculas, una por cada ruta del inventario (`files/<ruta>` o `s3/<bucket>/<clave>`).
+
+El formato 2 cifra la base, el inventario y los archivos con AES-256-GCM y PBKDF2-HMAC-SHA256. Relee la copia temporal y comprueba los tamaños, las huellas y la cobertura antes de publicarla con un reemplazo atómico. La retención se aplica únicamente después de publicar correctamente. Usa directorios de salida distintos para la retención diaria (7 días), semanal (28 días) y mensual (90 días).
 
 ```bash
-aws s3 sync "s3://${S3_BUCKET}" /ruta/espejo-s3-atlantium-files --endpoint-url "${S3_ENDPOINT_URL}"
+python3 scripts/backup/encrypted_backup.py verify --backup /ruta/respaldos/copia.miiboo-backup.enc
 ```
 
----
+Para automatizar la aceptación de una copia completa, exige salida 0 y `document_coverage: "verified"`. Revisa `source_unverified_files` para saber cuántos archivos carecían de huella previa. Las copias del formato 1 pueden verificarse y extraerse. Informan `document_coverage: "legacy_unverified"`, porque solo se pueden comprobar los elementos declarados en su manifiesto.
 
-## 3. Verificación y simulacro de recuperación aislado
+El archivo comprimido y el cifrado se procesan en memoria. Dimensiona la RAM y el espacio temporal antes de copiar volúmenes grandes. Los fallos devuelven un código distinto de cero y las causas se informan sin rutas de estudiantes ni credenciales.
 
-### Verificación rápida sin tocar ningún entorno
-```bash
-python3 scripts/backup/encrypted_backup.py verify \
-  --backup /ruta/respaldos/2026-12-15.miiboo-backup.enc
-```
+## Ensayar una recuperación aislada
 
-### Simulacro completo de restauración (entorno aislado, nunca contra producción)
+Usa solo una base y archivos sintéticos en un entorno desechable. El destino debe estar vacío o no existir:
+
 ```bash
 python3 scripts/backup/encrypted_backup.py restore-drill \
-  --backup /ruta/respaldos/2026-12-15.miiboo-backup.enc \
-  --target-dir /tmp/miiboo-simulacro-restore
+  --backup /ruta/respaldos/copia.miiboo-backup.enc \
+  --target-dir /ruta/temporal/miiboo-simulacro
 ```
 
-Pasos posteriores del simulacro con PostgreSQL aislado:
-1. Restaurar `/tmp/miiboo-simulacro-restore/database.dump` en una base PostgreSQL de pruebas vacía con `pg_restore --no-owner --dbname "$TEST_DATABASE_URL"`.
-2. Ejecutar `alembic upgrade head` en `backend/` contra `$TEST_DATABASE_URL`.
-3. Verificar recuentos por tabla, acceso con cuenta de prueba y rechazo de lectura entre cuentas distintas.
-4. Eliminar `/tmp/miiboo-simulacro-restore` al finalizar.
+1. Restaura `database.dump` con `pg_restore --exit-on-error --no-owner --dbname "$TEST_DATABASE_URL"` en una base PostgreSQL vacía de pruebas. Ejecuta `alembic upgrade head` contra esa base. Para SQLite usa el fichero `database.sqlite` extraído.
+2. Usa `files/` como raíz local de pruebas. Si el respaldo incluye S3, restaura cada árbol de `s3/` en su bucket de pruebas correspondiente y ajusta la configuración y las referencias únicamente en la copia aislada si cambian los nombres de los buckets.
+3. Comprueba los recuentos, el inicio de sesión, acceso autorizado y rechazo entre cuentas, la lectura de archivos y sus SHA-256. El código de salida del simulacro de extracción acredita el archivo cifrado. Verifica además la lectura de los datos en una instancia restaurada.
+4. Elimina la instancia desechable y los artefactos de prueba. En ATL-049 sigue pendiente el simulacro con almacenamiento privado alojado autorizado y la verificación de la copia local de Biblioteca en Windows/Electron.
 
----
+## Comprobaciones manuales de ATL-049
 
-## 4. Checklist de validación manual en entorno real (`ATL-049`)
-
-- [ ] **Centro de datos (`ATL-016`):** abrir `Ajustes → Cuenta → Centro de datos`, verificar contadores en la nube, barra de cuota y descarga de `miiboo-mis-datos.json` (confirmar que no incluye contraseñas ni claves).
-- [ ] **Copia local `.zip` en Windows/Electron:** exportar Biblioteca PDF + anotaciones desde `Ajustes → Cuenta → Almacenamiento local` y restaurar en una cuenta sintética de prueba.
-- [ ] **Borrado definitivo en Windows/Electron (`ATL-051`):** eliminar una cuenta sintética y comprobar que al reabrir Electron no reaparecen datos ni sugerencias de recuperación de esa cuenta.
-- [ ] **Producción (Render + Neon):** comprobar revisión actual de Alembic (`alembic current`) y ejecutar la primera copia externa cifrada + `verify`.
+- Centro de datos (ATL-016). Verificar contadores, cuota y exportación de cuenta, sin claves ni contraseñas en el JSON.
+- Biblioteca en Windows/Electron. Exportar y restaurar el ZIP con PDF y anotaciones en un perfil de prueba.
+- Borrado de cuenta (ATL-051). En Windows/Electron, comprobar con una cuenta ficticia que el perfil anterior deja de ofrecer datos y sugerencias de recuperación.
+- Operación real. La verificación de la revisión de Alembic y de una copia externa real requiere una intervención aparte y autorizada.
