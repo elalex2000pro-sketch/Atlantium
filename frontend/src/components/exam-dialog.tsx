@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, Trash2, X } from "lucide-react";
 
@@ -37,6 +38,7 @@ export function ExamDialog(props: ExamDialogProps) {
 }
 
 function ExamForm({ mode, exam, courses, defaultDate, onClose, onSaved, onDeleted }: ExamDialogProps) {
+  const pathname = usePathname();
   // Mantener el original al abrir. Un evento en tiempo real no debe volver a
   // inicializar el formulario ni cambiar qué campos se consideran editados.
   const [original] = useState(exam);
@@ -234,8 +236,8 @@ function ExamForm({ mode, exam, courses, defaultDate, onClose, onSaved, onDelete
             </div>
             {!courseId && (
               <p className="text-xs leading-5 text-muted-foreground">
-                Este examen se verá en el Planificador. Puedes asignarlo a una materia más adelante.{" "}
-                {!courses.length && <Link href="/academics" className="font-medium text-primary underline">Crear asignatura</Link>}
+                Encontrarás este examen en Académico y en el Planificador. Puedes asignarlo a una materia más adelante.{" "}
+                {!courses.length && pathname !== "/academics" && <Link href="/academics" className="font-medium text-primary underline">Crear asignatura</Link>}
               </p>
             )}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

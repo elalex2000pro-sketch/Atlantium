@@ -95,7 +95,40 @@ async function verifyUnassignedExam(page, { WEB, request, token }) {
   assert.equal(stored.title, 'Francés en la biblioteca');
   assert.equal(stored.course_id, null);
   assert.equal(stored.score, null);
+  // Recuperar y puntuar sin asignatura, incluso sin ninguna materia creada.
+  await page.goto(WEB + '/academics');
+  const unassigned = page.getByRole('region', { name: 'Exámenes sin asignatura' });
+  const row = unassigned.getByRole('button', { name: /Francés en la biblioteca/ });
+  await row.getByText(/Pendiente de nota/).waitFor();
+  const search = page.getByRole('textbox', { name: /Buscar asignatura/ });
+  await search.fill('italiano');
+  await unassigned.waitFor({ state: 'hidden' });
+  await search.fill('BIBLIOTECA');
+  await row.click();
+  await dialog.locator('#exam-score').fill('8,5');
+  await submit.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await row.getByText(/8,5\/10/).waitFor();
+
+  const course = await request('/courses', token, 'POST', { name: 'Idiomas' });
+  await page.reload();
+  await row.getByText(/8,5\/10/).waitFor();
+  await row.click();
+  await dialog.locator('#exam-course').selectOption(course.id);
+  await submit.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await unassigned.waitFor({ state: 'hidden' });
+  await search.fill('biblioteca');
+  await page.getByRole('button').filter({ hasText: course.name }).first().click();
+  await page.getByRole('button', { name: 'Editar ' + stored.title, exact: true }).waitFor();
+  const grades = await request('/grades', token);
+  assert.equal(grades.length, 1);
+  assert.equal(grades[0].id, original.id);
+  assert.equal(grades[0].course_id, course.id);
+  assert.equal(grades[0].graded_at, stored.graded_at);
+  assert.equal(grades[0].score, 8.5);
   await request('/grades/' + original.id, token, 'DELETE');
+  await request('/courses/' + course.id, token, 'DELETE');
 }
 
 module.exports = { verifyGradeForms, verifyUnassignedExam };
