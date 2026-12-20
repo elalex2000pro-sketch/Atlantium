@@ -68,6 +68,61 @@ async function verifySessionPrivacy(browser, { WEB, request }) {
   } finally {
     await context.close();
   }
+
+  const coldContext = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await coldContext.newPage();
+    const profilePath = '**/api/v1/auth/me';
+    const retry = page.getByRole('button', { name: 'Reintentar' });
+    const account = page.locator('[data-privacy-notice]');
+    const storedToken = () => page.evaluate(() => localStorage.getItem('autopilot_token'));
+    await page.goto(WEB + '/login');
+    await page.evaluate(({ token, otherUser }) => {
+      localStorage.setItem('hasCompletedOnboarding_v1', 'true');
+      localStorage.setItem('autopilot_token', token);
+      localStorage.setItem('autopilot_user', JSON.stringify(otherUser));
+    }, { token: a.token, otherUser: b.user });
+    await page.route(profilePath, route => route.abort('internetdisconnected'));
+    await page.goto(WEB + '/settings?tab=account');
+    await retry.waitFor();
+    assert.equal(new URL(page.url()).pathname, '/settings');
+    assert.ok(await storedToken(), 'Un error de red conserva el token');
+    assert.equal(await account.count(), 0, 'No se muestra un perfil de otra cuenta');
+
+    await page.unroute(profilePath);
+    await page.route(profilePath, route => route.fulfill({ status: 503, body: '{}' }));
+    const unavailable = page.waitForResponse(response => response.url().endsWith('/auth/me') && response.status() === 503);
+    await retry.click();
+    await unavailable;
+    await retry.waitFor();
+    assert.ok(await storedToken(), 'Una respuesta temporal conserva el token');
+
+    await page.unroute(profilePath);
+    await coldContext.setOffline(true);
+    await coldContext.setOffline(false);
+    await account.waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('autopilot_user')).id), a.user.id);
+
+    await request('/auth/password', a.token, 'PUT', {
+      current_password: 'LocalTestSession123!',
+      new_password: 'LocalTestSession456!',
+    });
+    await page.reload();
+    await page.waitForURL(url => url.pathname === '/login');
+    assert.equal(await storedToken(), null, 'La API invalida la sesión anterior al cambiar la contraseña');
+    assert.equal(await page.evaluate(() => localStorage.getItem('autopilot_user')), null);
+
+    await page.evaluate(token => localStorage.setItem('autopilot_token', token), b.token);
+    await page.route(profilePath, route => route.abort('internetdisconnected'));
+    await page.goto(WEB + '/settings?tab=account');
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await page.waitForURL(url => url.pathname === '/login');
+    await page.unroute(profilePath);
+    await page.reload();
+    assert.equal(await storedToken(), null, 'Cerrar sesión durante el fallo impide restaurarla');
+  } finally {
+    await coldContext.close();
+  }
 }
 
 module.exports = { verifySessionPrivacy };
