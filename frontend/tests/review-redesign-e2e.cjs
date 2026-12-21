@@ -13,6 +13,61 @@ async function assertNoHorizontalOverflow(page, label) {
   assert.ok(overflow <= 2, `${label}: horizontal overflow ${overflow}px`);
 }
 
+// Medir antes de pulsar: Playwright desplazaría la página al hacer click.
+async function assertRatingsReachable(page) {
+  await page.waitForFunction(() => {
+    const buttons = document.querySelectorAll('[aria-label="Valorar respuesta"] button');
+    const nav = document.querySelector('[data-mobile-nav]')?.getBoundingClientRect();
+    const bottom = nav?.height ? nav.top : innerHeight;
+    return buttons.length === 4 && [...buttons].every(button => {
+      const rect = button.getBoundingClientRect();
+      return !button.disabled && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= bottom
+        && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+  }, null, { timeout: 5000 });
+}
+
+async function verifyLongCardRatings(page, { WEB, request, token }) {
+  const notebook = await request('/notebooks', token, 'POST', { title: 'Respuestas largas', content: 'Biología' });
+  const cases = [
+    [390, 844, 'Otra vez'], [568, 320, 'Difícil'], [320, 640, 'Bien'], [740, 360, 'Fácil'],
+  ];
+  for (const [width] of cases) {
+    await request('/flashcards', token, 'POST', {
+      notebook_id: notebook.id,
+      front: 'Pregunta ' + width,
+      back: 'La mitocondria produce ATP mediante la respiración celular. '.repeat(20),
+    });
+  }
+  await page.goto(WEB + '/review?notebook=' + notebook.id);
+  await page.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
+  const show = page.getByRole('button', { name: 'Mostrar respuesta' });
+  const ratings = page.getByRole('group', { name: 'Valorar respuesta' });
+  for (const [width, height, label] of cases) {
+    await page.setViewportSize({ width, height });
+    await show.click();
+    await assertRatingsReachable(page);
+    if (width === 390) {
+      // Reabrir desde una posición donde el grupo cabe en la ventana, pero se
+      // solaparía con la barra. Calcularla sin depender de la fuente del sistema.
+      const start = await ratings.evaluate(group => {
+        const nav = document.querySelector('[data-mobile-nav]').getBoundingClientRect();
+        return scrollY + group.getBoundingClientRect().bottom - (nav.top + nav.height / 2);
+      });
+      await page.getByRole('button', { name: 'Ver pregunta', exact: true }).last().click();
+      await page.evaluate(y => window.scrollTo(0, y), start);
+      await show.click();
+      await assertRatingsReachable(page);
+    }
+
+    // Pulsar por coordenadas para evitar el desplazamiento automático de locator.click().
+    const box = await ratings.getByRole('button', { name: new RegExp('^' + label) }).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByText(label + ' 1', { exact: true }).waitFor();
+    await show.waitFor();
+  }
+}
+
 async function setTheme(page, theme) {
   await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
   await page.evaluate((nextTheme) => {
@@ -606,6 +661,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       // Test keyboard flip (Space) and SM-2 rating (key "3" = Bien) + key "1" (Otra vez re-queues card).
       await page.keyboard.press('Space');
       await page.getByRole('button', { name: /Bien/ }).waitFor({ timeout: 5000 });
+      await assertRatingsReachable(page);
       await page.keyboard.press('3');
       await page.getByText('Bien 1').waitFor({ timeout: 10000 });
 
@@ -941,6 +997,21 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await assertNoHorizontalOverflow(page, '390 flashcards');
       await page.getByRole('button', { name: 'Mostrar respuesta' }).click();
       await assertNoHorizontalOverflow(page, '390 flashcard ratings');
+      await assertRatingsReachable(page);
+      await page.setViewportSize({ width: 568, height: 320 });
+      await assertRatingsReachable(page);
+      const answer = page.getByRole('button', { name: 'Ver pregunta', exact: true }).first();
+      await page.waitForFunction(card => {
+        const rect = card.getBoundingClientRect();
+        return card.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }, await answer.elementHandle(), { timeout: 5000 });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await assertRatingsReachable(page);
+      await page.getByRole('group', { name: 'Valorar respuesta' }).getByRole('button', { name: /Bien/ }).press('Enter');
+      await page.getByText('Bien 1', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Mostrar respuesta' }).click();
+      await assertRatingsReachable(page);
+      await page.setViewportSize({ width: 390, height: 844 });
 
       await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
       await page.getByRole('button', { name: /Quiz relámpago/ }).click();
@@ -991,6 +1062,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await page.getByLabel('Navegación del examen').waitFor();
       await assertNoHorizontalOverflow(page, '390 rule exam');
 
+      await verifyLongCardRatings(page, { WEB, request, token });
       assert.deepEqual(errors, [], `Page errors on 390: ${errors.join('; ')}`);
     } finally {
       await context.close();

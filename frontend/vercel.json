@@ -4,6 +4,7 @@
     "deploymentEnabled": {
       "codex/copias-verificadas": false,
       "codex/miiboo-session-restore": false,
+      "codex/repaso-examenes-bloque-1": false,
       "perf/reducir-consumo-realtime": false,
       "codex/miiboo-fase-10": false,
       "codex/focus-immersive": false,

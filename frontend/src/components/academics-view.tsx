@@ -46,6 +46,7 @@ import {
   saveTimetableCache,
   timetableCacheKey,
 } from "@/lib/custom-timetable";
+import { formatExamDate, formatExamScore, sortExams } from "@/lib/exams";
 import {
   GRADE_CHANGE_EVENT,
   GRADE_CHANGE_STORAGE_KEY,
@@ -704,15 +705,23 @@ export function AcademicsView() {
     };
   }, [courses, grades, summary, summaryByCourse]);
 
+  const needle = query.trim().toLowerCase();
+  const unassignedExams = useMemo(
+    () => sortExams(grades.filter((grade) =>
+      grade.is_exam && !grade.course_id && grade.title.toLowerCase().includes(needle),
+    )),
+    [grades, needle],
+  );
+
   const filteredCourses = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     if (!needle) return courses;
     return courses.filter((course) =>
       [course.name, course.teacher, course.code]
         .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(needle)),
+        .some((value) => String(value).toLowerCase().includes(needle)) ||
+      gradesByCourse.get(course.id)?.some((grade) => grade.is_exam && grade.title.toLowerCase().includes(needle)),
     );
-  }, [courses, query]);
+  }, [courses, gradesByCourse, needle]);
 
   // Primera franja semanal de cada asignatura. Si no hay ninguna, se usa el
   // codigo o el nombre como criterio de desempate.
@@ -1230,7 +1239,12 @@ export function AcademicsView() {
         aria-label="Resumen académico"
         className="ws-surface overflow-hidden"
       >
-        <div className="grid grid-cols-1 divide-y divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]">
+        <div className={cn(
+          "grid divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]",
+          !courses.length && grades.some((grade) => grade.is_exam)
+            ? "grid-cols-3 divide-x max-sm:[&>div]:px-2"
+            : "grid-cols-1 divide-y",
+        )}>
           <div className="px-4 py-3.5 sm:px-5">
             <p className="text-xs font-medium text-muted-foreground">
               Media global
@@ -1324,13 +1338,13 @@ export function AcademicsView() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar asignatura o profesor"
+              placeholder="Buscar asignatura, profesor o examen"
               className="h-9 rounded-lg pl-9 text-[13px]"
-              aria-label="Buscar asignatura o profesor"
+              aria-label="Buscar asignatura, profesor o examen"
             />
           </label>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={cn("flex-wrap items-center gap-2", courses.length ? "flex" : "hidden")}>
             <label className="relative min-w-0 flex-1 sm:w-[250px] sm:flex-initial">
               <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/35" />
               <select
@@ -1361,7 +1375,7 @@ export function AcademicsView() {
           </div>
         </div>
 
-        {sortMode === "manual" && (
+        {courses.length > 0 && sortMode === "manual" && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/55 px-3 py-2 text-[11.5px] text-slate-600 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white/55">
             <span className="flex items-center gap-1.5">
               <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-70" />
@@ -1371,6 +1385,30 @@ export function AcademicsView() {
               Guardado en este dispositivo
             </span>
           </div>
+        )}
+
+        {!loading && unassignedExams.length > 0 && (
+          <section aria-label="Exámenes sin asignatura" className="ws-surface p-3 sm:p-4">
+            <h2 className="mb-1 text-sm font-semibold">Exámenes sin asignatura ({unassignedExams.length})</h2>
+            <div className="max-h-64 divide-y divide-border overflow-y-auto">
+              {unassignedExams.map((exam) => (
+                <button
+                  key={exam.id}
+                  type="button"
+                  onClick={() => setExamDialog({ mode: "edit", exam })}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-1 py-2.5 text-left hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:hover:bg-white/[0.06]"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium [overflow-wrap:anywhere]">{exam.title}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {formatExamDate(exam)} · {exam.score === null ? "Pendiente de nota" : formatExamScore(exam.score, exam.max_score)}
+                    </span>
+                  </span>
+                  <span className="text-[13px] font-medium text-primary">Editar</span>
+                </button>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* Cuadrícula de asignaturas */}
@@ -1393,11 +1431,11 @@ export function AcademicsView() {
               />
             ))}
           </div>
-        ) : visibleCourses.length === 0 ? (
+        ) : visibleCourses.length === 0 && unassignedExams.length === 0 ? (
           <div className="ws-surface flex flex-col items-center justify-center border-dashed px-6 py-12 text-center">
             <GraduationCap className="h-8 w-8 text-slate-300 dark:text-white/25" />
             <p className="mt-3 text-[14px] font-semibold text-slate-800 dark:text-white/85">
-              No hay asignaturas que mostrar
+              {needle ? "No se encontraron asignaturas ni exámenes" : "No hay asignaturas que mostrar"}
             </p>
             <p className="mt-1 max-w-sm text-[12px] text-slate-500 dark:text-white/45">
               Crea una asignatura o limpia la búsqueda para ver tus materias activas.
