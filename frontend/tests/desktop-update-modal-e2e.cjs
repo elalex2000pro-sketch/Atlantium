@@ -12,8 +12,8 @@ const os = require("node:os");
 const net = require("node:net");
 const { randomUUID } = require("node:crypto");
 
-const API = process.env.SMOKE_API || "http://127.0.0.1:8015";
-const WEB = process.env.SMOKE_WEB || "http://localhost:3015";
+const API = process.env.SMOKE_API || "http://127.0.0.1:8000";
+const WEB = process.env.SMOKE_WEB || "http://localhost:3000";
 const FRONTEND = path.resolve(__dirname, "..");
 const ROOT = path.resolve(FRONTEND, "..");
 const servers = [];
