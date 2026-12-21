@@ -6,7 +6,7 @@ const { existsSync, readdirSync, realpathSync, watch } = require("node:fs");
 const fs = require("node:fs/promises");
 const { basename, dirname, join, isAbsolute, resolve, relative } = require("node:path");
 const {
-  formats, odf, extension, draftId, localPath, revision, recovery,
+  alive, formats, odf, extension, draftId, localPath, revision, recovery,
 } = require("./documents.cjs");
 const { createInstaller, registeredVersion } = require("./installer.cjs");
 
@@ -43,7 +43,30 @@ function authorized(event, win, origin, page = "/documents") {
 }
 
 function systemExecutable(...segments) {
-  return join(process.env.SystemRoot, "System32", ...segments);
+  return join(process.env.SystemRoot || "C:\\Windows", "System32", ...segments);
+}
+
+async function defaultProbeRunningOffice() {
+  try {
+    if (process.platform === "win32") {
+      const tasklist = systemExecutable("tasklist.exe");
+      for (const image of ["soffice.bin", "soffice.exe"]) {
+        const { stdout } = await run(
+          tasklist,
+          ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"],
+          { windowsHide: true, timeout: 2500 },
+        );
+        if (/^"soffice\.(?:bin|exe)"/im.test(stdout)) {
+          return { running: true };
+        }
+      }
+      return { running: false };
+    }
+    const { stdout } = await run("ps", ["-eo", "comm="], { timeout: 2500 });
+    return { running: /^(?:soffice(?:\.bin)?|libreoffice)$/im.test(stdout) };
+  } catch {
+    return { running: null };
+  }
 }
 
 async function registryPrograms() {
@@ -243,6 +266,7 @@ function registerNativeOffice({
   watchFile = watch,
   fileExists = existsSync,
   watchDebounceMs = 150,
+  probeRunningOffice = defaultProbeRunningOffice,
 }) {
   const drafts = recovery(recoveryPath);
   const recents = createRecentsStore(recoveryPath);
@@ -265,6 +289,8 @@ function registerNativeOffice({
   let missingRetryTimer = null;
   let trackedWin = null;
   let trackedCloseHandler = null;
+  let launchedInSession = false;
+  const activeChildren = new Set();
 
   const canAccess = (event, win, page) => {
     if (!getSurface) return authorized(event, win, origin, page);
@@ -445,14 +471,39 @@ function registerNativeOffice({
     }
   }
 
+  function hasLiveSpawnedChild() {
+    for (const entry of activeChildren) {
+      if (entry.exited || !alive(entry.pid)) {
+        entry.exited = true;
+        activeChildren.delete(entry);
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function spawnNative(args) {
     const exe = sofficeExecutable(install);
+    launchedInSession = true;
     const child = spawnProcess(exe, [...NATIVE_FLAGS, ...args], {
       cwd: install.program,
       detached: true,
       windowsHide: false,
       stdio: "ignore",
     });
+    if (Number.isSafeInteger(child?.pid) && child.pid > 0) {
+      const entry = { pid: child.pid, exited: false };
+      activeChildren.add(entry);
+      child?.on?.("exit", () => {
+        entry.exited = true;
+        activeChildren.delete(entry);
+      });
+      child?.on?.("error", () => {
+        entry.exited = true;
+        activeChildren.delete(entry);
+      });
+    }
     child?.on?.("error", problem => {
       console.warn("[LibreOffice] Error al abrir LibreOffice:", problem.message);
       error = "No se pudo abrir LibreOffice.";
@@ -683,11 +734,148 @@ function registerNativeOffice({
     return state();
   });
 
+  async function hasActiveRecoverySession() {
+    if (!recoveryPath) return null;
+    try {
+      const entries = await fs.readdir(recoveryPath);
+      for (const id of entries) {
+        if (!draftId.test(id)) continue;
+        try {
+          const raw = await fs.readFile(join(recoveryPath, id, "document.json"), "utf8");
+          const meta = JSON.parse(raw);
+          if (Number.isSafeInteger(meta?.pid) && meta.pid > 0 && alive(meta.pid)) {
+            return {
+              name: typeof meta.source === "string" ? basename(meta.source) : "documento sin título",
+            };
+          }
+        } catch {
+          // Ignorar carpetas sin metadatos activos.
+        }
+      }
+    } catch {
+      // Sin carpeta de recuperación creada aún.
+    }
+    return null;
+  }
+
+  async function findLockedDocument() {
+    const candidates = [];
+    if (tracked?.path) candidates.push(tracked.path);
+    for (const item of await recents.list()) {
+      if (item?.path && !candidates.some(existing => samePath(existing, item.path))) {
+        candidates.push(item.path);
+      }
+    }
+    for (const filePath of candidates) {
+      const lockPath = join(dirname(filePath), `.~lock.${basename(filePath)}#`);
+      try {
+        const stat = await fs.lstat(lockPath);
+        if (stat.isFile()) {
+          return {
+            path: filePath,
+            name: basename(filePath),
+            isTracked: Boolean(tracked && samePath(tracked.path, filePath)),
+          };
+        }
+      } catch {
+        // No existe archivo lock para este candidato.
+      }
+    }
+    return null;
+  }
+
+  async function checkSafeToRestart() {
+    if (installerBusy()) {
+      return {
+        ok: false,
+        reason: "libreoffice-installing",
+        message: "LibreOffice se está descargando o instalando desde MiiBoo. Espera a que termine o cancélalo en Ajustes antes de reiniciar.",
+      };
+    }
+    if (detecting || selecting) {
+      return {
+        ok: false,
+        reason: "libreoffice-busy",
+        message: "Hay un selector o comprobación de LibreOffice abierto en MiiBoo. Ciérralo antes de reiniciar.",
+      };
+    }
+    if (watchTimer !== null || missingRetryTimer !== null) {
+      return {
+        ok: false,
+        reason: "libreoffice-saving",
+        message: "LibreOffice acaba de modificar un documento y MiiBoo está verificando su escritura en disco. Espera unos segundos y vuelve a intentarlo.",
+      };
+    }
+    const recoverySession = await hasActiveRecoverySession();
+    if (recoverySession) {
+      return {
+        ok: false,
+        reason: "libreoffice-open",
+        message: `Tienes una sesión activa en LibreOffice («${recoverySession.name}»). Guarda tus cambios y cierra LibreOffice antes de actualizar.`,
+      };
+    }
+    if (hasLiveSpawnedChild()) {
+      const detail = tracked?.name ? ` con «${tracked.name}»` : "";
+      return {
+        ok: false,
+        reason: "libreoffice-open",
+        message: `LibreOffice sigue abierto${detail}. Guarda tus documentos (incluidos los nuevos sin título) y cierra LibreOffice antes de reiniciar.`,
+      };
+    }
+
+    const locked = await findLockedDocument();
+    const shouldProbeProcess = Boolean(launchedInSession || tracked || locked || isEditorEnabled());
+    if (shouldProbeProcess) {
+      const probe = await Promise.resolve(probeRunningOffice()).catch(() => ({ running: null }));
+      if (probe?.running === true) {
+        const detail = locked?.name
+          ? ` («${locked.name}»)`
+          : tracked?.name
+            ? ` (último documento abierto: «${tracked.name}»)`
+            : "";
+        return {
+          ok: false,
+          reason: "libreoffice-open",
+          message: `LibreOffice está en ejecución${detail}. Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar MiiBoo.`,
+        };
+      }
+      if (probe?.running === false) {
+        launchedInSession = false;
+      } else if (launchedInSession || tracked || locked) {
+        return {
+          ok: false,
+          reason: "libreoffice-unverified",
+          message: "No se pudo confirmar que LibreOffice esté cerrado de forma segura. Guarda tus documentos, cierra LibreOffice y pulsa «Cerrar seguimiento» en Documentos antes de actualizar.",
+        };
+      }
+    }
+
+    if (locked) {
+      return {
+        ok: false,
+        reason: "libreoffice-lock",
+        message: `El archivo «${locked.name}» conserva un bloqueo pendiente de LibreOffice. Ábrelo en LibreOffice para verificar que tus cambios estén guardados y ciérralo limpiamente antes de actualizar.`,
+      };
+    }
+
+    return { ok: true };
+  }
+
   return {
-    isActive: () => false,
+    isActive: () => (
+      installerBusy() ||
+      detecting ||
+      selecting ||
+      watchTimer !== null ||
+      missingRetryTimer !== null ||
+      hasLiveSpawnedChild()
+    ),
+    checkSafeToRestart,
     dispose: () => {
       stopWatching();
       tracked = null;
+      activeChildren.clear();
+      launchedInSession = false;
     },
   };
 }

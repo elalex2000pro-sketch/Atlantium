@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import { OfficeData, OfficeDocument, OfficeError, officeDraftKey, officeRequest } from "@/lib/office-storage";
 
 // Un cambio de ruta monta otro editor antes de que termine el guardado saliente.
@@ -20,10 +21,11 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
   const checkpointRevision = useRef(0);
   const pending = useRef<Promise<boolean> | null>(null);
   const blocked = useRef(false);
+  const localPersisted = useRef(true);
   const unconfirmed = useRef<{ id: string; revision: number; data: OfficeData } | null>(null);
   const persist = useCallback(() => {
-    try { localStorage.setItem(officeDraftKey(docRef.current?.id || "new"), JSON.stringify({ data: current.current, revision: docRef.current?.revision, import_key: draftKey.current })); return true; }
-    catch { setError("No hay espacio para conservar el borrador local. Guarda una copia en el PC."); return false; }
+    try { localStorage.setItem(officeDraftKey(docRef.current?.id || "new"), JSON.stringify({ data: current.current, revision: docRef.current?.revision, import_key: draftKey.current })); localPersisted.current = true; return true; }
+    catch { localPersisted.current = false; setError("No hay espacio para conservar el borrador local. Guarda una copia en el PC."); return false; }
   }, []);
   const save = useCallback(async (checkpoint = false): Promise<boolean> => {
     if (pending.current) { await pending.current; return saveRef.current(checkpoint); }
@@ -142,8 +144,42 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
         void officeRequest(dirty ? `/${doc.id}` : `/${doc.id}/checkpoint`, dirty ? "PUT" : "POST", body, true).catch(() => {});
       }
     };
-    window.addEventListener("online", retry); window.addEventListener("pagehide", closing);
-    return () => { clearInterval(timer); clearInterval(retryTimer); window.removeEventListener("online", retry); window.removeEventListener("pagehide", closing); if (docRef.current) void saveRef.current(true); };
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      const dirty = JSON.stringify(current.current) !== baseline.current;
+      if (!dirty && !blocked.current) return;
+      const savedLocal = persist();
+      if (blocked.current || !savedLocal) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("online", retry); window.addEventListener("pagehide", closing); window.addEventListener("beforeunload", warnBeforeUnload);
+    const unregister = registerDesktopRestartGuard("academic-office", async () => {
+      if (blocked.current) {
+        persist();
+        return {
+          source: "office",
+          message:
+            "Academic Office: el documento abierto tiene un conflicto de versión. Usa «Guardar copia» o expórtalo a tu PC antes de actualizar.",
+        };
+      }
+      if (pending.current) {
+        await pending.current.catch(() => false);
+      }
+      if (JSON.stringify(current.current) !== baseline.current) {
+        const ok = await saveRef.current(true);
+        if (!ok || blocked.current || JSON.stringify(current.current) !== baseline.current) {
+          persist();
+          return {
+            source: "office",
+            message:
+              "Academic Office: hay cambios pendientes de sincronizar en el documento abierto. Pulsa Guardar o exporta una copia en tu PC antes de reiniciar.",
+          };
+        }
+      }
+      return null;
+    });
+    return () => { clearInterval(timer); clearInterval(retryTimer); window.removeEventListener("online", retry); window.removeEventListener("pagehide", closing); window.removeEventListener("beforeunload", warnBeforeUnload); unregister(); if (docRef.current) void saveRef.current(true); };
   }, [persist]);
   return { active, status, error, savedAt, save, open, copy, fresh, install };
 }

@@ -82,32 +82,30 @@ El instalador no está firmado digitalmente. Windows puede mostrar SmartScreen c
 desconocido"; es necesario indicar al usuario que pulse **Más información → Ejecutar de todas
 formas**. Para eliminar ese aviso habría que comprar un certificado de firma de código.
 
-## Actualizaciones desde la web
+## Actualizaciones integradas de escritorio
 
-El frontend detecta el canal por el user agent `AcademicAutopilotDesktop/<version>`:
+En Electron, MiiBoo gestiona las actualizaciones con `electron-updater` sobre el canal oficial `elalex2000pro-sketch/Atlantium-Releases`:
 
-- **Escritorio:** consulta la última release de GitHub que tenga adjunto
-  `Academic-Autopilot-Setup.exe`. Si la versión es mayor, muestra el modal y el botón abre la
-  descarga del instalador en el navegador del sistema.
-- **Web / PWA:** lee `frontend/public/version.json`. Para publicar una versión web, cambia
-  `version` en `frontend/package.json`, actualiza `version.json` con la misma versión y las
-  novedades, y despliega. Mantén ambos valores iguales: `version.json` solo debe anunciar una
-  versión superior cuando exista una release web nueva.
+1. **Detección y novedades reales:** comprueba versiones estables al iniciar y periódicamente (o desde **Ajustes → Buscar actualizaciones**), recuperando las notas reales del `version.json` adjunto a la release (con respaldo en la API de GitHub Releases) y validando orígenes HTTPS.
+2. **Descarga solo con autorización:** `autoDownload` y `autoInstallOnAppQuit` están desactivados. La transferencia solo empieza cuando el usuario pulsa **«Actualizar ahora»** (o puede posponerla 24 h con **«Más tarde»**, reactivándose automáticamente si sale una versión superior).
+3. **Progreso real y recuperación:** muestra porcentaje, bytes transferidos y velocidad reales verificados con `SHA-512` (`.blockmap` diferencial con respaldo al instalador completo). Si se corta la red, conserva la versión detectada y permite pulsar **«Reintentar»**.
+4. **Reinicio seguro sin pérdida de datos:** al pulsar **«Reiniciar y actualizar»**, MiiBoo vuelca y verifica los guardados pendientes en **Cuadernos, Lector PDF, Pizarras y Academic Office** en todas las ventanas abiertas, comprueba **LibreOffice** mediante múltiples señales (instalador/diálogos activos, escrituras atómicas en curso, PIDs de recuperación, procesos hijos lanzados, procesos `soffice.bin`/`soffice.exe` en ejecución y archivos `.~lock.*`) y fuerza `flushStorageData()` + `cookies.flushStore()` antes de ejecutar `quitAndInstall`. Si algún documento no puede guardarse o LibreOffice sigue abierto, bloquea el reinicio y explica qué hacer sin perder el paquete ya descargado.
 
-El modal guarda un snooze de 24 h por canal y la versión instalada simulada en `localStorage`.
-También se puede lanzar una comprobación manual desde **Ajustes → App de escritorio → Buscar
-actualizaciones**.
+En **Web / PWA**, el frontend sigue leyendo `frontend/public/version.json`.
 
-## Datos y comportamiento
+### Limitaciones conocidas (macOS, Windows sin firma y versiones antiguas)
 
-- La app usa la partición persistente `persist:academic-autopilot`; la sesión y el almacenamiento
-  local quedan en `%APPDATA%\Academic Autopilot`.
-- Los enlaces a otras webs se abren en el navegador del sistema. Las rutas internas se quedan en la
-  app.
+- **macOS (sin certificado Apple Developer):** los paquetes `.dmg` y `.zip` se compilan actualmente sin firma digital ni notarización (`CSC_IDENTITY_AUTO_DISCOVERY="false"`). Por seguridad del sistema operativo, `Squirrel.Mac` rechaza sustituir automáticamente aplicaciones sin firma válida; MiiBoo no desactiva esa validación, informa claramente al usuario en macOS y enlaza al `.dmg` oficial en GitHub Releases hasta que se incorpore firma de Apple.
+- **Windows (SmartScreen y elevación UAC):** el instalador NSIS no tiene certificado Authenticode, por lo que la primera instalación manual puede mostrar SmartScreen (**Más información → Ejecutar de todas formas**). Las instalaciones por usuario (`perMachine: false`, por defecto) se actualizan en segundo plano sin asistente ni desinstalación manual; si una instalación antigua se ubicó en una carpeta protegida (`Program Files`), Windows solicitará confirmación UAC al reiniciar.
+- **Compatibilidad con versiones `<= 1.6.0` (puente pendiente de publicación):** las instalaciones `<= 1.6.0` consultaban el repositorio original (`academic-autopilot2.0` / `Atlantium`) y usaban la descarga automática previa; a partir de `1.7.1` el feed apunta a `Atlantium-Releases`. Actualmente en `Atlantium` la última release publicada es `v1.7.1` (`v1.8.0` permanece en borrador). Antes de privatizar `Atlantium` deberá mantenerse publicada una release puente en ese repositorio para que los clientes `<= 1.6.0` migren de canal sin recibir `404` ni requerir reinstalación manual.
+
+## Datos y continuidad del perfil
+
+- La app conserva intactos `appId` (`com.academicautopilot.desktop.iconfix1`), `nsis.guid`, la ruta `%APPDATA%\academic-autopilot-desktop` (`userData` y `sessionData`) y la partición persistente `persist:academic-autopilot` (`deleteAppDataOnUninstall: false`), preservando sesiones válidas, preferencias, borradores, pizarras y PDFs locales en IndexedDB entre versiones.
+- Los enlaces a otras webs se abren en el navegador del sistema. Las rutas internas se quedan en la app.
 - Las descargas se guardan en la carpeta Descargas del usuario.
 - Si la web no carga, se muestra una pantalla local con un botón para reintentar.
-- Necesita internet para cargar y sincronizar. La copia local de la PWA sigue disponible para los
-  datos que ya se hayan guardado.
+- Necesita internet para cargar y sincronizar. La copia local sigue disponible para los datos ya guardados en el dispositivo.
 
 ## LibreOffice en Documentos (Windows)
 

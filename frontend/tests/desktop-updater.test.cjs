@@ -140,3 +140,98 @@ test('el manifiesto web actual respeta el estado del lanzamiento y la version in
   assert.equal(await checkMetadata(manifest,false,manifest.version),null);
   assert.equal(await checkMetadata(manifest,false,'999.0.0'),null);
 });
+
+test('prepareDesktopSafeRestart verifica Cuadernos, PDF, Pizarras y Academic Office y bloquea si alguno falla', async () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const store = new Map();
+  const win = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  };
+  const desktopUpdater = loadTs(
+    'src/lib/desktop-updater.ts',
+    (id) => {
+      assert.equal(id, '@/lib/app-update');
+      return versions;
+    },
+    { window: win, Map, Promise, Date },
+  );
+
+  // Sin editores abiertos -> reinicio seguro permitido.
+  desktopUpdater.bindDesktopSafeRestartGlobal();
+  assert.equal(typeof win.__miibooPrepareSafeRestart, 'function');
+  assert.deepEqual(plain(await win.__miibooPrepareSafeRestart()), { ok: true, blockers: [] });
+
+  // Cuatro editores activos: Cuadernos y Office bloqueados, PDF y Pizarras limpios tras volcar.
+  const flushed = [];
+  const offNotebooks = desktopUpdater.registerDesktopRestartGuard('notebooks', async () => ({
+    source: 'notebooks',
+    message: 'Cuadernos: conflicto pendiente.',
+  }));
+  const offPdf = desktopUpdater.registerDesktopRestartGuard('pdf-reader', async () => {
+    flushed.push('pdf');
+    return null;
+  });
+  const offCanvas = desktopUpdater.registerDesktopRestartGuard('canvas-workspace', async () => {
+    flushed.push('canvas');
+    return null;
+  });
+  const offOffice = desktopUpdater.registerDesktopRestartGuard('academic-office', async () => ({
+    source: 'office',
+    message: 'Academic Office: cambios sin sincronizar.',
+  }));
+
+  const blocked = plain(await win.__miibooPrepareSafeRestart());
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.blockers.length, 2);
+  assert.deepEqual(flushed.sort(), ['canvas', 'pdf']);
+
+  // Una excepción inesperada en un editor también bloquea en cerrado.
+  offNotebooks();
+  offOffice();
+  const offThrowing = desktopUpdater.registerDesktopRestartGuard('throwing', async () => {
+    throw new Error('fallo inesperado de escritura');
+  });
+  const failClosed = plain(await desktopUpdater.prepareDesktopSafeRestart());
+  assert.equal(failClosed.ok, false);
+  assert.equal(failClosed.blockers.length, 1);
+
+  // Una vez guardados todos los editores -> desbloquea el reinicio.
+  offThrowing();
+  const clear = plain(await win.__miibooPrepareSafeRestart());
+  assert.deepEqual(clear, { ok: true, blockers: [] });
+  offPdf();
+  offCanvas();
+});
+
+test('el aplazamiento de escritorio pospone la versión actual pero avisa si se publica una versión superior', () => {
+  const store = new Map();
+  const win = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  };
+  const desktopUpdater = loadTs(
+    'src/lib/desktop-updater.ts',
+    (id) => {
+      assert.equal(id, '@/lib/app-update');
+      return versions;
+    },
+    { window: win, Map, Promise, Date },
+  );
+
+  assert.equal(desktopUpdater.isDesktopUpdateSnoozed('1.8.0'), false);
+  desktopUpdater.snoozeDesktopUpdate('v1.8.0', 24);
+  assert.equal(desktopUpdater.isDesktopUpdateSnoozed('1.8.0'), true);
+  assert.equal(desktopUpdater.isDesktopUpdateSnoozed('1.7.9'), true);
+  // Si aparece una versión más nueva (1.8.1), no queda silenciada por el aplazamiento de 1.8.0.
+  assert.equal(desktopUpdater.isDesktopUpdateSnoozed('1.8.1'), false);
+  desktopUpdater.clearDesktopUpdateSnooze();
+  assert.equal(desktopUpdater.isDesktopUpdateSnoozed('1.8.0'), false);
+});
+

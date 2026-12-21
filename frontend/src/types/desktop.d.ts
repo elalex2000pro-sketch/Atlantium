@@ -1,4 +1,7 @@
-import type { DesktopUpdaterBridge } from "@/lib/desktop-updater";
+import type {
+  DesktopUpdaterBridge,
+  SafeRestartCheckResult,
+} from "@/lib/desktop-updater";
 
 export {};
 
@@ -38,6 +41,8 @@ export type LibreOfficeInstallationState = {
 
 declare global {
   interface Window {
+    /** Verificación de guardados pendientes invocada antes de reiniciar por actualización. */
+    __miibooPrepareSafeRestart?: () => Promise<SafeRestartCheckResult>;
     /** Puente mínimo que expone la ventana de Electron al renderer. */
     autopilotDesktop?: {
       minimize: () => void;

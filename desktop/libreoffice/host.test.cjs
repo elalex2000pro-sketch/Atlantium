@@ -279,3 +279,107 @@ test("lanza soffice nativo sin bridge.py, cachea la instalación y vigila guarda
     await rm(root, { force: true, recursive: true });
   }
 });
+
+test("checkSafeToRestart bloquea documentos sin título (sin .~lock), procesos activos, sesiones de recuperación y sondas fallidas", async () => {
+  const root = await mkdtemp(join(tmpdir(), "atlantium-lo-safe-restart-"));
+  const { win, event } = fixture();
+  win.once = () => {};
+  win.removeListener = () => {};
+  let controller;
+  try {
+    const recoveryRoot = join(root, "recovery");
+    const docPath = join(root, "memoria.odt");
+    await writeFile(docPath, "contenido guardado");
+
+    let processProbeResult = { running: false };
+    const exitListeners = [];
+    let spawnWithLivePid = true;
+
+    const fakeInstall = {
+      program: join(root, "program"),
+      soffice: join(root, "program", "soffice.exe"),
+      version: "26.2.1",
+    };
+
+    let handle;
+    controller = registerNativeOffice({
+      ipcMain: {
+        handle: (channel, callback) => {
+          if (channel === "libreoffice:experiment") handle = callback;
+        },
+      },
+      dialog: {
+        showOpenDialog: async () => ({ canceled: false, filePaths: [docPath] }),
+      },
+      getWindow: () => win,
+      origin,
+      recoveryPath: recoveryRoot,
+      locateInstall: async () => ({ install: fakeInstall }),
+      fileExists: () => true,
+      probeRunningOffice: async () => processProbeResult,
+      spawnProcess: () => ({
+        pid: spawnWithLivePid ? process.pid : undefined,
+        on: (evt, cb) => {
+          if (evt === "exit") exitListeners.push(cb);
+        },
+        unref: () => {},
+      }),
+      watchDebounceMs: 40,
+    });
+
+    await handle(event, "detect");
+    assert.deepEqual(await controller.checkSafeToRestart(), { ok: true });
+
+    // 1) Documento nuevo sin título («create writer»): NO existe ningún archivo .~lock en disco,
+    // pero el proceso hijo sigue vivo -> bloquea el reinicio.
+    await handle(event, "create", "writer");
+    const blockedByChildPid = await controller.checkSafeToRestart();
+    assert.equal(blockedByChildPid.ok, false);
+    assert.equal(blockedByChildPid.reason, "libreoffice-open");
+    assert.match(blockedByChildPid.message, /sin título|cierra LibreOffice/i);
+
+    // El proceso lanzador soffice.exe termina tras delegar en soffice.bin ya abierto:
+    // sigue sin haber archivo .~lock, pero la sonda detecta soffice.bin en ejecución -> bloquea.
+    while (exitListeners.length) exitListeners.pop()();
+    processProbeResult = { running: true };
+    const blockedByRunningSoffice = await controller.checkSafeToRestart();
+    assert.equal(blockedByRunningSoffice.ok, false);
+    assert.equal(blockedByRunningSoffice.reason, "libreoffice-open");
+
+    // 2) Si la sonda del SO falla tras haber iniciado sesión en LibreOffice, falla en cerrado.
+    processProbeResult = { running: null };
+    const blockedByUnknownProbe = await controller.checkSafeToRestart();
+    assert.equal(blockedByUnknownProbe.ok, false);
+    assert.equal(blockedByUnknownProbe.reason, "libreoffice-unverified");
+
+    // 3) Al cerrarse LibreOffice (running: false) sin bloqueos pendientes -> permite reiniciar.
+    processProbeResult = { running: false };
+    assert.deepEqual(await controller.checkSafeToRestart(), { ok: true });
+
+    // 4) Sesión de recuperación con PID vivo en recoveryPath -> bloquea aunque no haya .~lock.
+    const drafts = recovery(recoveryRoot);
+    const draftFolder = await drafts.create();
+    await writeFile(join(draftFolder, "draft.odt"), "borrador vivo");
+    await drafts.record(draftFolder, { module: "writer", ext: "odt", source: docPath }, process.pid);
+    const blockedByRecovery = await controller.checkSafeToRestart();
+    assert.equal(blockedByRecovery.ok, false);
+    assert.equal(blockedByRecovery.reason, "libreoffice-open");
+    await drafts.record(draftFolder, { module: "writer", ext: "odt", source: docPath }, 0);
+    assert.deepEqual(await controller.checkSafeToRestart(), { ok: true });
+
+    // 5) Archivo abierto con bloqueo .~lock residual también impide cierre inseguro.
+    spawnWithLivePid = false;
+    await handle(event, "open");
+    const lockFile = join(root, ".~lock.memoria.odt#");
+    await writeFile(lockFile, "locked");
+    const blockedByLock = await controller.checkSafeToRestart();
+    assert.equal(blockedByLock.ok, false);
+    assert.equal(blockedByLock.reason, "libreoffice-lock");
+    await rm(lockFile, { force: true });
+    assert.deepEqual(await controller.checkSafeToRestart(), { ok: true });
+  } finally {
+    controller?.dispose();
+    await rm(root, { force: true, recursive: true });
+  }
+});
+

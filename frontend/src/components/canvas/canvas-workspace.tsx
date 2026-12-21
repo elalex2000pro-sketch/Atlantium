@@ -33,6 +33,7 @@ import { nodeTypes } from "@/components/canvas/canvas-nodes";
 import { Button } from "@/components/ui/button";
 import { findCanvasSlot, revealCanvasItem } from "@/lib/canvas-placement";
 import { saveCanvasBoard, type CanvasBoard, type CanvasNode } from "@/lib/canvas-store";
+import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import { cn } from "@/lib/utils";
 
 type Selection = Pick<CanvasBoard, "nodes" | "edges">;
@@ -237,6 +238,74 @@ export function CanvasWorkspace({
     };
     // Solo se ejecuta al montar/desmontar la instancia del tablero propietario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+
+  useEffect(() => {
+    const flushCanvas = () => {
+      clearSaveTimer();
+      if (hasPendingChangesRef.current) {
+        saveSeqRef.current += 1;
+        void persistRef.current(
+          nameRef.current,
+          nodesRef.current,
+          edgesRef.current,
+          saveSeqRef.current,
+          { silent: true },
+        );
+      }
+    };
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasPendingChangesRef.current && statusRef.current !== "error") return;
+      flushCanvas();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("pagehide", flushCanvas);
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    const unregister = registerDesktopRestartGuard("canvas-workspace", async () => {
+      clearSaveTimer();
+      if (
+        hasPendingChangesRef.current ||
+        statusRef.current === "saving" ||
+        statusRef.current === "error"
+      ) {
+        saveSeqRef.current += 1;
+        hasPendingChangesRef.current = true;
+        const ok = await persistRef.current(
+          nameRef.current,
+          nodesRef.current,
+          edgesRef.current,
+          saveSeqRef.current,
+        );
+        if (!ok || hasPendingChangesRef.current) {
+          return {
+            source: "canvas",
+            message:
+              "Pizarras: no se pudieron guardar los últimos cambios de la pizarra abierta. Pulsa Guardar en la pizarra y revisa el espacio disponible antes de actualizar.",
+          };
+        }
+      } else {
+        const queuedOk = await saveQueueRef.current.catch(() => false);
+        if (!queuedOk || hasPendingChangesRef.current) {
+          return {
+            source: "canvas",
+            message:
+              "Pizarras: hay una escritura pendiente en la pizarra abierta. Pulsa Guardar antes de reiniciar y actualizar.",
+          };
+        }
+      }
+      return null;
+    });
+    return () => {
+      window.removeEventListener("pagehide", flushCanvas);
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+      unregister();
+    };
   }, []);
 
   useEffect(() => {
