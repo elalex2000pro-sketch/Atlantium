@@ -671,11 +671,21 @@ function DecksView({
   const currentCardId = activeDeckData && queue[index]?.id;
   useEffect(() => {
     if (!currentCardId) return;
-    // Desplazar solo lo necesario, también al girar el móvil con la respuesta abierta.
     const revealActions = () => {
-      const options = { block: "nearest", behavior: "instant" } as const;
-      studyCard.current?.scrollIntoView(options);
-      studyAction.current?.scrollIntoView(options);
+      const card = studyCard.current;
+      const actions = studyAction.current;
+      if (!card || !actions) return;
+
+      // «nearest» puede considerar visible un elemento bajo una barra fija.
+      // Comprobar los márgenes de estudio y dar prioridad a las acciones si falta espacio.
+      const top = parseFloat(getComputedStyle(card).scrollMarginTop);
+      const bottom = window.innerHeight - parseFloat(getComputedStyle(actions).scrollMarginBottom);
+      if (card.getBoundingClientRect().top < top) {
+        card.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+      if (actions.getBoundingClientRect().bottom > bottom) {
+        actions.scrollIntoView({ block: "end", behavior: "instant" });
+      }
     };
     revealActions();
     window.addEventListener("resize", revealActions);
