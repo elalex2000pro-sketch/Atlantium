@@ -394,8 +394,8 @@ async function verifySettings(browser, { WEB, request, output }) {
       );
       await panel.getByRole("button", { name: "Copia completa (JSON)" }).click();
       assert.equal((await jsonExportResponse).ok(), true);
-      await panel.getByRole('button', { name: 'Tareas', exact: true }).waitFor();
-      await panel.getByRole('button', { name: 'Cuadernos', exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Tareas (.xlsx)', exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Cuadernos (.xlsx)', exact: true }).waitFor();
       await findSetting('instalador', 'setting-install');
       await panel.getByRole('button', { name: /Buscar actualizaciones/ }).waitFor();
       await findSetting("almacenamiento local", "setting-local-storage");
