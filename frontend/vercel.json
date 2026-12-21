@@ -43,7 +43,8 @@
       "feat/aud04-legacy-recovery": false,
       "fix/aud07-pdf-annotations-safety": false,
       "feat/review-import-bloque-2": false,
-      "feat/fase8-repaso-reglas": false
+      "feat/fase8-repaso-reglas": false,
+      "feat/atl-099-desktop-updater": false
     }
   },
   "cleanUrls": true,

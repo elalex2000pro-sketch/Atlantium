@@ -123,4 +123,4 @@ function recovery(root) {
   };
 }
 
-module.exports = { formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery };
+module.exports = { alive, formats, odf, extension, draftId, localPath, revision, unchanged, importCopy, publish, recovery };

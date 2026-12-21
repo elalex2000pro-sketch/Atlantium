@@ -51,6 +51,7 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useAuth } from "@/components/auth-provider";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
+import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import {
   getBook,
   getBookFile,
@@ -1246,6 +1247,44 @@ export default function BookReaderView() {
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
+  }, [flushPendingHighlights, flushSave]);
+
+  useEffect(() => {
+    return registerDesktopRestartGuard("pdf-reader", async () => {
+      if (!loadedAccountIdRef.current || !bookRef.current) return null;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingHighlightOpsRef.current.length > 0) {
+        flushPendingHighlights();
+      }
+      const current = clamp(currentPageRef.current, bookRef.current.pages);
+      if (
+        current !== bookRef.current.lastPage ||
+        Object.keys(pendingPatchRef.current).length > 0
+      ) {
+        pendingPatchRef.current = {
+          ...pendingPatchRef.current,
+          lastPage: current,
+        };
+      }
+      const savedOk = await flushSave();
+      if (
+        !savedOk ||
+        pendingHighlightOpsRef.current.length > 0 ||
+        Object.keys(pendingPatchRef.current).length > 0 ||
+        highlightSaveErrorRef.current !== null ||
+        metadataSaveErrorRef.current !== null
+      ) {
+        return {
+          source: "pdf",
+          message:
+            "Lector PDF: no se pudieron guardar tus últimas notas, subrayados o página en este dispositivo. Revisa el aviso del lector o exporta una copia en Ajustes antes de actualizar.",
+        };
+      }
+      return null;
+    });
   }, [flushPendingHighlights, flushSave]);
 
   // AUD-07-04: sincroniza subrayados (storage) y metadatos no sucios (BroadcastChannel)

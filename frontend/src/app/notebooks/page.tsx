@@ -30,6 +30,7 @@ import { NotebookHistory } from "@/components/notebook-history";
 import { useAuth } from "@/components/auth-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
 import { NEW_NOTEBOOK_EVENT } from "@/lib/documents";
+import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import {
   deleteNotebookDraft,
   getNotebookDraft,
@@ -439,6 +440,50 @@ function NotebookWorkspace({ user }: { user: User }) {
       window.removeEventListener("beforeunload", warn);
     };
   }, [dirty]);
+
+  const conflictStateRef = useRef(conflict);
+  conflictStateRef.current = conflict;
+  const dirtyStateRef = useRef(dirty);
+  dirtyStateRef.current = dirty;
+  const localOnlyStateRef = useRef(localOnly);
+  localOnlyStateRef.current = localOnly;
+  const saveActionRef = useRef(save);
+  saveActionRef.current = save;
+
+  useEffect(() => {
+    return registerDesktopRestartGuard("notebooks", async () => {
+      const deadline = Date.now() + 4000;
+      while (savingRef.current && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      }
+      if (conflictStateRef.current) {
+        if (pendingRef.current) await persistNotebookDraft(pendingRef.current);
+        return {
+          source: "notebooks",
+          message:
+            "Cuadernos: hay un conflicto de versión pendiente en el cuaderno abierto. Resuélvelo y pulsa Guardar antes de actualizar.",
+        };
+      }
+      if (pendingRef.current) {
+        await saveActionRef.current(pendingRef.current);
+      }
+      if (
+        savingRef.current ||
+        conflictStateRef.current ||
+        pendingRef.current !== null ||
+        dirtyStateRef.current
+      ) {
+        if (pendingRef.current) await persistNotebookDraft(pendingRef.current);
+        return {
+          source: "notebooks",
+          message: localOnlyStateRef.current
+            ? "Cuadernos: tus últimos cambios se guardaron solo en este dispositivo porque falló la sincronización. Comprueba la conexión y pulsa Guardar antes de reiniciar."
+            : "Cuadernos: quedan cambios pendientes de guardar en el cuaderno abierto. Pulsa Guardar antes de reiniciar y actualizar.",
+        };
+      }
+      return null;
+    });
+  }, []);
 
   function updateDraft(patch: Partial<Draft>) {
     if (!selectedId || readyNotebookId !== selectedId || sessionAccount(tokenStore.get()) !== accountId) return;

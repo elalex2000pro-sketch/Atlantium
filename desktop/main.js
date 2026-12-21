@@ -86,13 +86,21 @@ let localSendHost = null;
 let smokeFinished = false;
 let smokeTimer = null;
 
-// --- Auto-actualizaciones silenciosas -------------------------------------
-// `electron-updater` descarga el instalador en segundo plano y lo aplica al
-// reiniciar. El renderer solo recibe el estado por IPC y muestra el aviso.
+// --- Actualizaciones integradas con confirmación explícita -----------------
+// `electron-updater` detecta versiones nuevas; la descarga solo comienza cuando
+// el usuario pulsa «Actualizar ahora» y el reinicio verifica guardados activos.
+const UPDATE_RELEASES_REPO = "elalex2000pro-sketch/Atlantium-Releases";
 const UPDATE_START_DELAY_MS = 4000;
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 horas
+const UPDATE_NOTES_TIMEOUT_MS = 5000;
+const SAFE_RESTART_TIMEOUT_MS = 8000;
 let updateCheckTimer = null;
 let updateInstallStarted = false;
+let updateDownloadActive = false;
+let updateHasChecked = false;
+let updateDownloadedVersion = null;
+let updateActiveStage = null; // null | "check" | "download" | "install"
+let updateManualCheck = false;
 let updateState = {
   status: "idle", // idle | checking | available | downloading | ready | current | error | disabled
   version: null,
@@ -102,7 +110,12 @@ let updateState = {
   bytesPerSecond: 0,
   releaseNotes: "",
   releaseDate: null,
+  releaseUrl: null,
   error: null,
+  errorStage: null,
+  manualCheck: false,
+  installBlockedMessage: null,
+  platform: process.platform,
 };
 
 app.setAppUserModelId("com.academicautopilot.desktop.iconfix1");
@@ -324,9 +337,17 @@ function createWindow(options = {}) {
   win.webContents.on("will-prevent-unload", () => {
     // Si hay cambios sin guardar, respeta la cancelación y permite volver a la bandeja.
     if (!quitting) return;
+    const wasUpdating = updateInstallStarted;
     quitting = false;
     updateInstallStarted = false;
     showMainWindow();
+    if (wasUpdating && typeof setUpdateState === "function") {
+      setUpdateState({
+        status: "ready",
+        installBlockedMessage:
+          "El reinicio se detuvo porque quedan cambios sin guardar en la ventana activa. Guárdalos antes de actualizar.",
+      });
+    }
   });
   win.on("closed", () => {
     destroyTray();
@@ -742,16 +763,173 @@ function registerFileControls() {
   });
 }
 
+function cleanReleaseLine(value) {
+  return String(value || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[*_~`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractMarkdownNotes(markdown) {
+  if (typeof markdown !== "string" || !markdown.trim()) return "";
+  const bullets = [];
+  let inCode = false;
+  for (const raw of markdown.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode || !line) continue;
+    const match = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    if (!match) continue;
+    const cleaned = cleanReleaseLine(match[1]);
+    if (!cleaned || /^(sha-?256|tama[nñ]o|size)\b/i.test(cleaned)) continue;
+    if (!bullets.includes(cleaned)) bullets.push(cleaned);
+    if (bullets.length >= 8) break;
+  }
+  if (bullets.length > 0) return bullets.join("\n");
+  return markdown
+    .replace(/^#{1,6}\s+.*$/gm, "")
+    .split(/\n{2,}/)
+    .map((item) => cleanReleaseLine(item))
+    .filter((item) => item && !/^(sha-?256|tama[nñ]o|size)\b/i.test(item))
+    .slice(0, 5)
+    .join("\n");
+}
+
 function normalizeReleaseNotes(value) {
   if (!value) return "";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return extractMarkdownNotes(value) || cleanReleaseLine(value);
   if (Array.isArray(value)) {
-    return value
-      .map((item) => (item && typeof item.note === "string" ? item.note : ""))
-      .filter(Boolean)
-      .join("\n");
+    const lines = value
+      .map((item) => {
+        if (typeof item === "string") return cleanReleaseLine(item);
+        if (item && typeof item.note === "string") return extractMarkdownNotes(item.note) || cleanReleaseLine(item.note);
+        return "";
+      })
+      .filter(Boolean);
+    return lines.join("\n");
   }
   return "";
+}
+
+function normalizeUpdaterVersion(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().replace(/^v/i, "");
+  return /^\d+\.\d+\.\d+$/.test(cleaned) ? cleaned : null;
+}
+
+function extractUpdateTotalBytes(info) {
+  const files = Array.isArray(info?.files) ? info.files : [];
+  for (const item of files) {
+    if (Number.isSafeInteger(item?.size) && item.size > 0) return item.size;
+  }
+  return 0;
+}
+
+function validReleasePageUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = new URL(value);
+    if (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "github.com" &&
+      parsed.pathname.startsWith(`/${UPDATE_RELEASES_REPO}/releases`)
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    // Ignorar URL inválida.
+  }
+  return null;
+}
+
+async function fetchJsonWithTimeout(url, headers = {}, fetchImpl = globalThis.fetch) {
+  if (typeof fetchImpl !== "function") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPDATE_NOTES_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(url, {
+      headers: { Accept: "application/json", ...headers },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response?.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchReleaseMetadata(version, fetchImpl = globalThis.fetch) {
+  const safeVersion = normalizeUpdaterVersion(version);
+  if (!safeVersion) return null;
+
+  const defaultReleaseUrl = `https://github.com/${UPDATE_RELEASES_REPO}/releases/tag/v${safeVersion}`;
+  const manifestUrl = `https://github.com/${UPDATE_RELEASES_REPO}/releases/download/v${safeVersion}/version.json`;
+  const manifest = await fetchJsonWithTimeout(manifestUrl, {}, fetchImpl);
+  if (manifest && normalizeUpdaterVersion(manifest.version) === safeVersion) {
+    const notes = normalizeReleaseNotes(manifest.notes);
+    const sizeBytes =
+      Number.isSafeInteger(manifest.sizeBytes) && manifest.sizeBytes > 0 ? manifest.sizeBytes : 0;
+    const releaseUrl = validReleasePageUrl(manifest.releaseUrl) || defaultReleaseUrl;
+    if (notes || sizeBytes) {
+      return { notes, sizeBytes, releaseUrl };
+    }
+  }
+
+  const releaseApiUrl = `https://api.github.com/repos/${UPDATE_RELEASES_REPO}/releases/tags/v${safeVersion}`;
+  const release = await fetchJsonWithTimeout(
+    releaseApiUrl,
+    { Accept: "application/vnd.github+json" },
+    fetchImpl,
+  );
+  if (release && !release.draft && !release.prerelease) {
+    return {
+      notes: extractMarkdownNotes(release.body),
+      sizeBytes: 0,
+      releaseUrl: validReleasePageUrl(release.html_url) || defaultReleaseUrl,
+    };
+  }
+  return null;
+}
+
+function formatUpdaterError(error, stage, platform = process.platform) {
+  const raw = String(error?.message || error || "").trim();
+  if (
+    platform === "darwin" &&
+    /code signature|did not pass validation|seccode|codesign|squirrel/i.test(raw)
+  ) {
+    return "En macOS la actualización integrada requiere firma digital de Apple, aún no configurada en MiiBoo. Descarga el paquete DMG desde GitHub Releases.";
+  }
+  if (/sha512|checksum|integrity|hash/i.test(raw)) {
+    return "La verificación de integridad (SHA-512) del paquete falló por seguridad. Pulsa «Reintentar» para descargarlo de nuevo.";
+  }
+  if (
+    /ERR_INTERNET_DISCONNECTED|ERR_NETWORK|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_TIMED_OUT|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up|network|aborted/i.test(
+      raw,
+    )
+  ) {
+    return stage === "download"
+      ? "Se interrumpió la conexión durante la descarga. Comprueba tu red y pulsa «Reintentar»."
+      : "No se pudo conectar con el servidor de actualizaciones. Comprueba tu conexión e inténtalo de nuevo.";
+  }
+  if (/EACCES|EPERM|access is denied|elevation/i.test(raw)) {
+    return "Windows denegó los permisos para iniciar la actualización. Acepta la confirmación del sistema o vuelve a intentarlo.";
+  }
+  if (stage === "download") {
+    return "No se pudo completar la descarga de la actualización. Pulsa «Reintentar» para volver a intentarlo.";
+  }
+  if (stage === "install") {
+    return "No se pudo iniciar el instalador de la actualización. Guarda tus documentos y vuelve a intentarlo.";
+  }
+  return "No se pudo comprobar si hay una nueva versión disponible. Inténtalo de nuevo en unos instantes.";
 }
 
 function broadcastUpdateState() {
@@ -766,74 +944,209 @@ function setUpdateState(patch) {
   broadcastUpdateState();
 }
 
+function enrichReleaseMetadata(version) {
+  void fetchReleaseMetadata(version).then((metadata) => {
+    if (!metadata || updateState.version !== version) return;
+    const nextPatch = {};
+    if (!updateState.releaseNotes && metadata.notes) {
+      nextPatch.releaseNotes = metadata.notes;
+    }
+    if (!updateState.total && metadata.sizeBytes > 0) {
+      nextPatch.total = metadata.sizeBytes;
+    }
+    if (metadata.releaseUrl) {
+      nextPatch.releaseUrl = metadata.releaseUrl;
+    }
+    if (Object.keys(nextPatch).length > 0) {
+      setUpdateState(nextPatch);
+    }
+  });
+}
+
 function configureAutoUpdater() {
   if (!autoUpdater || NATIVE_OFFICE) {
-    updateState = { ...updateState, status: "disabled" };
+    updateState = { ...updateState, status: "disabled", platform: process.platform };
     return;
   }
 
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Descarga e instalación únicamente con autorización explícita del usuario.
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = console;
 
   autoUpdater.on("checking-for-update", () => {
-    setUpdateState({ status: "checking", error: null });
-  });
-
-  autoUpdater.on("update-available", (info) => {
+    if (updateDownloadActive) return;
+    updateActiveStage = "check";
     setUpdateState({
-      status: "available",
-      version: info?.version ?? null,
-      releaseNotes: normalizeReleaseNotes(info?.releaseNotes),
-      releaseDate: info?.releaseDate ?? null,
-      progress: 0,
-      transferred: 0,
-      total: 0,
+      status: "checking",
       error: null,
+      errorStage: null,
+      manualCheck: updateManualCheck,
+      installBlockedMessage: null,
     });
   });
 
+  autoUpdater.on("update-available", (info) => {
+    const version = normalizeUpdaterVersion(info?.version);
+    updateHasChecked = Boolean(version);
+    const total = extractUpdateTotalBytes(info) || (updateState.version === version ? updateState.total : 0);
+    const inlineNotes = normalizeReleaseNotes(info?.releaseNotes);
+    const preservedNotes = updateState.version === version ? updateState.releaseNotes : "";
+    const releaseNotes = inlineNotes || preservedNotes;
+    const releaseDate = info?.releaseDate ?? (updateState.version === version ? updateState.releaseDate : null);
+    const releaseUrl = version
+      ? `https://github.com/${UPDATE_RELEASES_REPO}/releases/tag/v${version}`
+      : null;
+
+    if (version && updateDownloadedVersion === version && !updateDownloadActive) {
+      updateActiveStage = null;
+      setUpdateState({
+        status: "ready",
+        version,
+        releaseNotes,
+        releaseDate,
+        releaseUrl,
+        progress: 100,
+        total,
+        transferred: total || updateState.transferred,
+        error: null,
+        errorStage: null,
+        manualCheck: updateManualCheck,
+      });
+      if (!releaseNotes) enrichReleaseMetadata(version);
+      return;
+    }
+
+    if (updateDownloadActive) {
+      setUpdateState({
+        status: "downloading",
+        version,
+        releaseNotes,
+        releaseDate,
+        releaseUrl,
+        total,
+        error: null,
+        errorStage: null,
+      });
+      if (version && !releaseNotes) enrichReleaseMetadata(version);
+      return;
+    }
+
+    updateActiveStage = null;
+    setUpdateState({
+      status: "available",
+      version,
+      releaseNotes,
+      releaseDate,
+      releaseUrl,
+      progress: 0,
+      transferred: 0,
+      total,
+      bytesPerSecond: 0,
+      error: null,
+      errorStage: null,
+      manualCheck: updateManualCheck,
+      installBlockedMessage: null,
+    });
+    if (version && !releaseNotes) {
+      enrichReleaseMetadata(version);
+    }
+  });
+
   autoUpdater.on("update-not-available", () => {
-    setUpdateState({ status: "current", progress: 0, error: null });
+    updateDownloadActive = false;
+    updateActiveStage = null;
+    setUpdateState({
+      status: "current",
+      progress: 0,
+      bytesPerSecond: 0,
+      error: null,
+      errorStage: null,
+      manualCheck: updateManualCheck,
+      installBlockedMessage: null,
+    });
   });
 
   autoUpdater.on("download-progress", (progress) => {
+    updateDownloadActive = true;
+    updateActiveStage = "download";
     setUpdateState({
       status: "downloading",
       progress: Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0))),
       transferred: progress?.transferred ?? 0,
-      total: progress?.total ?? 0,
+      total: progress?.total ?? updateState.total ?? 0,
       bytesPerSecond: progress?.bytesPerSecond ?? 0,
       error: null,
+      errorStage: null,
+      installBlockedMessage: null,
     });
   });
 
   autoUpdater.on("update-downloaded", (info) => {
+    updateDownloadActive = false;
+    updateActiveStage = null;
+    const version = normalizeUpdaterVersion(info?.version) ?? updateState.version;
+    updateDownloadedVersion = version;
+    const total = extractUpdateTotalBytes(info) || updateState.total;
     setUpdateState({
       status: "ready",
-      version: info?.version ?? updateState.version,
-      releaseNotes: normalizeReleaseNotes(info?.releaseNotes),
+      version,
+      releaseNotes: normalizeReleaseNotes(info?.releaseNotes) || updateState.releaseNotes,
       releaseDate: info?.releaseDate ?? updateState.releaseDate,
+      releaseUrl:
+        updateState.releaseUrl ||
+        (version ? `https://github.com/${UPDATE_RELEASES_REPO}/releases/tag/v${version}` : null),
       progress: 100,
+      total,
+      transferred: total || updateState.transferred,
+      bytesPerSecond: 0,
       error: null,
+      errorStage: null,
+      installBlockedMessage: null,
     });
+    if (version && !updateState.releaseNotes) {
+      enrichReleaseMetadata(version);
+    }
   });
 
   autoUpdater.on("update-cancelled", () => {
-    setUpdateState({ status: "available", progress: 0 });
+    updateDownloadActive = false;
+    updateActiveStage = null;
+    setUpdateState({
+      status: "available",
+      progress: 0,
+      transferred: 0,
+      bytesPerSecond: 0,
+      error: null,
+      errorStage: null,
+    });
   });
 
   autoUpdater.on("error", (error) => {
+    const stage = updateInstallStarted
+      ? "install"
+      : updateDownloadActive || updateActiveStage === "download"
+        ? "download"
+        : "check";
     if (updateInstallStarted) {
       quitting = false;
       updateInstallStarted = false;
     }
+    updateDownloadActive = false;
+    updateActiveStage = null;
     console.error("Error del actualizador:", error);
     setUpdateState({
-      status: "error",
-      error: error?.message || "No se pudo comprobar la actualización.",
+      status: stage === "install" && updateDownloadedVersion ? "ready" : "error",
+      error: stage === "install" && updateDownloadedVersion ? null : formatUpdaterError(error, stage),
+      errorStage: stage,
+      manualCheck: updateManualCheck,
+      installBlockedMessage:
+        stage === "install" && updateDownloadedVersion
+          ? formatUpdaterError(error, "install")
+          : null,
+      bytesPerSecond: 0,
     });
   });
 }
@@ -841,18 +1154,31 @@ function configureAutoUpdater() {
 function scheduleUpdateChecks() {
   if (SMOKE) return;
 
-  if (!autoUpdater || !app.isPackaged) {
+  if (!autoUpdater || !app.isPackaged || NATIVE_OFFICE) {
     // En desarrollo no hay app-update.yml ni instalador que actualizar.
-    setUpdateState({ status: "disabled" });
+    setUpdateState({ status: "disabled", platform: process.platform });
     return;
   }
 
   const check = () => {
+    if (
+      updateInstallStarted ||
+      updateDownloadActive ||
+      updateState.status === "downloading" ||
+      updateState.status === "ready"
+    ) {
+      return;
+    }
+    updateManualCheck = false;
+    updateActiveStage = "check";
     autoUpdater.checkForUpdates().catch((error) => {
+      updateActiveStage = null;
       console.error("No se pudo comprobar la actualización:", error);
       setUpdateState({
         status: "error",
-        error: error?.message || "No se pudo comprobar la actualización.",
+        error: formatUpdaterError(error, "check"),
+        errorStage: "check",
+        manualCheck: false,
       });
     });
   };
@@ -861,6 +1187,69 @@ function scheduleUpdateChecks() {
   setTimeout(check, UPDATE_START_DELAY_MS);
   updateCheckTimer = setInterval(check, UPDATE_CHECK_INTERVAL_MS);
   if (typeof updateCheckTimer.unref === "function") updateCheckTimer.unref();
+}
+
+async function verifyAllWindowsSafeToRestart() {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
+    const currentUrl = win.webContents.getURL();
+    if (!isAppUrl(currentUrl)) continue;
+    try {
+      const guardCall = win.webContents.mainFrame.executeJavaScript(
+        `(() => {
+          const prepare = window.__miibooPrepareSafeRestart;
+          if (typeof prepare !== "function") return { ok: true };
+          return Promise.resolve(prepare());
+        })()`,
+        true,
+      );
+      const timeoutGuard = new Promise((resolve) =>
+        setTimeout(
+          () =>
+            resolve({
+              ok: false,
+              blockers: [
+                {
+                  source: "timeout",
+                  message:
+                    "Una ventana tardó demasiado en confirmar sus guardados pendientes. Guarda tus documentos abiertos e inténtalo de nuevo.",
+                },
+              ],
+            }),
+          SAFE_RESTART_TIMEOUT_MS,
+        ),
+      );
+      const result = await Promise.race([guardCall, timeoutGuard]);
+      if (result && result.ok === false) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        const messages = Array.isArray(result.blockers)
+          ? result.blockers
+              .map((item) => (typeof item?.message === "string" ? item.message.trim() : ""))
+              .filter(Boolean)
+          : [];
+        return {
+          ok: false,
+          reason: "unsaved-changes",
+          message:
+            messages.join(" ") ||
+            "Hay cambios pendientes de guardar en una ventana abierta. Guárdalos antes de actualizar.",
+        };
+      }
+    } catch {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      return {
+        ok: false,
+        reason: "unsaved-unverified",
+        message:
+          "No se pudo verificar que todos los cambios de la ventana abierta estén guardados. Guarda tus documentos manualmente antes de reiniciar.",
+      };
+    }
+  }
+  return { ok: true };
 }
 
 function isTrustedRenderer(event) {
@@ -880,16 +1269,24 @@ function registerUpdaterControls() {
 
   ipcMain.handle("updater:check", async (event) => {
     if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
-    if (!autoUpdater || !app.isPackaged) {
-      setUpdateState({ status: "disabled" });
+    if (!autoUpdater || !app.isPackaged || NATIVE_OFFICE) {
+      setUpdateState({ status: "disabled", manualCheck: true, platform: process.platform });
       return { ...updateState };
     }
+    if (updateDownloadActive || updateInstallStarted) {
+      return { ...updateState };
+    }
+    updateManualCheck = true;
+    updateActiveStage = "check";
     try {
       await autoUpdater.checkForUpdates();
     } catch (error) {
+      updateActiveStage = null;
       setUpdateState({
         status: "error",
-        error: error?.message || "No se pudo comprobar la actualización.",
+        error: formatUpdaterError(error, "check"),
+        errorStage: "check",
+        manualCheck: true,
       });
     }
     return { ...updateState };
@@ -897,42 +1294,145 @@ function registerUpdaterControls() {
 
   ipcMain.handle("updater:download", async (event) => {
     if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
-    if (!autoUpdater || !app.isPackaged) {
-      return { ...updateState, status: "disabled" };
+    if (!autoUpdater || !app.isPackaged || NATIVE_OFFICE) {
+      return { ...updateState, status: "disabled", platform: process.platform };
     }
+    if (updateState.status === "ready" && updateDownloadedVersion === updateState.version) {
+      return { ...updateState };
+    }
+    if (updateDownloadActive || updateInstallStarted) {
+      return { ...updateState };
+    }
+
+    const needsFreshCheck =
+      !updateHasChecked ||
+      updateState.status === "error" ||
+      !updateState.version;
+
+    updateDownloadActive = true;
+    updateActiveStage = "download";
+    setUpdateState({
+      status: "downloading",
+      progress: 0,
+      transferred: 0,
+      bytesPerSecond: 0,
+      error: null,
+      errorStage: null,
+      installBlockedMessage: null,
+    });
+
     try {
+      if (needsFreshCheck) {
+        const checkResult = await autoUpdater.checkForUpdates();
+        const checkedVersion = normalizeUpdaterVersion(checkResult?.updateInfo?.version) ?? updateState.version;
+        if (!checkedVersion || updateState.status === "current") {
+          updateDownloadActive = false;
+          updateActiveStage = null;
+          return { ...updateState };
+        }
+        if (updateDownloadedVersion === checkedVersion) {
+          updateDownloadActive = false;
+          updateActiveStage = null;
+          setUpdateState({
+            status: "ready",
+            version: checkedVersion,
+            progress: 100,
+            error: null,
+            errorStage: null,
+          });
+          return { ...updateState };
+        }
+      }
       await autoUpdater.downloadUpdate();
     } catch (error) {
-      // Si ya hay una descarga en curso, no es un fallo real.
       if (!/already|in progress/i.test(String(error?.message ?? ""))) {
+        updateDownloadActive = false;
+        updateActiveStage = null;
         setUpdateState({
           status: "error",
-          error: error?.message || "No se pudo descargar la actualización.",
+          error: formatUpdaterError(error, "download"),
+          errorStage: "download",
+          bytesPerSecond: 0,
         });
       }
     }
     return { ...updateState };
   });
 
-  ipcMain.handle("updater:install", (event) => {
+  ipcMain.handle("updater:install", async (event) => {
     if (!isTrustedRenderer(event)) throw new Error("Origen no autorizado");
-    if (!autoUpdater || !app.isPackaged) {
+    if (!autoUpdater || !app.isPackaged || NATIVE_OFFICE) {
       return { ok: false, reason: "not-packaged" };
     }
     if (updateState.status !== "ready") {
-      return { ok: false, reason: "not-ready" };
-    }
-    if (nativeOffice?.isActive(mainWindow)) {
-      return { ok: false, reason: "libreoffice-open" };
+      return {
+        ok: false,
+        reason: "not-ready",
+        message: "La actualización todavía se está preparando. Inténtalo en unos segundos.",
+      };
     }
     if (updateInstallStarted) return { ok: true };
 
+    setUpdateState({ installBlockedMessage: null });
+
+    if (nativeOffice) {
+      const officeCheck =
+        typeof nativeOffice.checkSafeToRestart === "function"
+          ? await nativeOffice.checkSafeToRestart()
+          : nativeOffice.isActive(mainWindow)
+            ? {
+                ok: false,
+                reason: "libreoffice-open",
+                message:
+                  "Cierra los documentos abiertos en LibreOffice y guarda tus cambios antes de reiniciar.",
+              }
+            : { ok: true };
+      if (!officeCheck.ok) {
+        setUpdateState({ installBlockedMessage: officeCheck.message });
+        return {
+          ok: false,
+          reason: officeCheck.reason || "libreoffice-open",
+          message: officeCheck.message,
+        };
+      }
+    }
+
+    const windowsCheck = await verifyAllWindowsSafeToRestart();
+    if (!windowsCheck.ok) {
+      setUpdateState({ installBlockedMessage: windowsCheck.message });
+      return {
+        ok: false,
+        reason: windowsCheck.reason || "unsaved-changes",
+        message: windowsCheck.message,
+      };
+    }
+
+    try {
+      const appSession = session.fromPartition(PARTITION);
+      appSession.flushStorageData();
+      await appSession.cookies.flushStore().catch(() => {});
+    } catch {
+      // Continuar si la sesión aún no requería volcado adicional.
+    }
+
     updateInstallStarted = true;
+    updateActiveStage = "install";
     // Instalación silenciosa y relanzado automático al terminar.
     setImmediate(() => {
-      // El actualizador cierra las ventanas antes de emitir before-quit.
-      quitting = true;
-      autoUpdater.quitAndInstall(true, true);
+      try {
+        // El actualizador cierra las ventanas antes de emitir before-quit.
+        quitting = true;
+        autoUpdater.quitAndInstall(true, true);
+      } catch (error) {
+        quitting = false;
+        updateInstallStarted = false;
+        updateActiveStage = null;
+        setUpdateState({
+          status: "ready",
+          errorStage: "install",
+          installBlockedMessage: formatUpdaterError(error, "install"),
+        });
+      }
     });
     return { ok: true };
   });

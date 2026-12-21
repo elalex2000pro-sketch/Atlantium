@@ -55,8 +55,8 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
   // crea la notificacion del sistema operativo.
   notify: (payload) => ipcRenderer.invoke("notifications:show", payload),
 
-  // Actualizaciones silenciosas: el proceso principal descarga el instalador
-  // y el renderer solo muestra el estado y pide el reinicio.
+  // Actualizaciones integradas: detecta versión y novedades, descarga solo con
+  // autorización explícita del usuario y verifica guardados antes de reiniciar.
   updater: {
     getState: () => ipcRenderer.invoke("updater:get-state"),
     check: () => ipcRenderer.invoke("updater:check"),
