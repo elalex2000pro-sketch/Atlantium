@@ -111,10 +111,25 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     if (signal?.aborted) return;
     const doc = await officeRequest<OfficeDocument>(`/${id}`, "GET", undefined, false, signal);
     if (signal?.aborted) return;
-    const raw = localStorage.getItem(officeDraftKey(id));
+    const key = officeDraftKey(id);
+    const raw = localStorage.getItem(key);
     install(doc, doc);
-    if (raw && window.confirm("Hay un borrador local pendiente. ¿Recuperarlo?")) {
-      const draft = JSON.parse(raw); loader.current(draft.data); current.current = draft.data;
+    if (!raw) return;
+    let draft: { data?: OfficeData; revision?: number } | null;
+    try { draft = JSON.parse(raw); }
+    catch {
+      setError("No se pudo leer el borrador local. Se conserva en este dispositivo.");
+      return;
+    }
+    if (!draft?.data) return;
+    // El servidor pudo guardar el borrador aunque se perdiera la respuesta.
+    // Una revisión distinta solo es un conflicto si el borrador también difiere.
+    if (JSON.stringify(documentData(draft.data)) === baseline.current) {
+      localStorage.removeItem(key);
+      return;
+    }
+    if (window.confirm("Hay un borrador local pendiente. ¿Recuperarlo?")) {
+      loader.current(draft.data); current.current = draft.data;
       if (draft.revision !== doc.revision) { blocked.current = true; setSavePhase("error"); setError("El servidor tiene otra revisión. Guarda el borrador como copia."); }
     }
   }, [install, save]);
