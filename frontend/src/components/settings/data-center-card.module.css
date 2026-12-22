@@ -1,0 +1,7 @@
+.exportRow {
+  flex-wrap: wrap;
+}
+
+.exportRow > :global(.settings-row-label) {
+  flex: 1 1 19rem;
+}

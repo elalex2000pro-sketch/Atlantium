@@ -147,6 +147,24 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   );
 
   const [agendaOpen, setAgendaOpen] = useState(false);
+  const agendaTriggerRef = useRef<HTMLButtonElement>(null);
+  const agendaRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const agenda = agendaRef.current;
+    if (!agendaOpen || !agenda) return;
+
+    agenda.focus({ preventScroll: true });
+    agenda.scrollIntoView({
+      block: getComputedStyle(agenda).position === "sticky" ? "nearest" : "start",
+    });
+  }, [agendaOpen]);
+
+  function closeAgenda() {
+    setAgendaOpen(false);
+    agendaTriggerRef.current?.focus();
+  }
+
   const [filters, setFilters] = useState<PlannerFilters>(DEFAULT_PLANNER_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersContainerRef = useRef<HTMLDivElement>(null);
@@ -1695,7 +1713,8 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                       variant="outline"
                       size="sm"
                       data-touch-compact=""
-                      onClick={() => setAgendaOpen((open) => !open)}
+                      ref={agendaTriggerRef}
+                      onClick={agendaOpen ? closeAgenda : () => setAgendaOpen(true)}
                       aria-expanded={agendaOpen}
                       aria-controls="planner-agenda-drawer"
                       className={cn(
@@ -1880,12 +1899,14 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                 <motion.aside
                   id="planner-agenda-drawer"
                   key="planner-agenda-drawer"
+                  ref={agendaRef}
+                  tabIndex={-1}
                   aria-label="Agenda lateral"
                   initial={allowPanelMotion ? { opacity: 0, x: 16 } : false}
                   animate={{ opacity: 1, x: 0 }}
                   exit={allowPanelMotion ? { opacity: 0, x: 16 } : { opacity: 0 }}
                   transition={{ duration: allowPanelMotion ? panelDuration : 0, ease: [0.22, 1, 0.36, 1] }}
-                  className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100dvh-5rem)] xl:overflow-y-auto xl:pr-0.5"
+                  className="min-w-0 scroll-mt-[calc(var(--mobile-header-height)+0.75rem)] xl:sticky xl:top-6 xl:max-h-[calc(100dvh-5rem)] xl:overflow-y-auto xl:pr-0.5"
                 >
                   <PlannerOverview
                     showSelectedDay={viewMode !== "day"}
@@ -1893,7 +1914,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                     todayKey={todayKey}
                     density={density}
                     onChangeViewDay={() => changeViewMode("day")}
-                    onClose={() => setAgendaOpen(false)}
+                    onClose={closeAgenda}
                     selectedExams={selectedExams}
                     selectedTasks={selectedTasks}
                     selectedImportantDates={selectedImportantDates}

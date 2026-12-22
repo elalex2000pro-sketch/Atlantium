@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { formatBytes, percentLabel, usageRatio } from "@/lib/storage-usage";
 import type { AccountDataSummary, StorageUsage } from "@/lib/types";
+import styles from "./data-center-card.module.css";
 
 interface DataCenterCardProps {
   onError?: (message: string) => void;
@@ -168,15 +169,16 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
 
       <SettingRow
         id="setting-export"
+        className={styles.exportRow}
         title="Exportar tu información"
         description="Descarga una copia completa en JSON o exporta tareas y cuadernos a Excel (.xlsx). Para tus PDF y subrayados locales usa la copia .zip de abajo."
       >
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="sm"
             variant="default"
-            className="h-7 px-2.5 text-[11px]"
+            className="h-auto !min-h-11 whitespace-normal px-3 py-2 text-sm leading-snug"
             disabled={busyExport !== null}
             onClick={() => void runExport("json")}
           >
@@ -191,21 +193,21 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
             type="button"
             size="sm"
             variant="secondary"
-            className="h-7 px-2.5 text-[11px]"
+            className="h-auto !min-h-11 whitespace-normal px-3 py-2 text-sm leading-snug"
             disabled={busyExport !== null}
             onClick={() => void runExport("tasks")}
           >
-            Tareas
+            Tareas (.xlsx)
           </Button>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            className="h-7 px-2.5 text-[11px]"
+            className="h-auto !min-h-11 whitespace-normal px-3 py-2 text-sm leading-snug"
             disabled={busyExport !== null}
             onClick={() => void runExport("notebooks")}
           >
-            Cuadernos
+            Cuadernos (.xlsx)
           </Button>
         </div>
       </SettingRow>
@@ -213,7 +215,7 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
       {exportFeedback && (
         <p
           role="status"
-          className="px-3.5 pb-3 text-[11px] text-emerald-700 dark:text-emerald-300"
+          className="px-3.5 pb-3 text-sm text-emerald-700 dark:text-emerald-300"
         >
           {exportFeedback}
         </p>
