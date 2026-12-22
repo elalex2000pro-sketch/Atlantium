@@ -11,9 +11,8 @@ function documentData(value: OfficeData): OfficeData {
 
 export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => void) {
   const [active, setActive] = useState<OfficeDocument | null>(null);
-  const [status, setStatus] = useState("Sin guardar");
+  const [savePhase, setSavePhase] = useState<"idle" | "saving" | "error">("idle");
   const [error, setError] = useState("");
-  const [savedAt, setSavedAt] = useState<number | null>(null);
   const current = useRef(data); current.current = data;
   const loader = useRef(load); loader.current = load;
   const docRef = useRef<OfficeDocument | null>(null);
@@ -25,7 +24,12 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
   const unconfirmed = useRef<{ id: string; revision: number; data: OfficeData } | null>(null);
   const persist = useCallback(() => {
     try { localStorage.setItem(officeDraftKey(docRef.current?.id || "new"), JSON.stringify({ data: current.current, revision: docRef.current?.revision, import_key: draftKey.current })); localPersisted.current = true; return true; }
-    catch { localPersisted.current = false; setError("No hay espacio para conservar el borrador local. Guarda una copia en el PC."); return false; }
+    catch {
+      localPersisted.current = false;
+      setSavePhase((phase) => phase === "saving" ? phase : "error");
+      setError("No hay espacio para conservar el borrador local. Guarda una copia en el PC.");
+      return false;
+    }
   }, []);
   const save = useCallback(async (checkpoint = false): Promise<boolean> => {
     if (pending.current) { await pending.current; return saveRef.current(checkpoint); }
@@ -37,10 +41,11 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
         if (serialized === baseline.current && doc) {
           if (checkpoint && checkpointRevision.current !== doc.revision) {
             await officeRequest(`/${doc.id}/checkpoint`, "POST", { revision: doc.revision }); checkpointRevision.current = doc.revision;
+            setSavePhase("idle"); setError("");
           }
           return true;
         }
-        persist(); setStatus("Guardando");
+        persist(); setSavePhase("saving");
         let saved: OfficeDocument;
         try {
           saved = await officeRequest<OfficeDocument>(doc ? `/${doc.id}` : "", doc ? "PUT" : "POST", { ...value, ...(doc ? { revision: doc.revision, checkpoint } : { import_key: draftKey.current }) });
@@ -69,16 +74,16 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
         unconfirmed.current = null;
         docRef.current = saved; setActive(saved); baseline.current = serialized;
         if (checkpoint || !doc) checkpointRevision.current = saved.revision;
-        setStatus("Guardado"); setError(""); setSavedAt(Date.now());
+        setSavePhase("idle"); setError("");
         if (JSON.stringify(current.current) === serialized) {
           localStorage.removeItem(officeDraftKey(doc?.id || "new"));
           localStorage.removeItem(officeDraftKey(saved.id));
         } else persist();
         return true;
       } catch (e) {
-        const message = e instanceof Error ? e.message : "No se pudo guardar";
-        if (e instanceof OfficeError && e.status === 409) { blocked.current = true; setStatus("Conflicto de versión"); }
-        else setStatus("Sin conexión");
+        const message = e instanceof OfficeError ? e.message : "No se pudo completar el guardado. Comprueba tu conexión y vuelve a intentarlo.";
+        if (e instanceof OfficeError && e.status === 409) blocked.current = true;
+        setSavePhase("error");
         setError(message); persist(); return false;
       }
     })();
@@ -96,7 +101,7 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     const clean = documentData(value);
     baseline.current = JSON.stringify(clean); current.current = clean;
     draftKey.current = crypto.randomUUID(); checkpointRevision.current = 0;
-    loader.current(value); setStatus(doc ? "Guardado" : "Sin guardar"); setError("");
+    loader.current(value); setSavePhase("idle"); setError("");
   }, []);
   const open = useCallback(async (id: string) => {
     if (pending.current) await pending.current;
@@ -107,7 +112,7 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     install(doc, doc);
     if (raw && window.confirm("Hay un borrador local pendiente. ¿Recuperarlo?")) {
       const draft = JSON.parse(raw); loader.current(draft.data); current.current = draft.data;
-      if (draft.revision !== doc.revision) { blocked.current = true; setStatus("Conflicto de versión"); setError("El servidor tiene otra revisión. Guarda el borrador como copia."); }
+      if (draft.revision !== doc.revision) { blocked.current = true; setSavePhase("error"); setError("El servidor tiene otra revisión. Guarda el borrador como copia."); }
     }
   }, [install, save]);
   const copy = useCallback(async (title: string) => {
@@ -124,11 +129,12 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     try { const doc = await officeRequest<OfficeDocument>("", "POST", value); install(doc, doc); }
     catch (e) { setError(e instanceof Error ? e.message : "No se pudo crear el documento"); }
   }, [install, save]);
+  const serialized = JSON.stringify(data);
   useEffect(() => {
-    if (JSON.stringify(data) === baseline.current) return;
+    if (serialized === baseline.current) return;
     persist(); const timer = setTimeout(() => { void save(); }, 1200);
     return () => clearTimeout(timer);
-  }, [data, persist, save]);
+  }, [serialized, persist, save]);
   const saveRef = useRef(save); saveRef.current = save;
   useEffect(() => {
     const timer = setInterval(() => { if (docRef.current || JSON.stringify(current.current) !== baseline.current) void saveRef.current(true); }, 120000);
@@ -181,5 +187,11 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     });
     return () => { clearInterval(timer); clearInterval(retryTimer); window.removeEventListener("online", retry); window.removeEventListener("pagehide", closing); window.removeEventListener("beforeunload", warnBeforeUnload); unregister(); if (docRef.current) void saveRef.current(true); };
   }, [persist]);
-  return { active, status, error, savedAt, save, open, copy, fresh, install };
+  // Un PUT anterior puede terminar mientras ya hay otra edición en pantalla.
+  const status =
+    savePhase === "saving" ? "Guardando" :
+    savePhase === "error" ? "Error de guardado" :
+    active && serialized === baseline.current ? "Guardado" :
+    "Cambios pendientes";
+  return { active, status, error, save, open, copy, fresh, install };
 }

@@ -28,13 +28,11 @@ import { EDITOR_CONFIG, SPECIAL_CHARACTERS } from "./writer-config";
 import "ckeditor5/ckeditor5.css";
 import "./writer-editor.css";
 import {
-  Check,
   Compass,
   FileText,
   ImagePlus,
   Images,
   Languages,
-  Loader2,
   Maximize2,
   Minimize2,
   Minus,
@@ -56,8 +54,6 @@ export interface WriterEditorProps {
   onSaveToPc?: (kind: "html" | "txt") => void;
   html: string;
   documentName: string;
-  saving: boolean;
-  savedAt: number | null;
   onChange: (html: string) => void;
   onNew: () => void;
   onOpen: () => void;
@@ -124,8 +120,6 @@ function toHex(value: unknown, fallback: string): string {
 export function WriterEditor({
   html,
   documentName,
-  saving,
-  savedAt,
   onChange,
   onNew,
   onOpen,
@@ -1351,19 +1345,6 @@ export function WriterEditor({
         </span>
         <span className="office-status-item office-status-hide-sm">
           <Languages className="h-3 w-3" /> {lang === "es-ES" ? "Español (España)" : lang === "es-419" ? "Español (Latinoamérica)" : "English (US)"}
-        </span>
-        <span className="office-status-item office-status-hide-sm">
-          {saving ? (
-            <>
-              <Loader2 className="h-3 w-3 animate-spin" /> Guardando...
-            </>
-          ) : savedAt ? (
-            <>
-              <Check className="h-3 w-3 text-emerald-500" /> Guardado
-            </>
-          ) : (
-            "Sin guardar"
-          )}
         </span>
         {statusMessage && (
           <span className="office-status-item office-status-message">{statusMessage}</span>
