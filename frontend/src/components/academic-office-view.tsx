@@ -142,11 +142,13 @@ export function AcademicOfficeView({
   });
   const openDocument = storage.open;
   useEffect(() => {
-    if (documentId) {
-      void openDocument(documentId)
-        .then(() => setLibrary(false))
-        .catch((e) => setLoadError(e.message));
-    }
+    if (!documentId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void openDocument(documentId, signal)
+      .then(() => { if (!signal.aborted) setLibrary(false); })
+      .catch((e) => { if (!signal.aborted) setLoadError(e.message); });
+    return () => controller.abort();
   }, [documentId, openDocument]);
   useEffect(() => {
     if (documentId && storage.active && storage.active.id !== documentId) {

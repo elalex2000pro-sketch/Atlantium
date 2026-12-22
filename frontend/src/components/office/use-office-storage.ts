@@ -103,11 +103,14 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     draftKey.current = crypto.randomUUID(); checkpointRevision.current = 0;
     loader.current(value); setSavePhase("idle"); setError("");
   }, []);
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, signal?: AbortSignal) => {
     if (pending.current) await pending.current;
+    if (signal?.aborted) return;
     if (JSON.stringify(current.current) !== baseline.current && !await save(true)) return;
     while (documentSaves.has(id)) await documentSaves.get(id);
-    const doc = await officeRequest<OfficeDocument>(`/${id}`);
+    if (signal?.aborted) return;
+    const doc = await officeRequest<OfficeDocument>(`/${id}`, "GET", undefined, false, signal);
+    if (signal?.aborted) return;
     const raw = localStorage.getItem(officeDraftKey(id));
     install(doc, doc);
     if (raw && window.confirm("Hay un borrador local pendiente. ¿Recuperarlo?")) {
