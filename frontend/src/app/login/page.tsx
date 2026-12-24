@@ -61,7 +61,8 @@ function AgendaPreview() {
 const modes = { login: "Entrar", register: "Crear cuenta" } as const;
 
 export default function LoginPage() {
-  const { isDesktop } = usePreferences();
+  const { isDesktop, desktopTitlebar, useCustomTitlebar } = usePreferences();
+  const customFrame = isDesktop && (desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar);
   const [mode, setMode] = useState<AccessMode>("login");
   const [recovery, setRecovery] = useState(false);
   const [email, setEmail] = useState("");
@@ -80,7 +81,7 @@ export default function LoginPage() {
   return (
     <main className={styles.stage}>
       <div className={styles.window}>
-        {isDesktop && (
+        {customFrame && (
           <div className="app-drag relative flex h-11 items-center border-b border-border px-4">
             <WindowControls />
             <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium">

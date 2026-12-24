@@ -42,9 +42,8 @@ export interface Preferences extends VisualPreferences {
   /** Aplica tachado y tono apagado a las vencidas dentro del historial. */
   autoStrikeOverdue: boolean;
   /**
-   * Ventana sin marco nativo con semáforos de macOS. En el navegador solo
-   * controla si se muestran los semáforos decorativos; en Electron además
-   * reinicia la ventana con `frame: false`.
+   * Preferencia de marco personalizado de Electron. El marco efectivo se aplica
+   * al iniciar la ventana y puede requerir un marco nativo.
    */
   useCustomTitlebar: boolean;
   /** Intensidad global de transiciones y animaciones. */

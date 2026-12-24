@@ -2,7 +2,7 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Superficie mínima para los semáforos y el marco de la ventana.
+// Superficie mínima para los controles y el marco de la ventana.
 contextBridge.exposeInMainWorld("autopilotDesktop", {
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
