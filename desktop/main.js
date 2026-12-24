@@ -243,9 +243,19 @@ function createWindow(options = {}) {
     backgroundColor: transparent
       ? "#00000000"
       : nativeTheme.shouldUseDarkColors
-        ? "#10131a"
-        : "#eef3fa",
+        ? "#191919"
+        : "#fbfbfa",
     frame: options.nativeOfficeEnabled || !useCustomTitlebar,
+    ...(isWindows && !transparent
+      ? {
+          titleBarStyle: "hidden",
+          titleBarOverlay: {
+            color: nativeTheme.shouldUseDarkColors ? "#191919" : "#fbfbfa",
+            symbolColor: nativeTheme.shouldUseDarkColors ? "#eeeeec" : "#1f1f1d",
+            height: 36,
+          },
+        }
+      : {}),
     hasShadow: true,
     title: "MiiBoo",
     icon: ICON_PATH,
@@ -584,6 +594,22 @@ function saveCustomTitlebar(event, enabled) {
 }
 
 function registerWindowControls() {
+  if (typeof nativeTheme?.on === "function") {
+    nativeTheme.on("updated", () => {
+      if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed?.()) return;
+      const frame = windowFrames.get(mainWindow);
+      if (frame?.effectiveCustomTitlebar || typeof mainWindow.setTitleBarOverlay !== "function") return;
+      try {
+        mainWindow.setTitleBarOverlay({
+          color: nativeTheme.shouldUseDarkColors ? "#191919" : "#fbfbfa",
+          symbolColor: nativeTheme.shouldUseDarkColors ? "#eeeeec" : "#1f1f1d",
+          height: 36,
+        });
+      } catch {
+        // Algunos entornos headless o versiones previas omiten esta llamada.
+      }
+    });
+  }
   ipcMain.on("window:minimize", (event) => {
     BrowserWindow.fromWebContents(event.sender)?.minimize();
   });

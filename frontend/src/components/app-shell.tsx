@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useReducedMotion } from "framer-motion";
-import { Loader2 } from "lucide-react";
+import { Loader2, PanelRight, Search } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
+import { CommandPalette } from "@/components/command-palette";
 import { ContextPanel } from "@/components/context-panel";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { GamificationThemeSync } from "@/components/gamification-theme-sync";
@@ -23,7 +24,7 @@ import { OverdueTaskPrompt } from "@/components/overdue-task-prompt";
 import { ThemeCycleButton } from "@/components/theme-toggle";
 import { WindowControls } from "@/components/window-controls";
 import { Sidebar } from "@/components/navigation/sidebar";
-import { useSidebarPreferences } from "@/lib/layout-preferences";
+import { useContextPanelPreference, useSidebarPreferences } from "@/lib/layout-preferences";
 import { hasCompletedOnboarding, markOnboardingCompleted } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 
@@ -41,17 +42,13 @@ const OnboardingModal = lazy(() =>
     default: module.OnboardingModal,
   })),
 );
-const HEADER_CONTROL =
-  "flex items-center justify-center rounded-[8px] transition-colors";
-
-// En Academic-Office los controles flotan sobre el lienzo, sin la píldora
-// blanca que rompía la continuidad del fondo.
-const HEADER_CONTROL_FLAT = "flex items-center justify-center";
 
 const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review", "/localsend"]);
 
+const CONTEXT_PANEL_ROUTES = new Set(["/library", "/academics", "/documents", "/review"]);
+
 const HEADER_BUTTON =
-  "h-8 w-8 rounded-[8px] text-muted-foreground hover:bg-black/[0.045] hover:text-foreground dark:text-white/60 dark:hover:bg-white/[0.06] dark:hover:text-white";
+  "h-8 w-8 rounded-[7px] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:text-white/65 dark:hover:bg-white/[0.08] dark:hover:text-white";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading, logout } = useAuth();
@@ -60,11 +57,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { animationLevel, isDesktop, desktopTitlebar, useCustomTitlebar } = usePreferences();
   const customFrame = isDesktop && (desktopTitlebar?.effectiveCustomTitlebar ?? useCustomTitlebar);
+  const hasNativeWinOverlay = isDesktop && !customFrame;
   const { sidebar: sidebarLayout } = useSidebarPreferences();
+  const { open: contextPanelOpen, toggle: toggleContextPanel, setOpen: setContextPanelOpen } =
+    useContextPanelPreference();
   const prefersReducedMotion = useReducedMotion();
   const reduceMotion = animationLevel === "reduced" || Boolean(prefersReducedMotion);
   const isPublic = pathname === "/login";
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
   // Guard de rutas: sin sesión -> /login.
   useEffect(() => {
     if (!loading && !user && !isPublic) router.replace("/login");
@@ -101,7 +103,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const name = user.full_name?.trim() || user.email.split("@")[0];
-  const initials = name.slice(0, 2).toUpperCase();
 
   // El lector de libros y Chat ocupan toda la altura disponible y ya
   // gestionan su propia cabecera; el inset del shell les haría desbordar.
@@ -112,13 +113,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isFocus = pathname === "/focus";
   const isChat = pathname === "/chat";
   const isLibrary = pathname === "/library";
+  const isSettings = pathname === "/settings";
   const hasWideContent = WIDE_CONTENT_ROUTES.has(pathname) || pathname.startsWith("/classes/");
   const isImmersive = isBookReader || isChat;
+  const supportsContextPanel = CONTEXT_PANEL_ROUTES.has(pathname);
 
   return (
     <NotificationCenter>
       <SystemNotifications />
       <OverdueTaskPrompt key={`overdue:${user.id}`} />
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
       <div
         className={cn(
           "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
@@ -127,7 +131,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             : sidebarLayout.collapsed ? "md:[--shell-left-rail:var(--sidebar-collapsed-width)]" : "md:[--shell-left-rail:var(--sidebar-width)]"),
         )}
       >
-        {!isBookReader && <Sidebar reduceMotion={reduceMotion} logout={logout} name={name} email={user.email} />}
+        {!isBookReader && (
+          <Sidebar
+            reduceMotion={reduceMotion}
+            logout={logout}
+            name={name}
+            email={user.email}
+            onOpenSearch={isChat ? () => setSearchOpen(true) : undefined}
+          />
+        )}
 
         <div className="flex min-w-0 flex-1 flex-col bg-transparent">
           {!isBookReader ? (
@@ -166,24 +178,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </header>
           ) : null}
 
-          {/* Barra superior de escritorio: controles discretos alineados con el margen del espacio. */}
+          {/* Barra superior fija y compacta de escritorio: buscador rápido, avisos y panel opcional. */}
           {!isImmersive ? (
-            <header className="hidden w-full shrink-0 items-center justify-end gap-1.5 px-6 pb-1.5 pt-3.5 md:flex lg:px-8">
-              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
-                <BugReportButton className={HEADER_BUTTON} />
-              </div>
-              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
+            <header
+              className={cn(
+                "sticky top-0 z-30 hidden h-11 w-full shrink-0 items-center justify-between gap-3 border-b border-black/[0.055] bg-[#fbfbfa]/85 px-6 backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#191919]/85 md:flex lg:px-8",
+                (customFrame || hasNativeWinOverlay) && "app-drag",
+                hasNativeWinOverlay && "pr-[148px]",
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Buscar en MiiBoo (Ctrl+K)"
+                className="app-no-drag inline-flex h-7 w-full max-w-[300px] items-center gap-2 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.025] px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="flex-1 truncate text-left">Buscar tareas, apuntes o secciones…</span>
+                <kbd className="rounded-[4px] border border-[var(--ws-border)] bg-background/60 px-1 py-px text-[10px] font-medium text-muted-foreground/80">
+                  Ctrl K
+                </kbd>
+              </button>
+
+              <div className="app-no-drag flex shrink-0 items-center gap-1">
+                {supportsContextPanel ? (
+                  <button
+                    type="button"
+                    onClick={toggleContextPanel}
+                    aria-pressed={contextPanelOpen}
+                    aria-label={contextPanelOpen ? "Ocultar panel contextual" : "Mostrar panel contextual"}
+                    title={contextPanelOpen ? "Ocultar panel contextual" : "Panel contextual"}
+                    className={cn(
+                      "flex h-8 w-8 items-center justify-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      contextPanelOpen
+                        ? "bg-black/[0.07] text-foreground dark:bg-white/[0.12] dark:text-white"
+                        : "text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:text-white/65 dark:hover:bg-white/[0.08] dark:hover:text-white",
+                    )}
+                  >
+                    <PanelRight className="h-4 w-4" strokeWidth={1.7} />
+                  </button>
+                ) : null}
                 <NotificationBell className={HEADER_BUTTON} />
-              </div>
-              <div className={isOffice ? HEADER_CONTROL_FLAT : HEADER_CONTROL}>
-                <Link
-                  href="/settings"
-                  aria-label={`Perfil de ${name}`}
-                  title={name}
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/[0.07] text-[10.5px] font-semibold text-foreground outline-none transition-colors hover:bg-black/[0.12] focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.11] dark:hover:bg-white/[0.17]"
-                >
-                  {initials}
-                </Link>
               </div>
             </header>
           ) : null}
@@ -198,17 +233,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 // navegador calcula `overflow-y: auto` y la rueda se queda atrapada
                 // dentro de `main` en vez de mover la página.
                 "overflow-x-clip",
-                !isImmersive &&
-                  "pb-[calc(var(--mobile-nav-offset)+2.5rem)] pt-3 md:pb-20 md:pt-2",
+                !isImmersive && !isSettings &&
+                  "pb-[calc(var(--mobile-nav-offset)+2.5rem)] pt-3 md:pb-16 md:pt-4",
+                isSettings && "pb-[calc(var(--mobile-nav-offset)+1rem)] md:pb-0",
               )}
             >
               <div
                 className={cn(
                   "mx-auto w-full",
-                  isChat && "px-4 py-4 md:pl-4 md:pr-5",
-                  isChat && "max-w-content",
-                  (isDashboard || isPlanner || isFocus) && "max-w-none",
-                  !isImmersive && !isPlanner && !isDashboard && !isFocus && !isLibrary && "max-w-7xl",
+                  isChat && "max-w-none",
+                  (isDashboard || isPlanner || isFocus || isSettings) && "max-w-none",
+                  !isImmersive && !isPlanner && !isDashboard && !isFocus && !isLibrary && !isSettings && "max-w-7xl",
                   hasWideContent && !isDashboard && !isPlanner && !isFocus && !isLibrary && "2xl:max-w-content",
                 )}
               >
@@ -218,7 +253,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </main>
 
-            {!isDashboard && !isImmersive && !isPlanner && !isFocus ? <ContextPanel /> : null}
+            {supportsContextPanel && contextPanelOpen ? (
+              <ContextPanel onClose={() => setContextPanelOpen(false)} />
+            ) : null}
           </div>
         </div>
 

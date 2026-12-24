@@ -3,10 +3,8 @@ import {
   Brain,
   CalendarRange,
   Files,
-  FilePenLine,
   GraduationCap,
   Home,
-  LayoutDashboard,
   MessageCircle,
   Settings,
   Share2,
@@ -31,9 +29,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Tu día",
     items: [
-      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/", label: "Inicio", icon: Home },
       { href: "/planner", label: "Planificador", icon: CalendarRange },
-      { href: "/focus", label: "Modo Enfoque", icon: Target },
+      { href: "/focus", label: "Enfoque", icon: Target },
     ],
   },
   {
@@ -42,7 +40,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/library", label: "Biblioteca", icon: BookOpen },
       { href: "/academics", label: "Académico", icon: GraduationCap },
       { href: "/documents", label: "Documentos", icon: Files },
-      { href: "/office", label: "Academic Office", icon: FilePenLine },
       { href: "/review", label: "Repaso", icon: Brain },
     ],
   },
@@ -51,7 +48,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/classes", label: "Aulas", icon: Users },
       { href: "/chat", label: "Chat", icon: MessageCircle },
-      { href: "/localsend", label: "LocalSend", icon: Share2 },
+      { href: "/localsend", label: "Envío local", icon: Share2 },
     ],
   },
 ];
@@ -98,7 +95,8 @@ export function isActive(pathname: string, href: string): boolean {
   if (href === "/documents") {
     return (
       pathname.startsWith("/documents") ||
-      pathname.startsWith("/notebooks")
+      pathname.startsWith("/notebooks") ||
+      pathname.startsWith("/office")
     );
   }
   if (href === "/classes") {

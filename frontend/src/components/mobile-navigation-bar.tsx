@@ -22,7 +22,7 @@ import {
   isActive,
   isMoreNavActive,
 } from "@/lib/navigation";
-import { cn } from "@/lib/utils";
+import { cn, getAvatarInitials } from "@/lib/utils";
 
 // El indicador y su LayoutGroup con Framer Motion se descargan después del
 // primer paint para mantener ligero el arranque inicial.
@@ -133,9 +133,7 @@ export function MobileNavigationBar({
   const moreRouteActive = isMoreNavActive(pathname);
   const moreHighlighted = moreOpen || moreRouteActive;
   const Group = LayoutGroupComp ?? PassthroughGroup;
-  const initials = (name?.trim() || email?.split("@")[0] || "A")
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = getAvatarInitials(name?.trim() || email?.split("@")[0] || "A", "A");
 
   return (
     <>
