@@ -29,36 +29,36 @@ interface PreferenceOption<T extends string> {
 const ANIMATION_OPTIONS: PreferenceOption<AnimationLevel>[] = [
   {
     value: "reduced",
-    label: "Desactivadas / Reducidas",
-    description: "Sin transiciones ni movimiento. Ideal para ahorrar batería o recursos.",
+    label: "Reducidas",
+    description: "Reduce el movimiento y el uso de recursos.",
   },
   {
     value: "standard",
     label: "Estándar",
-    description: "Transiciones suaves y breves. El equilibrio recomendado para el día a día.",
+    description: "Transiciones breves.",
   },
   {
     value: "ultra",
-    label: "Ultra",
+    label: "Intensas",
     description:
-      "Resortes suaves, aceleración GPU, elevación 3D y luz que sigue al cursor.",
+      "Más movimiento y efectos visuales.",
   },
 ];
 
 const PERFORMANCE_OPTIONS: PreferenceOption<PerformanceProfile>[] = [
-  { value: "auto", label: "Automático", description: "Adapta el coste visual a la memoria, los núcleos disponibles y el movimiento reducido del sistema." },
+  { value: "auto", label: "Automático", description: "Adapta los efectos visuales a tu dispositivo." },
   { value: "balanced", label: "Equilibrado", description: "Reduce el desenfoque del cristal y mantiene las transiciones." },
   {
     value: "efficiency",
-    label: "Modo Ahorro / Fluidez",
+    label: "Ahorro",
     description:
-      "Desactiva los desenfoques pesados y simplifica las sombras. Pensado para hardware modesto.",
+      "Reduce el desenfoque y las sombras.",
   },
   {
     value: "quality",
-    label: "Modo Calidad / Liquid Glass",
+    label: "Calidad",
     description:
-      "Mantiene el cristal, la translucidez y todos los efectos visuales de la interfaz.",
+      "Mantiene todos los efectos de Liquid Glass.",
   },
 ];
 
@@ -134,7 +134,7 @@ export function PerformanceSettings() {
 
   return (
     <>
-      <SettingsCard icon={BatteryCharging} title="Rendimiento" className="settings-group-flush">
+      <SettingsCard icon={BatteryCharging} title="Uso de recursos" className="settings-group-flush">
         <SettingRow title="Perfil de rendimiento" titleId="setting-performance-label"
           description={<span id="setting-performance-description">
             {PERFORMANCE_OPTIONS.find((option) => option.value === performanceProfile)?.description}
@@ -145,7 +145,7 @@ export function PerformanceSettings() {
         </SettingRow>
         {batteryAvailable && (
           <SettingRow id="setting-battery-saver" title="Ahorro de batería" titleId="setting-battery-saver-label"
-            description="Aplica el perfil Ahorro mientras el dispositivo esté desconectado de la corriente.">
+            description="Usa el perfil Ahorro cuando desconectas el cargador.">
             <Switch checked={batterySaver} aria-labelledby="setting-battery-saver-label"
               onCheckedChange={(value) => setVisualPreferences({ batterySaver: value })} />
           </SettingRow>
@@ -153,11 +153,13 @@ export function PerformanceSettings() {
       </SettingsCard>
       <SettingsCard icon={Waves} title="Animaciones" className="settings-group-flush">
         <SettingRow title="Nivel de animaciones" titleId="setting-motion-label"
-          description={<span id="setting-motion-description">{ANIMATION_OPTIONS.find((option) => option.value === animationLevel)?.description} El movimiento reducido del sistema también se respeta en Ajustes.</span>}>
+          description={<span id="setting-motion-description">{ANIMATION_OPTIONS.find((option) => option.value === animationLevel)?.description} Respeta el movimiento reducido del sistema.</span>}>
           <PreferenceSelect id="setting-motion" value={animationLevel}
             options={ANIMATION_OPTIONS} onChange={setAnimationLevel} />
         </SettingRow>
-        <div className="setting-row" id="setting-motion-preview-row">
+      </SettingsCard>
+      <SettingsAdvanced>
+        <div className="setting-row" id="setting-motion-preview-row" tabIndex={-1}>
           <div className="settings-row-label">
             <p className="settings-row-title">Vista previa en vivo</p>
             <p className="settings-row-description">
@@ -230,8 +232,6 @@ export function PerformanceSettings() {
             </div>
           </div>
         </div>
-      </SettingsCard>
-      <SettingsAdvanced>
         <SettingRow id="setting-motion-speed" title="Velocidad de animación">
           <label className="settings-range">
             <span className="sr-only">Velocidad de animación</span>

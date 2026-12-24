@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 const OPTIONS: Array<{ value: Theme; label: string; icon: LucideIcon }> = [
   { value: "light", label: "Claro", icon: Sun },
   { value: "dark", label: "Oscuro", icon: Moon },
-  { value: "system", label: "Sistema", icon: Monitor },
+  { value: "system", label: "Automático", icon: Monitor },
 ];
 
 export function ThemeToggle({
