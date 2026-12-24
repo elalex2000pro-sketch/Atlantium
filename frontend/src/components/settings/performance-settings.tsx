@@ -134,7 +134,7 @@ export function PerformanceSettings() {
 
   return (
     <>
-      <SettingsCard icon={BatteryCharging} title="Rendimiento" className="settings-group-flush">
+      <SettingsCard icon={BatteryCharging} title="Uso de recursos" className="settings-group-flush">
         <SettingRow title="Perfil de rendimiento" titleId="setting-performance-label"
           description={<span id="setting-performance-description">
             {PERFORMANCE_OPTIONS.find((option) => option.value === performanceProfile)?.description}
