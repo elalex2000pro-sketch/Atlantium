@@ -10,17 +10,21 @@ import {
   CheckCircle2,
   ChevronDown,
   Cloud,
+  Download,
   ExternalLink,
   GraduationCap,
   KeyRound,
   LayoutDashboard,
   Loader2,
   LogOut,
+  Moon,
   Palette,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserRound,
   X,
@@ -49,7 +53,6 @@ import { AccountPreferences } from "@/components/settings/account-preferences";
 import { BugReportSection } from "@/components/settings/bug-report-section";
 import { PrivacyAccountSection } from "@/components/settings/privacy-account-section";
 import { AdvancedAppearancePreferences, AppearancePreferences } from "@/components/settings/appearance-preferences";
-import { SettingsPreview } from "@/components/settings/settings-preview";
 import { LibreOfficeSettings } from "@/components/settings/libreoffice-settings";
 import {
   GoogleClassroomNoticeModal,
@@ -64,6 +67,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { setTaskAlertsEnabled, taskAlertsEnabled } from "@/lib/new-task-notifications";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
@@ -78,7 +82,7 @@ import {
   ensureSystemNotificationPermission,
   showSystemNotification,
 } from "@/lib/system-notifications";
-import { cn } from "@/lib/utils";
+import { cn, getAvatarInitials } from "@/lib/utils";
 import type {
   Integration,
   ScheduleBlock,
@@ -200,6 +204,7 @@ export function SettingsView() {
   const [googleNoticeOpen, setGoogleNoticeOpen] = useState(false);
   const [highlightIcal, setHighlightIcal] = useState(false);
   const icalSectionRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
 
   // Formulario Moodle
   const [moodleUrl, setMoodleUrl] = useState("");
@@ -304,6 +309,7 @@ export function SettingsView() {
     url.searchParams.set("tab", next);
     url.searchParams.delete("focus");
     window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
+    if (mainRef.current) mainRef.current.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
   }, []);
 
@@ -338,7 +344,7 @@ export function SettingsView() {
   const moodle = integrations.find((integration) => integration.provider === "moodle");
   const google = integrations.find((integration) => integration.provider === "google_classroom");
   const accountName = user?.full_name?.trim() || user?.email?.split("@")[0] || "Tu cuenta";
-  const initials = useMemo(() => accountName.slice(0, 2).toUpperCase(), [accountName]);
+  const initials = useMemo(() => getAvatarInitials(accountName, "TC"), [accountName]);
 
   async function connectMoodle(event: React.FormEvent) {
     event.preventDefault();
@@ -559,7 +565,7 @@ export function SettingsView() {
         <SettingsTabs active={tab} animate={animateSettings && navigationMotion} motionDuration={animationDuration(0.25, animationSpeed)} onChange={selectTab} />
       </aside>
 
-      <div className="settings-main">
+      <div ref={mainRef} className="settings-main">
         <header className="settings-page-header">
           <category.icon aria-hidden className="size-6 shrink-0 text-muted-foreground" />
           <h2>{category.label}</h2>
@@ -604,67 +610,28 @@ export function SettingsView() {
               <AppearancePreferences />
             </SettingsCard>
 
-            <SettingsCard
-              icon={BellRing}
-              id="setting-notifications"
-              title="Notificaciones"
-              collapsible
-              description="Mensajes, tareas, exámenes y entregas"
-            >
-              <div className="space-y-3">
-                <p className="text-[11px] leading-4 text-slate-500 dark:text-white/40">
-                  En escritorio, activa el segundo plano para recibir avisos con la ventana cerrada.
-                </p>
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  Tareas nuevas en este dispositivo
-                  <Switch checked={taskAlerts} onCheckedChange={(enabled) => {
-                    if (!user) return;
-                    try {
-                      setTaskAlertsEnabled(user.id, enabled);
-                      setTaskAlerts(enabled);
-                    } catch {
-                      setNotice("No se pudo guardar la preferencia de tareas.");
-                    }
-                  }} />
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => void handleEnableNotifications()}>
-                    <BellRing className="h-3.5 w-3.5" />
-                    Activar notificaciones
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void handleTestNotification()}>
-                    Probar aviso
-                  </Button>
-                </div>
-              </div>
-            </SettingsCard>
-
             <SettingsAdvanced>
-              <SettingsCard icon={Palette} title="Estilo visual" className="settings-group-flush">
+              <SettingsCard icon={Sparkles} title="Estilo visual" className="settings-group-flush">
                 <div className="settings-appearance">
                   <div className="min-w-0">
                     <SettingRow id="setting-interface" title="Estilo de interfaz">
                       <InterfaceStylePicker compact label="Estilo de interfaz" value={interfaceStyle} onChange={setInterfaceStyle} />
                     </SettingRow>
                   </div>
-                  <SettingsPreview />
                 </div>
                 {interfaceStyle === "wallpaper" ? (
-                  <label className="settings-body border-t border-border block space-y-2 text-sm font-medium">
-                    <span>Fondo de pantalla</span>
-                    <select
-                      id="setting-wallpaper" className="settings-select block"
+                  <SettingRow id="setting-wallpaper" title="Fondo de pantalla" titleId="setting-wallpaper-label">
+                    <SelectMenu
                       value={wallpaperPreset}
-                      onChange={(event) => {
-                        const preset = WALLPAPER_PRESETS.find(({ value }) => value === event.target.value);
+                      ariaLabel="Fondo de pantalla"
+                      options={WALLPAPER_PRESETS.map(({ value, label }) => ({ value, label }))}
+                      onValueChange={(value) => {
+                        const preset = WALLPAPER_PRESETS.find((item) => item.value === value);
                         if (preset) setWallpaperPreset(preset.value);
                       }}
-                    >
-                      {WALLPAPER_PRESETS.map(({ value, label }) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                  </label>
+                      triggerClassName="min-w-[13rem]"
+                    />
+                  </SettingRow>
                 ) : interfaceStyle === "glass" ? (
                   <details className="settings-disclosure settings-appearance-options">
                     <summary className="setting-row">
@@ -734,6 +701,49 @@ export function SettingsView() {
                 </Button>
               )}
             </SettingsAdvanced>
+          </div>
+        )}
+
+        {tab === "notifications" && (
+          <div className="settings-stack">
+            <SettingsCard
+              icon={BellRing}
+              id="setting-notifications"
+              title="Avisos del sistema"
+              description="Mensajes, tareas, exámenes y entregas."
+              className="settings-group-flush"
+            >
+              <SettingRow
+                title="Tareas nuevas en este dispositivo"
+                titleId="setting-task-alerts-label"
+                description="En escritorio, activa el segundo plano en Aplicación para recibir avisos con la ventana cerrada."
+              >
+                <Switch
+                  checked={taskAlerts}
+                  aria-labelledby="setting-task-alerts-label"
+                  onCheckedChange={(enabled) => {
+                    if (!user) return;
+                    try {
+                      setTaskAlertsEnabled(user.id, enabled);
+                      setTaskAlerts(enabled);
+                    } catch {
+                      setNotice("No se pudo guardar la preferencia de tareas.");
+                    }
+                  }}
+                />
+              </SettingRow>
+              <SettingRow title="Permiso y prueba" description="Comprueba si tu navegador o sistema permite mostrar avisos.">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => void handleEnableNotifications()}>
+                    <BellRing className="h-3.5 w-3.5" />
+                    Activar notificaciones
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => void handleTestNotification()}>
+                    Probar aviso
+                  </Button>
+                </div>
+              </SettingRow>
+            </SettingsCard>
           </div>
         )}
 
@@ -936,18 +946,18 @@ export function SettingsView() {
                 <form onSubmit={addBlock} className="settings-availability-form grid gap-2.5 items-end">
                   <div className="space-y-1.5">
                     <Label htmlFor="availability-day" className="text-[10.5px]">Día</Label>
-                    <select
-                      className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-[12px]"
+                    <SelectMenu
                       id="availability-day"
-                      value={day}
-                      onChange={(event) => setDay(Number(event.target.value))}
-                    >
-                      {DAYS.map((dayName, index) => (
-                        <option key={dayName} value={index} className="bg-background">
-                          {dayName}
-                        </option>
-                      ))}
-                    </select>
+                      value={String(day)}
+                      ariaLabel="Día de disponibilidad"
+                      options={DAYS.map((dayName, index) => ({
+                        value: String(index),
+                        label: dayName,
+                      }))}
+                      onValueChange={(value) => setDay(Number(value))}
+                      size="sm"
+                      triggerClassName="w-full min-w-[9rem]"
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="availability-start" className="text-[10.5px]">Desde</Label>
@@ -1062,7 +1072,7 @@ export function SettingsView() {
             </SettingsCard>
 
             {background !== null && (
-              <SettingsCard icon={AppWindow} title="Segundo plano" className="settings-group-flush">
+              <SettingsCard icon={Moon} title="Segundo plano" className="settings-group-flush">
                 <SettingRow
                   id="setting-desktop-background"
                   title="Mantener MiiBoo en segundo plano"
@@ -1094,7 +1104,7 @@ export function SettingsView() {
 
             {desktopAutostart.supported && (
               <SettingsCard
-                icon={AppWindow}
+                icon={Power}
                 title="Inicio con Windows"
                 className="settings-group-flush"
               >
@@ -1156,7 +1166,7 @@ export function SettingsView() {
               </SettingsCard>
             )}
 
-            <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
+            <SettingsCard icon={Download} title="Instalador y actualizaciones" id="setting-install">
               <div className="flex min-w-0 flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <InstallAppButton label="Descargar instalador" />
@@ -1359,9 +1369,9 @@ export function SettingsView() {
                 description="Añade una marca de verificación a tu perfil del chat."
               >
                 {user?.is_verified ? (
-                  <div className="flex items-center gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.06] px-3 py-2.5">
+                  <div className="flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5">
                     <VerifiedTick className="h-4 w-4" />
-                    <span className="min-w-0 flex-1 text-[11.5px] font-medium text-[#0b63c7] dark:text-[#9dcaff]">
+                    <span className="min-w-0 flex-1 text-[11.5px] font-medium text-primary">
                       Cuenta verificada
                       {user.institutional_email ? ` con ${user.institutional_email}` : ""}. El
                       tick aparece junto a tu nombre en el chat.
@@ -1396,7 +1406,7 @@ export function SettingsView() {
                 )}
               </SettingsCard>
 
-              <div className="settings-group app-glass-soft">
+              <SettingsCard icon={RotateCcw} title="Restablecer" className="settings-group-flush">
                 <SettingRow
                   id="setting-preferences-reset"
                   title="Restablecer preferencias de la app"
@@ -1414,7 +1424,7 @@ export function SettingsView() {
                     Restablecer
                   </Button>
                 </SettingRow>
-              </div>
+              </SettingsCard>
             </SettingsAdvanced>
           </div>
         )}

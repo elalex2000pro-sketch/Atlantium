@@ -2,10 +2,12 @@
 
 import {
   AppWindow,
+  BellRing,
   ChevronDown,
   Gauge,
   Palette,
   PlugZap,
+  SlidersHorizontal,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -14,7 +16,13 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-export type SettingsTabId = "general" | "performance" | "integrations" | "desktop" | "account";
+export type SettingsTabId =
+  | "general"
+  | "notifications"
+  | "performance"
+  | "integrations"
+  | "desktop"
+  | "account";
 
 export interface SettingsTabDefinition {
   id: SettingsTabId;
@@ -27,6 +35,11 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
     id: "general",
     label: "General",
     icon: Palette,
+  },
+  {
+    id: "notifications",
+    label: "Notificaciones",
+    icon: BellRing,
   },
   {
     id: "performance",
@@ -170,11 +183,23 @@ export function SettingsCard({
   );
 }
 
-export function SettingsAdvanced({ children }: { children: ReactNode }) {
+export function SettingsAdvanced({
+  children,
+  icon: Icon = SlidersHorizontal,
+  description,
+}: {
+  children: ReactNode;
+  icon?: LucideIcon;
+  description?: string;
+}) {
   return (
     <details className="settings-advanced settings-disclosure app-glass-soft">
       <summary className="setting-row">
-        <span className="settings-row-label settings-row-title">Opciones avanzadas</span>
+        <Icon aria-hidden className="settings-row-icon" />
+        <span className="settings-row-label">
+          <span className="settings-row-title">Opciones avanzadas</span>
+          {description && <span className="settings-row-description">{description}</span>}
+        </span>
         <ChevronDown aria-hidden className="settings-chevron" />
       </summary>
       <div className="settings-disclosure-content settings-advanced-body">{children}</div>
@@ -221,8 +246,8 @@ const STATUS_META: Record<
   },
   manual: {
     label: "Acceso directo",
-    dot: "bg-[#0066FF] dark:bg-[#8ab9ff]",
-    text: "text-[#0066FF] dark:text-[#8ab9ff]",
+    dot: "bg-primary",
+    text: "text-primary",
   },
 };
 
