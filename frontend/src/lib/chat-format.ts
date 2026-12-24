@@ -1,5 +1,6 @@
 import { parseStickerMessage } from "@/lib/gamification";
 import type { ChatConversation, ChatMessage, ChatUser } from "@/lib/types";
+import { getAvatarInitials } from "@/lib/utils";
 
 export function readError(error: unknown): string {
   return error instanceof Error ? error.message : "Algo salio mal";
@@ -33,8 +34,7 @@ export function conversationSubtitle(
 }
 
 export function initials(value: string): string {
-  const parts = value.trim().split(/\s+/).slice(0, 2);
-  return parts.map((part) => part.charAt(0).toUpperCase()).join("") || "?";
+  return getAvatarInitials(value, "?");
 }
 
 export function formatClock(iso: string): string {

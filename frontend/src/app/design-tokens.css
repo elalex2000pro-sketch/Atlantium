@@ -4,9 +4,9 @@
  * Mode selection, compatibility aliases and cascade remain in the old CSS. */
 :root {
   --interface-light-surface: #f1f2f6;
-  --interface-dark-surface: #202126;
+  --interface-dark-surface: #202020;
   --interface-light-inset: #e7e9f0;
-  --interface-dark-inset: #15161b;
+  --interface-dark-inset: #171717;
   --interface-light-coast: linear-gradient(145deg, #accbd5, #e5f1ed 55%, #b4ccd7);
   --interface-dark-coast: linear-gradient(145deg, #244253, #15282d 55%, #2a4350);
   --interface-light-forest: linear-gradient(145deg, #b2c8ae, #e1ebd6 55%, #a3c2ba);

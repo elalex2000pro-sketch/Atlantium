@@ -36,9 +36,15 @@ function detectPlatform(): FeedbackPlatform {
 export function BugReportButton({
   className,
   compact = false,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   className?: string;
   compact?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
@@ -49,7 +55,16 @@ export function BugReportButton({
   const wasOpenRef = useRef(false);
 
   const [mounted, setMounted] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (!isControlled) setInternalOpen(next);
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange],
+  );
   const [category, setCategory] = useState<FeedbackCategory>("bug");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -79,7 +94,7 @@ export function BugReportButton({
     if (submitting) return;
     clearAutoCloseTimer();
     setOpen(false);
-  }, [submitting, clearAutoCloseTimer]);
+  }, [submitting, clearAutoCloseTimer, setOpen]);
 
   const handleOpen = useCallback(() => {
     clearAutoCloseTimer();
@@ -100,7 +115,7 @@ export function BugReportButton({
       .catch(() => {
         // Fallback seguro a WEB_APP_VERSION ya inicializado.
       });
-  }, [clearAutoCloseTimer, pathname]);
+  }, [clearAutoCloseTimer, pathname, setOpen]);
 
   useEffect(() => {
     if (!open) {
@@ -111,6 +126,8 @@ export function BugReportButton({
       return;
     }
 
+    setPlatform(detectPlatform());
+    setRoute((pathname || "/").slice(0, 200));
     wasOpenRef.current = true;
     const releaseScroll = lockBodyScroll();
     const frame = window.requestAnimationFrame(() => {
@@ -183,24 +200,26 @@ export function BugReportButton({
 
   return (
     <>
-      <Button
-        ref={triggerRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={handleOpen}
-        aria-label="Reportar un fallo"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Reportar un fallo"
-        data-touch-compact={compact ? "" : undefined}
-        className={cn(
-          "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white",
-          className,
-        )}
-      >
-        <Bug className="h-4 w-4" strokeWidth={1.7} />
-      </Button>
+      {!hideTrigger ? (
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={handleOpen}
+          aria-label="Reportar un fallo"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title="Reportar un fallo"
+          data-touch-compact={compact ? "" : undefined}
+          className={cn(
+            "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white",
+            className,
+          )}
+        >
+          <Bug className="h-4 w-4" strokeWidth={1.7} />
+        </Button>
+      ) : null}
 
       {mounted
         ? createPortal(
@@ -227,11 +246,11 @@ export function BugReportButton({
                       ease: [0.22, 1, 0.36, 1],
                     }}
                     onClick={(event) => event.stopPropagation()}
-                    className="ws-surface max-h-[85dvh] w-full max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-black/[0.08] !bg-white/95 p-5 shadow-xl outline-none backdrop-blur-xl dark:border-white/[0.1] dark:!bg-[#181b22]/95 sm:max-w-md"
+                    className="ws-surface max-h-[85dvh] w-full max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border border-black/[0.08] !bg-white/95 p-5 shadow-xl outline-none backdrop-blur-xl dark:border-white/[0.1] dark:!bg-[#1e1e1e]/95 sm:max-w-md"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0a84ff]/10 text-[#0b63c7] dark:bg-[#0a84ff]/18 dark:text-[#9dcaff]">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary dark:bg-primary/15">
                           <Bug className="h-4 w-4" strokeWidth={1.7} />
                         </span>
                         <div>
@@ -286,7 +305,7 @@ export function BugReportButton({
                                 className={cn(
                                   "rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
                                   active
-                                    ? "border-[#0a84ff]/45 bg-[#0a84ff]/12 text-[#0b63c7] dark:border-[#0a84ff]/40 dark:bg-[#0a84ff]/20 dark:text-[#9dcaff]"
+                                    ? "border-black/[0.12] bg-black/[0.08] text-foreground dark:border-white/[0.14] dark:bg-white/[0.14] dark:text-white"
                                     : "border-slate-300/60 bg-white/60 text-slate-600 hover:bg-slate-100/80 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/65 dark:hover:bg-white/[0.06]",
                                 )}
                               >
@@ -325,7 +344,7 @@ export function BugReportButton({
                           }}
                           placeholder="Describe brevemente qué estabas haciendo y qué ha fallado (mínimo 10 caracteres)."
                           disabled={submitting}
-                          className="w-full max-w-full resize-y rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-[12.5px] leading-5 text-slate-800 placeholder:text-slate-400 focus:border-[#0a84ff]/60 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/20 disabled:opacity-60 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/90 dark:placeholder:text-white/30"
+                          className="w-full max-w-full resize-none rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-[12.5px] leading-5 text-slate-800 placeholder:text-slate-400 focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-60 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-white/90 dark:placeholder:text-white/30"
                         />
                       </div>
 

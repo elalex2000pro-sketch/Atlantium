@@ -412,8 +412,8 @@ const KIND_ICONS: Record<NotificationKind, LucideIcon> = {
 
 const TONE_STYLES: Record<NotificationTone, { icon: string; meta: string }> = {
   blue: {
-    icon: "bg-[#0066FF]/10 text-[#0066FF] dark:bg-[#0066FF]/15 dark:text-[#8ab9ff]",
-    meta: "text-[#0066FF] dark:text-[#8ab9ff]",
+    icon: "bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary",
+    meta: "text-primary dark:text-primary",
   },
   green: {
     icon: "bg-[#34C759]/10 text-[#1A9E3A] dark:bg-[#34C759]/15 dark:text-[#79D997]",
@@ -531,12 +531,12 @@ function NotificationPanel({
         aria-modal="true"
         aria-labelledby="notification-center-title"
         tabIndex={-1}
-        className="animate-in slide-in-from-right-4 fade-in duration-300 absolute right-0 top-0 flex h-dvh w-full max-w-[400px] flex-col overflow-hidden border-l border-slate-300/40 bg-white/95 shadow-[-24px_0_80px_-40px_rgba(32,39,48,0.45)] backdrop-blur-3xl focus:outline-none dark:border-white/10 dark:bg-[#0b0f18]/95 dark:shadow-[-24px_0_80px_-40px_rgba(0,0,0,0.9)] sm:max-w-[380px] sm:rounded-l-[28px]"
+        className="animate-in slide-in-from-right-4 fade-in duration-300 absolute right-0 top-0 flex h-dvh w-full max-w-[400px] flex-col overflow-hidden border-l border-slate-300/40 bg-white/95 shadow-[-24px_0_80px_-40px_rgba(32,39,48,0.45)] backdrop-blur-3xl focus:outline-none dark:border-white/10 dark:bg-[#1e1e1e]/95 dark:shadow-[-24px_0_80px_-40px_rgba(0,0,0,0.9)] sm:max-w-[380px] sm:rounded-l-[28px]"
       >
         <div className="shrink-0 border-b border-slate-300/40 px-5 pb-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] dark:border-white/10">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[#0066FF] dark:text-[#8ab9ff]">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-primary">
                 <Bell className="h-3 w-3" />
                 Centro de avisos
               </p>
@@ -622,7 +622,7 @@ function NotificationPanel({
           <Link
             href="/planner"
             onClick={onClose}
-            className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#0066FF] text-[12px] font-medium text-white shadow-[0_10px_24px_-12px_rgba(0,102,255,0.95),inset_0_1px_0_rgba(255,255,255,0.22)] transition-[filter] hover:brightness-[1.06]"
+            className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-[12px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
           >
             Abrir planificador
             <ArrowRight className="h-3.5 w-3.5" />

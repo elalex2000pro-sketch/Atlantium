@@ -58,6 +58,7 @@
     --ring: var(--theme-base-root-ring);
     --sidebar: var(--theme-base-root-sidebar);
     --separator: var(--theme-base-root-separator);
+    --ws-border: var(--ws-hairline-light);
     --mobile-nav-height: 64px;
     --mobile-nav-offset: 0px;
     --motion-scale: var(--user-motion-scale, 1);
@@ -83,6 +84,7 @@
     --ring: var(--theme-base-dark-ring);
     --sidebar: var(--theme-base-dark-sidebar);
     --separator: var(--theme-base-dark-separator);
+    --ws-border: var(--ws-hairline-dark);
   }
 
   * {
