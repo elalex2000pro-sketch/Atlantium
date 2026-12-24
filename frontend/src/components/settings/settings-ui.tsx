@@ -19,39 +19,33 @@ export type SettingsTabId = "general" | "performance" | "integrations" | "deskto
 export interface SettingsTabDefinition {
   id: SettingsTabId;
   label: string;
-  description: string;
   icon: LucideIcon;
 }
 
 export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: "general",
-    label: "General y apariencia",
-    description: "Tema, estilo y navegación",
+    label: "General",
     icon: Palette,
   },
   {
     id: "performance",
-    label: "Rendimiento y animaciones",
-    description: "Movimiento y cristal",
+    label: "Rendimiento",
     icon: Gauge,
   },
   {
     id: "integrations",
-    label: "Integraciones y herramientas",
-    description: "Plataformas y herramientas",
+    label: "Integraciones",
     icon: PlugZap,
   },
   {
     id: "desktop",
     label: "Aplicación",
-    description: "Ventana, arranque, LibreOffice y actualizaciones",
     icon: AppWindow,
   },
   {
     id: "account",
-    label: "Sincronización y cuenta",
-    description: "Cuenta, sincronización y datos",
+    label: "Cuenta",
     icon: UserRound,
   },
 ];

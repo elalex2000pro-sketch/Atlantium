@@ -48,7 +48,7 @@ import { LocalStorageStatus } from "@/components/settings/local-storage-status";
 import { AccountPreferences } from "@/components/settings/account-preferences";
 import { BugReportSection } from "@/components/settings/bug-report-section";
 import { PrivacyAccountSection } from "@/components/settings/privacy-account-section";
-import { AppearancePreferences } from "@/components/settings/appearance-preferences";
+import { AdvancedAppearancePreferences, AppearancePreferences } from "@/components/settings/appearance-preferences";
 import { SettingsPreview } from "@/components/settings/settings-preview";
 import { LibreOfficeSettings } from "@/components/settings/libreoffice-settings";
 import {
@@ -562,10 +562,7 @@ export function SettingsView() {
       <div className="settings-main">
         <header className="settings-page-header">
           <category.icon aria-hidden className="size-6 shrink-0 text-muted-foreground" />
-          <div>
-            <h2>{category.label}</h2>
-            <p>{category.description}</p>
-          </div>
+          <h2>{category.label}</h2>
         </header>
 
         {notice && (
@@ -601,78 +598,10 @@ export function SettingsView() {
               title="Apariencia"
               className="settings-group-flush"
             >
-              <div className="settings-appearance">
-                <div className="min-w-0">
-                  <SettingRow id="setting-theme" title="Tema" description="Elige el tema de la app o sigue el de tu dispositivo.">
-                    <ThemeToggle className="settings-segments" />
-                  </SettingRow>
-                  <SettingRow id="setting-interface" title="Estilo de interfaz" description="Elige el acabado de los fondos y paneles.">
-                    <InterfaceStylePicker compact label="Estilo de interfaz" value={interfaceStyle} onChange={setInterfaceStyle} />
-                  </SettingRow>
-                </div>
-                <SettingsPreview />
-              </div>
-              {interfaceStyle === "wallpaper" ? (
-                <label className="settings-body border-t border-border block space-y-2 text-sm font-medium">
-                  <span>Fondo de pantalla</span>
-                  <select
-                    id="setting-wallpaper" className="settings-select block"
-                    value={wallpaperPreset}
-                    onChange={(event) => {
-                      const preset = WALLPAPER_PRESETS.find(({ value }) => value === event.target.value);
-                      if (preset) setWallpaperPreset(preset.value);
-                    }}
-                  >
-                    {WALLPAPER_PRESETS.map(({ value, label }) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                </label>
-              ) : interfaceStyle === "glass" ? (
-                <details className="settings-disclosure settings-appearance-options">
-                  <summary className="setting-row">
-                    <span className="settings-row-label settings-row-title">Cristal y fondo</span>
-                    <ChevronDown aria-hidden className="settings-chevron" />
-                  </summary>
-                  <div className="settings-disclosure-content">
-                    <div className="settings-body space-y-4">
-                      <div id="setting-glass" tabIndex={-1}><GlassStylePicker /></div>
-                      <div id="setting-wallpaper" tabIndex={-1}><WallpaperPicker /></div>
-                    </div>
-                  </div>
-                </details>
-              ) : null}
-            </SettingsCard>
-
-            <AppearancePreferences />
-            <SettingsCard icon={LayoutDashboard} title="Navegación" className="settings-group-flush">
-              <SettingRow
-                id="setting-sidebar-side" title="Lado de la barra" description="Coloca la navegación a la izquierda o a la derecha.">
-                    <div
-                      role="group"
-                      aria-label="Lado de la barra"
-                      className="settings-segments"
-                    >
-                      {(["left", "right"] as const).map((side) => (
-                        <button
-                          key={side}
-                          type="button"
-                          onClick={() => updateSidebar({ side })}
-                          aria-pressed={sidebarLayout.side === side}
-                        >
-                          {side === "left" ? "Izquierda" : "Derecha"}
-                        </button>
-                      ))}
-                    </div>
+              <SettingRow id="setting-theme" title="Tema" description="Automático sigue el tema del dispositivo.">
+                <ThemeToggle className="settings-segments" />
               </SettingRow>
-              <SettingRow
-                id="setting-sidebar-names" title="Mostrar nombres en la barra" description="Muestra las etiquetas junto a los iconos de navegación.">
-                    <Switch
-                      checked={!sidebarLayout.collapsed}
-                      onCheckedChange={(value) => updateSidebar({ collapsed: !value })}
-                      aria-label="Mostrar nombres en la barra"
-                    />
-              </SettingRow>
+              <AppearancePreferences />
             </SettingsCard>
 
             <SettingsCard
@@ -680,12 +609,11 @@ export function SettingsView() {
               id="setting-notifications"
               title="Notificaciones"
               collapsible
-              description="Avisos del sistema para los mensajes nuevos del chat, tareas, exámenes y entregas."
+              description="Mensajes, tareas, exámenes y entregas"
             >
               <div className="space-y-3">
                 <p className="text-[11px] leading-4 text-slate-500 dark:text-white/40">
-                  Los avisos necesitan permiso del sistema. Para recibirlos al cerrar la ventana
-                  de escritorio, activa el segundo plano. Al salir de la aplicación dejan de llegar.
+                  En escritorio, activa el segundo plano para recibir avisos con la ventana cerrada.
                 </p>
                 <label className="flex items-center justify-between gap-3 text-sm">
                   Tareas nuevas en este dispositivo
@@ -711,33 +639,101 @@ export function SettingsView() {
               </div>
             </SettingsCard>
 
-            <SettingsCard
-              icon={CheckCircle2}
-              title="Preferencias de estudio"
-              className="settings-group-flush"
-              description="Cómo se muestran tus tareas y entregas."
-            >
-              <SettingRow
-                id="setting-overdue"
-                title="Atenuar actividades vencidas en el historial"
-                titleId="auto-strike-label"
-                description="Las entregas vencidas se mueven a «Historial / Vencidas». Este ajuste solo cambia su aspecto dentro de ese historial."
+            <SettingsAdvanced>
+              <SettingsCard icon={Palette} title="Estilo visual" className="settings-group-flush">
+                <div className="settings-appearance">
+                  <div className="min-w-0">
+                    <SettingRow id="setting-interface" title="Estilo de interfaz">
+                      <InterfaceStylePicker compact label="Estilo de interfaz" value={interfaceStyle} onChange={setInterfaceStyle} />
+                    </SettingRow>
+                  </div>
+                  <SettingsPreview />
+                </div>
+                {interfaceStyle === "wallpaper" ? (
+                  <label className="settings-body border-t border-border block space-y-2 text-sm font-medium">
+                    <span>Fondo de pantalla</span>
+                    <select
+                      id="setting-wallpaper" className="settings-select block"
+                      value={wallpaperPreset}
+                      onChange={(event) => {
+                        const preset = WALLPAPER_PRESETS.find(({ value }) => value === event.target.value);
+                        if (preset) setWallpaperPreset(preset.value);
+                      }}
+                    >
+                      {WALLPAPER_PRESETS.map(({ value, label }) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : interfaceStyle === "glass" ? (
+                  <details className="settings-disclosure settings-appearance-options">
+                    <summary className="setting-row">
+                      <span className="settings-row-label settings-row-title">Cristal y fondo</span>
+                      <ChevronDown aria-hidden className="settings-chevron" />
+                    </summary>
+                    <div className="settings-disclosure-content">
+                      <div className="settings-body space-y-4">
+                        <div id="setting-glass" tabIndex={-1}><GlassStylePicker /></div>
+                        <div id="setting-wallpaper" tabIndex={-1}><WallpaperPicker /></div>
+                      </div>
+                    </div>
+                  </details>
+                ) : null}
+              </SettingsCard>
+              <AdvancedAppearancePreferences />
+              <SettingsCard icon={LayoutDashboard} title="Navegación" className="settings-group-flush">
+                <SettingRow
+                  id="setting-sidebar-side" title="Lado de la barra lateral">
+                      <div
+                        role="group"
+                        aria-label="Lado de la barra"
+                        className="settings-segments"
+                      >
+                        {(["left", "right"] as const).map((side) => (
+                          <button
+                            key={side}
+                            type="button"
+                            onClick={() => updateSidebar({ side })}
+                            aria-pressed={sidebarLayout.side === side}
+                          >
+                            {side === "left" ? "Izquierda" : "Derecha"}
+                          </button>
+                        ))}
+                      </div>
+                </SettingRow>
+                <SettingRow
+                  id="setting-sidebar-names" title="Mostrar nombres en la barra">
+                      <Switch
+                        checked={!sidebarLayout.collapsed}
+                        onCheckedChange={(value) => updateSidebar({ collapsed: !value })}
+                        aria-label="Mostrar nombres en la barra"
+                      />
+                </SettingRow>
+              </SettingsCard>
+              <SettingsCard
+                icon={CheckCircle2}
+                title="Tareas y entregas"
+                className="settings-group-flush"
               >
-                <Switch
-                  checked={autoStrikeOverdue}
-                  onCheckedChange={setAutoStrikeOverdue}
-                  aria-labelledby="auto-strike-label"
-                />
-              </SettingRow>
-            </SettingsCard>
-
-            {layoutEditing && (
-              <SettingsAdvanced>
+                <SettingRow
+                  id="setting-overdue"
+                  title="Atenuar actividades vencidas"
+                  titleId="auto-strike-label"
+                  description="Solo cambia cómo se ven en el historial."
+                >
+                  <Switch
+                    checked={autoStrikeOverdue}
+                    onCheckedChange={setAutoStrikeOverdue}
+                    aria-labelledby="auto-strike-label"
+                  />
+                </SettingRow>
+              </SettingsCard>
+              {layoutEditing && (
                 <Button type="button" variant="outline" onClick={() => setLayoutEditing(false)}>
                   Salir del modo edición antiguo
                 </Button>
-              </SettingsAdvanced>
-            )}
+              )}
+            </SettingsAdvanced>
           </div>
         )}
 
@@ -1160,8 +1156,6 @@ export function SettingsView() {
               </SettingsCard>
             )}
 
-            <LibreOfficeSettings />
-
             <SettingsCard icon={AppWindow} title="Instalador y actualizaciones" id="setting-install">
               <div className="flex min-w-0 flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-3">
@@ -1174,6 +1168,10 @@ export function SettingsView() {
                 <UpdateCheckButton className="min-w-0" />
               </div>
             </SettingsCard>
+
+            <SettingsAdvanced>
+              <LibreOfficeSettings />
+            </SettingsAdvanced>
           </div>
         )}
 
@@ -1183,7 +1181,6 @@ export function SettingsView() {
               icon={UserRound}
               title="Tu cuenta"
               id="setting-account"
-              description="Sesión, perfil y zona horaria."
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[15px] font-semibold text-primary">
@@ -1216,6 +1213,7 @@ export function SettingsView() {
                 <SettingRow title="Cuenta creada">
                   <span className="text-sm">{formatDate(user?.created_at)}</span>
                 </SettingRow>
+                <AccountPreferences key={user?.id} />
               </div>
             </SettingsCard>
 
@@ -1223,7 +1221,8 @@ export function SettingsView() {
               icon={Cloud}
               title="Sincronización"
               id="setting-sync"
-              description="Últimos movimientos de Moodle y Google Classroom."
+              description="Moodle y Google Classroom"
+              className="settings-group-flush"
               action={
                 <Button
                   type="button"
@@ -1238,42 +1237,44 @@ export function SettingsView() {
                 </Button>
               }
             >
-              {syncError ? (
-                <p className="rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-2 text-[11px] leading-4 text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/35">
-                  El historial no está disponible ahora mismo. Puedes intentar sincronizar igualmente.
-                </p>
-              ) : syncLogs.length > 0 ? (
-                <div className="space-y-1.5">
-                  {syncLogs.slice(0, 5).map((log) => (
-                    <div
-                      key={log.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[11.5px] font-medium text-slate-700 dark:text-white/70">
-                          {PROVIDER_LABEL[log.provider] ?? log.provider}
-                        </p>
-                        <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
-                          {formatDate(log.started_at, true)} · {log.created} nuevos · {log.updated}{" "}
-                          actualizados
-                        </p>
+              <SettingsCard icon={RefreshCw} title="Historial de sincronización" id="setting-sync-history" collapsible nested>
+                {syncError ? (
+                  <p className="rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-2 text-[11px] leading-4 text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/35">
+                    El historial no está disponible ahora mismo. Puedes intentar sincronizar igualmente.
+                  </p>
+                ) : syncLogs.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {syncLogs.slice(0, 5).map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300/45 bg-slate-100/50 px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[11.5px] font-medium text-slate-700 dark:text-white/70">
+                            {PROVIDER_LABEL[log.provider] ?? log.provider}
+                          </p>
+                          <p className="text-[10px] leading-4 text-slate-500 dark:text-white/35">
+                            {formatDate(log.started_at, true)} · {log.created} nuevos · {log.updated}{" "}
+                            actualizados
+                          </p>
+                        </div>
+                        <Badge variant={syncBadgeVariant(log.status)}>
+                          {SYNC_STATUS_LABEL[log.status] ?? log.status}
+                        </Badge>
                       </div>
-                      <Badge variant={syncBadgeVariant(log.status)}>
-                        {SYNC_STATUS_LABEL[log.status] ?? log.status}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11.5px] leading-5 text-slate-500 dark:text-white/40">
-                  Aún no hay sincronizaciones registradas. Conecta una plataforma y pulsa
-                  «Sincronizar ahora».
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11.5px] leading-5 text-slate-500 dark:text-white/40">
+                    Aún no hay sincronizaciones registradas. Conecta una plataforma y pulsa
+                    «Sincronizar ahora».
+                  </p>
+                )}
+                <p className="mt-3 flex items-center gap-1.5 text-[10px] leading-4 text-slate-500 dark:text-white/30">
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  Tus credenciales se guardan cifradas en la cuenta.
                 </p>
-              )}
-              <p className="mt-3 flex items-center gap-1.5 text-[10px] leading-4 text-slate-500 dark:text-white/30">
-                <ShieldCheck className="h-3 w-3 shrink-0" />
-                Tus credenciales se guardan cifradas en la cuenta.
-              </p>
+              </SettingsCard>
             </SettingsCard>
 
             <DataCenterCard onError={(message) => setNotice(message)} />
@@ -1282,26 +1283,18 @@ export function SettingsView() {
 
             <PrivacyAccountSection />
 
-            <BugReportSection />
-
             <SettingsAdvanced>
-              <AccountPreferences key={user?.id} />
+              <BugReportSection />
 
               <SettingsCard
                 icon={KeyRound}
                 title="Recuperación de contraseña"
                 id="setting-recovery"
-                description="Pregunta de seguridad para volver a entrar si olvidas la contraseña."
               >
                 <form onSubmit={(event) => void saveRecovery(event)} className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={user?.has_recovery ? "success" : "warning"}>
-                      {user?.has_recovery ? "Configurada" : "Sin configurar"}
-                    </Badge>
-                    <p className="text-[10.5px] leading-4 text-slate-500 dark:text-white/35">
-                      Se usa en «¿Has olvidado tu contraseña?» de la pantalla de acceso.
-                    </p>
-                  </div>
+                  <Badge variant={user?.has_recovery ? "success" : "warning"}>
+                    {user?.has_recovery ? "Configurada" : "Sin configurar"}
+                  </Badge>
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="space-y-1.5">
@@ -1362,8 +1355,8 @@ export function SettingsView() {
               <SettingsCard
                 icon={ShieldCheck}
                 id="setting-verification"
-                title="Verificación institucional"
-                description="Consigue el tick azul en el chat acreditando tu correo institucional."
+                title="Verificar correo institucional"
+                description="Añade una marca de verificación a tu perfil del chat."
               >
                 {user?.is_verified ? (
                   <div className="flex items-center gap-2 rounded-xl border border-[#0a84ff]/25 bg-[#0a84ff]/[0.06] px-3 py-2.5">
@@ -1406,8 +1399,8 @@ export function SettingsView() {
               <div className="settings-group app-glass-soft">
                 <SettingRow
                   id="setting-preferences-reset"
-                  title="Preferencias de la app"
-                  description="Animaciones, perfil de rendimiento, atenuado del historial y marco de ventana."
+                  title="Restablecer preferencias de la app"
+                  description="Incluye rendimiento, animaciones, actividades vencidas y marco de ventana."
                 >
                   <Button
                     type="button"
