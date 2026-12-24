@@ -226,7 +226,7 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
           <>
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="font-medium text-slate-600 dark:text-slate-300">
-                MiiBoo · Paso {stepIndex + 1} de {STEPS.length}
+                Atlantium · Paso {stepIndex + 1} de {STEPS.length}
               </span>
               <button type="button" className="flex min-h-11 items-center gap-1 rounded-lg px-1 text-[13px] font-medium text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
                 onClick={finish}>

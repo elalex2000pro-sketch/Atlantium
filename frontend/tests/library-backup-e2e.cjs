@@ -291,7 +291,7 @@ async function verifyLibraryBackup(browser, { WEB, request }) {
     const manifestEntry = parsedZip.file('manifest.json');
     assert.ok(manifestEntry, 'El .zip contiene manifest.json');
     const manifest = JSON.parse(await manifestEntry.async('string'));
-    assert.equal(manifest.format, 'miibo-library-backup');
+    assert.equal(manifest.format, 'atlantium-library-backup');
     assert.equal(manifest.version, 1);
     assert.equal(manifest.books.length, 1, 'Solo exporta libros v2 de Cuenta A');
     assert.equal(manifest.books[0].book.id, bookAId);

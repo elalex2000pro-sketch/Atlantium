@@ -187,6 +187,8 @@ export async function prepareDesktopSafeRestart(): Promise<SafeRestartCheckResul
 
 export function bindDesktopSafeRestartGlobal(): void {
   if (typeof window === "undefined") return;
+  window.__atlantiumPrepareSafeRestart = prepareDesktopSafeRestart;
+  // Alias heredado para instalaciones Electron <= 1.8.0.
   window.__miibooPrepareSafeRestart = prepareDesktopSafeRestart;
 }
 

@@ -4,11 +4,23 @@ import { isTaskExpired } from "./task-store";
 import type { Task } from "./types";
 
 const DAY = 86_400_000;
-const key = (userId: string) => `miiboo:new-tasks:v1:${userId}`;
+const key = (userId: string) => `atlantium:new-tasks:v1:${userId}`;
+const legacyKey = (userId: string) => `miiboo:new-tasks:v1:${userId}`;
+
+function readStoredValue(storage: Storage, userId: string): string | null {
+  const current = storage.getItem(key(userId));
+  if (current !== null) return current;
+  return storage.getItem(legacyKey(userId));
+}
+
+function writeStoredValue(storage: Storage, userId: string, value: string): void {
+  storage.setItem(key(userId), value);
+  storage.removeItem(legacyKey(userId));
+}
 
 export function taskAlertsEnabled(userId: string): boolean {
   try {
-    return window.localStorage.getItem(key(userId)) !== "off";
+    return readStoredValue(window.localStorage, userId) !== "off";
   } catch {
     return false;
   }
@@ -16,7 +28,7 @@ export function taskAlertsEnabled(userId: string): boolean {
 
 export function setTaskAlertsEnabled(userId: string, enabled: boolean) {
   // Al reactivar, volver a tomar una referencia silenciosa.
-  window.localStorage.setItem(key(userId), enabled ? "" : "off");
+  writeStoredValue(window.localStorage, userId, enabled ? "" : "off");
 }
 
 interface Snapshot {
@@ -43,7 +55,7 @@ export async function notifyNewTasks(userId: string, tasks: Task[], cancelled: (
   async function check() {
     if (cancelled()) return;
     const storage = window.localStorage;
-    const raw = storage.getItem(name);
+    const raw = readStoredValue(storage, userId);
     if (raw === "off") return;
     const previous = readSnapshot(raw);
     const now = Date.now();
@@ -66,7 +78,7 @@ export async function notifyNewTasks(userId: string, tasks: Task[], cancelled: (
       fresh.push(task);
     }
     const next = JSON.stringify({ since, seen });
-    if (next !== raw) storage.setItem(name, next);
+    if (next !== raw || storage.getItem(name) === null) writeStoredValue(storage, userId, next);
     if (!fresh.length || !canNotifySystem()) return;
 
     const first = fresh.reduce((a, b) => Date.parse(a.created_at) >= Date.parse(b.created_at) ? a : b);
@@ -81,7 +93,7 @@ export async function notifyNewTasks(userId: string, tasks: Task[], cancelled: (
       markNotified(fresh.map(task => `deadline:${task.id}`));
     } else if (storage.getItem(name) === next) {
       for (const task of fresh) delete seen[task.id];
-      storage.setItem(name, JSON.stringify({ since, seen }));
+      writeStoredValue(storage, userId, JSON.stringify({ since, seen }));
     }
   }
 

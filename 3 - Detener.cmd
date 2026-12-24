@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title Detener Academic Autopilot
+title Detener Atlantium
 cd /d "%~dp0"
 
 echo.
-echo   Deteniendo Academic Autopilot...
+echo   Deteniendo Atlantium...
 docker compose down
 echo.
 echo   Listo. La aplicacion se ha detenido.

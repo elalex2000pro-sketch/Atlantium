@@ -19,14 +19,14 @@ function Brand() {
   return (
     <div className={styles.brand}>
       <span><Logo className="h-7 w-7" /></span>
-      MiiBoo
+      Atlantium
     </div>
   );
 }
 
 function AgendaPreview() {
   return (
-    <aside className={styles.cover} aria-label="MiiBoo">
+    <aside className={styles.cover} aria-label="Atlantium">
       <Brand />
       <div>
         <p className={styles.handwriting}>
@@ -85,7 +85,7 @@ export default function LoginPage() {
           <div className="app-drag relative flex h-11 items-center border-b border-border px-4">
             <WindowControls />
             <span className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-medium">
-              MiiBoo
+              Atlantium
             </span>
           </div>
         )}

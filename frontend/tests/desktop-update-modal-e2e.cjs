@@ -267,7 +267,7 @@ async function main() {
                     ok: false,
                     reason: "libreoffice-open",
                     message:
-                      "LibreOffice está en ejecución («practica.odt»). Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar MiiBoo.",
+                      "LibreOffice está en ejecución («practica.odt»). Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar Atlantium.",
                   };
                 }
                 return { ok: true };
@@ -287,7 +287,7 @@ async function main() {
       // Sembrar dato local en IndexedDB para verificar conservación de datos locales.
       await page.evaluate(async (ownerId) => {
         await new Promise((resolve, reject) => {
-          const req = indexedDB.open(`miiboo-local-continuity-${ownerId}`, 1);
+          const req = indexedDB.open(`atlantium-local-continuity-${ownerId}`, 1);
           req.onupgradeneeded = () => req.result.createObjectStore("books");
           req.onsuccess = () => {
             const db = req.result;
@@ -343,7 +343,7 @@ async function main() {
 
       await errorDialog.getByRole("button", { name: "Reintentar" }).click();
       const readyDialog = page.getByRole("dialog", {
-        name: "MiiBoo v1.9.0 lista para instalar",
+        name: "Atlantium v1.9.0 lista para instalar",
       });
       await readyDialog.waitFor({ timeout: 10000 });
 
@@ -422,7 +422,7 @@ async function main() {
 
       const preserved = await page.evaluate(async (ownerId) => {
         const book = await new Promise((resolve, reject) => {
-          const req = indexedDB.open(`miiboo-local-continuity-${ownerId}`, 1);
+          const req = indexedDB.open(`atlantium-local-continuity-${ownerId}`, 1);
           req.onsuccess = () => {
             const db = req.result;
             const tx = db.transaction("books", "readonly");

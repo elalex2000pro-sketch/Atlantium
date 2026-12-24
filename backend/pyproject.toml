@@ -1,5 +1,5 @@
 [project]
-name = "academic-autopilot-backend"
+name = "atlantium-backend"
 version = "0.1.0"
 description = "Gestor academico autonomo: sincronizacion Moodle/Google Classroom + planificador"
 requires-python = ">=3.11"

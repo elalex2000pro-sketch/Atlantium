@@ -43,7 +43,7 @@ def test_data_center_summary_and_json_export_isolation(client):
     export_res = client.get("/api/v1/exports/account.json", headers=owner)
     assert export_res.status_code == 200
     assert export_res.headers.get("cache-control") == "no-store"
-    assert "miiboo-mis-datos.json" in export_res.headers.get("content-disposition", "")
+    assert "atlantium-mis-datos.json" in export_res.headers.get("content-disposition", "")
     payload = export_res.json()
     assert payload["schema_version"] == 1
     assert payload["account"]["id"] == owner_user["id"]

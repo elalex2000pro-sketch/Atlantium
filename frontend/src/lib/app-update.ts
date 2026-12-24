@@ -1,5 +1,5 @@
 /**
- * Comprobación de actualizaciones de Academic Autopilot.
+ * Comprobación de actualizaciones de Atlantium.
  *
  * - Escritorio (Electron): lee la última release de GitHub con instalador
  *   `Academic-Autopilot-Setup.exe` y compara con la versión del user agent

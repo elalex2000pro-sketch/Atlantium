@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Copias de seguridad cifradas (AES-256-GCM) y simulacro de recuperación para MiiBoo.
+"""Copias de seguridad cifradas (AES-256-GCM) y simulacro de recuperación para Atlantium.
 
 Subcomandos:
-  create         Crea un archivo cifrado `.miiboo-backup.enc` con copia de BD + ficheros + SHA-256.
+  create         Crea un archivo cifrado `.atlantium-backup.enc` con copia de BD + ficheros + SHA-256.
   verify         Descifra en memoria/temporal y valida autenticidad GCM y SHA-256 de cada fichero.
   restore-drill  Restaura en un destino aislado vacío, comprueba integridad y emite informe JSON.
 
@@ -260,7 +260,13 @@ def prune_old_backups(output_dir: Path, keep_days: int, *, keep: Path) -> tuple[
     cutoff = time.time() - (keep_days * 86400)
     removed: list[str] = []
     failed = False
-    for entry in sorted(output_dir.glob("*.miiboo-backup.enc")):
+    candidates = sorted(
+        {
+            *output_dir.glob("*.atlantium-backup.enc"),
+            *output_dir.glob("*.miiboo-backup.enc"),
+        }
+    )
+    for entry in candidates:
         try:
             if entry != keep and entry.is_file() and entry.stat().st_mtime < cutoff:
                 entry.unlink()
@@ -283,7 +289,7 @@ def create_backup(
 ) -> dict[str, Any]:
     candidate = None
     try:
-        with tempfile.TemporaryDirectory(prefix="miiboo-backup-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="atlantium-backup-") as tmp:
             stage = Path(tmp)
             db_info, inventory = _dump_database(database_url, sqlite_path, stage)
             roots = {
@@ -319,7 +325,7 @@ def create_backup(
                 tar.addfile(member, io.BytesIO(data))
 
             output_file.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=output_file.parent, prefix=".miiboo-", delete=False) as handle:
+            with tempfile.NamedTemporaryFile(dir=output_file.parent, prefix=".atlantium-", delete=False) as handle:
                 candidate = Path(handle.name)
                 handle.write(_encrypt_bytes(tar_buf.getvalue(), passphrase))
                 handle.flush()
@@ -456,7 +462,7 @@ def restore_and_verify(
             raise BackupError("El destino de recuperación debe estar vacío o no existir.")
         target_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
-        dir=None if target_dir is None else target_dir.parent, prefix=".miiboo-verify-",
+        dir=None if target_dir is None else target_dir.parent, prefix=".atlantium-verify-",
     ) as tmp:
         stage = Path(tmp) / "restored"
         stage.mkdir()
@@ -477,7 +483,7 @@ def _passphrase_from_env() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Respaldo cifrado y simulacro de recuperación de MiiBoo")
+    parser = argparse.ArgumentParser(description="Respaldo cifrado y simulacro de recuperación de Atlantium")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_create = sub.add_parser("create", help="Crear copia cifrada AES-256-GCM")

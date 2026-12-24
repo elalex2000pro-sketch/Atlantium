@@ -29,7 +29,7 @@ function sanitizeAlias(rawAlias) {
     .replace(/[\u0000-\u001f]/g, "")
     .trim()
     .slice(0, 48);
-  return cleaned || "MiiBoo Escritorio";
+  return cleaned || "Atlantium Escritorio";
 }
 
 function isValidPort(port) {
@@ -86,7 +86,7 @@ function derUtcTime(date) {
   return derTag(0x17, Buffer.from(`${yy}${mm}${dd}${hh}${mi}${ss}Z`, "ascii"));
 }
 
-function generateSelfSignedCert(commonName = "MiiBoo LocalSend") {
+function generateSelfSignedCert(commonName = "Atlantium LocalSend") {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
     modulusLength: 2048,
     publicKeyEncoding: { type: "spki", format: "der" },
@@ -172,9 +172,9 @@ function loadOrCreateIdentity(identityFile) {
     // Regenerar identidad si el archivo está corrupto.
   }
 
-  const generated = generateSelfSignedCert("MiiBoo LocalSend");
+  const generated = generateSelfSignedCert("Atlantium LocalSend");
   const identity = {
-    alias: "MiiBoo Escritorio",
+    alias: "Atlantium Escritorio",
     cert: generated.cert,
     key: generated.key,
     fingerprint: generated.fingerprint,

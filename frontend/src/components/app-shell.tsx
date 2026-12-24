@@ -156,11 +156,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   href="/"
                   className="app-no-drag flex min-w-0 items-center gap-2 rounded-[8px] py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="MiiBoo · Inicio"
+                  aria-label="Atlantium · Inicio"
                 >
                   <Logo className="h-[22px] w-[22px] shrink-0" />
                   <span className="text-[15px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-                    MiiBoo
+                    Atlantium
                   </span>
                 </Link>
                 <div className="app-no-drag flex shrink-0 items-center gap-0.5">
@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                aria-label="Buscar en MiiBoo (Ctrl+K)"
+                aria-label="Buscar en Atlantium (Ctrl+K)"
                 className="app-no-drag inline-flex h-7 w-full max-w-[300px] items-center gap-2 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.025] px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />

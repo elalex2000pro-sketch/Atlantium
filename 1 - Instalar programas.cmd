@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Academic Autopilot - Instalacion de programas
+title Atlantium - Instalacion de programas
 cd /d "%~dp0"
 
 echo.
 echo   ==========================================================
-echo    ACADEMIC AUTOPILOT - PASO 1: INSTALAR PROGRAMAS
+echo    ATLANTIUM - PASO 1: INSTALAR PROGRAMAS
 echo   ==========================================================
 echo.
 echo   Este asistente instalara automaticamente lo necesario:
@@ -49,7 +49,7 @@ echo     - Reinicia el ordenador o cierra la sesion y vuelve a
 echo       entrar para que Docker funcione.
 echo     - La primera vez, abre "Docker Desktop" y acepta las
 echo       condiciones para que arranque el motor.
-echo     - Despues, ejecuta "2 - Iniciar Academic Autopilot.cmd".
+echo     - Despues, ejecuta "2 - Iniciar Atlantium.cmd".
 echo.
 pause
 exit /b 0

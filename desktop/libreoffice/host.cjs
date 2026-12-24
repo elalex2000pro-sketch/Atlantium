@@ -789,21 +789,21 @@ function registerNativeOffice({
       return {
         ok: false,
         reason: "libreoffice-installing",
-        message: "LibreOffice se está descargando o instalando desde MiiBoo. Espera a que termine o cancélalo en Ajustes antes de reiniciar.",
+        message: "LibreOffice se está descargando o instalando desde Atlantium. Espera a que termine o cancélalo en Ajustes antes de reiniciar.",
       };
     }
     if (detecting || selecting) {
       return {
         ok: false,
         reason: "libreoffice-busy",
-        message: "Hay un selector o comprobación de LibreOffice abierto en MiiBoo. Ciérralo antes de reiniciar.",
+        message: "Hay un selector o comprobación de LibreOffice abierto en Atlantium. Ciérralo antes de reiniciar.",
       };
     }
     if (watchTimer !== null || missingRetryTimer !== null) {
       return {
         ok: false,
         reason: "libreoffice-saving",
-        message: "LibreOffice acaba de modificar un documento y MiiBoo está verificando su escritura en disco. Espera unos segundos y vuelve a intentarlo.",
+        message: "LibreOffice acaba de modificar un documento y Atlantium está verificando su escritura en disco. Espera unos segundos y vuelve a intentarlo.",
       };
     }
     const recoverySession = await hasActiveRecoverySession();
@@ -836,7 +836,7 @@ function registerNativeOffice({
         return {
           ok: false,
           reason: "libreoffice-open",
-          message: `LibreOffice está en ejecución${detail}. Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar MiiBoo.`,
+          message: `LibreOffice está en ejecución${detail}. Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar Atlantium.`,
         };
       }
       if (probe?.running === false) {

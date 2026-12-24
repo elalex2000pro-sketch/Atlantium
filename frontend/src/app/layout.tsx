@@ -18,16 +18,16 @@ import "./interface-style.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "MiiBoo",
-    template: "%s · MiiBoo",
+    default: "Atlantium",
+    template: "%s · Atlantium",
   },
   description:
     "Gestor academico autonomo: planifica tu estudio, organiza apuntes y consulta tu biblioteca, tambien sin conexion.",
-  applicationName: "MiiBoo",
+  applicationName: "Atlantium",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "MiiBoo",
+    title: "Atlantium",
     statusBarStyle: "default",
   },
   formatDetection: { telephone: false },

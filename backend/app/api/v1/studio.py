@@ -100,7 +100,7 @@ async def export_output_word(
 
     meta = document.add_paragraph()
     run = meta.add_run(
-        f"Academic Autopilot · {kind_label} · {output.created_at.strftime('%d/%m/%Y %H:%M')}"
+        f"Atlantium · {kind_label} · {output.created_at.strftime('%d/%m/%Y %H:%M')}"
     )
     run.font.size = Pt(9)
     run.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)

@@ -69,7 +69,7 @@ class MoodleConnector(BaseConnector):
             async with httpx.AsyncClient(
                 timeout=settings.moodle_timeout_seconds,
                 follow_redirects=True,
-                headers={"User-Agent": "AcademicAutopilot/1.0"},
+                headers={"User-Agent": "Atlantium/1.0"},
             ) as client:
                 response = await client.post(self._endpoint, data=payload)
         except httpx.TimeoutException as exc:

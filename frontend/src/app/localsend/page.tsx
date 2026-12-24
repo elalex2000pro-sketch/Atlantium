@@ -9,7 +9,7 @@ const LocalSendView = dynamic(
 );
 
 export const metadata = {
-  title: "Envío local",
+  title: "Envío local · Atlantium",
 };
 
 export default function LocalSendPage() {

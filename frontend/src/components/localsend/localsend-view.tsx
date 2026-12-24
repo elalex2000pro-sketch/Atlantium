@@ -209,7 +209,7 @@ export function LocalSendView() {
           <div className="space-y-1.5">
             <h2 className="text-base font-semibold">Actualiza la app de escritorio</h2>
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Esta versión de MiiBoo de escritorio aún no incluye Envío local. Actualiza la aplicación
+              Esta versión de Atlantium de escritorio aún no incluye Envío local. Actualiza la aplicación
               para enviar y recibir apuntes o PDFs directamente por tu red WiFi.
             </p>
           </div>
@@ -251,17 +251,17 @@ export function LocalSendView() {
               <Laptop className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-base font-semibold">Disponible en la app de escritorio MiiBoo</h2>
+              <h2 className="text-base font-semibold">Disponible en la app de escritorio Atlantium</h2>
               <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
                 Desde el navegador no es posible descubrir dispositivos cercanos en tu red WiFi.
-                Usa la app de escritorio de MiiBoo para compartir archivos al instante y sin subirlos a la nube.
+                Usa la app de escritorio de Atlantium para compartir archivos al instante y sin subirlos a la nube.
               </p>
             </div>
           </div>
 
           <ol className="grid gap-3 border-t border-[var(--ws-border)] pt-5 sm:grid-cols-3">
             {[
-              { step: "1", title: "Instala MiiBoo en tu ordenador", desc: "Descarga la versión de escritorio para Windows." },
+              { step: "1", title: "Instala Atlantium en tu ordenador", desc: "Descarga la versión de escritorio para Windows." },
               { step: "2", title: "Usa la misma red WiFi", desc: "Conecta tu móvil y tu ordenador a la misma red." },
               { step: "3", title: "Envía archivos al instante", desc: "Compatible con la app gratuita LocalSend en iOS y Android." },
             ].map((item) => (
