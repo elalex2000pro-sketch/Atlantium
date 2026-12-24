@@ -170,9 +170,6 @@ export function ChatThreadComposer({
           )}
         </button>
       </div>
-      <p className="chat-composer-hint mt-1.5 pl-1 text-[11px] text-muted-foreground">
-        Enter para enviar · Mayús + Enter para nueva línea · Máximo 25 MB
-      </p>
     </div>
   );
 }

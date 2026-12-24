@@ -22,6 +22,7 @@ import {
 import { useRealtime, useRealtimeConnected } from "@/components/realtime-provider";
 import { setActiveChatConversation } from "@/lib/chat-active";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { VerifiedTick } from "@/components/verified-tick";
 import { chatApi } from "@/lib/api";
 import { setChatMuted, subscribeChatMutes } from "@/lib/chat-mutes";
@@ -300,6 +301,7 @@ export function ChatView() {
   const [threadSearchOpen, setThreadSearchOpen] = useState(false);
   const [history, setHistory] = useState<MessageContext | null>(null);
   const [viewingHidden, setViewingHidden] = useState(false);
+  const [listFilter, setListFilter] = useState<"all" | "unread" | "groups">("all");
   const [visibilityVersion, setVisibilityVersion] = useState(0);
   const [hideTarget, setHideTarget] = useState<ChatConversation | null>(null);
   const [extrasOpen, setExtrasOpen] = useState(false);
@@ -363,6 +365,11 @@ export function ChatView() {
   const active = conversations.find((item) => item.id === activeId) ?? null;
   const peer = active?.members.find((member) => member.user.id !== meId)?.user;
   const activeMuted = !!activeId && mutedChats.includes(activeId);
+  const filteredConversations = useMemo(() => {
+    if (listFilter === "unread") return conversations.filter((item) => item.unread_count > 0);
+    if (listFilter === "groups") return conversations.filter((item) => item.kind === "group");
+    return conversations;
+  }, [conversations, listFilter]);
   const forwardTargets = useMemo<ForwardTarget[]>(
     () =>
       conversations
@@ -1049,16 +1056,40 @@ export function ChatView() {
         ) : normalizeChatSearch(query) ? (
           <ChatSearchResults query={query} version={visibilityVersion} onOpen={openSearchResult} />
         ) : (
-          <ChatConversationList
-            loadingList={loadingList}
-            visibleConversations={conversations}
-            query=""
-            setDialogOpen={setDialogOpen}
-            meId={meId}
-            openConversation={openConversation}
-            activeId={activeId}
-            mutedChats={mutedChats}
-          />
+          <>
+            <div className="border-b border-[var(--chat-edge)] px-3 py-2">
+              <SegmentedControl
+                ariaLabel="Filtrar conversaciones"
+                layoutId="chat-list-filter"
+                size="sm"
+                className="grid w-full grid-cols-3"
+                value={listFilter}
+                onChange={setListFilter}
+                options={[
+                  { value: "all", label: "Todos" },
+                  { value: "unread", label: "No leídos" },
+                  { value: "groups", label: "Grupos" },
+                ]}
+              />
+            </div>
+            <ChatConversationList
+              loadingList={loadingList}
+              visibleConversations={filteredConversations}
+              query=""
+              emptyLabel={
+                listFilter === "unread"
+                  ? "No tienes mensajes sin leer"
+                  : listFilter === "groups"
+                    ? "Aún no estás en ningún grupo"
+                    : undefined
+              }
+              setDialogOpen={setDialogOpen}
+              meId={meId}
+              openConversation={openConversation}
+              activeId={activeId}
+              mutedChats={mutedChats}
+            />
+          </>
         )}
         {error && !active ? (
           <p
@@ -1134,55 +1165,66 @@ export function ChatView() {
                 if (atBottom()) void markVisibleRead(active.id);
               }}
             >
-              {hasOlder && !loadingThread && !history ? (
-                <div className="mb-5 text-center">
-                  <button
-                    onClick={() => void loadOlder()}
-                    disabled={loadingOlder}
-                    className="chat-history-button"
-                  >
-                    {loadingOlder ? "Cargando…" : "Cargar mensajes anteriores"}
-                  </button>
-                </div>
-              ) : null}
-              {loadingThread && !history ? (
-                <div className="flex justify-center p-10">
-                  <Loader2
-                    className="h-5 w-5 animate-spin"
-                    aria-label="Cargando mensajes"
-                  />
-                </div>
-              ) : !displayedMessages.length ? (
-                <div className="py-12 text-center">
-                  <span className="chat-day-label">
-                    Aquí empieza vuestra conversación.
-                  </span>
-                </div>
-              ) : (
-                displayedMessages.map((message, index) => {
-                  const mine = message.sender_id === meId;
-                  const previous = displayedMessages[index - 1];
-                  const newDay =
-                    !previous ||
-                    new Date(previous.created_at).toDateString() !==
-                      new Date(message.created_at).toDateString();
-                  return (
-                    <ChatMessageBubble
-                      key={message.id}
-                      message={message}
-                      mine={mine}
-                      newDay={newDay}
-                      highlighted={message.id === history?.anchorId}
-                      kind={active.kind}
-                      attachment={message.attachment ? (
-                        <AttachmentCard message={message} />
-                      ) : null}
-                      onForward={setForwarding}
+              <div className="chat-messages-inner">
+                {hasOlder && !loadingThread && !history ? (
+                  <div className="mb-5 text-center">
+                    <button
+                      onClick={() => void loadOlder()}
+                      disabled={loadingOlder}
+                      className="chat-history-button"
+                    >
+                      {loadingOlder ? "Cargando…" : "Cargar mensajes anteriores"}
+                    </button>
+                  </div>
+                ) : null}
+                {loadingThread && !history ? (
+                  <div className="flex justify-center p-10">
+                    <Loader2
+                      className="h-5 w-5 animate-spin"
+                      aria-label="Cargando mensajes"
                     />
-                  );
-                })
-              )}
-              <div ref={bottomRef} />
+                  </div>
+                ) : !displayedMessages.length ? (
+                  <div className="py-12 text-center">
+                    <span className="chat-day-label">
+                      Aquí empieza vuestra conversación.
+                    </span>
+                  </div>
+                ) : (
+                  displayedMessages.map((message, index) => {
+                    const mine = message.sender_id === meId;
+                    const previous = displayedMessages[index - 1];
+                    const newDay =
+                      !previous ||
+                      new Date(previous.created_at).toDateString() !==
+                        new Date(message.created_at).toDateString();
+                    const grouped =
+                      !newDay &&
+                      Boolean(previous) &&
+                      previous.sender_id === message.sender_id &&
+                      new Date(message.created_at).getTime() -
+                        new Date(previous.created_at).getTime() <
+                        5 * 60 * 1000;
+                    return (
+                      <ChatMessageBubble
+                        key={message.id}
+                        message={message}
+                        mine={mine}
+                        newDay={newDay}
+                        grouped={grouped}
+                        showSender={!mine && active.kind === "group" && !grouped}
+                        highlighted={message.id === history?.anchorId}
+                        kind={active.kind}
+                        attachment={message.attachment ? (
+                          <AttachmentCard message={message} />
+                        ) : null}
+                        onForward={setForwarding}
+                      />
+                    );
+                  })
+                )}
+                <div ref={bottomRef} />
+              </div>
             </div>
             {error ? (
               <p
@@ -1357,16 +1399,18 @@ function InviteButton({
 
   return (
     <div className="relative">
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        size="sm"
         onClick={() => setOpen((value) => !value)}
         aria-label="Invitar al grupo"
         title="Invitar"
-        className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-[var(--chat-surface-hover)] hover:text-foreground"
+        className="h-8 gap-1.5 rounded-[7px] px-2.5 text-xs"
       >
-        <UserPlus className="h-4 w-4" strokeWidth={1.6} />
+        <UserPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
         <span className="hidden sm:inline">Invitar</span>
-      </button>
+      </Button>
       {open ? (
         <div className="absolute right-0 top-full z-20 mt-1 w-64 rounded-lg border border-border bg-card p-3 shadow-lg">
           <label className="text-xs font-medium" htmlFor="invite-username">

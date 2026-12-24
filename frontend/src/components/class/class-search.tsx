@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 export function normalizeClassSearch(value: string) {
   return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -13,10 +14,12 @@ export function ClassSearch({
   label,
   value,
   onChange,
+  className,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  className?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -26,7 +29,7 @@ export function ClassSearch({
   }
 
   return (
-    <div className="relative w-full min-w-0 sm:max-w-sm">
+    <div className={cn("relative w-full min-w-0 sm:max-w-sm", className)}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={inputRef}

@@ -4,13 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowUpRight,
-  BookOpen,
-  FolderKanban,
-  GraduationCap,
+  Check,
+  ChevronRight,
+  Copy,
   KeyRound,
-  LayoutGrid,
-  List,
   Loader2,
   Plus,
   Search,
@@ -21,10 +18,15 @@ import {
 import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import { api, ApiError } from "@/lib/api";
 import { CLASS_DELETED_EVENT, filterDeletedClasses } from "@/lib/class-cache";
+import { getClassIdentity } from "@/lib/class-identity";
 import type { SharedClass } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -34,26 +36,9 @@ function errorMessage(error: unknown): string {
   return "Error inesperado";
 }
 
-const CLASS_ICON_COLORS = [
-  "bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-200",
-  "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-200",
-  "bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-200",
-  "bg-amber-500/10 text-amber-800 dark:bg-amber-400/15 dark:text-amber-200",
-  "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-200",
-  "bg-teal-500/10 text-teal-700 dark:bg-teal-400/15 dark:text-teal-200",
-] as const;
+type RoleFilter = "all" | "owner" | "member";
 
 const CLASS_GRID = "grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
-
-const CARD_ICONS = [BookOpen, GraduationCap, FolderKanban, Users] as const;
-
-function hashIndex(seed: string, length: number): number {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return hash % length;
-}
 
 export default function ClassesPage() {
   const router = useRouter();
@@ -73,6 +58,7 @@ export default function ClassesPage() {
   const [createExpanded, setCreateExpanded] = useState<boolean | null>(null);
   const [joinExpanded, setJoinExpanded] = useState<boolean | null>(null);
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
 
   const empty = !loading && !loadError && classes.length === 0;
@@ -120,14 +106,17 @@ export default function ClassesPage() {
 
   const filteredClasses = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return classes;
-    return classes.filter(
-      (item) =>
+    return classes.filter((item) => {
+      if (roleFilter === "owner" && item.my_role !== "owner") return false;
+      if (roleFilter === "member" && item.my_role === "owner") return false;
+      if (!query) return true;
+      return (
         item.name.toLowerCase().includes(query) ||
         (item.description ?? "").toLowerCase().includes(query) ||
-        item.code.toLowerCase().includes(query),
-    );
-  }, [classes, search]);
+        item.code.toLowerCase().includes(query)
+      );
+    });
+  }, [classes, roleFilter, search]);
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -168,44 +157,58 @@ export default function ClassesPage() {
     setJoinExpanded(!showJoin);
   }
 
+  const showGhostCard =
+    layout === "grid" &&
+    !search.trim() &&
+    roleFilter === "all" &&
+    filteredClasses.length > 0 &&
+    filteredClasses.length <= 2;
+
   return (
     <div
       data-classes-density={density}
       className={cn(
-        "mx-auto w-full max-w-screen-2xl min-w-0 px-4 pb-6 pt-2 sm:px-6 lg:px-8",
+        "mx-auto w-full max-w-screen-2xl min-w-0 px-4 pb-8 pt-2 sm:px-6 lg:px-8",
         isDetailed ? "space-y-6" : "space-y-4",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Aulas</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            className="rounded-lg aria-expanded:ring-2 aria-expanded:ring-ring/30"
-            aria-expanded={showCreate}
-            aria-controls="create-class-form"
-            disabled={creating}
-            onClick={toggleCreate}
-          >
-            <Plus className="h-4 w-4" />
-            Crear una clase
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="rounded-lg aria-expanded:ring-2 aria-expanded:ring-ring/30"
-            aria-expanded={showJoin}
-            aria-controls="join-class-form"
-            disabled={joining}
-            onClick={toggleJoin}
-          >
-            <KeyRound className="h-4 w-4" />
-            Unirse con código
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="Aulas"
+        subtitle={
+          isDetailed
+            ? "Comparte apuntes, exámenes y avisos con tu clase."
+            : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 rounded-[7px] bg-primary text-primary-foreground hover:bg-primary/90 aria-expanded:ring-2 aria-expanded:ring-ring/30"
+              aria-expanded={showCreate}
+              aria-controls="create-class-form"
+              disabled={creating}
+              onClick={toggleCreate}
+            >
+              <Plus className="h-4 w-4" />
+              Crear aula
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-8 rounded-[7px] aria-expanded:ring-2 aria-expanded:ring-ring/30"
+              aria-expanded={showJoin}
+              aria-controls="join-class-form"
+              disabled={joining}
+              onClick={toggleJoin}
+            >
+              <KeyRound className="h-4 w-4" />
+              Unirse con código
+            </Button>
+          </div>
+        }
+      />
 
       {error && (
         <div
@@ -227,8 +230,8 @@ export default function ClassesPage() {
         <section
           id="create-class-form"
           hidden={!showCreate}
-          aria-label="Crear una clase"
-          className="app-glass-soft rounded-xl border border-border/60 p-3 sm:p-4"
+          aria-label="Crear aula"
+          className="ws-surface p-3.5 sm:p-4"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">
@@ -266,7 +269,7 @@ export default function ClassesPage() {
                   id="class-description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Para qué usaréis la clase..."
+                  placeholder="Para qué usaréis el aula…"
                   maxLength={2000}
                   className="rounded-lg"
                 />
@@ -276,7 +279,7 @@ export default function ClassesPage() {
               <Button
                 type="submit"
                 size="sm"
-                className="rounded-lg"
+                className="h-8 rounded-[7px]"
                 disabled={creating || !name.trim()}
               >
                 {creating ? (
@@ -284,7 +287,7 @@ export default function ClassesPage() {
                 ) : (
                   <Plus className="h-4 w-4" />
                 )}
-                Crear clase
+                Crear aula
               </Button>
             </div>
           </form>
@@ -294,7 +297,7 @@ export default function ClassesPage() {
           id="join-class-form"
           hidden={!showJoin}
           aria-label="Unirse con código"
-          className="app-glass-soft rounded-xl border border-border/60 p-3 sm:p-4"
+          className="ws-surface p-3.5 sm:p-4"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">
@@ -318,7 +321,7 @@ export default function ClassesPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="min-w-0 flex-1 space-y-1">
                 <Label htmlFor="class-code" className="text-xs font-medium">
-                  Código de la clase
+                  Código del aula
                 </Label>
                 <Input
                   id="class-code"
@@ -333,7 +336,7 @@ export default function ClassesPage() {
                 type="submit"
                 size="sm"
                 variant="secondary"
-                className="rounded-lg sm:shrink-0"
+                className="h-8 rounded-[7px] sm:shrink-0"
                 disabled={joining || code.trim().length < 4}
               >
                 {joining ? (
@@ -341,22 +344,38 @@ export default function ClassesPage() {
                 ) : (
                   <KeyRound className="h-4 w-4" />
                 )}
-                Unirme a la clase
+                Unirme al aula
               </Button>
             </div>
           </form>
         </section>
       </div>
 
-      {/* Barra de sección + búsqueda + vista */}
-      <section aria-labelledby="my-classes-title" className="space-y-3 border-t border-border/60 pt-3">
+      {/* Barra de sección + filtro + búsqueda + vista */}
+      <section aria-labelledby="my-classes-title" className="space-y-3.5 border-t border-[var(--ws-border)] pt-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h2 id="my-classes-title" className="text-base font-semibold">Mis aulas</h2>
-            {!loading && !loadError && (
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {filteredClasses.length}
-              </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <h2 id="my-classes-title" className="text-base font-semibold">Mis aulas</h2>
+              {!loading && !loadError && (
+                <span className="rounded-full bg-black/[0.045] px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground dark:bg-white/[0.08]">
+                  {filteredClasses.length}
+                </span>
+              )}
+            </div>
+            {!loading && classes.length > 0 && (
+              <SegmentedControl<RoleFilter>
+                ariaLabel="Filtrar aulas"
+                layoutId="classes-role-filter"
+                size="sm"
+                value={roleFilter}
+                onChange={setRoleFilter}
+                options={[
+                  { value: "all", label: "Todas" },
+                  { value: "owner", label: "Creadas por mí" },
+                  { value: "member", label: "Unidas" },
+                ]}
+              />
             )}
           </div>
 
@@ -369,54 +388,26 @@ export default function ClassesPage() {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar aulas…"
                   aria-label="Buscar aulas"
-                  className="h-9 rounded-lg pl-8 pr-11 text-sm backdrop-blur-none sm:pr-8"
+                  className="h-8 rounded-[7px] pl-8 pr-9 text-sm backdrop-blur-none sm:pr-8"
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch("")}
                     aria-label="Limpiar búsqueda"
-                    className="absolute right-0 top-1/2 grid -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground sm:right-2 sm:p-0.5"
+                    className="absolute right-0 top-1/2 grid -translate-y-1/2 place-items-center rounded p-1.5 text-muted-foreground hover:text-foreground sm:right-1 sm:p-1"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
-              <div
-                role="group"
-                aria-label="Vista de aulas"
-                className="inline-flex rounded-lg border border-border/60 bg-background/60 p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLayout("grid")}
-                  aria-pressed={layout === "grid"}
-                  aria-label="Vista en cuadrícula"
-                  className={cn(
-                    "inline-flex h-8 w-8 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                    layout === "grid"
-                      ? "bg-primary/12 text-primary"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLayout("list")}
-                  aria-pressed={layout === "list"}
-                  aria-label="Vista en lista"
-                  className={cn(
-                    "inline-flex h-8 w-8 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                    layout === "list"
-                      ? "bg-primary/12 text-primary"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <List className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <ViewToggle
+                value={layout}
+                onChange={setLayout}
+                layoutId="classes-view-toggle"
+                ariaLabel="Vista de aulas"
+              />
             </div>
           )}
         </div>
@@ -428,7 +419,7 @@ export default function ClassesPage() {
               <div
                 key={index}
                 aria-hidden="true"
-                className="space-y-3 rounded-xl border border-border/60 bg-card/60 p-4"
+                className="ws-surface space-y-3 p-4"
               >
                 <div className="size-8 rounded-lg bg-muted" />
                 <div className="h-3 w-1/2 rounded bg-muted" />
@@ -446,28 +437,46 @@ export default function ClassesPage() {
         )}
 
         {empty && (
-          <div className="flex items-start gap-3 py-4">
-            <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div>
-              <p className="text-sm font-medium">Aún no perteneces a ninguna aula</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Crea una clase o únete con el código que te hayan compartido.
-              </p>
-            </div>
-          </div>
+          <EmptyState
+            icon={<Users className="h-5 w-5" aria-hidden="true" />}
+            title="Aún no perteneces a ninguna aula"
+            description="Crea un aula o únete con el código que te hayan compartido."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 rounded-[7px]"
+                onClick={() => setCreateExpanded(true)}
+              >
+                <Plus className="h-4 w-4" />
+                Crear aula
+              </Button>
+            }
+            secondaryAction={
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-8 rounded-[7px]"
+                onClick={() => setJoinExpanded(true)}
+              >
+                <KeyRound className="h-4 w-4" />
+                Unirse con código
+              </Button>
+            }
+          />
         )}
 
         {!loading && classes.length > 0 && filteredClasses.length === 0 && (
-          <p role="status" className="break-words py-4 text-sm text-muted-foreground">
-            No hay aulas que coincidan con «{search}».
+          <p role="status" className="break-words py-6 text-center text-sm text-muted-foreground">
+            {search.trim()
+              ? `No hay aulas que coincidan con «${search}».`
+              : "No hay aulas en este filtro."}
           </p>
         )}
 
         {!loading && filteredClasses.length > 0 && layout === "grid" && (
-          <div
-            data-classes-grid
-            className={CLASS_GRID}
-          >
+          <div data-classes-grid className={CLASS_GRID}>
             {filteredClasses.map((item) => (
               <ClassCard
                 key={item.id}
@@ -475,11 +484,23 @@ export default function ClassesPage() {
                 isDetailed={isDetailed}
               />
             ))}
+            {showGhostCard && (
+              <button
+                type="button"
+                onClick={() => setCreateExpanded(true)}
+                className="group flex h-full min-h-[126px] flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-[var(--ws-border)] bg-transparent p-4 text-center text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-black/[0.02] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.03]"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/[0.04] transition-colors group-hover:bg-black/[0.07] dark:bg-white/[0.06] dark:group-hover:bg-white/[0.1]">
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="text-[13px] font-medium">Crear o unirse a un aula</span>
+              </button>
+            )}
           </div>
         )}
 
         {!loading && filteredClasses.length > 0 && layout === "list" && (
-          <div data-classes-list className="divide-y divide-border/60 border-y border-border/60">
+          <div data-classes-list className="ws-surface divide-y divide-[var(--ws-border)] overflow-hidden">
             {filteredClasses.map((item) => (
               <ClassListRow key={item.id} item={item} isDetailed={isDetailed} />
             ))}
@@ -490,6 +511,46 @@ export default function ClassesPage() {
   );
 }
 
+function CopyCodePill({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy(event: React.MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => void handleCopy(event)}
+      aria-label={copied ? `Código ${code} copiado` : `Copiar código ${code}`}
+      title={copied ? "Copiado" : "Copiar código del aula"}
+      className="relative z-10 inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--ws-border)] bg-black/[0.03] px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+    >
+      {copied ? (
+        <>
+          <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <span className="font-sans text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            Copiado
+          </span>
+        </>
+      ) : (
+        <>
+          <span>{code}</span>
+          <Copy className="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
+        </>
+      )}
+    </button>
+  );
+}
+
 const ClassCard = memo(function ClassCard({
   item,
   isDetailed,
@@ -497,41 +558,54 @@ const ClassCard = memo(function ClassCard({
   item: SharedClass;
   isDetailed: boolean;
 }) {
-  const iconColor = CLASS_ICON_COLORS[hashIndex(item.id, CLASS_ICON_COLORS.length)];
-  const Icon = CARD_ICONS[hashIndex(item.name, CARD_ICONS.length)];
+  const { Icon, iconClass, barClass } = getClassIdentity(item.id, item.name);
 
   return (
-    <Link
-      href={`/classes/${item.id}`}
+    <div
       data-class-card={item.id}
-      className={cn(
-        "group flex h-full min-w-0 flex-col rounded-xl border border-border/60 bg-card/70 hover:border-primary/35 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-        isDetailed ? "gap-3 p-4" : "gap-2.5 p-3.5",
-      )}
+      className="ws-surface group relative flex h-full min-w-0 flex-col overflow-hidden transition-colors hover:border-foreground/20"
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", iconColor)}>
-          <Icon aria-hidden="true" className="size-4" />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold group-hover:text-primary" title={item.name}>
-          {item.name}
-        </span>
-        <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
-      </div>
-      {isDetailed && item.description?.trim() && (
-        <p className="line-clamp-2 break-words text-sm leading-5 text-muted-foreground">{item.description}</p>
-      )}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn(item.my_role === "owner" && "font-medium text-primary")}>
-            {item.my_role === "owner" ? "Propietario" : "Miembro"}
+      <span aria-hidden="true" className={cn("h-[3px] w-full shrink-0", barClass)} />
+      <div className={cn("flex flex-1 flex-col", isDetailed ? "gap-3 p-4" : "gap-2.5 p-3.5")}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", iconClass)}>
+            <Icon aria-hidden="true" className="size-4" />
           </span>
-          <span aria-hidden="true">·</span>
-          <span>{item.member_count} {item.member_count === 1 ? "miembro" : "miembros"}</span>
-        </span>
-        <span className="font-mono tabular-nums">{item.code}</span>
+          <Link
+            href={`/classes/${item.id}`}
+            className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground after:absolute after:inset-0 focus-visible:outline-none"
+            title={item.name}
+          >
+            {item.name}
+          </Link>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+          />
+        </div>
+        {isDetailed && item.description?.trim() && (
+          <p className="line-clamp-2 break-words text-[13px] leading-5 text-muted-foreground">
+            {item.description}
+          </p>
+        )}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {item.my_role === "owner" ? (
+              <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-foreground/80 dark:bg-white/[0.08]">
+                Propietario
+              </span>
+            ) : (
+              <span>Miembro</span>
+            )}
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Users className="size-3" aria-hidden="true" />
+              {item.member_count} {item.member_count === 1 ? "miembro" : "miembros"}
+            </span>
+          </span>
+          <CopyCodePill code={item.code} />
+        </div>
       </div>
-    </Link>
+    </div>
   );
 });
 
@@ -542,30 +616,29 @@ const ClassListRow = memo(function ClassListRow({
   item: SharedClass;
   isDetailed: boolean;
 }) {
-  const iconColor = CLASS_ICON_COLORS[hashIndex(item.id, CLASS_ICON_COLORS.length)];
-  const Icon = CARD_ICONS[hashIndex(item.name, CARD_ICONS.length)];
+  const { Icon, iconClass } = getClassIdentity(item.id, item.name);
 
   return (
-    <Link
-      href={`/classes/${item.id}`}
+    <div
       data-class-card={item.id}
-      className="group flex min-w-0 items-center justify-between gap-2 px-2 py-2.5 hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 sm:gap-4 sm:px-3"
+      className="group relative flex min-w-0 items-center justify-between gap-2 px-3 py-2.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.04] sm:gap-4 sm:px-4"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-lg",
-            iconColor,
-          )}
-        >
+        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", iconClass)}>
           <Icon aria-hidden="true" className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold group-hover:text-primary" title={item.name}>
+          <Link
+            href={`/classes/${item.id}`}
+            className="block truncate text-sm font-semibold text-foreground after:absolute after:inset-0 focus-visible:outline-none"
+            title={item.name}
+          >
             {item.name}
-          </p>
+          </Link>
           {item.my_role === "owner" && (
-            <p className="text-xs font-medium text-primary sm:hidden">Propietario</p>
+            <span className="mt-0.5 inline-block rounded-full bg-black/[0.05] px-1.5 py-px text-[10.5px] font-medium text-foreground/80 dark:bg-white/[0.08] sm:hidden">
+              Propietario
+            </span>
           )}
           {isDetailed && item.description && (
             <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.description}</p>
@@ -573,16 +646,23 @@ const ClassListRow = memo(function ClassListRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-        <span className={cn("hidden sm:inline", item.my_role === "owner" && "font-medium text-primary")}>
-          {item.my_role === "owner" ? "Propietario" : "Miembro"}
-        </span>
+        {item.my_role === "owner" ? (
+          <span className="hidden rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-foreground/80 dark:bg-white/[0.08] sm:inline">
+            Propietario
+          </span>
+        ) : (
+          <span className="hidden sm:inline">Miembro</span>
+        )}
         <span className="hidden items-center gap-1 tabular-nums sm:inline-flex">
           <Users aria-hidden="true" className="size-3.5" />
           <span className="sr-only">Miembros:</span> {item.member_count}
         </span>
-        <span className="font-mono tabular-nums">{item.code}</span>
-        <ArrowUpRight aria-hidden="true" className="size-3.5 group-hover:text-primary" />
+        <CopyCodePill code={item.code} />
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+        />
       </div>
-    </Link>
+    </div>
   );
 });

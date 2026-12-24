@@ -5,11 +5,10 @@ import type { Dispatch, SetStateAction } from "react";
 import { MessageTicks, Avatar } from "@/components/chat/chat-message-content";
 import {
   conversationTitle,
-  conversationSubtitle,
-  formatClock,
+  formatConversationTime,
   messagePreview,
 } from "@/lib/chat-format";
-import { BellOff, Loader2, MessageSquarePlus, Paperclip } from "lucide-react";
+import { Loader2, MessageSquarePlus, Paperclip, VolumeX } from "lucide-react";
 import type { ChatConversation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +16,7 @@ type Props = {
   loadingList: boolean;
   visibleConversations: ChatConversation[];
   query: string;
+  emptyLabel?: string;
   setDialogOpen: Dispatch<SetStateAction<boolean>>;
   meId: string;
   openConversation: (id: string) => Promise<void>;
@@ -28,6 +28,7 @@ export function ChatConversationList({
   loadingList,
   visibleConversations,
   query,
+  emptyLabel,
   setDialogOpen,
   meId,
   openConversation,
@@ -50,11 +51,13 @@ export function ChatConversationList({
             strokeWidth={1.5}
           />
           <p>
-            {query
-              ? "No hay chats que coincidan"
-              : "Tu próxima conversación empieza con un @usuario"}
+            {emptyLabel
+              ? emptyLabel
+              : query
+                ? "No hay chats que coincidan"
+                : "Tu próxima conversación empieza con un @usuario"}
           </p>
-          {!query ? (
+          {!query && !emptyLabel ? (
             <button
               type="button"
               onClick={() => setDialogOpen(true)}
@@ -86,6 +89,7 @@ export function ChatConversationList({
             >
               <Avatar
                 name={title}
+                seed={item.kind === "direct" ? (other?.id ?? item.id) : item.id}
                 group={item.kind === "group"}
                 online={item.kind === "direct" && !!other?.online}
               />
@@ -103,14 +107,11 @@ export function ChatConversationList({
                           : "text-muted-foreground",
                       )}
                     >
-                      {formatClock(item.last_message.created_at)}
+                      {formatConversationTime(item.last_message.created_at)}
                     </span>
                   ) : null}
                 </span>
-                <span className="chat-conversation-subtitle mt-0.5 block truncate text-[11px] text-muted-foreground">
-                  {conversationSubtitle(item, meId)}
-                </span>
-                <span className="mt-1 flex items-center gap-1.5">
+                <span className="mt-0.5 flex items-center gap-1.5">
                   <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                     {item.last_message ? (
                       <>
@@ -144,7 +145,7 @@ export function ChatConversationList({
                     )}
                   </span>
                   {mutedChats.includes(item.id) ? (
-                    <BellOff
+                    <VolumeX
                       className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                       strokeWidth={1.6}
                       aria-label="Silenciado"

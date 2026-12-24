@@ -1,6 +1,6 @@
 "use client";
 
-import { initials } from "@/lib/chat-format";
+import { getAvatarToneClass, initials } from "@/lib/chat-format";
 import { Check, CheckCheck, Loader2, Users } from "lucide-react";
 import { parseStickerMessage } from "@/lib/gamification";
 import type { ChatMessage } from "@/lib/types";
@@ -14,7 +14,7 @@ export function MessageText({ text }: { text: string }) {
   if (sticker) {
     return (
       <span className="flex min-w-[88px] flex-col items-center gap-1 py-1">
-        <span className="text-[40px] leading-none">{sticker.emoji}</span>
+        <span className="text-[44px] leading-none">{sticker.emoji}</span>
         <span className="text-[11px] font-medium text-muted-foreground">
           {sticker.name}
         </span>
@@ -57,7 +57,7 @@ export function MessageText({ text }: { text: string }) {
 
 /**
  * Indicadores de estado en la esquina de la burbuja: un tick neutro al enviar,
- * dos neutros al entregar y dos en acento primario al leer.
+ * dos neutros al entregar y dos en acento legible al leer.
  */
 export function MessageTicks({
   mine,
@@ -81,8 +81,8 @@ export function MessageTicks({
   if (value === "sent") {
     return (
       <Check
-        className="h-3.5 w-3.5 text-muted-foreground"
-        strokeWidth={1.75}
+        className="h-3.5 w-3.5 text-foreground/65 dark:text-white/65"
+        strokeWidth={2}
         aria-label="Enviado"
       />
     );
@@ -92,9 +92,11 @@ export function MessageTicks({
     <CheckCheck
       className={cn(
         "h-3.5 w-3.5",
-        read ? "text-primary" : "text-muted-foreground",
+        read
+          ? "text-primary brightness-110 dark:text-sky-300"
+          : "text-foreground/65 dark:text-white/65",
       )}
-      strokeWidth={1.75}
+      strokeWidth={2}
       aria-label={read ? "Leído" : "Entregado"}
     />
   );
@@ -102,19 +104,24 @@ export function MessageTicks({
 
 export function Avatar({
   name,
+  seed,
   group = false,
   online = false,
   size = "md",
 }: {
   name: string;
+  seed?: string;
   group?: boolean;
   online?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
 }) {
+  const tone = getAvatarToneClass(seed || name);
   return (
     <span
       className={cn(
         "chat-avatar",
+        tone,
+        size === "xs" && "!h-6 !w-6 !text-[10px]",
         size === "sm" && "chat-avatar-sm",
         size === "lg" && "chat-avatar-lg",
       )}
@@ -123,7 +130,7 @@ export function Avatar({
       {group ? (
         <Users
           className={cn(
-            size === "lg" ? "h-6 w-6" : size === "sm" ? "h-4 w-4" : "h-[18px] w-[18px]",
+            size === "lg" ? "h-6 w-6" : size === "sm" ? "h-4 w-4" : size === "xs" ? "h-3 w-3" : "h-[18px] w-[18px]",
           )}
           strokeWidth={1.6}
         />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CalendarClock,
   MessageSquare,
@@ -8,6 +8,7 @@ import {
   PanelRightOpen,
   Pin,
   PinOff,
+  Plus,
   Send,
   Trash2,
 } from "lucide-react";
@@ -15,6 +16,8 @@ import {
 import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import type { ClassAssignment, ClassEvent, ClassMessage, ClassMessageSearchHit } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -46,6 +49,8 @@ export function ClassNewsTab({
   const isDetailed = density === "detailed";
   const [draft, setDraft] = useState("");
   const [announcement, setAnnouncement] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,6 +66,10 @@ export function ClassNewsTab({
     if (!focusedId) return;
     document.getElementById(`class-message-${focusedId}`)?.focus();
   }, [focusedId]);
+
+  useEffect(() => {
+    if (composerOpen) composerRef.current?.focus();
+  }, [composerOpen]);
 
   function updateFocusedMessage(updated: ClassMessage) {
     setFocused((hit) => {
@@ -117,6 +126,7 @@ export function ClassNewsTab({
       else {
         setDraft("");
         setAnnouncement(false);
+        setComposerOpen(false);
       }
       await onRefresh();
     } catch (e) {
@@ -136,6 +146,8 @@ export function ClassNewsTab({
 
   const focusedPost = focused?.publication ?? focused?.message;
   const visiblePosts = focusedPost ? [focusedPost] : posts;
+  const showSearch = posts.length > 0 || Boolean(query);
+  const showComposerForm = composerOpen || Boolean(draft.trim());
 
   const now = Date.now();
   const end = now + 7 * 86400000;
@@ -163,38 +175,52 @@ export function ClassNewsTab({
       <section className={cn("min-w-0", isDetailed ? "space-y-4" : "space-y-3")} aria-label="Publicaciones">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-primary" />
             <h2 className="text-base font-semibold">Novedades</h2>
-            <span className="text-xs tabular-nums text-muted-foreground">
+            <span className="rounded-full bg-black/[0.045] px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground dark:bg-white/[0.08]">
               {posts.length}
             </span>
           </div>
-          {!upcomingOpen && (
-            <button
-              type="button"
-              onClick={() => setUpcomingOpen(true)}
-              aria-expanded={upcomingOpen}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <PanelRightOpen className="h-3.5 w-3.5" />
-              Mostrar próximas entregas
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {showSearch && (
+              <ClassSearch
+                label="Buscar en Novedades"
+                value={query}
+                onChange={(value) => {
+                  setQuery(value);
+                  setFocused(null);
+                }}
+                className="sm:w-64"
+              />
+            )}
+            {!upcomingOpen && (
+              <button
+                type="button"
+                onClick={() => setUpcomingOpen(true)}
+                aria-expanded={upcomingOpen}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-background/70 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <PanelRightOpen className="h-3.5 w-3.5" />
+                Próximas entregas
+              </button>
+            )}
+          </div>
         </div>
 
-        <ClassSearch
-          label="Buscar en Novedades"
-          value={query}
-          onChange={(value) => {
-            setQuery(value);
-            setFocused(null);
-          }}
-        />
+        {!searchQuery && !focused && !showComposerForm && (
+          <button
+            type="button"
+            onClick={() => setComposerOpen(true)}
+            className="ws-surface flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Comparte un aviso con el aula…</span>
+          </button>
+        )}
 
         <form
-          hidden={Boolean(searchQuery || focused)}
+          hidden={Boolean(searchQuery || focused || !showComposerForm)}
           className={cn(
-            "app-glass-soft rounded-xl border border-border/60",
+            "ws-surface",
             isDetailed ? "space-y-3 p-4" : "space-y-2.5 p-3",
           )}
           onSubmit={(e) => {
@@ -203,38 +229,57 @@ export function ClassNewsTab({
           }}
         >
           <label className="block text-xs font-medium text-muted-foreground" htmlFor="class-post">
-            Compartir algo con tu clase
+            Compartir con el aula
           </label>
           <textarea
+            ref={composerRef}
             id="class-post"
             rows={isDetailed ? 3 : 2}
-            placeholder="Escribe un aviso, duda o recurso para tus compañeros…"
-            className="w-full resize-y rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-sm outline-none transition-colors focus:border-primary/50"
+            placeholder="Escribe un aviso o duda para tus compañeros…"
+            className="w-full resize-none rounded-lg border border-[var(--ws-border)] bg-background/70 px-3 py-2 text-sm outline-none transition-colors focus:border-primary/50"
             value={draft}
             maxLength={4000}
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             {isOwner ? (
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
+              <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <Switch
+                  id="class-post-announcement"
                   checked={announcement}
-                  onChange={(e) => setAnnouncement(e.target.checked)}
+                  onCheckedChange={setAnnouncement}
                 />
-                Publicar como anuncio fijado
-              </label>
+                <label htmlFor="class-post-announcement" className="cursor-pointer">
+                  Publicar como anuncio fijado
+                </label>
+              </div>
             ) : (
               <span />
             )}
-            <button
-              type="submit"
-              disabled={busy || !draft.trim()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Publicar
-            </button>
+            <div className="flex items-center gap-2">
+              {!draft.trim() && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 rounded-[7px] text-xs"
+                  onClick={() => {
+                    setAnnouncement(false);
+                    setComposerOpen(false);
+                  }}
+                >
+                  Cancelar
+                </Button>
+              )}
+              <button
+                type="submit"
+                disabled={busy || !draft.trim()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Publicar
+              </button>
+            </div>
           </div>
         </form>
 
@@ -266,9 +311,24 @@ export function ClassNewsTab({
         )}
 
         {!searchQuery && !visiblePosts.length && (
-          <div className="border-t border-border/60 px-1 py-4 text-sm text-muted-foreground">
-            Aún no hay publicaciones en esta aula.
-          </div>
+          <EmptyState
+            icon={<MessageSquare className="h-5 w-5" aria-hidden="true" />}
+            title="Sin publicaciones todavía"
+            description="Comparte el primer aviso o duda con los miembros del aula."
+            action={
+              !showComposerForm ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 rounded-[7px]"
+                  onClick={() => setComposerOpen(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Escribir aviso
+                </Button>
+              ) : undefined
+            }
+          />
         )}
 
         {!searchQuery && visiblePosts.map((m) => {
