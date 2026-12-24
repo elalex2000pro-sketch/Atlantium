@@ -6,7 +6,7 @@ Esta guía cubre el respaldo de base de datos y archivos del servidor. Para recu
 
 1. Pausa escrituras, subidas y tareas de limpieza mientras preparas los orígenes y creas la copia. Usa volúmenes o espejos de solo lectura y un directorio de salida separado. PostgreSQL comparte una instantánea entre el inventario y `pg_dump`. La base y el almacenamiento siguen siendo sistemas independientes.
 2. Prepara el origen local con la estructura de `FILES_DIR`. Para cada bucket S3 referenciado, prepara un espejo bajo `<raíz>/<bucket>/<clave>`. Un cambio en el backend de escritura puede dejar objetos repartidos entre disco y S3.
-3. Los archivos declarados por la base deben existir y tener el tamaño registrado. El respaldo omite archivos sin referencia. Una base con el esquema de MiiBoo y sin archivos declarados permite una copia sin directorios. Una ruta indicada en la configuración debe ser accesible aunque el inventario esté vacío.
+3. Los archivos declarados por la base deben existir y tener el tamaño registrado. El respaldo omite archivos sin referencia. Una base con el esquema de Atlantium y sin archivos declarados permite una copia sin directorios. Una ruta indicada en la configuración debe ser accesible aunque el inventario esté vacío.
 4. Si necesitas detectar corrupción previa a la copia, proporciona huellas SHA-256 de origen tomadas de un inventario confiable. No regeneres las huellas a partir del mismo espejo que pretendes comprobar. Sin esas huellas, la base permite validar existencia y tamaño y la copia protege los bytes archivados. Una alteración previa que conserve el tamaño puede pasar inadvertida. Los ETag de S3 no ofrecen una huella SHA-256 uniforme.
 
 Para preparar un espejo en una intervención autorizada, repite el paso para cada bucket referenciado sin borrar objetos:
@@ -31,16 +31,16 @@ python3 scripts/backup/encrypted_backup.py create \
   --database-url "$DATABASE_URL" \
   --files-dir /ruta/archivos-locales \
   --s3-mirror-dir /ruta/espejo \
-  --output "/ruta/respaldos/$(date -u +%Y-%m-%d).miiboo-backup.enc" \
+  --output "/ruta/respaldos/$(date -u +%Y-%m-%d).atlantium-backup.enc" \
   --keep-days 7
 ```
 
 Omite el directorio de un backend si el inventario no tiene archivos de ese backend. Para SQLite usa `--sqlite-path` en lugar de `--database-url`. `--source-checksums` acepta un JSON de huellas SHA-256 hexadecimales en minúsculas, una por cada ruta del inventario (`files/<ruta>` o `s3/<bucket>/<clave>`).
 
-El formato 2 cifra la base, el inventario y los archivos con AES-256-GCM y PBKDF2-HMAC-SHA256. Relee la copia temporal y comprueba los tamaños, las huellas y la cobertura antes de publicarla con un reemplazo atómico. La retención se aplica únicamente después de publicar correctamente. Usa directorios de salida distintos para la retención diaria (7 días), semanal (28 días) y mensual (90 días).
+El formato 2 cifra la base, el inventario y los archivos con AES-256-GCM y PBKDF2-HMAC-SHA256. Relee la copia temporal y comprueba los tamaños, las huellas y la cobertura antes de publicarla con un reemplazo atómico. La retención se aplica únicamente después de publicar correctamente (incluye también copias heredadas `*.miiboo-backup.enc`). Usa directorios de salida distintos para la retención diaria (7 días), semanal (28 días) y mensual (90 días).
 
 ```bash
-python3 scripts/backup/encrypted_backup.py verify --backup /ruta/respaldos/copia.miiboo-backup.enc
+python3 scripts/backup/encrypted_backup.py verify --backup /ruta/respaldos/copia.atlantium-backup.enc
 ```
 
 Para automatizar la aceptación de una copia completa, exige salida 0 y `document_coverage: "verified"`. Revisa `source_unverified_files` para saber cuántos archivos carecían de huella previa. Las copias del formato 1 pueden verificarse y extraerse. Informan `document_coverage: "legacy_unverified"`, porque solo se pueden comprobar los elementos declarados en su manifiesto.
@@ -53,8 +53,8 @@ Usa solo una base y archivos sintéticos en un entorno desechable. El destino de
 
 ```bash
 python3 scripts/backup/encrypted_backup.py restore-drill \
-  --backup /ruta/respaldos/copia.miiboo-backup.enc \
-  --target-dir /ruta/temporal/miiboo-simulacro
+  --backup /ruta/respaldos/copia.atlantium-backup.enc \
+  --target-dir /ruta/temporal/atlantium-simulacro
 ```
 
 1. Restaura `database.dump` con `pg_restore --exit-on-error --no-owner --dbname "$TEST_DATABASE_URL"` en una base PostgreSQL vacía de pruebas. Ejecuta `alembic upgrade head` contra esa base. Para SQLite usa el fichero `database.sqlite` extraído.

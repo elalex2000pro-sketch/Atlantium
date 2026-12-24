@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Cargar horario - Academic Autopilot
+title Cargar horario - Atlantium
 cd /d "%~dp0"
 
 echo.
@@ -12,7 +12,7 @@ docker compose exec -T -e PYTHONPATH=/app backend python seed_horario.py
 if errorlevel 1 (
   echo.
   echo   [!] No se pudo cargar. Asegurate de que la app esta arrancada
-  echo       ^(ejecuta "2 - Iniciar Academic Autopilot.cmd" primero^).
+  echo       ^(ejecuta "2 - Iniciar Atlantium.cmd" primero^).
 )
 
 echo.

@@ -82,7 +82,7 @@ def test_encrypted_backup_roundtrip_tamper_wrong_key_and_retention(tmp_path: Pat
     old_mtime = time.time() - (45 * 86400)
     os.utime(old_backup, (old_mtime, old_mtime))
 
-    out_file = backups_dir / "2026-12-15.miiboo-backup.enc"
+    out_file = backups_dir / "2026-12-15.atlantium-backup.enc"
     passphrase = "clave-sintetica-prueba-fase4"
 
     # 2. Crear copia cifrada con poda de retención (30 días).
@@ -104,7 +104,7 @@ def test_encrypted_backup_roundtrip_tamper_wrong_key_and_retention(tmp_path: Pat
         mod.restore_and_verify(backup_file=out_file, passphrase="otra-clave-incorrecta-123")
 
     # 4. Verificar rechazo si se altera 1 byte del archivo cifrado.
-    tampered = tmp_path / "tampered.miiboo-backup.enc"
+    tampered = tmp_path / "tampered.atlantium-backup.enc"
     raw = bytearray(out_file.read_bytes())
     raw[-1] ^= 0xFF
     tampered.write_bytes(bytes(raw))
@@ -139,7 +139,7 @@ PASSWORD = "clave-sintetica-solo-pruebas"
 
 def test_initialized_empty_database_needs_no_directories(tmp_path):
     mod = _load_backup_module()
-    out = tmp_path / "empty.miiboo-backup.enc"
+    out = tmp_path / "empty.atlantium-backup.enc"
     created = mod.create_backup(output_file=out, passphrase=PASSWORD, sqlite_path=database(tmp_path))
     assert created["file_count"] == 0
     verified = mod.restore_and_verify(backup_file=out, passphrase=PASSWORD)
@@ -171,11 +171,11 @@ def test_incomplete_copy_preserves_previous_backup_and_retention(tmp_path, monke
     document(db, source.name, content)
     checksums = tmp_path / "checksums.json"
     checksums.write_text(json.dumps({"files/" + source.name: hashlib.sha256(content).hexdigest()}))
-    out = tmp_path / "previous.miiboo-backup.enc"
+    out = tmp_path / "previous.atlantium-backup.enc"
     args = {"output_file": out, "passphrase": PASSWORD, "sqlite_path": db, "files_dir": root}
     mod.create_backup(**args)
     previous = out.read_bytes()
-    older = tmp_path / "older.miiboo-backup.enc"
+    older = tmp_path / "older.atlantium-backup.enc"
     older.write_bytes(previous)
     old = time.time() - 10 * 86400
     os.utime(older, (old, old))
@@ -216,7 +216,7 @@ def test_incomplete_copy_preserves_previous_backup_and_retention(tmp_path, monke
     assert "private-" not in str(error.value)
     assert source.name not in str(error.value)
     assert out.read_bytes() == older.read_bytes() == previous
-    assert not list(tmp_path.glob(".miiboo-*"))
+    assert not list(tmp_path.glob(".atlantium-*"))
 
 
 def test_local_and_s3_inventory_and_pending_local_upload(tmp_path):

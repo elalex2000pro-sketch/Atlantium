@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Academic Autopilot
+title Atlantium
 cd /d "%~dp0"
 
 echo.
 echo   ==========================================
-echo    Academic Autopilot
+echo    Atlantium
 echo   ==========================================
 echo.
 
