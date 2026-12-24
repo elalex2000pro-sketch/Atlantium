@@ -968,7 +968,7 @@ export default function DashboardPage() {
             className="ws-surface order-3 space-y-4 p-4 sm:p-5"
           >
             {focusStats ? (
-              <div>
+              <section aria-label="Estadísticas de estudio">
                 <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
                   Progreso y estudio
                 </h2>
@@ -1012,7 +1012,7 @@ export default function DashboardPage() {
                     </ul>
                   </figure>
                 ) : null}
-              </div>
+              </section>
             ) : null}
 
             <div className={cn(focusStats && "border-t border-[var(--ws-border)] pt-3.5")}>

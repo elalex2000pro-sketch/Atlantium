@@ -1765,6 +1765,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                       data-touch-compact=""
                       ref={agendaTriggerRef}
                       onClick={agendaOpen ? closeAgenda : () => setAgendaOpen(true)}
+                      aria-label="Agenda"
                       aria-expanded={agendaOpen}
                       aria-pressed={agendaOpen}
                       aria-controls="planner-agenda-drawer"
@@ -1776,7 +1777,7 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
                       <PanelRight className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
                       <span>Agenda</span>
                       {selectedDayItemCount > 0 ? (
-                        <span className="rounded-[5px] bg-black/[0.06] px-1.5 py-0.2 text-[10.5px] font-medium tabular-nums text-foreground dark:bg-white/[0.1]">
+                        <span aria-hidden className="rounded-[5px] bg-black/[0.06] px-1.5 py-0.2 text-[10.5px] font-medium tabular-nums text-foreground dark:bg-white/[0.1]">
                           {selectedDayItemCount}
                         </span>
                       ) : null}

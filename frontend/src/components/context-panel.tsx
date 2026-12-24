@@ -96,8 +96,8 @@ export function ContextPanel({
   });
 
   const {
-    mode, duration: total, durations, secondsLeft, running, paused, ready,
-    finishing, completed, notice, canRetry, retry, toggle, reset,
+    mode, duration: total, durations, modeMinutes, secondsLeft, running, paused, ready,
+    finishing, completed, notice, canRetry, retry, toggle, reset, changeMode,
   } = useFocusTimer();
   const timerDisabled = !ready || finishing;
   const timerNotice = notice ?? (completed
@@ -260,6 +260,26 @@ export function ContextPanel({
                     <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
                       <Timer className="h-3.5 w-3.5" /> Enfoque
                     </p>
+                    <div className="inline-flex items-center gap-0.5 rounded-[6px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]">
+                      {(["focus", "break"] as const).map((targetMode) => (
+                        <button
+                          key={targetMode}
+                          type="button"
+                          onClick={() => changeMode(targetMode)}
+                          disabled={timerDisabled}
+                          aria-pressed={mode === targetMode}
+                          title={targetMode === "focus" ? "Concentración" : "Descanso"}
+                          className={cn(
+                            "rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition-colors",
+                            mode === targetMode
+                              ? "bg-white text-foreground shadow-sm dark:bg-white/[0.14] dark:text-white"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {targetMode === "focus" ? modeMinutes.focus : modeMinutes.break}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <p className="mt-1.5 text-center text-[28px] font-semibold leading-none tabular-nums text-foreground">
                     {clock(total ? secondsLeft : 0)}
@@ -267,7 +287,7 @@ export function ContextPanel({
                   <div className="mt-3 flex gap-1.5">
                     <Button size="sm" variant="secondary" onClick={toggle} disabled={timerDisabled} className="h-8 flex-1 rounded-[7px] text-[12px]">
                       {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                      {running ? "Pausar" : paused ? "Reanudar" : "Empezar"}
+                      {running ? "Pausar" : paused ? "Continuar" : "Empezar"}
                     </Button>
                     <Button
                       size="sm"

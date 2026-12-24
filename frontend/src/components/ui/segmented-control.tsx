@@ -37,6 +37,29 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const prefersReducedMotion = useReducedMotion();
 
+  function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const enabledIndexes = options
+      .map((opt, i) => (opt.disabled ? -1 : i))
+      .filter((i) => i >= 0);
+    if (!enabledIndexes.length) return;
+    const pos = enabledIndexes.indexOf(index);
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") nextIndex = enabledIndexes[(pos + 1) % enabledIndexes.length];
+    else if (event.key === "ArrowLeft") nextIndex = enabledIndexes[(pos - 1 + enabledIndexes.length) % enabledIndexes.length];
+    else if (event.key === "Home") nextIndex = enabledIndexes[0];
+    else if (event.key === "End") nextIndex = enabledIndexes[enabledIndexes.length - 1];
+    else return;
+
+    event.preventDefault();
+    const target = options[nextIndex];
+    onChange(target.value);
+    const tablist = event.currentTarget.parentElement;
+    window.requestAnimationFrame(() => {
+      const buttons = tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      buttons?.[nextIndex]?.focus();
+    });
+  }
+
   return (
     <div
       role="tablist"
@@ -47,7 +70,7 @@ export function SegmentedControl<T extends string>({
         className,
       )}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const active = option.value === value;
         return (
           <button
@@ -56,8 +79,10 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={active}
             aria-label={option.ariaLabel}
+            tabIndex={active ? 0 : -1}
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
               "relative inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-45",
               size === "sm" ? "px-2.5 text-[12px]" : "px-3 text-[12.5px]",

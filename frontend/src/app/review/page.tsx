@@ -253,8 +253,8 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         <PageHeader
           title="Repaso"
           actions={
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="min-w-[13rem] max-w-[18rem]">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
+              <div className="min-w-[13rem] max-w-full sm:max-w-[18rem]">
                 <SelectMenu
                   value={selectedId}
                   onValueChange={setSelectedId}
@@ -267,16 +267,18 @@ function AccountReview({ ownerId }: { ownerId: string }) {
                   menuClassName="min-w-[15rem]"
                 />
               </div>
-              <SegmentedControl
-                ariaLabel="Modos de estudio"
-                layoutId="review-mode-tabs"
-                size="sm"
-                value="workspace"
-                onChange={(next) => {
-                  if (next !== "workspace") enterStudy({ tab: next });
-                }}
-                options={modeOptions}
-              />
+              <div className="max-w-full overflow-x-auto">
+                <SegmentedControl
+                  ariaLabel="Modos de estudio"
+                  layoutId="review-mode-tabs"
+                  size="sm"
+                  value="workspace"
+                  onChange={(next) => {
+                    if (next !== "workspace") enterStudy({ tab: next });
+                  }}
+                  options={modeOptions}
+                />
+              </div>
             </div>
           }
         />
@@ -341,7 +343,7 @@ function AccountReview({ ownerId }: { ownerId: string }) {
       <PageHeader
         title="Repaso"
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
             <Button
               variant="ghost"
               size="sm"
@@ -353,21 +355,23 @@ function AccountReview({ ownerId }: { ownerId: string }) {
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Volver al cuaderno
             </Button>
-            <SegmentedControl
-              ariaLabel="Secciones de repaso"
-              layoutId="review-mode-tabs"
-              size="sm"
-              value={tab ?? "workspace"}
-              onChange={(next) => {
-                if (next === "workspace") {
-                  setStudy(null);
-                  setNotice(null);
-                } else if (tab !== next) {
-                  enterStudy({ tab: next });
-                }
-              }}
-              options={modeOptions}
-            />
+            <div className="max-w-full overflow-x-auto">
+              <SegmentedControl
+                ariaLabel="Secciones de repaso"
+                layoutId="review-mode-tabs"
+                size="sm"
+                value={tab ?? "workspace"}
+                onChange={(next) => {
+                  if (next === "workspace") {
+                    setStudy(null);
+                    setNotice(null);
+                  } else if (tab !== next) {
+                    enterStudy({ tab: next });
+                  }
+                }}
+                options={modeOptions}
+              />
+            </div>
           </div>
         }
       />

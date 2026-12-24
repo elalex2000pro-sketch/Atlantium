@@ -60,7 +60,7 @@ export function DashboardFocusTimer({
         : "Descanso terminado."
       : null);
 
-  const actionLabel = running ? "Pausar" : paused ? "Reanudar" : "Empezar";
+  const actionLabel = running ? "Pausar" : paused ? "Continuar" : "Empezar";
 
   const ringRadius = 22;
   const ringCircumference = 2 * Math.PI * ringRadius;

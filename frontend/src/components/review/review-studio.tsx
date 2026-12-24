@@ -4,6 +4,7 @@ import {
   GraduationCap,
   Play,
 } from "lucide-react";
+import { NotebookHistory } from "@/components/notebook-history";
 import { RuleQuestionGenerator } from "@/components/review/rule-question-generator";
 import { Button } from "@/components/ui/button";
 import type { Flashcard, Notebook, Quiz } from "@/lib/types";
@@ -171,6 +172,8 @@ export function ReviewStudio({
           </div>
         )}
       </div>
+
+      <NotebookHistory notebookId={notebook.id} />
     </section>
   );
 }
