@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   BookOpen,
   Calculator,
   CalendarClock,
@@ -37,6 +36,9 @@ import { useRealtime } from "@/components/realtime-provider";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -54,7 +56,7 @@ import {
 } from "@/lib/grade-events";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Course, Grade, GradeSummary, TimetableEntry } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatCourseCodeForDisplay, formatGradeEs } from "@/lib/utils";
 
 import styles from "./academics-view.module.css";
 
@@ -88,16 +90,17 @@ function GradeGoal({ grades }: { grades: Grade[] }) {
 type Notice = { tone: "success" | "error"; text: string };
 
 type CourseSortMode = "name" | "average_desc" | "average_asc" | "schedule" | "manual";
+type CourseStatusFilter = "all" | "graded" | "risk";
 
 const COURSE_SORT_STORAGE_KEY = "autopilot-academics-sort";
 const COURSE_ORDER_STORAGE_KEY = "autopilot-academics-course-order";
 
 const COURSE_SORT_OPTIONS: Array<{ value: CourseSortMode; label: string }> = [
-  { value: "name", label: "Por Nombre (A-Z)" },
-  { value: "average_desc", label: "Por Nota Media (Mayor a Menor)" },
-  { value: "average_asc", label: "Por Nota Media (Menor a Mayor)" },
-  { value: "schedule", label: "Por Orden del Horario / Curso" },
-  { value: "manual", label: "Orden Manual (Arrastrar / Flechas)" },
+  { value: "name", label: "Por nombre (A-Z)" },
+  { value: "average_desc", label: "Nota media (mayor a menor)" },
+  { value: "average_asc", label: "Nota media (menor a mayor)" },
+  { value: "schedule", label: "Orden del horario" },
+  { value: "manual", label: "Orden manual" },
 ];
 
 function isCourseSortMode(value: string | null): value is CourseSortMode {
@@ -121,15 +124,14 @@ function errorMessage(error: unknown): string {
 }
 
 function gradeOverTen(percent: number | null): string {
-  return percent === null || !Number.isFinite(percent) ? "—" : (percent / 10).toFixed(1);
+  return percent === null || !Number.isFinite(percent) ? "—" : formatGradeEs(percent / 10, 1);
 }
 
 function toneForAverage(percent: number | null): string {
   if (percent === null) return "text-slate-400 dark:text-white/35";
-  if (percent >= 90) return "text-[#28A745] dark:text-[#34C759]";
-  if (percent >= 70) return "text-[#0066FF] dark:text-[#5B9BFF]";
-  if (percent >= 50) return "text-[#D97706] dark:text-[#FF9F0A]";
-  return "text-[#DC2626] dark:text-[#FF453A]";
+  if (percent < 50) return "text-[#DC2626] dark:text-[#FF453A]";
+  if (percent < 55) return "text-[#D97706] dark:text-[#FF9F0A]";
+  return "text-primary";
 }
 
 function formatDate(value: string | null): string {
@@ -181,14 +183,12 @@ function ProgressRing({
   value,
   size = 64,
   stroke = 5.5,
-  label,
   allowMotion = true,
   duration = 0.4,
 }: {
   value: number | null;
   size?: number;
   stroke?: number;
-  label?: string;
   allowMotion?: boolean;
   duration?: number;
 }) {
@@ -239,17 +239,12 @@ function ProgressRing({
         <span
           className={cn(
             "font-semibold tabular-nums tracking-[-0.03em]",
-            size >= 72 ? "text-[17px]" : "text-[14px]",
-            hasValue ? "text-slate-900 dark:text-white/95" : "text-slate-400 dark:text-white/35",
+            size >= 72 ? "text-[18px]" : "text-[15px]",
+            hasValue ? "text-foreground" : "text-muted-foreground/60",
           )}
         >
           {hasValue ? gradeOverTen(value) : "—"}
         </span>
-        {label && hasValue && (
-          <span className="mt-0.5 text-[7.5px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-white/40">
-            {label}
-          </span>
-        )}
       </span>
     </div>
   );
@@ -310,8 +305,8 @@ function EvolutionChart({
 
   const minScore = Math.min(...points.map((p) => p.scoreTen));
   const minVal = isFull
-    ? Math.max(0, Math.floor(minScore - 1))
-    : Math.max(0, Math.floor(minScore - 1.5));
+    ? Math.max(0, Math.floor(Math.min(minScore, 5) - 1))
+    : Math.max(0, Math.floor(Math.min(minScore, 5) - 1.5));
   const maxVal = 10;
   const span = Math.max(1, maxVal - minVal);
 
@@ -326,6 +321,9 @@ function EvolutionChart({
     .join(" ");
 
   const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+
+  const passY = padTop + plotH - ((5 - minVal) / span) * plotH;
+  const showPassLine = 5 >= minVal && 5 <= maxVal;
 
   const yTicks = isFull
     ? [maxVal, Number(((maxVal + minVal) / 2).toFixed(1)), minVal]
@@ -357,11 +355,23 @@ function EvolutionChart({
                 textAnchor="end"
                 className="fill-slate-400 text-[9.5px] tabular-nums dark:fill-white/40"
               >
-                {tick.toFixed(1)}
+                {formatGradeEs(tick, 1)}
               </text>
             </g>
           );
         })}
+
+      {showPassLine ? (
+        <line
+          x1={padLeft}
+          x2={width - padRight}
+          y1={passY}
+          y2={passY}
+          strokeDasharray="3 3"
+          className="stroke-foreground/20 dark:stroke-white/20"
+          strokeWidth="1"
+        />
+      ) : null}
 
       <path d={areaPath} fill={color} fillOpacity={0.09} />
 
@@ -388,10 +398,10 @@ function EvolutionChart({
             cy={pt.y}
             r={isFull ? 3.5 : 2.5}
             fill={color}
-            className="stroke-white dark:stroke-[#111520]"
+            className="stroke-white dark:stroke-[#191919]"
             strokeWidth={isFull ? 1.5 : 1}
           >
-            <title>{`${pt.title}: ${pt.scoreTen.toFixed(1)}/10 (${pt.dateLabel})`}</title>
+            <title>{`${pt.title}: ${formatGradeEs(pt.scoreTen, 1)}/10 (${pt.dateLabel})`}</title>
           </circle>
           {isFull && (coords.length <= 8 || index === 0 || index === coords.length - 1 || index % Math.ceil(coords.length / 6) === 0) && (
             <text
@@ -459,6 +469,7 @@ export function AcademicsView() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<CourseStatusFilter>("all");
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [showCourseForm, setShowCourseForm] = useState(false);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
@@ -714,14 +725,19 @@ export function AcademicsView() {
   );
 
   const filteredCourses = useMemo(() => {
-    if (!needle) return courses;
-    return courses.filter((course) =>
-      [course.name, course.teacher, course.code]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(needle)) ||
-      gradesByCourse.get(course.id)?.some((grade) => grade.is_exam && grade.title.toLowerCase().includes(needle)),
-    );
-  }, [courses, gradesByCourse, needle]);
+    return courses.filter((course) => {
+      const avg = summaryByCourse.get(course.id)?.average_percent ?? null;
+      if (statusFilter === "graded" && avg === null) return false;
+      if (statusFilter === "risk" && (avg === null || avg >= 55)) return false;
+      if (!needle) return true;
+      return (
+        [course.name, course.teacher, course.code]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(needle)) ||
+        gradesByCourse.get(course.id)?.some((grade) => grade.is_exam && grade.title.toLowerCase().includes(needle))
+      );
+    });
+  }, [courses, gradesByCourse, needle, statusFilter, summaryByCourse]);
 
   // Primera franja semanal de cada asignatura. Si no hay ninguna, se usa el
   // codigo o el nombre como criterio de desempate.
@@ -1200,38 +1216,22 @@ export function AcademicsView() {
       data-academics-density={density}
       className={cn(styles.academics, "mx-auto w-full space-y-5 px-4 pb-12 pt-2 sm:px-6 lg:px-8")}
     >
-      {/* Cabecera compacta */}
-      <motion.header
-        variants={itemVariants}
-        className="flex flex-wrap items-center justify-between gap-3"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-foreground/[0.04] text-muted-foreground">
-            <GraduationCap className="h-[18px] w-[18px]" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate text-[26px] font-semibold leading-[1.1] tracking-[-0.026em] text-foreground sm:text-[30px]">
-              Académico
-            </h1>
-            {isDetailed && (
-              <p className="mt-0.5 text-[12px] text-slate-500 dark:text-white/50">
-                {stats.evaluations}{" "}
-                {stats.evaluations === 1 ? "evaluación registrada" : "evaluaciones registradas"}
-                {stats.pendingExams > 0
-                  ? ` · ${stats.pendingExams} ${stats.pendingExams === 1 ? "examen pendiente" : "exámenes pendientes"}`
-                  : ""}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <Button
-          onClick={(event) => openNewCourseModal(event.currentTarget)}
-          className={cn(styles.primary, "h-8 px-3 text-[13px]")}
-        >
-          <Plus className="h-4 w-4" /> Nueva asignatura
-        </Button>
-      </motion.header>
+      <PageHeader
+        title="Académico"
+        subtitle={
+          isDetailed
+            ? `${stats.evaluations} ${stats.evaluations === 1 ? "evaluación registrada" : "evaluaciones registradas"}${stats.pendingExams > 0 ? ` · ${stats.pendingExams} ${stats.pendingExams === 1 ? "examen pendiente" : "exámenes pendientes"}` : ""}`
+            : undefined
+        }
+        actions={
+          <Button
+            onClick={(event) => openNewCourseModal(event.currentTarget)}
+            className={cn(styles.primary, "h-8 px-3 text-[12.5px]")}
+          >
+            <Plus className="h-4 w-4" /> Nueva asignatura
+          </Button>
+        }
+      />
 
       {/* Indicadores académicos reales en franja compacta */}
       <motion.section
@@ -1245,13 +1245,13 @@ export function AcademicsView() {
             ? "grid-cols-3 divide-x max-sm:[&>div]:px-2"
             : "grid-cols-1 divide-y",
         )}>
-          <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-xs font-medium text-muted-foreground">
+          <div className="px-4 py-3 sm:px-5">
+            <p className="text-[12px] font-medium text-muted-foreground">
               Media global
             </p>
             <p
               className={cn(
-                "mt-1 text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums",
+                "mt-1 text-[22px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
                 stats.average === null
                   ? "text-muted-foreground"
                   : "text-foreground",
@@ -1267,11 +1267,11 @@ export function AcademicsView() {
             </p>
           </div>
 
-          <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-xs font-medium text-muted-foreground">
+          <div className="px-4 py-3 sm:px-5">
+            <p className="text-[12px] font-medium text-muted-foreground">
               Asignaturas
             </p>
-            <p className="mt-1 text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums text-foreground">
+            <p className="mt-1 text-[22px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-foreground">
               {allowEntryMotion ? (
                 <AnimatedCounter value={stats.courses} />
               ) : (
@@ -1280,14 +1280,14 @@ export function AcademicsView() {
             </p>
           </div>
 
-          <div className="px-4 py-3.5 sm:px-5">
-            <p className="text-xs font-medium text-muted-foreground">
+          <div className="px-4 py-3 sm:px-5">
+            <p className="text-[12px] font-medium text-muted-foreground">
               Aprobadas
             </p>
             <div className="mt-1 flex items-center gap-2">
               <p
                 className={cn(
-                  "text-[24px] font-semibold leading-none font-mono tracking-[-0.04em] tabular-nums",
+                  "text-[22px] font-semibold leading-none tracking-[-0.03em] tabular-nums",
                   stats.gradedCourses === 0
                     ? "text-muted-foreground"
                     : "text-foreground",
@@ -1304,6 +1304,11 @@ export function AcademicsView() {
                 />
               )}
             </div>
+            {stats.courses > stats.gradedCourses ? (
+              <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                {stats.courses - stats.gradedCourses} sin evaluar
+              </p>
+            ) : null}
           </div>
         </div>
       </motion.section>
@@ -1330,44 +1335,56 @@ export function AcademicsView() {
         </motion.div>
       )}
 
-      {/* Barra de búsqueda y ordenación */}
+      {/* Barra de búsqueda, filtros rápidos y ordenación */}
       <motion.section variants={itemVariants} className="space-y-3">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <label className="relative flex-1 sm:max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/35" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar asignatura, profesor o examen"
-              className="h-9 rounded-lg pl-9 text-[13px]"
-              aria-label="Buscar asignatura, profesor o examen"
-            />
-          </label>
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <label className="relative min-w-[200px] flex-1 sm:max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Buscar asignatura, profesor o examen"
+                className="h-8 rounded-[7px] pl-8 text-[12.5px]"
+                aria-label="Buscar asignatura, profesor o examen"
+              />
+            </label>
+
+            {courses.length > 0 ? (
+              <SegmentedControl
+                ariaLabel="Filtrar asignaturas por estado"
+                layoutId="academics-status-filter"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: "all" as CourseStatusFilter, label: "Todas" },
+                  { value: "graded" as CourseStatusFilter, label: "Con notas" },
+                  { value: "risk" as CourseStatusFilter, label: "En riesgo" },
+                ]}
+              />
+            ) : null}
+          </div>
 
           <div className={cn("flex-wrap items-center gap-2", courses.length ? "flex" : "hidden")}>
-            <label className="relative min-w-0 flex-1 sm:w-[250px] sm:flex-initial">
-              <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/35" />
-              <select
-                value={sortMode}
-                onChange={(event) => setSortMode(event.target.value as CourseSortMode)}
-                className="h-9 w-full cursor-pointer border pl-8 pr-3 text-[12.5px] font-medium"
-                aria-label="Ordenar asignaturas"
-              >
-                {COURSE_SORT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectMenu
+              value={sortMode}
+              onValueChange={(value) => setSortMode(value as CourseSortMode)}
+              options={COURSE_SORT_OPTIONS}
+              ariaLabel="Ordenar asignaturas"
+              triggerClassName="min-w-[13rem]"
+            />
 
             <Button
               type="button"
-              variant={sortMode === "manual" ? "default" : "outline"}
+              variant="outline"
               size="sm"
               aria-pressed={sortMode === "manual"}
               onClick={() => setSortMode((current) => (current === "manual" ? "name" : "manual"))}
-              className={cn(sortMode === "manual" ? styles.primary : styles.secondary, "h-9 px-3 text-[12.5px]")}
+              className={cn(
+                styles.secondary,
+                "h-8 px-2.5 text-[12px]",
+                sortMode === "manual" && "bg-black/[0.08] font-semibold dark:bg-white/[0.14]",
+              )}
             >
               <GripVertical className="h-3.5 w-3.5" />
               Orden manual
@@ -1376,12 +1393,12 @@ export function AcademicsView() {
         </div>
 
         {courses.length > 0 && sortMode === "manual" && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.07] bg-white/55 px-3 py-2 text-[11.5px] text-slate-600 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white/55">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ws-border)] bg-white/55 px-3 py-2 text-[11.5px] text-muted-foreground backdrop-blur-xl dark:bg-white/[0.04]">
             <span className="flex items-center gap-1.5">
               <GripVertical className="h-3.5 w-3.5 shrink-0 opacity-70" />
               Arrastra las tarjetas o usa las flechas para cambiar el orden.
             </span>
-            <span className="text-[11px] text-slate-400 dark:text-white/40">
+            <span className="text-[11px] opacity-80">
               Guardado en este dispositivo
             </span>
           </div>
@@ -1413,43 +1430,33 @@ export function AcademicsView() {
 
         {/* Cuadrícula de asignaturas */}
         {loading ? (
-          <div
-            className={cn(
-              "grid gap-3.5",
-              isDetailed
-                ? "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-                : "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5",
-            )}
-          >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {[0, 1, 2, 3, 4, 5].map((item) => (
               <div
                 key={item}
                 className={cn(
-                  "animate-pulse rounded-xl border border-black/[0.06] bg-white/50 dark:border-white/[0.07] dark:bg-white/[0.03]",
+                  "animate-pulse rounded-xl border border-[var(--ws-border)] bg-white/50 dark:bg-white/[0.03]",
                   isDetailed ? "h-40" : "h-28",
                 )}
               />
             ))}
           </div>
         ) : visibleCourses.length === 0 && unassignedExams.length === 0 ? (
-          <div className="ws-surface flex flex-col items-center justify-center border-dashed px-6 py-12 text-center">
-            <GraduationCap className="h-8 w-8 text-slate-300 dark:text-white/25" />
-            <p className="mt-3 text-[14px] font-semibold text-slate-800 dark:text-white/85">
-              {needle ? "No se encontraron asignaturas ni exámenes" : "No hay asignaturas que mostrar"}
+          <div className="ws-surface flex flex-col items-center justify-center px-6 py-12 text-center">
+            <GraduationCap className="h-8 w-8 text-muted-foreground/45" />
+            <p className="mt-3 text-[14px] font-semibold text-foreground">
+              {needle || statusFilter !== "all"
+                ? "No se encontraron asignaturas ni exámenes"
+                : "No hay asignaturas que mostrar"}
             </p>
-            <p className="mt-1 max-w-sm text-[12px] text-slate-500 dark:text-white/45">
-              Crea una asignatura o limpia la búsqueda para ver tus materias activas.
+            <p className="mt-1 max-w-sm text-[12.5px] text-muted-foreground">
+              {statusFilter !== "all"
+                ? "Cambia el filtro rápido o limpia la búsqueda para ver todas tus asignaturas."
+                : "Crea una asignatura o limpia la búsqueda para ver tus materias activas."}
             </p>
           </div>
         ) : (
-          <div
-            className={cn(
-              "grid gap-3.5",
-              isDetailed
-                ? "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-                : "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5",
-            )}
-          >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {visibleCourses.map((course, index) => {
               const courseSummary = summaryByCourse.get(course.id);
               const average = courseSummary?.average_percent ?? null;
@@ -1460,6 +1467,7 @@ export function AcademicsView() {
               ).length;
               const evolutionPoints = isDetailed ? buildEvolutionPoints(courseGrades) : [];
               const color = course.color?.trim() || "#0066FF";
+              const displayCode = formatCourseCodeForDisplay(course.code);
 
               return (
                 <div
@@ -1480,7 +1488,7 @@ export function AcademicsView() {
                 >
                   {sortMode === "manual" && (
                     <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                      <span className="text-[10.5px] font-medium text-slate-400 dark:text-white/40">
+                      <span className="text-[10.5px] font-medium text-muted-foreground">
                         Posición {index + 1}
                       </span>
                       <div className="flex items-center gap-1">
@@ -1515,49 +1523,40 @@ export function AcademicsView() {
                     onClick={(event) => openCourseModal(course.id, event.currentTarget)}
                     className={cn(
                       styles.card,
-                      "ws-surface group relative flex w-full flex-1 flex-col justify-between p-4 text-left transition-[transform,border-color,background-color] duration-150",
+                      "ws-surface group relative flex w-full flex-1 flex-col justify-between p-4 text-left transition-[transform,border-color,background-color] duration-150 hover:bg-black/[0.015] dark:hover:bg-white/[0.02]",
                       allowPanelMotion && "hover:-translate-y-0.5",
                     )}
                   >
-                    <div className="flex w-full items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
-                          style={{
-                            backgroundColor: `${color}18`,
-                            borderColor: `${color}30`,
-                            color,
-                          }}
-                        >
-                          <BookOpen className="h-[18px] w-[18px]" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[15px] font-semibold leading-snug tracking-[-0.015em] text-slate-900 dark:text-white/95">
+                    <div className="flex w-full items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: color }}
+                          />
+                          <p className="line-clamp-2 text-[14.5px] font-semibold leading-snug tracking-[-0.015em] text-foreground">
                             {course.name}
                           </p>
-                          <p className="mt-0.5 truncate text-[12px] text-slate-500 dark:text-white/50">
-                            {totalCount === 0
-                              ? "Sin evaluaciones"
-                              : `${totalCount} ${totalCount === 1 ? "evaluación" : "evaluaciones"}`}
-                          </p>
                         </div>
+                        <p className="mt-1 pl-[18px] text-[12px] text-muted-foreground">
+                          {totalCount === 0
+                            ? "Sin evaluaciones"
+                            : `${totalCount} ${totalCount === 1 ? "evaluación" : "evaluaciones"}`}
+                        </p>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <ProgressRing
-                          value={average}
-                          size={60}
-                          stroke={5}
-                          label="media"
-                          allowMotion={allowPanelMotion}
-                          duration={ringDuration}
-                        />
-                        <ChevronRight className="h-4 w-4 text-slate-300 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-slate-500 dark:text-white/25 dark:group-hover:text-white/55" />
-                      </div>
+                      <ProgressRing
+                        value={average}
+                        size={56}
+                        stroke={4.5}
+                        allowMotion={allowPanelMotion}
+                        duration={ringDuration}
+                      />
                     </div>
 
                     {isDetailed && (
-                      <div className="mt-3 flex w-full flex-col gap-2 border-t border-black/[0.05] pt-3 dark:border-white/[0.07]">
+                      <div className="mt-3 flex w-full flex-col gap-2 border-t border-[var(--ws-border)] pt-3">
                         <div className="h-12 w-full">
                           {evolutionPoints.length >= 2 ? (
                             <EvolutionChart
@@ -1570,7 +1569,7 @@ export function AcademicsView() {
                           ) : (
                             <div
                               data-evolution-empty
-                              className="flex h-full w-full items-center justify-between rounded-lg border border-dashed border-black/[0.07] px-2.5 text-[11px] text-slate-400 dark:border-white/[0.08] dark:text-white/35"
+                              className="flex h-full w-full items-center justify-between rounded-[7px] bg-black/[0.02] px-2.5 text-[11px] text-muted-foreground dark:bg-white/[0.025]"
                             >
                               <span className="truncate">Sin evolución aún</span>
                               <span className="shrink-0 tabular-nums">—</span>
@@ -1578,15 +1577,15 @@ export function AcademicsView() {
                           )}
                         </div>
 
-                        <div className="flex h-5 w-full items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-white/45">
+                        <div className="flex h-5 w-full items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
                           <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                             <UserRound className="h-3 w-3 shrink-0 opacity-70" />
                             <span className="truncate">
                               {course.teacher?.trim() || "Sin profesor asignado"}
                             </span>
-                            {course.code ? (
-                              <span className="shrink-0 text-slate-400 dark:text-white/30">
-                                · {course.code}
+                            {displayCode ? (
+                              <span className="shrink-0 opacity-75">
+                                · {displayCode}
                               </span>
                             ) : null}
                           </span>
@@ -1809,7 +1808,7 @@ export function AcademicsView() {
                       <span className="truncate">
                         {selectedCourse.teacher?.trim() || "Sin profesor asignado"}
                       </span>
-                      {selectedCourse.code ? ` · ${selectedCourse.code}` : ""}
+                      {formatCourseCodeForDisplay(selectedCourse.code) ? ` · ${formatCourseCodeForDisplay(selectedCourse.code)}` : ""}
                     </p>
                   </div>
                 </div>
@@ -1819,7 +1818,6 @@ export function AcademicsView() {
                     value={selectedSummary?.average_percent ?? null}
                     size={58}
                     stroke={5}
-                    label="media"
                     allowMotion={allowPanelMotion}
                     duration={ringDuration}
                   />
