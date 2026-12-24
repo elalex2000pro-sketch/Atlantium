@@ -1,8 +1,8 @@
-# MiiBoo
+# Atlantium
 
 ## Identificadores que no se renombran y por qué
 
-El producto se llama **MiiBoo** (anteriormente Atlantium); **Academic Office** conserva su nombre.
+El producto se llama **Atlantium** (anteriormente MiiBoo); **Academic Office** conserva su nombre.
 Los nombres técnicos siguientes se mantienen por compatibilidad con las
 instalaciones y los datos existentes. No deben sustituirse mediante un cambio
 global de texto:

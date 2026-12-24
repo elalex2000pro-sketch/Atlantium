@@ -1,7 +1,7 @@
 {
-  "name": "MiiBoo",
-  "short_name": "MiiBoo",
-  "description": "MiiBoo, tu copiloto académico: planificación, cuadernos, biblioteca y clases, también en tu escritorio.",
+  "name": "Atlantium",
+  "short_name": "Atlantium",
+  "description": "Atlantium, tu copiloto académico: planificación, cuadernos, biblioteca y clases, también en tu escritorio.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

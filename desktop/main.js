@@ -57,7 +57,7 @@ if (NATIVE_OFFICE) {
   app.setPath("userData", LEGACY_USER_DATA);
   app.setPath("sessionData", LEGACY_USER_DATA);
 }
-app.setName("MiiBoo");
+app.setName("Atlantium");
 
 // electron-updater se carga de forma tolerante para que `npm start` siga
 // funcionando aunque las dependencias aún no se hayan instalado.
@@ -213,7 +213,7 @@ function attachLoadFailureHandlers(win) {
       offlineRequested = true;
       minimalRequested = true;
       void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
-        '<!doctype html><html lang="es"><title>MiiBoo · Sin conexión</title><p>No se pudo conectar con el servidor ni mostrar la pantalla de ayuda. Cierra y vuelve a abrir la app para intentarlo de nuevo.</p></html>',
+        '<!doctype html><html lang="es"><title>Atlantium · Sin conexión</title><p>No se pudo conectar con el servidor ni mostrar la pantalla de ayuda. Cierra y vuelve a abrir la app para intentarlo de nuevo.</p></html>',
       )).catch(() => {});
       return;
     }
@@ -247,7 +247,7 @@ function createWindow(options = {}) {
         : "#eef3fa",
     frame: options.nativeOfficeEnabled || !useCustomTitlebar,
     hasShadow: true,
-    title: "MiiBoo",
+    title: "Atlantium",
     icon: ICON_PATH,
     autoHideMenuBar: true,
     ...(useCustomTitlebar && isMac
@@ -384,12 +384,12 @@ function closeToTray(event) {
   if (!tray) {
     try {
       tray = new Tray(ICON_PATH);
-      tray.setToolTip("MiiBoo");
+      tray.setToolTip("Atlantium");
       tray.on("click", showMainWindow);
       tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "Abrir MiiBoo", click: showMainWindow },
+        { label: "Abrir Atlantium", click: showMainWindow },
         { type: "separator" },
-        { label: "Salir de MiiBoo", click: () => app.quit() },
+        { label: "Salir de Atlantium", click: () => app.quit() },
       ]));
     } catch (error) {
       destroyTray();
@@ -401,8 +401,8 @@ function closeToTray(event) {
   mainWindow.hide();
   if (!prefs.backgroundExplained && Notification.isSupported()) {
     const hint = new Notification({
-      title: "MiiBoo sigue en segundo plano",
-      body: "Usa el icono de la bandeja para abrir o salir de MiiBoo. Puedes cambiarlo en Ajustes.",
+      title: "Atlantium sigue en segundo plano",
+      body: "Usa el icono de la bandeja para abrir o salir de Atlantium. Puedes cambiarlo en Ajustes.",
       icon: ICON_PATH,
     });
     hint.on("click", showMainWindow);
@@ -632,7 +632,7 @@ function registerWindowControls() {
   // Avisos nativos lanzados desde el renderer (tareas, examenes, chat).
   ipcMain.handle("notifications:show", (event, payload) => {
     if (!Notification.isSupported()) return { ok: false };
-    const title = typeof payload?.title === "string" ? payload.title : "MiiBoo";
+    const title = typeof payload?.title === "string" ? payload.title : "Atlantium";
     const body = typeof payload?.body === "string" ? payload.body : "";
     const notification = new Notification({
       title: title.slice(0, 120),
@@ -906,7 +906,7 @@ function formatUpdaterError(error, stage, platform = process.platform) {
     platform === "darwin" &&
     /code signature|did not pass validation|seccode|codesign|squirrel/i.test(raw)
   ) {
-    return "En macOS la actualización integrada requiere firma digital de Apple, aún no configurada en MiiBoo. Descarga el paquete DMG desde GitHub Releases.";
+    return "En macOS la actualización integrada requiere firma digital de Apple, aún no configurada en Atlantium. Descarga el paquete DMG desde GitHub Releases.";
   }
   if (/sha512|checksum|integrity|hash/i.test(raw)) {
     return "La verificación de integridad (SHA-512) del paquete falló por seguridad. Pulsa «Reintentar» para descargarlo de nuevo.";
@@ -1532,13 +1532,13 @@ function runSmokeTest() {
         typeof result.href === "string" &&
         isAppOrigin(result.href) &&
         String(result.userAgent).includes("AcademicAutopilotDesktop/") &&
-        (["Academic Autopilot", "Atlantium", "MiiBoo"].some((name) =>
+        (["Academic Autopilot", "Atlantium"].some((name) =>
           String(result.title).includes(name) || String(result.text).includes(name)));
       finishSmoke(
         ok,
         ok
           ? "La app de escritorio carga la web correctamente."
-          : "La página cargada no parece MiiBoo o falta la identificación de escritorio.",
+          : "La página cargada no parece Atlantium o falta la identificación de escritorio.",
       );
     })
     .catch((error) => finishSmoke(false, error.message));

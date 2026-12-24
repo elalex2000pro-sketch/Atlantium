@@ -1,4 +1,4 @@
-# MiiBoo: guía para agentes
+# Atlantium: guía para agentes
 
 ## Stack
 
@@ -33,7 +33,7 @@ El proyecto es un monorepo con tres partes:
 
 ## Memoria compartida
 
-- **Acceso según entorno:** accede a la memoria compartida de MiiBoo mediante la bóveda local de Obsidian o Google Drive autorizado, según corresponda al entorno.
+- **Acceso según entorno:** accede a la memoria compartida de Atlantium mediante la bóveda local de Obsidian o Google Drive autorizado, según corresponda al entorno.
 - **Consulta proporcional:** al iniciar un ciclo consulta el índice, el relevo, el roadmap vigente y las reglas aplicables; confirma en GitHub lo necesario. Reutiliza el contexto ya leído durante el ciclo; vuelve a consultar solo si cambia el alcance, el estado o hay indicios de desactualización. Consulta `GASTOS-IA.md` si debes elegir modelo, `16-PROTOCOLO-MULTI-IA.md` cuando haya trabajo paralelo y `15-CODIGO-PROTEGIDO.md` si afecta a garantías protegidas.
 - **Memoria inaccesible:** informa y continúa con la última copia disponible contrastada con el repositorio. Registra las actualizaciones pendientes y sincronízalas al recuperar acceso. Si falta información esencial, aplaza solo la parte afectada y sigue con tareas independientes.
 - **Registro al finalizar:** actualiza el registro vivo y las notas afectadas al cerrar un bloque, entregar un PR o detectar un bloqueo relevante. Agrupa los avances intermedios; evita releer o reescribir notas sin novedades. Conserva evidencias, pendientes y cambios ajenos.
@@ -99,13 +99,13 @@ Si existe `.codegraph/` en la raíz del repositorio, usar `codegraph_explore` o 
 
 El repositorio incluye skills compartidas para Codex y Antigravity (origen y commits fijados en `.agents/skills/UPSTREAM.md`). Úsalas de forma selectiva según la tarea, sin cargar todas en cada turno:
 
-- `unslop`: tareas de interfaz, jerarquía visual, espaciado y diseño (sin romper la identidad visual de MiiBoo).
+- `unslop`: tareas de interfaz, jerarquía visual, espaciado y diseño (sin romper la identidad visual de Atlantium).
 - `verification-loop`: verificación integral de cambios relevantes antes de cerrar.
 - `code-review`: revisión de calidad y riesgos sobre el diff antes de entregar modificaciones.
 - `security-review`: cambios en autenticación, permisos, archivos, subidas y datos sensibles.
 - `tdd-workflow` y `e2e-testing`: cuando correspondan pruebas unitarias/TDD o flujos Playwright E2E.
 
-**Jerarquía normativa:** `AGENTS.md`, las decisiones aprobadas de MiiBoo, las optimizaciones protegidas (`15-CODIGO-PROTEGIDO.md`) y las instrucciones del usuario prevalecen siempre sobre cualquier recomendación de terceros.
+**Jerarquía normativa:** `AGENTS.md`, las decisiones aprobadas de Atlantium, las optimizaciones protegidas (`15-CODIGO-PROTEGIDO.md`) y las instrucciones del usuario prevalecen siempre sobre cualquier recomendación de terceros.
 
 **Invocación compatible:**
 - **Codex:** `$unslop`, `$verification-loop`, `$code-review`, `$security-review`, `$tdd-workflow`, `$e2e-testing` (o lectura directa de `.agents/skills/<nombre>/SKILL.md`).

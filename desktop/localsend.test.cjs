@@ -114,7 +114,7 @@ test("LocalSend loopback: rechazo explícito, envío exitoso, token inválido y 
 
     // 2) Aceptación explícita y transferencia íntegra
     nextDecision = true;
-    const content = Buffer.from("Contenido de prueba LocalSend MiiBoo 1234567890", "utf8");
+    const content = Buffer.from("Contenido de prueba LocalSend Atlantium 1234567890", "utf8");
     const okRes = await sendFilesToPeer({
       peer,
       localInfo,

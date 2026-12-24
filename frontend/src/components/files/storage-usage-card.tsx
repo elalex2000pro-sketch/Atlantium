@@ -161,7 +161,7 @@ function UsageDetails({
       <p className="text-xs text-muted-foreground">
         Máximo por archivo: {formatBytes(usage.max_file_bytes)}.
         {usage.limiting_scope === "project" &&
-          " Tu límite actual lo marca el espacio global de MiiBoo, no tu cuota personal."}
+          " Tu límite actual lo marca el espacio global de Atlantium, no tu cuota personal."}
       </p>
 
       <div className="space-y-1.5">

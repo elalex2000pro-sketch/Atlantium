@@ -9,7 +9,7 @@ const LocalSendView = dynamic(
 );
 
 export const metadata = {
-  title: "LocalSend · MiiBoo",
+  title: "LocalSend · Atlantium",
 };
 
 export default function LocalSendPage() {
