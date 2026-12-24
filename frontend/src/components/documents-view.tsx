@@ -1,18 +1,18 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Archive,
   Calculator,
   ChevronDown,
-  ChevronUp,
   FileSpreadsheet,
   FileText,
   NotebookPen,
@@ -23,10 +23,11 @@ import {
 
 import NotebooksPage from "@/app/notebooks/page";
 import { AcademicOfficeView } from "@/components/academic-office-view";
-import { useAuth } from "@/components/auth-provider";
 import { CalculatorPanel } from "@/components/calculator";
 import { DocumentsLibreOffice } from "@/components/documents-libreoffice";
 import { usePreferences } from "@/components/preferences-provider";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { requestNewNotebook } from "@/lib/documents";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { lockBodyScroll } from "@/lib/scroll-lock";
@@ -46,56 +47,19 @@ type FormalKind = "document" | "sheet";
 const KIND_TABS: {
   id: DocumentKind;
   label: string;
-  description: string;
   icon: typeof NotebookPen;
 }[] = [
-  {
-    id: "notes",
-    label: "Cuadernos",
-    description: "Apuntes rápidos y plantillas",
-    icon: NotebookPen,
-  },
-  {
-    id: "formal",
-    label: "Documentos y hojas",
-    description: "Texto y hojas de cálculo",
-    icon: FileText,
-  },
-  {
-    id: "canvas",
-    label: "Pizarras",
-    description: "Mapas y esquemas",
-    icon: PenTool,
-  },
+  { id: "notes", label: "Cuadernos", icon: NotebookPen },
+  { id: "formal", label: "Documentos y hojas", icon: FileText },
+  { id: "canvas", label: "Pizarras", icon: PenTool },
 ];
-
-const BAR_COLLAPSED_KEY_PREFIX = "atlantium:documents:bar-collapsed:";
-
-function readStorage(key: string): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStorage(key: string, value: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    /* Sin almacenamiento persistente seguimos en memoria. */
-  }
-}
 
 /**
  * Sección única de Documentos: reúne cuadernos, Academic Office (texto y hojas
- * de cálculo) y pizarras bajo un explorador sobrio con barra plegable.
+ * de cálculo) y pizarras bajo pestañas compactas de una línea.
  */
 export function DocumentsView() {
   const [nativeOfficeOpen, setNativeOfficeOpen] = useState(false);
-  const { user } = useAuth();
   const {
     density,
     animationLevel,
@@ -113,14 +77,13 @@ export function DocumentsView() {
   const [formalRequested, setFormalRequested] = useState(false);
   const formalPending = useRef<FormalKind | null>(null);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
-  const [barCollapsed, setBarCollapsed] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstChooserBtnRef = useRef<HTMLButtonElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
-  const userScope = user?.id ? String(user.id) : "local";
   const isDetailed = density === "detailed";
 
   const allowPanelMotion = motionAllowed(
@@ -132,16 +95,22 @@ export function DocumentsView() {
   const panelDuration = allowPanelMotion ? animationDuration(0.2, animationSpeed) : 0;
 
   useEffect(() => {
-    setBarCollapsed(readStorage(`${BAR_COLLAPSED_KEY_PREFIX}${userScope}`) === "1");
-  }, [userScope]);
-
-  const toggleBarCollapsed = useCallback(() => {
-    setBarCollapsed((current) => {
-      const next = !current;
-      writeStorage(`${BAR_COLLAPSED_KEY_PREFIX}${userScope}`, next ? "1" : "0");
-      return next;
-    });
-  }, [userScope]);
+    if (!toolsOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(event.target as Node)) {
+        setToolsOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setToolsOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [toolsOpen]);
 
   // Si el apunte se crea desde otra pestaña, primero se monta la vista de
   // cuadernos y después se solicita la creación única.
@@ -234,157 +203,105 @@ export function DocumentsView() {
     }
   }
 
-  const handleTabKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") nextIndex = (index + 1) % KIND_TABS.length;
-    else if (event.key === "ArrowLeft")
-      nextIndex = (index - 1 + KIND_TABS.length) % KIND_TABS.length;
-    else if (event.key === "Home") nextIndex = 0;
-    else if (event.key === "End") nextIndex = KIND_TABS.length - 1;
-    if (nextIndex === null) return;
-    event.preventDefault();
-    setKind(KIND_TABS[nextIndex].id);
-    tabRefs.current[nextIndex]?.focus();
-  };
-
   return (
     <div
       data-documents-view
       data-density={density}
       data-panel-id="editor"
-      className="mx-auto w-full max-w-[2400px] space-y-3.5 px-4 pb-5 pt-2 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-[2400px] space-y-4 px-4 pb-5 pt-2 sm:px-6 lg:px-8"
     >
-      <header
-        data-documents-header
-        className="flex flex-wrap items-end justify-between gap-3"
-      >
-        <div className="min-w-0">
-          <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-slate-900 dark:text-white sm:text-[32px]">
-            Documentos
-          </h1>
-          {isDetailed && !barCollapsed ? (
-            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-white/50">
-              Cuadernos, documentos de texto, hojas de cálculo y pizarras en un solo lugar.
-            </p>
-          ) : null}
-        </div>
+      <PageHeader
+        title="Documentos"
+        subtitle={
+          isDetailed
+            ? "Cuadernos, documentos de texto, hojas de cálculo y pizarras."
+            : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div ref={toolsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setToolsOpen((value) => !value)}
+                aria-expanded={toolsOpen}
+                aria-haspopup="menu"
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-2.5 text-[12px] font-medium text-foreground/90 transition-colors hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.05] dark:hover:bg-white/[0.09]",
+                  (toolsOpen || calculatorOpen) && "bg-black/[0.06] dark:bg-white/[0.1]",
+                )}
+              >
+                <span>Herramientas</span>
+                <ChevronDown className={cn("h-3.5 w-3.5 text-muted-foreground transition-transform", toolsOpen && "rotate-180")} />
+              </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleBarCollapsed}
-            aria-expanded={!barCollapsed}
-            aria-controls="documents-workspace-tabs"
-            aria-label={barCollapsed ? "Mostrar barra de espacios" : "Plegar barra de espacios"}
-            title={barCollapsed ? "Mostrar barra de espacios" : "Plegar barra de espacios"}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/70 px-2.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.11]"
-          >
-            {barCollapsed ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">{barCollapsed ? "Espacios" : "Plegar"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCalculatorOpen((value) => !value)}
-            aria-expanded={calculatorOpen}
-            aria-controls="documents-calculator"
-            className={cn(
-              "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[12px] font-medium transition-colors",
-              calculatorOpen
-                ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                : "border-black/[0.08] bg-white/70 text-slate-700 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.11]",
-            )}
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            Calculadora
-          </button>
-
-          <button
-            type="button"
-            onClick={openChooser}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[12.5px] font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Nuevo
-          </button>
-        </div>
-      </header>
-
-      <AnimatePresence initial={false}>
-        {!barCollapsed ? (
-          <motion.div
-            id="documents-workspace-tabs"
-            key="documents-tabs-bar"
-            initial={allowPanelMotion ? { opacity: 0, height: 0 } : false}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={allowPanelMotion ? { opacity: 0, height: 0 } : { opacity: 0 }}
-            transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden"
-          >
-            <div
-              role="tablist"
-              aria-label="Tipo de documento"
-              className="grid grid-cols-3 gap-1.5 rounded-xl border border-black/[0.07] bg-white/55 p-1 backdrop-blur-xl dark:border-white/[0.08] dark:bg-white/[0.04]"
-            >
-              {KIND_TABS.map((item, index) => {
-                const active = kind === item.id;
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    ref={(node) => {
-                      tabRefs.current[index] = node;
-                    }}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    tabIndex={active ? 0 : -1}
-                    onClick={() => setKind(item.id)}
-                    onKeyDown={(event) => handleTabKeyDown(event, index)}
-                    className={cn(
-                      "flex min-w-0 items-center gap-2 rounded-lg px-2.5 text-left transition-colors sm:px-3",
-                      isDetailed ? "py-2" : "py-1.5",
-                      active
-                        ? "bg-white text-slate-950 shadow-sm dark:bg-white/[0.14] dark:text-white"
-                        : "text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:text-white/60 dark:hover:bg-white/[0.07] dark:hover:text-white",
-                    )}
+              <AnimatePresence>
+                {toolsOpen ? (
+                  <motion.div
+                    role="menu"
+                    aria-label="Herramientas de documentos"
+                    initial={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : false}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
+                    transition={{ duration: panelDuration * 0.75, ease: [0.22, 1, 0.36, 1] }}
+                    className="ws-surface absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[10px] border border-black/[0.09] !bg-white/96 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
                   >
-                    <span
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
-                        active
-                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                          : "bg-black/[0.05] text-slate-500 dark:bg-white/[0.08] dark:text-white/60",
-                      )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setCalculatorOpen((value) => !value);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-foreground/90 transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-semibold">
-                        {item.label}
-                      </span>
-                      {isDetailed ? (
-                        <span className="hidden truncate text-[10.5px] text-slate-500 dark:text-white/45 sm:block">
-                          {item.description}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
+                      <Calculator className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{calculatorOpen ? "Ocultar calculadora" : "Calculadora"}</span>
+                    </button>
+                    <Link
+                      href="/files#materiales-anteriores"
+                      role="menuitem"
+                      onClick={() => setToolsOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] font-medium text-foreground/90 transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                    >
+                      <Archive className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Materiales anteriores</span>
+                    </Link>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
             </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
 
-      {/* Espacio activo: nunca se remonta al plegar barras ni cambiar densidad */}
+            <button
+              type="button"
+              onClick={openChooser}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12.5px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nuevo
+            </button>
+          </div>
+        }
+      />
+
+      <div id="documents-workspace-tabs" className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl
+          ariaLabel="Tipo de documento"
+          layoutId="documents-kind-tabs"
+          size="md"
+          value={kind}
+          onChange={setKind}
+          options={KIND_TABS.map((item) => {
+            const Icon = item.icon;
+            return {
+              value: item.id,
+              label: item.label,
+              icon: <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            };
+          })}
+        />
+      </div>
+
+      {/* Espacio activo: nunca se remonta al cambiar densidad */}
       <DocumentsLibreOffice onVisibilityChange={setNativeOfficeOpen} />
       <div className="min-w-0" hidden={nativeOfficeOpen}>
         {kind === "notes" ? (

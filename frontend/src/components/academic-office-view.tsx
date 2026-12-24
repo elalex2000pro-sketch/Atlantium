@@ -83,8 +83,8 @@ function OfficeActionButton({
       className={cn(
         "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-50",
         primary
-          ? "border-slate-900 bg-slate-900 text-white hover:bg-slate-800 dark:border-white dark:bg-white dark:text-slate-950 dark:hover:bg-white/90"
-          : "border-black/[0.08] bg-white/75 text-slate-700 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.12]",
+          ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+          : "border-[var(--ws-border)] bg-white/75 text-foreground/85 hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]",
       )}
     >
       {children}

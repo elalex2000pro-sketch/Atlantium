@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  Brain,
+  BookCopy,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   Eye,
   Gamepad2,
   GraduationCap,
-  Layers,
   Loader2,
   Plus,
   RotateCcw,
@@ -32,10 +32,13 @@ import { StudyGames } from "@/components/review/study-games";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { api, ApiError } from "@/lib/api";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import type { Flashcard, FlashcardStats, Notebook, Quiz, QuizResult } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatRelativeDateEs } from "@/lib/utils";
 
 import studyStyles from "./study-card.module.css";
 
@@ -112,7 +115,7 @@ function ReviewRing({
         </span>
       </div>
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-white/45">
+        <p className="text-[11.5px] font-medium text-muted-foreground">
           {label}
         </p>
         <p className="mt-0.5 text-[12.5px] font-medium text-slate-600 dark:text-white/60">
@@ -136,25 +139,15 @@ function AccountReview({ ownerId }: { ownerId: string }) {
     animationSpeed,
     effectivePerformanceProfile,
     systemReducedMotion,
-    navigationMotion,
     panelMotion,
   } = usePreferences();
-  const isDetailed = density === "detailed";
-  const allowNavMotion = motionAllowed(
-    animationLevel,
-    systemReducedMotion,
-    effectivePerformanceProfile,
-    navigationMotion,
-  );
   const allowPanelMotion = motionAllowed(
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
     panelMotion,
   );
-  const navDuration = allowNavMotion ? animationDuration(0.2, animationSpeed) : 0;
   const panelDuration = allowPanelMotion ? animationDuration(0.22, animationSpeed) : 0;
-  const tabIndicatorId = useId();
 
   const [study, setStudy] = useState<StudyTarget | null>(null);
   const tab = study?.tab;
@@ -236,6 +229,19 @@ function AccountReview({ ownerId }: { ownerId: string }) {
     setStudy(target);
   }
 
+  const modeOptions = [
+    { value: "workspace" as const, label: "Estudio", icon: <BookOpen className="h-3.5 w-3.5" aria-hidden /> },
+    { value: "decks" as const, label: "Mazos", icon: <BookCopy className="h-3.5 w-3.5" aria-hidden /> },
+    { value: "games" as const, label: "Minijuegos", icon: <Gamepad2 className="h-3.5 w-3.5" aria-hidden /> },
+    { value: "exams" as const, label: "Modo examen", icon: <GraduationCap className="h-3.5 w-3.5" aria-hidden /> },
+  ];
+  const notebookOptions = notebooks.map((item) => ({
+    value: item.id,
+    label: item.title,
+    dotColor: item.color || undefined,
+    meta: formatRelativeDateEs(item.updated_at),
+  }));
+
   if (!study) {
     return (
       <div
@@ -244,56 +250,36 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         data-review-mode="workspace"
         data-review-density={density}
       >
-        <header className={cn("flex flex-wrap items-center justify-between gap-x-6 gap-y-3", isDetailed ? "pb-2" : "pb-1")}>
-          <div className="grid min-w-0 basis-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-5 lg:basis-auto">
-            <h1 className="flex items-center gap-2 text-[26px] font-semibold leading-tight tracking-[-0.026em] text-foreground sm:text-[30px]">
-              <Brain className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-              Repaso
-            </h1>
-            <label className="flex min-w-0 max-w-full items-center gap-2 text-[12px] font-medium text-muted-foreground">
-              <span>Cuaderno</span>
-              <select
-                value={selectedId}
-                onChange={(event) => setSelectedId(event.target.value)}
-                className="h-9 w-full min-w-0 truncate sm:w-auto sm:max-w-[16rem] rounded-lg border border-border bg-background/70 px-2.5 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {notebooks.length === 0 && <option value="">{loading ? "Cargando…" : "Sin cuadernos"}</option>}
-                {notebooks.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-              </select>
-            </label>
-          </div>
-
-          <div
-            className="flex flex-wrap items-center gap-0.5 sm:gap-1"
-            role="group"
-            aria-label="Modos de estudio"
-          >
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ws-row h-9 gap-1.5 px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground sm:px-2.5"
-              onClick={() => enterStudy({ tab: "decks" })}
-            >
-              <Layers className="h-3.5 w-3.5" aria-hidden /> Mazos
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ws-row h-9 gap-1.5 px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground sm:px-2.5"
-              onClick={() => enterStudy({ tab: "games" })}
-            >
-              <Gamepad2 className="h-3.5 w-3.5" aria-hidden /> Minijuegos
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ws-row h-9 gap-1.5 px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground sm:px-2.5"
-              onClick={() => enterStudy({ tab: "exams" })}
-            >
-              <GraduationCap className="h-3.5 w-3.5" aria-hidden /> Modo examen
-            </Button>
-          </div>
-        </header>
+        <PageHeader
+          title="Repaso"
+          actions={
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="min-w-[13rem] max-w-[18rem]">
+                <SelectMenu
+                  value={selectedId}
+                  onValueChange={setSelectedId}
+                  options={notebookOptions}
+                  placeholder={loading ? "Cargando…" : "Sin cuadernos"}
+                  ariaLabel="Cuaderno"
+                  size="sm"
+                  disabled={loading || notebooks.length === 0}
+                  triggerClassName="w-full min-w-[13rem]"
+                  menuClassName="min-w-[15rem]"
+                />
+              </div>
+              <SegmentedControl
+                ariaLabel="Modos de estudio"
+                layoutId="review-mode-tabs"
+                size="sm"
+                value="workspace"
+                onChange={(next) => {
+                  if (next !== "workspace") enterStudy({ tab: next });
+                }}
+                options={modeOptions}
+              />
+            </div>
+          }
+        />
 
         {notice && (
           <div
@@ -335,7 +321,7 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         {!loading && !notebook && (
           <p className="ws-surface px-5 py-8 text-[13.5px] text-muted-foreground">
             Crea un{" "}
-            <Link className="font-medium text-[#0066FF] underline dark:text-[#8ab9ff]" href="/notebooks">
+            <Link className="font-medium text-primary underline" href="/notebooks">
               cuaderno
             </Link>{" "}
             para consultar sus fuentes.
@@ -352,63 +338,39 @@ function AccountReview({ ownerId }: { ownerId: string }) {
       data-review-mode="study"
       data-review-density={density}
     >
-      <header className={cn("border-b border-border", isDetailed ? "pb-3" : "pb-2")}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+      <PageHeader
+        title="Repaso"
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               variant="ghost"
               size="sm"
-              className="h-9 gap-1.5 rounded-xl px-2.5 text-[12.5px] text-slate-600 hover:text-slate-900 dark:text-white/70 dark:hover:text-white"
+              className="h-8 gap-1.5 rounded-[7px] px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
               onClick={() => {
                 setStudy(null);
                 setNotice(null);
               }}
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden /> Volver al cuaderno
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Volver al cuaderno
             </Button>
-            <h1 className="text-[23px] font-semibold leading-tight tracking-[-0.026em] text-foreground sm:text-[26px]">
-              Repaso
-            </h1>
+            <SegmentedControl
+              ariaLabel="Secciones de repaso"
+              layoutId="review-mode-tabs"
+              size="sm"
+              value={tab ?? "workspace"}
+              onChange={(next) => {
+                if (next === "workspace") {
+                  setStudy(null);
+                  setNotice(null);
+                } else if (tab !== next) {
+                  enterStudy({ tab: next });
+                }
+              }}
+              options={modeOptions}
+            />
           </div>
-
-          <div
-            className="flex flex-wrap items-center gap-0.5 rounded-lg bg-foreground/[0.04] p-1"
-            role="group"
-            aria-label="Secciones de repaso"
-          >
-            {(
-              [
-                { id: "decks", label: "Mazos", icon: Layers },
-                { id: "games", label: "Minijuegos", icon: Gamepad2 },
-                { id: "exams", label: "Modo examen", icon: GraduationCap },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => { if (tab !== id) enterStudy({ tab: id }); }}
-                aria-pressed={tab === id}
-                className={cn(
-                  "relative isolate flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]/35",
-                  tab === id
-                    ? "text-slate-900 dark:text-white"
-                    : "text-slate-500 hover:text-slate-800 dark:text-white/55 dark:hover:text-white/85",
-                )}
-              >
-                {tab === id && (
-                  <motion.span
-                    layoutId={tabIndicatorId}
-                    initial={false}
-                    transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute inset-0 -z-10 rounded-md bg-background shadow-sm dark:bg-white/10"
-                  />
-                )}
-                <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </header>
+        }
+      />
 
       {notice && (
         <div
@@ -1152,7 +1114,7 @@ function DecksView({
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
                           style={{ backgroundColor: deck.color }}
                         >
-                          <Layers className="h-4 w-4" aria-hidden />
+                          <BookCopy className="h-4 w-4" aria-hidden />
                         </span>
                         <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
                           {deck.cards.length} tarjeta{deck.cards.length === 1 ? "" : "s"}
@@ -1182,7 +1144,7 @@ function DecksView({
                           }}
                         />
                       </span>
-                      <span className="mt-2.5 flex items-center justify-end text-[11.5px] font-semibold text-[#0066FF] dark:text-[#8ab9ff]">
+                      <span className="mt-2.5 flex items-center justify-end text-[11.5px] font-semibold text-primary">
                         Abrir mazo
                         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
                       </span>
@@ -1248,31 +1210,33 @@ function DecksView({
             isDetailed ? "p-5" : "p-4",
           )}
         >
-          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900 dark:text-white/95">
-            <Layers className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Generar desde un cuaderno
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-foreground">
+            <BookCopy className="h-4 w-4 text-muted-foreground" aria-hidden /> Generar desde un cuaderno
           </h2>
           {isDetailed && (
-            <p className="mt-1 text-[12px] leading-5 text-slate-500 dark:text-white/50">
+            <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
               Las tarjetas se extraen de los apuntes guardados. Escribe conceptos con su definición o listas con encabezados.
             </p>
           )}
           <div className="mt-3 flex gap-2">
-            <select
-              value={notebookId}
-              disabled={loading || busy || adding || !notebooks.length}
-              onChange={(event) => chooseDestination(event.target.value)}
-              className="h-9 min-w-0 flex-1 rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
-              aria-label="Cuaderno de origen"
-            >
-              {!notebooks.length && <option value="">{loading ? "Cargando…" : "Sin cuadernos"}</option>}
-              {notebooks.map((notebook) => (
-                <option key={notebook.id} value={notebook.id}>
-                  {notebook.title}
-                </option>
-              ))}
-            </select>
+            <div className="min-w-0 flex-1">
+              <SelectMenu
+                value={notebookId}
+                disabled={loading || busy || adding || !notebooks.length}
+                onValueChange={chooseDestination}
+                options={notebooks.map((item) => ({
+                  value: item.id,
+                  label: item.title,
+                  dotColor: item.color || undefined,
+                  meta: formatRelativeDateEs(item.updated_at),
+                }))}
+                placeholder={loading ? "Cargando…" : "Sin cuadernos"}
+                ariaLabel="Cuaderno de origen"
+                triggerClassName="w-full"
+              />
+            </div>
             <Button onClick={() => void generate()} disabled={busy || adding || loading || !notebookId} className="shrink-0">
-              {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Layers className="h-4 w-4" />}
+              {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <BookCopy className="h-4 w-4" />}
               Generar
             </Button>
           </div>
@@ -1284,27 +1248,34 @@ function DecksView({
             isDetailed ? "p-5" : "p-4",
           )}
         >
-          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900 dark:text-white/95">
-            <Plus className="h-4 w-4 text-[#0066FF] dark:text-[#8ab9ff]" aria-hidden /> Añadir tarjeta manual
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-foreground">
+            <Plus className="h-4 w-4 text-muted-foreground" aria-hidden /> Añadir tarjeta manual
           </h2>
           <div className="mt-3 space-y-2">
-            <label className="block text-xs font-medium text-muted-foreground">
-              Destino de la tarjeta
-              <select
+            <div className="block text-xs font-medium text-muted-foreground">
+              <span className="mb-1 block">Destino de la tarjeta</span>
+              <SelectMenu
                 value={destination}
-                onChange={(event) => {
-                  const id = event.target.value;
+                onValueChange={(id) => {
                   chooseDestination(id);
                   if (draft) setDraft({ ...draft, destination: id });
                 }}
                 disabled={loading || adding || busy}
-                className="mt-1 h-10 w-full min-w-0 truncate rounded-xl border border-border bg-background/70 px-3 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">{loading ? "Cargando…" : "Sin cuaderno"}</option>
-                {missingDestination && <option value={destination} disabled>Elige otro destino</option>}
-                {notebooks.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-              </select>
-            </label>
+                ariaLabel="Destino de la tarjeta"
+                placeholder={loading ? "Cargando…" : "Sin cuaderno"}
+                options={[
+                  { value: "", label: loading ? "Cargando…" : "Sin cuaderno" },
+                  ...(missingDestination ? [{ value: destination, label: "Elige otro destino", disabled: true }] : []),
+                  ...notebooks.map((item) => ({
+                    value: item.id,
+                    label: item.title,
+                    dotColor: item.color || undefined,
+                    meta: formatRelativeDateEs(item.updated_at),
+                  })),
+                ]}
+                triggerClassName="w-full"
+              />
+            </div>
             <Input
               value={front}
               disabled={adding}
@@ -1317,7 +1288,7 @@ function DecksView({
               disabled={adding}
               onChange={(event) => editDraft(front, event.target.value)}
               placeholder="Respuesta o definición"
-              className="min-h-[72px] w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90 dark:placeholder:text-white/35"
+              className="min-h-[72px] w-full resize-none rounded-xl border border-black/[0.1] bg-white/80 px-3 py-2 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-ring/25 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90 dark:placeholder:text-white/35"
               aria-label="Respuesta de la tarjeta"
             />
             <Button onClick={() => void addCard()} disabled={adding || loading || busy || missingDestination} className="w-full">
@@ -1469,24 +1440,25 @@ function ExamsTab({
         )}
       >
         <div className="flex flex-wrap items-end gap-3">
-          <label className="w-full min-w-0 text-[12.5px] sm:w-auto sm:max-w-sm sm:flex-1">
-            <span className="mb-1 block font-medium text-slate-600 dark:text-white/55">
+          <div className="w-full min-w-0 text-[12.5px] sm:w-auto sm:max-w-sm sm:flex-1">
+            <span className="mb-1 block font-medium text-muted-foreground">
               Cuaderno para el examen
             </span>
-            <select
+            <SelectMenu
               value={notebookId}
               disabled={busy || !notebooks.length}
-              onChange={(event) => onNotebookChange(event.target.value)}
-              className="h-9 w-full rounded-xl border border-black/[0.1] bg-white/80 px-3 text-[13px] text-slate-900 outline-none focus:border-[#0066FF] focus:ring-2 focus:ring-[#0066FF]/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white/90"
-            >
-              {!notebooks.length && <option value="">Sin cuadernos</option>}
-              {notebooks.map((notebook) => (
-                <option key={notebook.id} value={notebook.id}>
-                  {notebook.title}
-                </option>
-              ))}
-            </select>
-          </label>
+              onValueChange={onNotebookChange}
+              ariaLabel="Cuaderno para el examen"
+              placeholder="Sin cuadernos"
+              options={notebooks.map((item) => ({
+                value: item.id,
+                label: item.title,
+                dotColor: item.color || undefined,
+                meta: formatRelativeDateEs(item.updated_at),
+              }))}
+              triggerClassName="w-full"
+            />
+          </div>
           <Button variant="outline" onClick={() => void generate()} disabled={busy || !notebookId}>
             {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <GraduationCap className="h-4 w-4" />}
             Generar desde apuntes

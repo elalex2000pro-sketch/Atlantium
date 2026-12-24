@@ -16,8 +16,10 @@ import {
   HardDrive,
   LayoutTemplate,
   Loader2,
+  MoreHorizontal,
   NotebookPen,
   Plus,
+  Search,
   Settings2,
   Share2,
   Trash2,
@@ -26,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { NotebookHistory } from "@/components/notebook-history";
 import { useAuth } from "@/components/auth-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
@@ -40,7 +43,7 @@ import {
   type NotebookDraft,
 } from "@/lib/local-cache";
 import type { Book, DocumentFile, Notebook, NotebookSource, SharedClass, User } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatRelativeDateEs, stripMarkdownPreview } from "@/lib/utils";
 
 const COLORS = [
   "#6366f1",
@@ -151,6 +154,13 @@ function NotebookWorkspace({ user }: { user: User }) {
   const [creating, setCreating] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showTools, setShowTools] = useState(false);
+  const [notebookQuery, setNotebookQuery] = useState("");
+  const [notebookSort, setNotebookSort] = useState<"recent" | "title">("recent");
+  const [colorOpen, setColorOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const colorRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   const [classes, setClasses] = useState<SharedClass[]>([]);
   const [shareClassId, setShareClassId] = useState("");
   const [sharePermission, setSharePermission] = useState<"read" | "edit">("read");
@@ -190,6 +200,55 @@ function NotebookWorkspace({ user }: { user: User }) {
     () => notebooks.find((notebook) => notebook.id === selectedId) ?? null,
     [notebooks, selectedId],
   );
+
+  const filteredNotebooks = useMemo(() => {
+    const needle = notebookQuery.trim().toLowerCase();
+    const list = needle
+      ? notebooks.filter(
+          (nb) =>
+            nb.title.toLowerCase().includes(needle) ||
+            nb.content.toLowerCase().includes(needle),
+        )
+      : notebooks;
+    if (notebookSort === "title") {
+      return [...list].sort((a, b) =>
+        a.title.localeCompare(b.title, "es", { sensitivity: "base" }),
+      );
+    }
+    return [...list].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }, [notebooks, notebookQuery, notebookSort]);
+
+  const wordCount = useMemo(() => {
+    const trimmed = draft.content.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [draft.content]);
+
+  useEffect(() => {
+    if (!colorOpen && !moreOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (colorOpen && colorRef.current && !colorRef.current.contains(target)) {
+        setColorOpen(false);
+      }
+      if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
+        setMoreOpen(false);
+        setConfirmDelete(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setColorOpen(false);
+        setMoreOpen(false);
+        setConfirmDelete(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [colorOpen, moreOpen]);
 
   const load = useCallback(async () => {
     const data = (await api.notebooks()).filter((notebook) => notebook.user_id === accountId);
@@ -736,79 +795,219 @@ function NotebookWorkspace({ user }: { user: User }) {
           ) : null}
         </motion.div>
       ) : (
-        <motion.div variants={pageItem} className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">
-          <aside className="space-y-1">
-            <p className="px-3 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-white/30">
-              Tus cuadernos
-            </p>
-            {notebooks.map((notebook) => (
+        <motion.div variants={pageItem} className="grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]">
+          <aside className="ws-surface flex min-h-0 flex-col gap-2 p-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[12px] font-semibold text-foreground">
+                Tus cuadernos
+                <span className="ml-1.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  {notebooks.length}
+                </span>
+              </p>
               <button
-                key={notebook.id}
                 type="button"
-                onClick={() => selectNotebook(notebook.id)}
-                className={cn(
-                  "w-full rounded-xl px-3 py-2.5 text-left transition-colors",
-                  notebook.id === selectedId
-                    ? "bg-slate-900/[0.055] dark:bg-white/[0.075]"
-                    : "hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04]",
-                )}
+                onClick={() => setShowTemplates(true)}
+                aria-label="Nuevo cuaderno"
+                title="Nuevo cuaderno"
+                className="flex h-6 w-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]"
               >
-                <span className="flex items-center gap-2">
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: notebook.color }}
-                  />
-                  <span className="truncate text-[13px] font-medium text-slate-700 dark:text-white/80">
-                    {notebook.title}
-                  </span>
-                </span>
-                <span className="mt-0.5 block truncate pl-4 text-[10.5px] text-slate-400 dark:text-white/30">
-                  {notebook.content.trim()
-                    ? notebook.content.trim().slice(0, 60)
-                    : "Cuaderno vacío"}
-                </span>
+                <Plus className="h-3.5 w-3.5" />
               </button>
-            ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={notebookQuery}
+                  onChange={(event) => setNotebookQuery(event.target.value)}
+                  placeholder="Buscar…"
+                  aria-label="Buscar cuadernos"
+                  className="h-7 w-full rounded-[6px] border border-[var(--ws-border)] bg-background/60 pl-7 pr-2 text-[12px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                />
+              </div>
+              <SelectMenu
+                value={notebookSort}
+                onValueChange={(value) => setNotebookSort(value as "recent" | "title")}
+                ariaLabel="Ordenar cuadernos"
+                options={[
+                  { value: "recent", label: "Recientes" },
+                  { value: "title", label: "Nombre" },
+                ]}
+                triggerClassName="h-7 min-w-[5.75rem] px-2 text-[11.5px]"
+              />
+            </div>
+
+            <div className="max-h-[65vh] space-y-0.5 overflow-y-auto pr-0.5">
+              {filteredNotebooks.map((notebook) => (
+                <button
+                  key={notebook.id}
+                  type="button"
+                  onClick={() => {
+                    selectNotebook(notebook.id);
+                    setMoreOpen(false);
+                    setConfirmDelete(false);
+                  }}
+                  className={cn(
+                    "w-full rounded-[8px] px-2.5 py-2 text-left transition-colors",
+                    notebook.id === selectedId
+                      ? "bg-black/[0.065] text-foreground dark:bg-white/[0.1]"
+                      : "hover:bg-black/[0.035] dark:hover:bg-white/[0.05]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: notebook.color }}
+                      />
+                      <span className="truncate text-[13px] font-medium text-foreground">
+                        {notebook.title}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[10.5px] tabular-nums text-muted-foreground">
+                      {formatRelativeDateEs(notebook.updated_at)}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 block truncate pl-4 text-[11.5px] text-muted-foreground">
+                    {stripMarkdownPreview(notebook.content, 72) || "Cuaderno vacío"}
+                  </span>
+                </button>
+              ))}
+              {filteredNotebooks.length === 0 ? (
+                <p className="px-2 py-4 text-center text-[12px] text-muted-foreground">
+                  Sin coincidencias.
+                </p>
+              ) : null}
+            </div>
           </aside>
 
-          <section className="min-w-0 rounded-3xl bg-white/55 p-4 shadow-[0_24px_70px_-45px_rgba(32,39,48,0.4)] backdrop-blur-2xl dark:bg-white/[0.035] sm:p-7">
+          <section className="ws-surface min-w-0 p-4 sm:p-6">
             {selected ? (
               <div className="space-y-4">
-                <div className="space-y-2">
-                  <input
-                    value={draft.title}
-                    readOnly={readyNotebookId !== selected.id}
-                    onChange={(event) => updateDraft({ title: event.target.value })}
-                    className="w-full bg-transparent px-1 py-1 text-[24px] font-semibold tracking-[-0.035em] text-slate-900 outline-none placeholder:text-slate-300 dark:text-white/90 dark:placeholder:text-white/20"
-                    placeholder="Cuaderno sin título"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {COLORS.map((color) => (
-                        <button
-                          key={color}
-                          type="button"
-                          aria-label={`Color ${color}`}
-                          onClick={() => updateDraft({ color })}
-                          className={cn(
-                            "h-5 w-5 rounded-full transition-transform hover:scale-110",
-                            draft.color === color
-                              ? "ring-2 ring-slate-700 dark:ring-white/70"
-                              : "opacity-70",
-                          )}
-                          style={{ backgroundColor: color }}
+                <div className="space-y-2 border-b border-[var(--ws-border)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <div ref={colorRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setColorOpen((open) => !open)}
+                        aria-label="Cambiar color del cuaderno"
+                        title="Cambiar color del cuaderno"
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--ws-border)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span
+                          className="h-3.5 w-3.5 rounded-full"
+                          style={{ backgroundColor: draft.color }}
                         />
-                      ))}
+                      </button>
+                      {colorOpen ? (
+                        <div
+                          role="menu"
+                          aria-label="Colores del cuaderno"
+                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/96 p-2 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                        >
+                          {COLORS.map((color) => (
+                            <button
+                              key={color}
+                              type="button"
+                              aria-label={`Color ${color}`}
+                              onClick={() => {
+                                updateDraft({ color });
+                                setColorOpen(false);
+                              }}
+                              className={cn(
+                                "h-5 w-5 rounded-full transition-transform hover:scale-110",
+                                draft.color === color && "ring-2 ring-foreground/60 ring-offset-1 ring-offset-background",
+                              )}
+                              style={{ backgroundColor: color }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
+
+                    <input
+                      value={draft.title}
+                      readOnly={readyNotebookId !== selected.id}
+                      onChange={(event) => updateDraft({ title: event.target.value })}
+                      className="min-w-0 flex-1 bg-transparent px-1 py-0.5 text-[22px] font-semibold tracking-[-0.025em] text-foreground outline-none placeholder:text-muted-foreground/50 sm:text-[24px]"
+                      placeholder="Cuaderno sin título"
+                    />
+
+                    <div ref={moreRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen((open) => !open);
+                          setConfirmDelete(false);
+                        }}
+                        aria-label="Opciones del cuaderno"
+                        aria-expanded={moreOpen}
+                        className="flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                      {moreOpen ? (
+                        <div
+                          role="menu"
+                          className="ws-surface absolute right-0 top-full z-30 mt-1 w-48 rounded-[10px] border border-black/[0.09] !bg-white/96 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                        >
+                          {confirmDelete ? (
+                            <div className="space-y-1.5 p-1.5">
+                              <p className="text-[11.5px] text-muted-foreground">
+                                ¿Eliminar este cuaderno?
+                              </p>
+                              <div className="flex gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMoreOpen(false);
+                                    setConfirmDelete(false);
+                                    void removeNotebook();
+                                  }}
+                                  className="flex-1 rounded-[6px] bg-rose-600 px-2 py-1 text-[11.5px] font-medium text-white hover:bg-rose-700"
+                                >
+                                  Eliminar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDelete(false)}
+                                  className="rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-muted-foreground hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => setConfirmDelete(true)}
+                              className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-[12.5px] font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Eliminar cuaderno
+                            </button>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pl-9">
+                    <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                      {wordCount} {wordCount === 1 ? "palabra" : "palabras"}
+                    </span>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setShowTools((value) => !value)}
                       aria-expanded={showTools}
-                      className="text-slate-500 dark:text-white/45"
+                      className="h-7 rounded-[6px] px-2 text-[12px] text-muted-foreground hover:text-foreground"
                     >
                       <Settings2 className="h-3.5 w-3.5" />
-                      Herramientas
+                      Fuentes y aula
                       <ChevronDown
                         className={cn("h-3.5 w-3.5 transition-transform", showTools && "rotate-180")}
                       />
@@ -817,19 +1016,19 @@ function NotebookWorkspace({ user }: { user: User }) {
                 </div>
 
                 {showTools && (
-                  <div className="space-y-3 rounded-2xl bg-slate-900/[0.025] p-3 dark:bg-white/[0.03]">
+                  <div className="space-y-3 rounded-xl border border-[var(--ws-border)] bg-black/[0.02] p-3 dark:bg-white/[0.025]">
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-white/75">
-                            <BookOpen className="h-3.5 w-3.5" /> Fuentes del cuaderno
+                          <p className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                            <BookOpen className="h-3.5 w-3.5 text-muted-foreground" /> Fuentes del cuaderno
                           </p>
-                          <p className="mt-0.5 text-[10.5px] text-slate-500 dark:text-white/35">
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
                             Libros y archivos que quieres tener a mano mientras estudias.
                           </p>
                         </div>
                         {canManageSources && (
-                          <Button size="sm" variant="secondary" onClick={() => setShowSourcePicker(true)}>
+                          <Button size="sm" variant="secondary" className="h-7 rounded-[6px] text-[12px]" onClick={() => setShowSourcePicker(true)}>
                             <Plus className="h-3.5 w-3.5" /> Añadir fuente
                           </Button>
                         )}
@@ -840,7 +1039,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cargando fuentes...
                         </div>
                       ) : sources.length === 0 ? (
-                        <p className="mt-2 rounded-xl bg-slate-900/[0.03] px-3 py-3 text-[10.5px] text-slate-500 dark:bg-white/[0.03] dark:text-white/35">
+                        <p className="mt-2 rounded-lg bg-black/[0.025] px-3 py-2.5 text-[11.5px] text-muted-foreground dark:bg-white/[0.03]">
                           Aún no hay fuentes. {canManageSources
                             ? "Añade un libro de la Biblioteca o un archivo de Archivos para tenerlo junto a tus apuntes."
                             : "El propietario del cuaderno todavía no ha añadido libros ni archivos."}
@@ -850,10 +1049,10 @@ function NotebookWorkspace({ user }: { user: User }) {
                           {sources.map((source) => (
                             <div
                               key={source.id}
-                              className="rounded-xl bg-white/50 p-2.5 dark:bg-white/[0.04]"
+                              className="rounded-lg border border-[var(--ws-border)] bg-background/60 p-2.5"
                             >
                               <div className="flex items-start gap-2">
-                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-500">
+                                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                                   {source.kind === "book" ? (
                                     <BookOpen className="h-3.5 w-3.5" />
                                   ) : (
@@ -864,7 +1063,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                                   <p className="truncate text-xs font-semibold" title={source.title}>
                                     {source.title}
                                   </p>
-                                  <p className="truncate text-[10px] text-muted-foreground">
+                                  <p className="truncate text-[10.5px] text-muted-foreground">
                                     {source.format ? `${source.format} · ` : ""}
                                     {source.subtitle || (source.kind === "book" ? "Libro" : "Archivo")}
                                   </p>
@@ -874,12 +1073,12 @@ function NotebookWorkspace({ user }: { user: User }) {
                                 {source.kind === "book" && source.book_id ? (
                                   canManageSources ? (
                                     <Link href={`/library/${source.book_id}`}>
-                                      <Button size="sm" variant="ghost" className="h-7 px-2 text-[10px]">
+                                      <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]">
                                         Abrir libro
                                       </Button>
                                     </Link>
                                   ) : (
-                                    <span className="px-1 text-[10px] text-muted-foreground">
+                                    <span className="px-1 text-[10.5px] text-muted-foreground">
                                       Fuente compartida
                                     </span>
                                   )
@@ -887,7 +1086,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    className="h-7 px-2 text-[10px]"
+                                    className="h-7 px-2 text-[11px]"
                                     onClick={() => void downloadSourceFile(source)}
                                   >
                                     <Download className="h-3 w-3" /> Abrir archivo
@@ -897,7 +1096,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    className="ml-auto h-7 px-2 text-[10px] text-rose-500 hover:text-rose-700"
+                                    className="ml-auto h-7 px-2 text-[11px] text-rose-600 hover:text-rose-700 dark:text-rose-400"
                                     onClick={() => void removeSource(source)}
                                     aria-label={`Quitar ${source.title}`}
                                   >
@@ -911,41 +1110,43 @@ function NotebookWorkspace({ user }: { user: User }) {
                       )}
                     </div>
 
-                    <div className="border-t border-slate-900/[0.05] pt-3 dark:border-white/[0.06]">
+                    <div className="border-t border-[var(--ws-border)] pt-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-white/75">
-                          <Users className="h-3.5 w-3.5" /> Compartir con una clase
+                        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                          <Users className="h-3.5 w-3.5 text-muted-foreground" /> Compartir con un aula
                         </span>
                         {selected.shared_class_id && (
-                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
                             {selected.share_permission === "edit" ? "Edición" : "Solo lectura"}
                           </span>
                         )}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <select
+                        <SelectMenu
                           value={shareClassId}
-                          onChange={(event) => setShareClassId(event.target.value)}
-                          className="min-w-[180px] flex-1 rounded-xl bg-slate-900/[0.035] px-3 py-1.5 text-xs outline-none dark:bg-white/[0.05]"
-                        >
-                          <option value="">Selecciona una clase</option>
-                          {classes.map((sharedClass) => (
-                            <option key={sharedClass.id} value={sharedClass.id}>
-                              {sharedClass.name}
-                            </option>
-                          ))}
-                        </select>
-                        <select
+                          onValueChange={setShareClassId}
+                          placeholder="Selecciona un aula"
+                          ariaLabel="Aula para compartir"
+                          options={[
+                            { value: "", label: "Selecciona un aula" },
+                            ...classes.map((sharedClass) => ({
+                              value: sharedClass.id,
+                              label: sharedClass.name,
+                            })),
+                          ]}
+                          triggerClassName="min-w-[12rem]"
+                        />
+                        <SelectMenu
                           value={sharePermission}
-                          onChange={(event) =>
-                            setSharePermission(event.target.value === "edit" ? "edit" : "read")
-                          }
-                          className="rounded-xl bg-slate-900/[0.035] px-3 py-1.5 text-xs outline-none dark:bg-white/[0.05]"
-                        >
-                          <option value="read">Solo lectura</option>
-                          <option value="edit">Pueden editar</option>
-                        </select>
-                        <Button size="sm" onClick={shareWithClass} disabled={sharing || !shareClassId}>
+                          onValueChange={(value) => setSharePermission(value === "edit" ? "edit" : "read")}
+                          ariaLabel="Permiso al compartir"
+                          options={[
+                            { value: "read", label: "Solo lectura" },
+                            { value: "edit", label: "Pueden editar" },
+                          ]}
+                          triggerClassName="min-w-[9rem]"
+                        />
+                        <Button size="sm" className="h-8 rounded-[7px]" onClick={shareWithClass} disabled={sharing || !shareClassId}>
                           {sharing ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
@@ -954,16 +1155,16 @@ function NotebookWorkspace({ user }: { user: User }) {
                           Compartir
                         </Button>
                         {selected.shared_class_id && (
-                          <Button size="sm" variant="ghost" onClick={stopSharing} disabled={sharing}>
+                          <Button size="sm" variant="ghost" className="h-8 rounded-[7px]" onClick={stopSharing} disabled={sharing}>
                             Dejar de compartir
                           </Button>
                         )}
                       </div>
                       {classes.length === 0 && (
-                        <p className="mt-2 text-[10.5px] text-slate-500 dark:text-white/35">
-                          Aún no perteneces a ninguna clase.{" "}
+                        <p className="mt-2 text-[11px] text-muted-foreground">
+                          Aún no perteneces a ningún aula.{" "}
                           <Link href="/classes" className="font-semibold underline">
-                            Crea o únete a una clase
+                            Crea o únete a un aula
                           </Link>{" "}
                           para compartir apuntes.
                         </p>
@@ -979,14 +1180,14 @@ function NotebookWorkspace({ user }: { user: User }) {
                   placeholder={
                     "Escribe aquí tus apuntes...\n\n# Título de sección\n## Subtítulo\n- Idea o dato clave"
                   }
-                  className="min-h-[520px] w-full resize-y bg-transparent px-1 py-2 text-[14.5px] leading-7 text-slate-700 outline-none placeholder:text-slate-300 dark:text-white/75 dark:placeholder:text-white/20"
+                  className="min-h-[520px] w-full resize-none bg-transparent px-1 py-2 text-[14.5px] leading-7 text-foreground/90 outline-none placeholder:text-muted-foreground/45"
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.05] pt-3 dark:border-white/[0.06]">
-                  <span className="flex items-center gap-2 text-[10.5px] text-slate-400 dark:text-white/30">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ws-border)] pt-3">
+                  <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
                     {saving ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Guardando...
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Guardando…
                       </>
                     ) : dirty ? (
                       "Cambios sin guardar"
@@ -1004,25 +1205,20 @@ function NotebookWorkspace({ user }: { user: User }) {
                     )}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={saveSelectedNotebook}
-                      disabled={saving || (!dirty && !localOnly)}
-                    >
-                      <Check className="h-4 w-4" /> {localOnly ? "Sincronizar" : "Guardar"}
-                    </Button>
+                    {dirty || localOnly ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-8 rounded-[7px]"
+                        onClick={saveSelectedNotebook}
+                        disabled={saving}
+                      >
+                        <Check className="h-3.5 w-3.5" /> {localOnly ? "Sincronizar" : "Guardar"}
+                      </Button>
+                    ) : null}
                     <NotebookHistory key={selected.id} notebookId={selected.id} />
-                    <Button variant="ghost" size="sm" onClick={downloadWord}>
-                      <Download className="h-4 w-4" /> Word
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={removeNotebook}
-                      aria-label="Eliminar cuaderno"
-                    >
-                      <Trash2 className="h-4 w-4 text-rose-500" />
+                    <Button variant="ghost" size="sm" className="h-8 rounded-[7px]" onClick={downloadWord}>
+                      <Download className="h-3.5 w-3.5" /> Exportar a Word
                     </Button>
                   </div>
                 </div>

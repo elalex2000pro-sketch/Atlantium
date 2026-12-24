@@ -11,13 +11,17 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  LayoutGrid,
-  List,
+  FolderPlus,
   Search,
+  Trash2,
 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { SelectMenu } from "@/components/ui/select-menu";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { buildDocumentHtml, safeFileName } from "@/lib/office-doc";
 import { saveOfficeFile } from "@/lib/office-file-actions";
@@ -91,6 +95,15 @@ export function OfficeLibrary({
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
   const [historyDoc, setHistoryDoc] = useState<OfficeDocument | null>(null);
   const [docs, setDocs] = useState<OfficeDocument[]>([]);
+  const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [inlinePrompt, setInlinePrompt] = useState<{
+    doc: OfficeDocument;
+    move: boolean;
+    value: string;
+  } | null>(null);
+  const [confirmDiscardKey, setConfirmDiscardKey] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [order, setOrder] = useState("updated");
   const [folder, setFolder] = useState("");
@@ -205,23 +218,45 @@ export function OfficeLibrary({
   }
 
   async function rename(doc: OfficeDocument, move = false) {
-    const value = window.prompt(
-      move ? "Carpeta (vacío para quitarla)" : "Nombre del documento",
-      move ? doc.folder || "" : doc.title,
-    );
-    if (value === null || (!move && !value.trim())) return;
-    const full = await officeRequest<OfficeDocument>(`/${doc.id}`);
-    const result = await officeRequest<OfficeDocument>(`/${doc.id}`, "PUT", {
-      title: move ? full.title : value.trim(),
-      kind: full.kind,
-      content: full.content,
-      settings: full.settings,
-      schema_version: full.schema_version,
-      folder: move ? value.trim() || null : full.folder,
-      revision: doc.revision,
-      checkpoint: true,
+    setInlinePrompt({
+      doc,
+      move,
+      value: move ? doc.folder || "" : doc.title,
     });
-    if (active?.id === doc.id) onRestore(result);
+  }
+
+  async function submitInlinePrompt() {
+    if (!inlinePrompt) return;
+    const { doc, move, value } = inlinePrompt;
+    if (!move && !value.trim()) return;
+    setInlinePrompt(null);
+    await run(async () => {
+      const full = await officeRequest<OfficeDocument>(`/${doc.id}`);
+      const trimmed = value.trim();
+      const result = await officeRequest<OfficeDocument>(`/${doc.id}`, "PUT", {
+        title: move ? full.title : trimmed,
+        kind: full.kind,
+        content: full.content,
+        settings: full.settings,
+        schema_version: full.schema_version,
+        folder: move ? trimmed || null : full.folder,
+        revision: doc.revision,
+        checkpoint: true,
+      });
+      if (move && trimmed && !customFolders.includes(trimmed)) {
+        setCustomFolders((prev) => [...prev, trimmed]);
+      }
+      if (active?.id === doc.id) onRestore(result);
+    });
+  }
+
+  function handleCreateFolder() {
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    setCustomFolders((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+    setFolder(trimmed);
+    setNewFolderName("");
+    setNewFolderOpen(false);
   }
 
   async function savePc(doc: OfficeDocument) {
@@ -240,11 +275,12 @@ export function OfficeLibrary({
 
   const folders = useMemo(() => {
     const counts = new Map<string, number>();
+    for (const name of customFolders) counts.set(name, 0);
     for (const d of docs) {
       if (d.folder) counts.set(d.folder, (counts.get(d.folder) ?? 0) + 1);
     }
     return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
-  }, [docs]);
+  }, [docs, customFolders]);
 
   const recentDocs = useMemo(
     () =>
@@ -269,161 +305,200 @@ export function OfficeLibrary({
       className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-4 sm:p-5"
       aria-label="Mis documentos"
     >
-      {/* Cabecera compacta del explorador */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold tracking-[-0.02em] text-slate-900 dark:text-white sm:text-xl">
-            {dashboard ? "Academic Office" : "Mis documentos"}
-          </h2>
-          {isDetailed ? (
-            <p className="text-[11.5px] text-slate-500 dark:text-white/50">
-              {visibleDocs.length} de {docs.length}{" "}
-              {docs.length === 1 ? "archivo" : "archivos"}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onNew}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-white/90"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            Nuevo documento
-          </button>
-          {onNewSheet ? (
+      <PageHeader
+        headingLevel={dashboard ? "h1" : "h2"}
+        title={dashboard ? "Documentos y hojas" : "Mis documentos"}
+        subtitle={
+          isDetailed
+            ? docs.length === 0
+              ? "Sin archivos"
+              : q || folder || type
+                ? `${visibleDocs.length} de ${docs.length} ${docs.length === 1 ? "archivo" : "archivos"}`
+                : `${docs.length} ${docs.length === 1 ? "archivo" : "archivos"}`
+            : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onNewSheet}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/75 px-3 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.12]"
+              onClick={onNew}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Nueva hoja
+              <FilePlus2 className="h-3.5 w-3.5" />
+              Nuevo documento
             </button>
-          ) : null}
-          {dashboard && onPc ? (
-            <button
-              type="button"
-              onClick={onPc}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/75 px-3 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.12]"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              Abrir desde el PC
-            </button>
-          ) : null}
-          {!dashboard ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white/75 px-3 text-[12px] font-medium text-slate-700 transition-colors hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.12]"
-            >
-              Volver al editor
-            </button>
-          ) : null}
-        </div>
-      </div>
+            {onNewSheet ? (
+              <button
+                type="button"
+                onClick={onNewSheet}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Nueva hoja
+              </button>
+            ) : null}
+            {dashboard && onPc ? (
+              <button
+                type="button"
+                onClick={onPc}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Abrir desde el PC
+              </button>
+            ) : null}
+            {!dashboard ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+              >
+                Volver al editor
+              </button>
+            ) : null}
+          </div>
+        }
+      />
 
       {/* Barra de búsqueda, filtros y alternancia cuadrícula/lista */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[180px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-white/40" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             aria-label="Buscar documentos"
             placeholder="Buscar documentos…"
-            className="h-9 w-full rounded-lg border border-black/[0.08] bg-white/75 pl-8 pr-3 text-[12.5px] text-slate-900 outline-none focus:border-slate-400 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white"
+            className="h-8 w-full rounded-[7px] border border-[var(--ws-border)] bg-white/75 pl-8 pr-3 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-white/[0.04]"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
 
-        <select
-          aria-label="Ordenar"
+        <SelectMenu
           value={order}
-          onChange={(e) => setOrder(e.target.value)}
-          className="h-9 rounded-lg border border-black/[0.08] bg-white/75 px-2.5 text-[12px] font-medium text-slate-700 outline-none dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/85"
-        >
-          <option value="updated" className="text-slate-900">
-            Última modificación
-          </option>
-          <option value="created" className="text-slate-900">
-            Fecha de creación
-          </option>
-          <option value="title" className="text-slate-900">
-            Nombre
-          </option>
-        </select>
+          onValueChange={setOrder}
+          ariaLabel="Ordenar"
+          options={[
+            { value: "updated", label: "Última modificación" },
+            { value: "created", label: "Fecha de creación" },
+            { value: "title", label: "Nombre" },
+          ]}
+          triggerClassName="min-w-[10.5rem]"
+        />
 
-        <select
-          aria-label="Carpeta"
+        <SelectMenu
           value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-          className="h-9 rounded-lg border border-black/[0.08] bg-white/75 px-2.5 text-[12px] font-medium text-slate-700 outline-none dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/85"
-        >
-          <option value="" className="text-slate-900">
-            Todas las carpetas
-          </option>
-          {folders.map((f) => (
-            <option key={f.name} value={f.name} className="text-slate-900">
-              {f.name}
-            </option>
-          ))}
-        </select>
+          onValueChange={setFolder}
+          ariaLabel="Carpeta"
+          options={[
+            { value: "", label: "Todas las carpetas" },
+            ...folders.map((f) => ({ value: f.name, label: f.name })),
+          ]}
+          triggerClassName="min-w-[10rem]"
+        />
 
-        <select
-          aria-label="Filtrar por tipo"
+        <SelectMenu
           value={type}
-          onChange={(e) => setType(e.target.value)}
-          className="h-9 rounded-lg border border-black/[0.08] bg-white/75 px-2.5 text-[12px] font-medium text-slate-700 outline-none dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-white/85"
-        >
-          <option value="" className="text-slate-900">
-            Todos los tipos
-          </option>
-          <option value="document" className="text-slate-900">
-            Documentos
-          </option>
-          <option value="sheet" className="text-slate-900">
-            Hojas
-          </option>
-        </select>
+          onValueChange={setType}
+          ariaLabel="Filtrar por tipo"
+          options={[
+            { value: "", label: "Todos los tipos" },
+            { value: "document", label: "Documentos" },
+            { value: "sheet", label: "Hojas" },
+          ]}
+          triggerClassName="min-w-[8.75rem]"
+        />
 
-        <div
-          role="group"
-          aria-label="Vista del explorador"
-          className="inline-flex items-center gap-0.5 rounded-lg border border-black/[0.08] bg-white/60 p-0.5 dark:border-white/[0.1] dark:bg-white/[0.05]"
+        <button
+          type="button"
+          onClick={() => setNewFolderOpen((v) => !v)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-2.5 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
         >
-          <button
-            type="button"
-            aria-label="Cuadrícula"
-            aria-pressed={grid}
-            onClick={() => setViewGrid(true)}
-            className={cn(
-              "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors",
-              grid
-                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                : "text-slate-600 hover:bg-black/[0.05] dark:text-white/65 dark:hover:bg-white/10",
-            )}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Cuadrícula</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Lista"
-            aria-pressed={!grid}
-            onClick={() => setViewGrid(false)}
-            className={cn(
-              "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors",
-              !grid
-                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                : "text-slate-600 hover:bg-black/[0.05] dark:text-white/65 dark:hover:bg-white/10",
-            )}
-          >
-            <List className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Lista</span>
-          </button>
-        </div>
+          <FolderPlus className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="hidden sm:inline">Nueva carpeta</span>
+        </button>
+
+        <ViewToggle
+          value={grid ? "grid" : "list"}
+          onChange={(next) => setViewGrid(next === "grid")}
+          ariaLabel="Vista del explorador"
+          layoutId="office-view-toggle"
+        />
       </div>
+
+      {newFolderOpen ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleCreateFolder();
+          }}
+          className="ws-surface flex flex-wrap items-center gap-2 p-2.5"
+        >
+          <FolderPlus className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            autoFocus
+            type="text"
+            value={newFolderName}
+            onChange={(event) => setNewFolderName(event.target.value)}
+            placeholder="Nombre de la nueva carpeta…"
+            aria-label="Nombre de la nueva carpeta"
+            className="h-8 min-w-[180px] flex-1 rounded-[7px] border border-[var(--ws-border)] bg-background px-2.5 text-[12.5px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          />
+          <button
+            type="submit"
+            disabled={!newFolderName.trim()}
+            className="inline-flex h-8 items-center rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-45"
+          >
+            Crear
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNewFolderOpen(false);
+              setNewFolderName("");
+            }}
+            className="inline-flex h-8 items-center rounded-[7px] px-2.5 text-[12px] font-medium text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.07]"
+          >
+            Cancelar
+          </button>
+        </form>
+      ) : null}
+
+      {inlinePrompt ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitInlinePrompt();
+          }}
+          className="ws-surface flex flex-wrap items-center gap-2 p-2.5"
+        >
+          <span className="text-[12px] font-medium text-muted-foreground">
+            {inlinePrompt.move ? "Mover a carpeta:" : "Renombrar documento:"}
+          </span>
+          <input
+            autoFocus
+            type="text"
+            value={inlinePrompt.value}
+            onChange={(event) =>
+              setInlinePrompt((curr) => (curr ? { ...curr, value: event.target.value } : null))
+            }
+            placeholder={inlinePrompt.move ? "Vacío para quitar carpeta" : "Título del documento"}
+            className="h-8 min-w-[180px] flex-1 rounded-[7px] border border-[var(--ws-border)] bg-background px-2.5 text-[12.5px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          />
+          <button
+            type="submit"
+            className="inline-flex h-8 items-center rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Guardar
+          </button>
+          <button
+            type="button"
+            onClick={() => setInlinePrompt(null)}
+            className="inline-flex h-8 items-center rounded-[7px] px-2.5 text-[12px] font-medium text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.07]"
+          >
+            Cancelar
+          </button>
+        </form>
+      ) : null}
 
       {/* Carpetas reales como accesos rápidos */}
       {folders.length > 0 ? (
@@ -433,10 +508,10 @@ export function OfficeLibrary({
             onClick={() => setFolder("")}
             aria-pressed={folder === ""}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors",
+              "inline-flex h-7 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors",
               folder === ""
-                ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                : "border-black/[0.08] bg-white/60 text-slate-600 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/70",
+                ? "border-black/[0.1] bg-black/[0.08] text-foreground dark:border-white/[0.16] dark:bg-white/[0.14] dark:text-white"
+                : "border-[var(--ws-border)] bg-transparent text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]",
             )}
           >
             Todas ({docs.length})
@@ -448,10 +523,10 @@ export function OfficeLibrary({
               onClick={() => setFolder(folder === item.name ? "" : item.name)}
               aria-pressed={folder === item.name}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors",
+                "inline-flex h-7 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors",
                 folder === item.name
-                  ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                  : "border-black/[0.08] bg-white/60 text-slate-600 hover:bg-white dark:border-white/[0.09] dark:bg-white/[0.05] dark:text-white/70",
+                  ? "border-black/[0.1] bg-black/[0.08] text-foreground dark:border-white/[0.16] dark:bg-white/[0.14] dark:text-white"
+                  : "border-[var(--ws-border)] bg-transparent text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]",
               )}
             >
               <Folder className="h-3 w-3" />
@@ -466,10 +541,10 @@ export function OfficeLibrary({
       {!q && recentDocs.length > 0 ? (
         <div
           data-office-recents
-          className="rounded-xl border border-black/[0.07] bg-white/50 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]"
+          className="ws-surface p-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.05em] text-slate-500 dark:text-white/55">
+            <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-muted-foreground">
               <Clock className="h-3.5 w-3.5" />
               Recientes
             </h3>
@@ -478,7 +553,7 @@ export function OfficeLibrary({
               onClick={toggleRecents}
               aria-expanded={!recentsCollapsed}
               aria-label={recentsCollapsed ? "Mostrar recientes" : "Ocultar recientes"}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-black/[0.05] dark:text-white/65 dark:hover:bg-white/10"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
             >
               {recentsCollapsed ? "Mostrar" : "Ocultar"}
               {recentsCollapsed ? (
@@ -505,22 +580,22 @@ export function OfficeLibrary({
                       <button
                         key={doc.id}
                         type="button"
-                        className="flex min-w-0 items-start gap-2.5 rounded-lg border border-black/[0.07] bg-white/80 p-2.5 text-left transition-colors hover:border-black/[0.15] hover:bg-white dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:bg-white/[0.09]"
+                        className="flex min-w-0 items-start gap-2.5 rounded-lg border border-[var(--ws-border)] bg-white/60 p-2.5 text-left transition-colors hover:bg-black/[0.03] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
                         onClick={() => void openDoc(doc.id)}
                       >
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-black/[0.05] text-slate-600 dark:bg-white/[0.08] dark:text-white/75">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-black/[0.05] text-muted-foreground dark:bg-white/[0.08]">
                           <Icon className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <strong className="block truncate text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                          <strong className="block truncate text-[12.5px] font-semibold text-foreground">
                             {doc.title}
                           </strong>
                           {isDetailed ? (
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500 dark:text-white/50">
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
                               {doc.excerpt || "Sin contenido todavía"}
                             </p>
                           ) : null}
-                          <p className="mt-0.5 text-[10.5px] text-slate-400 dark:text-white/40">
+                          <p className="mt-0.5 text-[10.5px] text-muted-foreground/80">
                             {new Date(doc.updated_at).toLocaleString("es")}
                           </p>
                         </span>
@@ -535,13 +610,13 @@ export function OfficeLibrary({
       ) : null}
 
       {dashboard ? (
-        <h3 className="text-[13px] font-semibold uppercase tracking-[0.05em] text-slate-500 dark:text-white/55">
+        <h3 className="text-[12.5px] font-semibold text-muted-foreground">
           Mis documentos
         </h3>
       ) : null}
 
       {loading ? (
-        <p role="status" className="text-xs text-slate-500 dark:text-white/50">
+        <p role="status" className="text-xs text-muted-foreground">
           Cargando documentos…
         </p>
       ) : null}
@@ -551,38 +626,144 @@ export function OfficeLibrary({
         </p>
       ) : null}
 
-      {legacy.map((draft) => (
-        <div
-          key={draft.key}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-950 dark:text-amber-200"
-        >
-          <span>Borrador de este dispositivo: {draft.data.title}</span>
-          <button
-            type="button"
-            className="rounded-md font-semibold underline"
-            onClick={() =>
-              void run(async () => {
-                const doc = await officeRequest<OfficeDocument>("", "POST", {
-                  ...draft.data,
-                  import_key:
-                    draft.import_key || draftImportKey(draft.key, draft.data.content),
-                });
-                // Solo retirar el borrador tras respuesta de éxito del servidor.
-                localStorage.removeItem(draft.key);
-                setLegacy((items) => items.filter((i) => i.key !== draft.key));
-                onImported(doc);
-              })
-            }
-          >
-            Guardar en la app
-          </button>
-        </div>
-      ))}
+      {legacy.length > 0 ? (
+        <section aria-label="Borradores locales" className="space-y-2">
+          <h3 className="text-[12.5px] font-semibold text-foreground">
+            Borradores locales ({legacy.length})
+          </h3>
+          <div className="space-y-2">
+            {legacy.map((draft) => {
+              const isSheet = draft.data.kind === "sheet";
+              const confirming = confirmDiscardKey === draft.key;
+              return (
+                <div
+                  key={draft.key}
+                  className="ws-surface flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-black/[0.04] text-muted-foreground dark:bg-white/[0.06]">
+                      {isSheet ? (
+                        <FileSpreadsheet className="h-4 w-4" />
+                      ) : (
+                        <FileText className="h-4 w-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-[13px] font-medium text-foreground">
+                          {draft.data.title || (isSheet ? "Hoja sin título" : "Documento sin título")}
+                        </p>
+                        <span className="rounded-full border border-[var(--ws-border)] bg-black/[0.03] px-1.5 py-px text-[10.5px] font-medium text-muted-foreground dark:bg-white/[0.05]">
+                          Borrador local
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] text-muted-foreground">
+                        {isSheet ? "Hoja de cálculo" : "Documento de texto"} · Solo en este dispositivo
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      className="inline-flex h-7 items-center rounded-[6px] border border-[var(--ws-border)] bg-white/70 px-2.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+                      onClick={() =>
+                        void run(async () => {
+                          const doc = await officeRequest<OfficeDocument>("", "POST", {
+                            ...draft.data,
+                            import_key:
+                              draft.import_key || draftImportKey(draft.key, draft.data.content),
+                          });
+                          localStorage.removeItem(draft.key);
+                          setLegacy((items) => items.filter((i) => i.key !== draft.key));
+                          onImported(doc);
+                        })
+                      }
+                    >
+                      Guardar en la app
+                    </button>
+                    {confirming ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          localStorage.removeItem(draft.key);
+                          setLegacy((items) => items.filter((i) => i.key !== draft.key));
+                          setConfirmDiscardKey(null);
+                        }}
+                        className="inline-flex h-7 items-center rounded-[6px] bg-rose-600 px-2 text-[11px] font-medium text-white hover:bg-rose-700"
+                      >
+                        Confirmar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Descartar borrador ${draft.data.title}`}
+                        title="Descartar borrador"
+                        onClick={() => setConfirmDiscardKey(draft.key)}
+                        className="flex h-7 w-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {!loading && visibleDocs.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-black/[0.1] px-4 py-8 text-center text-xs text-slate-500 dark:border-white/[0.12] dark:text-white/45">
-          Aquí aparecerán tus documentos y hojas. Crea uno o recupera tu borrador.
-        </p>
+        <EmptyState
+          variant="dropzone"
+          icon={<FileText className="h-5 w-5" strokeWidth={1.7} />}
+          title={
+            docs.length === 0
+              ? "Aún no tienes documentos ni hojas"
+              : "No hay archivos que coincidan"
+          }
+          description={
+            docs.length === 0
+              ? legacy.length > 0
+                ? "Crea un documento nuevo, una hoja de cálculo o guarda tus borradores locales en la app."
+                : "Crea un documento de texto, una hoja de cálculo o abre un archivo desde tu equipo."
+              : "Prueba a cambiar la búsqueda o los filtros activos."
+          }
+          action={
+            <button
+              type="button"
+              onClick={onNew}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              Nuevo documento
+            </button>
+          }
+          secondaryAction={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {onNewSheet ? (
+                <button
+                  type="button"
+                  onClick={onNewSheet}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-3 text-[12px] font-medium text-foreground hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Nueva hoja
+                </button>
+              ) : null}
+              {dashboard && onPc ? (
+                <button
+                  type="button"
+                  onClick={onPc}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-3 text-[12px] font-medium text-foreground hover:bg-black/[0.04] dark:bg-white/[0.05] dark:hover:bg-white/[0.1]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Abrir desde el PC
+                </button>
+              ) : null}
+            </div>
+          }
+          className="min-h-[260px]"
+        />
       ) : null}
 
       <AnimatePresence mode="wait">

@@ -400,9 +400,9 @@ export function RuleQuestionGenerator({
 
   return (
     <>
-      <Button type="button" variant={buttonVariant} onClick={openDialog} disabled={disabled}>
-        <SlidersHorizontal className="h-4 w-4" aria-hidden />
-        {buttonLabel ?? (mode === "flashcards" ? "Extraer con reglas" : "Generar con reglas")}
+      <Button type="button" size="sm" variant={buttonVariant} onClick={openDialog} disabled={disabled} className="h-8 rounded-[7px] text-[12px]">
+        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+        {buttonLabel ?? (mode === "flashcards" ? "Extraer desde notas" : "Rápido desde notas")}
       </Button>
 
       {isOpen && (
