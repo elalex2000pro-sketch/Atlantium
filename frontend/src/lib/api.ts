@@ -1,4 +1,4 @@
-// Cliente HTTP tipado para la API de Academic Autopilot.
+// Cliente HTTP tipado para la API de Atlantium.
 import type {
   AccountDataSummary,
   AiOutput,
@@ -672,19 +672,19 @@ export const api = {
   exportAccountJson: () =>
     downloadAuthenticated(
       "/api/v1/exports/account.json",
-      "miiboo-mis-datos.json",
+      "atlantium-mis-datos.json",
       "No se pudo exportar la copia completa en JSON",
     ),
   exportTasksExcel: () =>
     downloadAuthenticated(
       "/api/v1/exports/tasks.xlsx",
-      "tareas-academic-autopilot.xlsx",
+      "tareas-atlantium.xlsx",
       "No se pudo exportar las tareas a Excel",
     ),
   exportNotebooksExcel: () =>
     downloadAuthenticated(
       "/api/v1/exports/notebooks.xlsx",
-      "cuadernos-academic-autopilot.xlsx",
+      "cuadernos-atlantium.xlsx",
       "No se pudo exportar los cuadernos a Excel",
     ),
   shareNotebook: (id: string, body: { class_id: string; permission: "read" | "edit" }) =>

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     )
 
     # --- General ---
-    app_name: str = "Academic Autopilot"
+    app_name: str = "Atlantium"
     environment: str = "development"
     debug: bool = False
 

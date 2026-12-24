@@ -65,7 +65,7 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
     try {
       if (kind === "json") {
         await api.exportAccountJson();
-        setExportFeedback("Copia completa descargada (miiboo-mis-datos.json).");
+        setExportFeedback("Copia completa descargada (atlantium-mis-datos.json).");
       } else if (kind === "tasks") {
         await api.exportTasksExcel();
         setExportFeedback("Tareas exportadas en formato .xlsx.");
