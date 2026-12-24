@@ -42,6 +42,8 @@ export type LibreOfficeInstallationState = {
 declare global {
   interface Window {
     /** Verificación de guardados pendientes invocada antes de reiniciar por actualización. */
+    __atlantiumPrepareSafeRestart?: () => Promise<SafeRestartCheckResult>;
+    /** Alias heredado para instalaciones Electron <= 1.8.0. */
     __miibooPrepareSafeRestart?: () => Promise<SafeRestartCheckResult>;
     /** Puente mínimo que expone la ventana de Electron al renderer. */
     autopilotDesktop?: {

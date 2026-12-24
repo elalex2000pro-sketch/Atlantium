@@ -1197,7 +1197,7 @@ async function verifyAllWindowsSafeToRestart() {
     try {
       const guardCall = win.webContents.mainFrame.executeJavaScript(
         `(() => {
-          const prepare = window.__miibooPrepareSafeRestart;
+          const prepare = window.__atlantiumPrepareSafeRestart || window.__miibooPrepareSafeRestart;
           if (typeof prepare !== "function") return { ok: true };
           return Promise.resolve(prepare());
         })()`,

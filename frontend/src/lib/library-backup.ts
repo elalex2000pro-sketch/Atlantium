@@ -14,7 +14,11 @@ import {
   type ReaderHighlightRect,
 } from "@/lib/reader-highlights";
 
-export const LIBRARY_BACKUP_FORMAT = "miibo-library-backup" as const;
+export const LIBRARY_BACKUP_FORMAT = "atlantium-library-backup" as const;
+export const LEGACY_LIBRARY_BACKUP_FORMATS = ["miibo-library-backup"] as const;
+export type SupportedLibraryBackupFormat =
+  | typeof LIBRARY_BACKUP_FORMAT
+  | (typeof LEGACY_LIBRARY_BACKUP_FORMATS)[number];
 export const LIBRARY_BACKUP_VERSION = 1 as const;
 
 export interface LibraryBackupManifestEntry {
@@ -24,7 +28,7 @@ export interface LibraryBackupManifestEntry {
 }
 
 export interface LibraryBackupManifest {
-  format: typeof LIBRARY_BACKUP_FORMAT;
+  format: SupportedLibraryBackupFormat;
   version: typeof LIBRARY_BACKUP_VERSION;
   exportedAt: string;
   books: LibraryBackupManifestEntry[];
@@ -545,7 +549,10 @@ export async function importLibraryBackup(
 
     if (
       !isPlainRecord(parsedManifest) ||
-      parsedManifest.format !== LIBRARY_BACKUP_FORMAT ||
+      (parsedManifest.format !== LIBRARY_BACKUP_FORMAT &&
+        !LEGACY_LIBRARY_BACKUP_FORMATS.includes(
+          parsedManifest.format as (typeof LEGACY_LIBRARY_BACKUP_FORMATS)[number],
+        )) ||
       parsedManifest.version !== LIBRARY_BACKUP_VERSION ||
       !Array.isArray(parsedManifest.books)
     ) {

@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 // Superficie mínima para los controles y el marco de la ventana.
-contextBridge.exposeInMainWorld("autopilotDesktop", {
+const desktopBridge = {
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
@@ -98,4 +98,8 @@ contextBridge.exposeInMainWorld("autopilotDesktop", {
       return () => ipcRenderer.removeListener("localsend:incoming", listener);
     },
   },
-});
+};
+
+contextBridge.exposeInMainWorld("atlantiumDesktop", desktopBridge);
+// Alias heredado para versiones web/scripts que consultan autopilotDesktop.
+contextBridge.exposeInMainWorld("autopilotDesktop", desktopBridge);

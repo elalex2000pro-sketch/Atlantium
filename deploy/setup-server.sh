@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Academic Autopilot - Instalador automatico para servidor (Ubuntu/Debian).
+# Atlantium - Instalador automatico para servidor (Ubuntu/Debian).
 #
 # Hace TODO en la maquina:
 #   1. Instala Docker (si falta)

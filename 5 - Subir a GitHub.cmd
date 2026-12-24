@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Subir Academic Autopilot a GitHub
+title Subir Atlantium a GitHub
 cd /d "%~dp0"
 
 set "GIT=git"
@@ -24,7 +24,7 @@ if errorlevel 1 (
   "%GIT%" config user.email "elalex2000pro-sketch@users.noreply.github.com"
   "%GIT%" config credential.helper manager
   "%GIT%" add --all
-  "%GIT%" commit -q -m "Academic Autopilot"
+  "%GIT%" commit -q -m "Atlantium"
 )
 
 set "REPO="
@@ -38,7 +38,7 @@ echo.
 echo ============================================================
 echo  Antes de continuar, crea el repositorio en GitHub:
 echo   1. Entra en https://github.com/new
-echo   2. Ponle un nombre (por ejemplo academic-autopilot)
+echo   2. Ponle un nombre (por ejemplo atlantium)
 echo   3. NO marques "Add a README file" ni licencia ni .gitignore
 echo   4. Pulsa "Create repository"
 echo   5. Copia la URL que termina en .git
@@ -58,7 +58,7 @@ echo.
 "%GIT%" add --all
 "%GIT%" diff --cached --quiet
 if errorlevel 1 (
-  "%GIT%" commit -q -m "Actualizar Academic Autopilot"
+  "%GIT%" commit -q -m "Actualizar Atlantium"
   echo Cambios guardados en un commit nuevo.
 ) else (
   echo No hay cambios nuevos que guardar.

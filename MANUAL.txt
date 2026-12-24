@@ -1,10 +1,10 @@
 ========================================================================
-  ACADEMIC AUTOPILOT - MANUAL DE INSTALACION Y USO
+  ATLANTIUM - MANUAL DE INSTALACION Y USO
 ========================================================================
 
 Que es esto
 -----------
-Esta carpeta contiene la aplicacion completa "Academic Autopilot" lista
+Esta carpeta contiene la aplicacion completa "Atlantium" lista
 para ejecutarse en tu ordenador. Incluye todo el codigo, la configuracion
 y unos asistentes que instalan solos los programas necesarios.
 
@@ -34,7 +34,7 @@ PASO 2. Abre "Docker Desktop" desde el menu Inicio.
         - Espera a que el icono de la ballena (abajo a la derecha)
           deje de parpadear. Ya estara listo.
 
-PASO 3. Ejecuta "2 - Iniciar Academic Autopilot.cmd".
+PASO 3. Ejecuta "2 - Iniciar Atlantium.cmd".
         - La primera vez tarda unos minutos (esta construyendo).
         - Cuando termine, se abrira sola la aplicacion en el navegador:
           http://localhost:8080
@@ -45,7 +45,7 @@ PASO 3. Ejecuta "2 - Iniciar Academic Autopilot.cmd".
 Uso del dia a dia
 -----------------
   - Para arrancar la app:  doble clic en
-    "2 - Iniciar Academic Autopilot.cmd".
+    "2 - Iniciar Atlantium.cmd".
   - Para apagarla:         doble clic en "3 - Detener.cmd".
   - Tus datos (tareas, notas, horario...) se guardan y se conservan
     aunque apagues la app o el ordenador.
@@ -60,10 +60,10 @@ El horario del ciclo (7 asignaturas y sus 30 clases semanales) se carga
 AUTOMATICAMENTE en tu cuenta la primera vez que arrancas la app con esa
 cuenta creada. Es decir:
 
-   1) Ejecuta "2 - Iniciar Academic Autopilot.cmd".
+   1) Ejecuta "2 - Iniciar Atlantium.cmd".
    2) Registrate dentro de la app.
    3) Cierra esa ventana y vuelve a ejecutar
-      "2 - Iniciar Academic Autopilot.cmd" (o el 4, ver abajo).
+      "2 - Iniciar Atlantium.cmd" (o el 4, ver abajo).
 
 Si ya tenias la app abierta al registrarte y no ves el horario, doble clic
 en "4 - Cargar el horario.cmd" y recarga la pagina del navegador.
@@ -136,7 +136,7 @@ Problemas frecuentes
 - La pagina no carga / "este sitio no se puede alcanzar":
       Espera 1-2 minutos. La primera vez tarda en arrancar. Si sigue
       igual, abre Docker Desktop y comprueba que esta en marcha, luego
-      vuelve a ejecutar "2 - Iniciar Academic Autopilot.cmd".
+      vuelve a ejecutar "2 - Iniciar Atlantium.cmd".
 
 - "docker: command not found" o error de Docker al construir:
       Reinicia el ordenador y asegurate de que Docker Desktop esta
@@ -160,7 +160,7 @@ Estructura de la carpeta
   Caddyfile                      Configuracion del proxy web
   .env                           Configuracion (incluye tu clave secreta)
   1 - Instalar programas.cmd     Instala Docker y Ollama
-  2 - Iniciar Academic Autopilot.cmd   Arranca la aplicacion (y carga el horario)
+  2 - Iniciar Atlantium.cmd   Arranca la aplicacion (y carga el horario)
   3 - Detener.cmd                Apaga la aplicacion
   4 - Cargar el horario.cmd      Carga el horario en tu cuenta si no aparece
   MANUAL.txt                     Este documento
