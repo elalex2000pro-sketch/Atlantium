@@ -31,7 +31,7 @@ async function verifyFlashcardImport(browser, { WEB, request }) {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(WEB + '/review');
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
       await page.getByRole('button', { name: 'Importar tarjetas' }).click();
       const dialog = page.getByRole('dialog', { name: 'Importar tarjetas' });
       const file = dialog.getByLabel(/Archivo CSV/);
@@ -154,7 +154,7 @@ async function verifyFlashcardImport(browser, { WEB, request }) {
 
       // Use a fresh view to check persisted imports and the size/quantity guards.
       await page.reload();
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
       await page.getByText('9 tarjetas en total', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Importar tarjetas' }).click();
       await separator.selectOption(';');

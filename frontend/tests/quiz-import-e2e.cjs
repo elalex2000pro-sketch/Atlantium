@@ -58,7 +58,7 @@ async function verifyQuizImport(browser, { WEB, request }) {
       page.on('pageerror', (error) => errors.push(error.message));
 
       await page.goto(WEB + '/review');
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
       await page.getByRole('button', { name: 'Importar preguntas' }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Importar preguntas de examen' });
@@ -242,7 +242,7 @@ async function verifyQuizImport(browser, { WEB, request }) {
 
       // Reload and verify imported exams appear in Historial de exámenes.
       await page.reload();
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
       await page.getByText('Examen texto pegado', { exact: true }).waitFor();
       await page.getByText('Examen CSV', { exact: true }).waitFor();
       await page.getByText('Examen JSON Biología', { exact: true }).waitFor();

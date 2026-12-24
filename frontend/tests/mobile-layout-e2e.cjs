@@ -281,7 +281,7 @@ async function verifyMobileLayout(browser, { WEB, request, token: existingToken,
       await assertNoHorizontalOverflow(page, `${theme} /review`);
       await assertMobileNavUsable(page, `${theme} /review`);
       for (const tabName of ['Mazos', 'Minijuegos', 'Modo examen']) {
-        const btn = page.getByRole('button', { name: tabName, exact: true }).first();
+        const btn = page.getByRole('tab', { name: tabName, exact: true }).first();
         if (await btn.isVisible().catch(() => false)) {
           await btn.click();
           await page.waitForTimeout(200);
@@ -294,7 +294,7 @@ async function verifyMobileLayout(browser, { WEB, request, token: existingToken,
       await waitPageReady(page);
       await assertNoHorizontalOverflow(page, `${theme} /settings`);
       await assertMobileNavUsable(page, `${theme} /settings`);
-      const settingsTabs = await page.locator('.settings-layout [role="tab"]').all();
+      const settingsTabs = await page.locator('.settings-tabs [role="tab"]').all();
       for (const tab of settingsTabs) {
         const label = (await tab.innerText()).trim().replace(/\s+/g, ' ');
         await tab.click();
