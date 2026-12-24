@@ -537,20 +537,23 @@ function TaskListComponent({
             })}
           </div>
 
-          <button
-            type="button"
-            title="Descargar todas las tareas en Excel"
-            aria-label="Descargar todas las tareas en Excel"
-            onClick={() => void exportExcel()}
-            disabled={exporting}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground disabled:opacity-50 dark:hover:bg-white/[0.06]"
-          >
-            {exporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.7} />
-            )}
-          </button>
+          <div className="ml-0.5 border-l border-[var(--ws-border)] pl-1.5">
+            <button
+              type="button"
+              title="Exportar todas las tareas a Excel"
+              aria-label="Descargar todas las tareas en Excel"
+              onClick={() => void exportExcel()}
+              disabled={exporting}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground disabled:opacity-50 dark:hover:bg-white/[0.06]"
+            >
+              {exporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.7} />
+              )}
+              <span className="hidden sm:inline">Excel</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -566,7 +569,7 @@ function TaskListComponent({
 
       <div id="tasks-panel" role="tabpanel" aria-labelledby={view === "pending" ? "tasks-pending-tab" : "tasks-deliveries-tab"}>
       {view === "deliveries" ? <TaskDeliveries tasks={deliveryTasks} courses={courses} onDeclareDelivery={onDeclareDelivery} onUndoDelivery={onUndoDelivery} /> : <>
-      <div className="divide-y divide-black/[0.055] border-t border-black/[0.06] dark:divide-white/[0.06] dark:border-white/[0.07]">
+      <div className="divide-y divide-black/[0.055] border-t border-[var(--ws-border)] dark:divide-white/[0.06]">
         {loading && !hasTasks && !hasHistory && (
           <div className="space-y-1.5 py-2">
             {[0, 1, 2, 3].map((item) => (
@@ -579,20 +582,14 @@ function TaskListComponent({
         )}
 
         {!loading && !hasTasks && !error && (
-          <div className="flex items-center gap-3 py-6">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-4 w-4" strokeWidth={1.8} />
-            </span>
-            <div>
-              <p className="text-[13.5px] font-medium text-foreground">
-                Todo al día
-              </p>
-              <p className="text-[12px] text-muted-foreground">
-                {hasHistory
-                  ? "Puedes consultar las tareas vencidas en el historial."
-                  : deliveryTasks.length ? "No tienes tareas pendientes ahora mismo." : "Usa «Nueva tarea» para anotar tu primera entrega."}
-              </p>
-            </div>
+          <div className="flex items-center gap-2.5 py-5 text-muted-foreground">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground/75" strokeWidth={1.75} />
+            <p className="text-[13px]">
+              <span className="font-medium text-foreground/90">Todo al día.</span>{" "}
+              {hasHistory
+                ? "Puedes consultar las vencidas en el historial."
+                : deliveryTasks.length ? "Sin tareas pendientes ahora." : "Sin tareas pendientes."}
+            </p>
           </div>
         )}
 

@@ -110,7 +110,7 @@ export function GamificationCard({
             <span className="font-medium text-foreground">
               Nivel <AnimatedCounter value={info.level} /> · {info.title}
             </span>
-            <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
+            <span className="text-[12px] tabular-nums text-muted-foreground">
               <AnimatedCounter value={info.xp} />
               {" "}XP
             </span>

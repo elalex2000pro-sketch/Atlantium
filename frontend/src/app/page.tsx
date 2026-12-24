@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowUpRight,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronRight,
   FileText,
   Loader2,
   Pencil,
@@ -18,7 +18,6 @@ import { useAuth } from "@/components/auth-provider";
 import { GamificationCard } from "@/components/gamification-card";
 import { usePreferences } from "@/components/preferences-provider";
 import { Input } from "@/components/ui/input";
-import { SyncStatus } from "@/components/sync-status";
 import { TaskDialog } from "@/components/task-dialog";
 import { TaskList } from "@/components/task-list";
 import { useRealtime } from "@/components/realtime-provider";
@@ -37,13 +36,14 @@ import {
   animationDuration,
   motionAllowed,
 } from "@/lib/interface-preferences";
-import { cn } from "@/lib/utils";
+import { cn, formatDurationEs, formatMonthYearEs, formatRelativeDateEs } from "@/lib/utils";
 import type {
   Course,
   FocusStats,
   Grade,
   GradeSummary,
   ImportantDate,
+  Notebook,
 } from "@/lib/types";
 import { AgendaTimeline } from "@/components/dashboard/agenda-timeline";
 import { DashboardFocusTimer } from "@/components/dashboard/dashboard-focus-timer";
@@ -98,6 +98,7 @@ export default function DashboardPage() {
     hasBooks: boolean;
   }>({ accountId: null, book: null, hasBooks: false });
   const [courses, setCourses] = useState<Course[]>([]);
+  const [recentNotebooks, setRecentNotebooks] = useState<Notebook[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(null);
   const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
@@ -187,6 +188,13 @@ export default function DashboardPage() {
   const onPlanReady = useCallback(() => {
     void Promise.allSettled([
       api.focusStats().then(setFocusStats),
+      api.notebooks().then((items) =>
+        setRecentNotebooks(
+          [...items]
+            .sort((a, b) => Date.parse(b.updated_at || b.created_at || "0") - Date.parse(a.updated_at || a.created_at || "0"))
+            .slice(0, 3),
+        ),
+      ),
       refreshTasks({ silent: true }),
       refreshGradeData(),
       refreshDates(),
@@ -375,9 +383,7 @@ export default function DashboardPage() {
   const middleOfWeek = new Date(weekStart);
   middleOfWeek.setDate(weekStart.getDate() + 3);
   const monthAnchor = weekDays.some((day) => day.key === activeDayKey) ? selectedDateObj : middleOfWeek;
-  const calendarMonth = capitalize(
-    monthAnchor.toLocaleDateString("es-ES", { month: "long", year: "numeric" }),
-  );
+  const calendarMonth = formatMonthYearEs(monthAnchor);
   const calendarPreview = [...todayItems, ...upcoming].slice(0, 3);
 
   const selectedDateLabel = isSelectedToday
@@ -659,7 +665,7 @@ export default function DashboardPage() {
                     className="inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
                   >
                     Académico
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
                   </Link>
                 </div>
 
@@ -801,10 +807,10 @@ export default function DashboardPage() {
           <motion.div
             variants={itemVariants}
             data-panel-id="tasks"
-            className="min-w-0 space-y-8 sm:space-y-10"
+            className="min-w-0 space-y-4 sm:space-y-5"
           >
             <TaskList
-              variant="workspace"
+              variant="card"
               nextTaskId={nextTaskId}
               tasks={tasks}
               historyTasks={overdueTasks}
@@ -831,91 +837,81 @@ export default function DashboardPage() {
               onTaskUpdated={() => void load()}
             />
 
-            {/* Acceso abierto a Biblioteca y Documentos + progreso y sincronización discretos */}
-            <div className="space-y-6 border-t border-black/[0.06] pt-6 dark:border-white/[0.07] sm:space-y-8 sm:pt-8">
-              <div className="grid gap-1.5 sm:grid-cols-2">
-                {continueBook ? (
-                  <Link
-                    href={`/library/${continueBook.id}`}
-                    className="ws-row group flex items-center gap-3 px-2.5 py-2"
-                  >
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-white"
-                      style={{ backgroundColor: "#2383e2" }}
-                    >
-                      <BookOpen className="h-4 w-4" strokeWidth={1.7} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13.5px] font-medium text-foreground">
-                        {continueBook.title}
-                      </p>
-                      <p className="truncate text-[12px] text-muted-foreground">
-                        Página {continueBook.lastPage}{" "}
-                        · <span className="tabular-nums">{continueBook.percent}%</span>
-                      </p>
-                    </div>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
-                  </Link>
-                ) : (
-                  <Link
-                    href="/library"
-                    className="ws-row group flex items-center gap-3 px-2.5 py-2"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-black/[0.045] text-muted-foreground transition-colors group-hover:text-foreground dark:bg-white/[0.07]">
-                      <BookOpen className="h-4 w-4" strokeWidth={1.7} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] font-medium text-foreground">
-                        {hasLocalBooks ? "Continuar leyendo" : "Biblioteca"}
-                      </p>
-                      {isDetailed ? (
-                        <p className="truncate text-[12px] text-muted-foreground">
-                          {hasLocalBooks
-                            ? "Retoma tus lecturas en curso"
-                            : "Libros y manuales en PDF, EPUB o DOCX"}
-                        </p>
-                      ) : null}
-                    </div>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
-                  </Link>
-                )}
-
+            {/* Recientes reales: última lectura PDF y cuadernos editados recientemente */}
+            <section className="ws-surface p-4 sm:p-5" aria-label="Recientes">
+              <div className="flex items-center justify-between gap-2 pb-2.5">
+                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+                  Recientes
+                </h2>
                 <Link
                   href="/documents"
-                  className="ws-row group flex items-center gap-3 px-2.5 py-2"
+                  className="inline-flex items-center gap-0.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-black/[0.045] text-muted-foreground transition-colors group-hover:text-foreground dark:bg-white/[0.07]">
-                    <FileText className="h-4 w-4" strokeWidth={1.7} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-medium text-foreground">
-                      Documentos y apuntes
-                    </p>
-                    {isDetailed ? (
-                      <p className="truncate text-[12px] text-muted-foreground">
-                        Cuadernos, Office y documentos recientes
-                      </p>
-                    ) : null}
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
+                  Ver todo
+                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
                 </Link>
               </div>
 
-              <div className="space-y-2 border-t border-black/[0.05] pt-5 dark:border-white/[0.06] sm:pt-6">
-                <GamificationCard
-                  compact
-                  density={density}
-                  animate={allowPanelMotion}
-                  motionDuration={progressDuration}
-                  variants={itemVariants}
-                />
-                <SyncStatus onSynced={load} />
-              </div>
-            </div>
+              {continueBook || recentNotebooks.length > 0 ? (
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {continueBook ? (
+                    <Link
+                      href={`/library/${continueBook.id}`}
+                      className="ws-row group flex items-center gap-2.5 px-2 py-2"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] text-muted-foreground transition-colors group-hover:text-foreground dark:bg-white/[0.04]">
+                        <BookOpen className="h-4 w-4" strokeWidth={1.7} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-foreground">
+                          {continueBook.title}
+                        </p>
+                        <p className="truncate text-[11.5px] text-muted-foreground">
+                          PDF · pág. {continueBook.lastPage} · <span className="tabular-nums">{continueBook.percent}%</span>
+                        </p>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
+                    </Link>
+                  ) : null}
+
+                  {recentNotebooks.slice(0, continueBook ? 3 : 4).map((notebook) => (
+                    <Link
+                      key={notebook.id}
+                      href={`/documents?notebook=${notebook.id}`}
+                      className="ws-row group flex items-center gap-2.5 px-2 py-2"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] text-muted-foreground transition-colors group-hover:text-foreground dark:bg-white/[0.04]">
+                        <FileText className="h-4 w-4" strokeWidth={1.7} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-foreground">
+                          {notebook.title || "Cuaderno sin título"}
+                        </p>
+                        <p className="truncate text-[11.5px] text-muted-foreground">
+                          Cuaderno{formatRelativeDateEs(notebook.updated_at || notebook.created_at) ? ` · ${formatRelativeDateEs(notebook.updated_at || notebook.created_at)}` : ""}
+                        </p>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground" strokeWidth={1.7} />
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px] text-muted-foreground">
+                  <span>{hasLocalBooks ? "Abre un PDF en Biblioteca o crea un cuaderno." : "Aún no tienes lecturas ni cuadernos recientes."}</span>
+                  <Link
+                    href={hasLocalBooks ? "/library" : "/documents"}
+                    className="inline-flex items-center gap-1 font-medium text-foreground/85 hover:text-primary"
+                  >
+                    {hasLocalBooks ? "Ir a Biblioteca" : "Crear cuaderno"}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              )}
+            </section>
           </motion.div>
         </div>
 
-        {/* Columna derecha (~40%): Calendario + Agenda unificados tipo NotePlan y Pomodoro integrado */}
+        {/* Columna derecha (~40%): Calendario + Agenda unificados, Pomodoro y Progreso unificado */}
         <div className="flex min-w-0 flex-col gap-4">
           <div className="ws-surface order-2 overflow-hidden lg:order-1">
             <WeekCalendar
@@ -967,53 +963,68 @@ export default function DashboardPage() {
             />
           </div>
 
-          {focusStats ? (
-            <section aria-label="Estadísticas de estudio" className="order-3 border-t border-border px-2 pt-4 sm:px-4">
-              <h2 className="text-sm font-semibold">Estudio</h2>
-              <dl className="mt-2 grid grid-cols-2 gap-3">
-                <div>
-                  <dt className="text-xs text-muted-foreground">Esta semana</dt>
-                  <dd className="mt-1 text-xl font-semibold tabular-nums">{focusStats.week_minutes} min</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Racha</dt>
-                  <dd className="mt-1 text-xl font-semibold tabular-nums">
-                    {focusStats.streak_days} {focusStats.streak_days === 1 ? "día" : "días"}
-                  </dd>
-                </div>
-              </dl>
-              {focusStats.days.some((day) => day.minutes > 0) ? (
-                <figure className="mt-5">
-                  <figcaption className="mb-3 text-xs font-medium text-muted-foreground">
-                    Minutos de estudio en los últimos 7 días
-                  </figcaption>
-                  <ul className="flex gap-2 sm:gap-3">
-                    {focusStats.days.map((day) => {
-                      const date = new Date(`${day.date}T12:00:00`);
-                      return (
-                        <li key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
-                          <span className="text-xs font-medium tabular-nums">{day.minutes}</span>
-                          <div aria-hidden="true" className="flex h-20 w-full items-end rounded-md bg-muted sm:h-28">
-                            <div
-                              className="w-full rounded-md bg-primary"
-                              style={{ height: `${(day.minutes / maxStudyMinutes) * 100}%` }}
-                            />
-                          </div>
-                          <time dateTime={day.date} className="text-xs text-muted-foreground">
-                            {date.toLocaleDateString("es-ES", { weekday: "short" })}
-                          </time>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </figure>
-              ) : (
-                <p className="mt-4 text-[13px] leading-5 text-muted-foreground">
-                  Al terminar una sesión de enfoque, verás aquí los minutos de cada día.
-                </p>
-              )}
-            </section>
-          ) : null}
+          <section
+            aria-label="Progreso y estudio"
+            className="ws-surface order-3 space-y-4 p-4 sm:p-5"
+          >
+            {focusStats ? (
+              <div>
+                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+                  Progreso y estudio
+                </h2>
+                <dl className="mt-2.5 grid grid-cols-2 gap-3">
+                  <div>
+                    <dt className="text-[11.5px] text-muted-foreground">Esta semana</dt>
+                    <dd className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
+                      {formatDurationEs(focusStats.week_minutes)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11.5px] text-muted-foreground">Racha</dt>
+                    <dd className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
+                      {focusStats.streak_days} {focusStats.streak_days === 1 ? "día" : "días"}
+                    </dd>
+                  </div>
+                </dl>
+                {focusStats.days.some((day) => day.minutes > 0) ? (
+                  <figure className="mt-4">
+                    <figcaption className="mb-2 text-[11.5px] font-medium text-muted-foreground">
+                      Últimos 7 días
+                    </figcaption>
+                    <ul className="flex gap-2">
+                      {focusStats.days.map((day) => {
+                        const date = new Date(`${day.date}T12:00:00`);
+                        return (
+                          <li key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                            <span className="text-[10.5px] font-medium tabular-nums text-muted-foreground">{day.minutes}</span>
+                            <div aria-hidden="true" className="flex h-16 w-full items-end rounded-[5px] bg-black/[0.04] dark:bg-white/[0.06]">
+                              <div
+                                className="w-full rounded-[5px] bg-primary"
+                                style={{ height: `${(day.minutes / maxStudyMinutes) * 100}%` }}
+                              />
+                            </div>
+                            <time dateTime={day.date} className="text-[10.5px] text-muted-foreground">
+                              {date.toLocaleDateString("es-ES", { weekday: "short" })}
+                            </time>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </figure>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className={cn(focusStats && "border-t border-[var(--ws-border)] pt-3.5")}>
+              <GamificationCard
+                compact
+                density={density}
+                animate={allowPanelMotion}
+                motionDuration={progressDuration}
+                variants={itemVariants}
+              />
+            </div>
+          </section>
         </div>
       </div>
 

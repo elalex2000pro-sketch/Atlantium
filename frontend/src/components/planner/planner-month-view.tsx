@@ -8,6 +8,7 @@ import {
   WEEKDAYS,
   examCountdown,
   longDate,
+  parseKey,
   weekdayIndex,
   type EnrichedClassEvent,
   type PlannerDetailItem,
@@ -15,8 +16,14 @@ import {
 import type { Course, Grade, ImportantDate, Task, TimetableEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+export type MonthCellData = {
+  day: number;
+  key: string;
+  inCurrentMonth: boolean;
+};
+
 type Props = {
-  monthCells: ({ day: number; key: string } | null)[];
+  monthCells: MonthCellData[];
   tasksByDay: Map<string, Task[]>;
   eventsByDay: Map<string, EnrichedClassEvent[]>;
   examsByDay: Map<string, Grade[]>;
@@ -35,6 +42,14 @@ type Props = {
   onOpenDetail: (item: PlannerDetailItem, trigger?: HTMLElement | null) => void;
 };
 
+function chipTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  if (date.getHours() === 0 && date.getMinutes() === 0) return null;
+  return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function PlannerMonthView({
   monthCells,
   tasksByDay,
@@ -46,7 +61,6 @@ export function PlannerMonthView({
   hideWeekends,
   density,
   courseById,
-  cursor,
   selectedDay,
   todayKey,
   selectDay,
@@ -63,17 +77,17 @@ export function PlannerMonthView({
   const openDay = onOpenDay ?? selectDay;
 
   return (
-    <div className="ws-surface mt-4 overflow-hidden" data-planner-month-grid>
+    <div className="ws-surface mt-3 overflow-hidden" data-planner-month-grid>
       <div
         className={cn(
-          "grid min-w-0 border-b border-black/[0.06] bg-black/[0.015] dark:border-white/[0.07] dark:bg-white/[0.02]",
+          "grid min-w-0 border-b border-[var(--ws-border)] bg-black/[0.015] dark:bg-white/[0.02]",
           hideWeekends ? "grid-cols-5" : "grid-cols-7",
         )}
       >
         {headers.map((day) => (
           <div
             key={day}
-            className="px-2 py-2 text-center text-[11.5px] font-medium text-muted-foreground"
+            className="px-2.5 py-2 text-left text-[11.5px] font-medium text-muted-foreground"
           >
             {day}
           </div>
@@ -86,31 +100,22 @@ export function PlannerMonthView({
           hideWeekends ? "grid-cols-5" : "grid-cols-7",
         )}
       >
-        {visibleCells.map((cell, index) => {
-          if (!cell) {
-            return (
-              <div
-                key={`empty-${index}`}
-                className="min-h-[60px] bg-black/[0.015] dark:bg-white/[0.012] sm:min-h-[104px] md:min-h-[116px]"
-              />
-            );
-          }
+        {visibleCells.map((cell) => {
+          const cellDate = parseKey(cell.key);
           const dayTasks = tasksByDay.get(cell.key) ?? [];
           const dayEvents = eventsByDay.get(cell.key) ?? [];
           const dayExams = examsByDay.get(cell.key) ?? [];
           const dayImportant = importantByDay.get(cell.key) ?? [];
-          const dayClasses = showClasses
-            ? entries.filter(
-                (entry) =>
-                  entry.day_of_week ===
-                  weekdayIndex(new Date(cursor.getFullYear(), cursor.getMonth(), cell.day)),
-              )
-            : [];
+          const dayClasses =
+            showClasses && cell.inCurrentMonth && cellDate
+              ? entries.filter((entry) => entry.day_of_week === weekdayIndex(cellDate))
+              : [];
 
           type Chip = {
             id: string;
             label: string;
             color: string;
+            time?: string | null;
             badge?: string | null;
             onClick: (trigger: HTMLElement) => void;
           };
@@ -139,7 +144,8 @@ export function PlannerMonthView({
               return {
                 id: `task-${task.id}`,
                 label: task.title,
-                color: course?.color?.trim() || PRIORITY_COLOR[task.priority] || "#0066FF",
+                color: course?.color?.trim() || PRIORITY_COLOR[task.priority] || "#2563eb",
+                time: chipTime(task.due_at),
                 onClick: (trigger: HTMLElement) =>
                   onOpenDetail({ kind: "task", task }, trigger),
               };
@@ -148,6 +154,7 @@ export function PlannerMonthView({
               id: `class-event-${event.id}`,
               label: event.title,
               color: event.is_exam ? "#dc2626" : "#0ea5e9",
+              time: chipTime(event.start_at),
               onClick: (trigger: HTMLElement) =>
                 onOpenDetail({ kind: "class_event", event }, trigger),
             })),
@@ -157,22 +164,21 @@ export function PlannerMonthView({
           const extra = chips.length - visible.length;
           const selected = cell.key === selectedDay;
           const todayCell = cell.key === todayKey;
-          const weekendCell =
-            weekdayIndex(new Date(cursor.getFullYear(), cursor.getMonth(), cell.day)) >= 5;
+          const pastCell = cell.key < todayKey;
+          const weekendCell = cellDate ? weekdayIndex(cellDate) >= 5 : false;
 
           return (
             <div
               key={cell.key}
               onClick={() => openDay(cell.key)}
               className={cn(
-                "flex min-h-[60px] min-w-0 cursor-pointer flex-col p-1.5 transition-colors sm:min-h-[104px] sm:p-2 md:min-h-[116px]",
-                selected
-                  ? "bg-primary/[0.045] dark:bg-primary/[0.08]"
-                  : todayCell
-                    ? "bg-primary/[0.025] dark:bg-primary/[0.045]"
-                    : weekendCell
-                      ? "bg-[#f8f7f4]/90 hover:bg-black/[0.02] dark:bg-[#1c1c1c] dark:hover:bg-white/[0.03]"
-                      : "bg-white/85 hover:bg-black/[0.015] dark:bg-[#202020] dark:hover:bg-white/[0.03]",
+                "flex min-h-[64px] min-w-0 cursor-pointer flex-col p-1.5 transition-colors sm:min-h-[112px] sm:p-2 md:min-h-[126px]",
+                !cell.inCurrentMonth
+                  ? "bg-black/[0.025] hover:bg-black/[0.04] dark:bg-[#171717] dark:hover:bg-[#1e1e1e]"
+                  : weekendCell
+                    ? "bg-[#f8f7f4]/80 hover:bg-black/[0.02] dark:bg-[#1c1c1c] dark:hover:bg-white/[0.025]"
+                    : "bg-white/85 hover:bg-black/[0.015] dark:bg-[#202020] dark:hover:bg-white/[0.025]",
+                selected && !todayCell && cell.inCurrentMonth && "ring-1 ring-inset ring-black/[0.1] dark:ring-white/[0.14]",
               )}
             >
               <button
@@ -183,30 +189,29 @@ export function PlannerMonthView({
                 }}
                 aria-pressed={selected}
                 aria-current={todayCell ? "date" : undefined}
-                aria-label={`${longDate(cell.key)}: ${dayExams.length} ${dayExams.length === 1 ? "examen" : "exámenes"}, ${dayTasks.length} ${dayTasks.length === 1 ? "tarea" : "tareas"}, ${dayImportant.length} ${dayImportant.length === 1 ? "fecha importante" : "fechas importantes"}`}
+                aria-label={`${longDate(cell.key)}: ${dayExams.length} ${dayExams.length === 1 ? "examen" : "exámenes"}, ${dayTasks.length} ${dayTasks.length === 1 ? "tarea" : "tareas"}, ${dayImportant.length + dayEvents.length} ${dayImportant.length + dayEvents.length === 1 ? "otro hito" : "otros hitos"}`}
                 title={chips.length > 0 ? chips.map((chip) => chip.label).join(" · ") : `Abrir ${longDate(cell.key)}`}
-                className="flex w-full items-center justify-between gap-1 rounded-[5px] px-0.5 py-0.5 text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.05]"
+                className="flex w-fit items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span
                   className={cn(
-                    "flex h-6 min-w-6 items-center justify-center rounded-full px-1 font-mono text-[11.5px] font-medium tabular-nums sm:text-[12px]",
+                    "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-medium leading-none tabular-nums transition-colors",
                     todayCell
                       ? "bg-primary font-semibold text-primary-foreground"
-                      : selected
-                        ? "bg-black/[0.07] font-semibold text-foreground dark:bg-white/[0.14]"
-                        : "text-foreground/85",
+                      : !cell.inCurrentMonth
+                        ? "text-muted-foreground/40"
+                        : pastCell
+                          ? "text-muted-foreground/70"
+                          : selected
+                            ? "bg-black/[0.08] font-semibold text-foreground dark:bg-white/[0.14]"
+                            : "text-foreground/90",
                   )}
                 >
                   {cell.day}
                 </span>
-                {todayCell ? (
-                  <span className="hidden pr-1 text-[10.5px] font-medium text-primary sm:inline">
-                    Hoy
-                  </span>
-                ) : null}
               </button>
 
-              <div className="mt-1 hidden min-h-0 flex-1 flex-col gap-1 sm:flex">
+              <div className="mt-1.5 hidden min-h-0 flex-1 flex-col gap-1 sm:flex">
                 {visible.map((chip) => (
                   <button
                     key={chip.id}
@@ -215,15 +220,23 @@ export function PlannerMonthView({
                       event.stopPropagation();
                       chip.onClick(event.currentTarget);
                     }}
-                    className="flex w-full min-w-0 items-center gap-1.5 rounded-[5px] bg-black/[0.03] px-1.5 py-0.5 text-left text-[11px] font-medium leading-4 text-foreground/90 transition-colors hover:bg-black/[0.06] dark:bg-white/[0.045] dark:hover:bg-white/[0.09]"
+                    style={{
+                      borderLeftColor: chip.color,
+                      backgroundColor: `${chip.color}16`,
+                    }}
+                    className={cn(
+                      "flex w-full min-w-0 items-center gap-1.5 rounded-[5px] border-l-[2.5px] px-1.5 py-0.5 text-left text-[11px] font-medium leading-4 text-foreground/90 transition-[filter,opacity] hover:brightness-95 dark:hover:brightness-110",
+                      (pastCell || !cell.inCurrentMonth) && "opacity-60",
+                    )}
                   >
-                    <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: chip.color }}
-                    />
+                    {chip.time ? (
+                      <span className="shrink-0 text-[10px] font-normal tabular-nums text-muted-foreground">
+                        {chip.time}
+                      </span>
+                    ) : null}
                     <span className="min-w-0 flex-1 truncate">{chip.label}</span>
                     {chip.badge ? (
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                         {chip.badge}
                       </span>
                     ) : null}
@@ -236,7 +249,7 @@ export function PlannerMonthView({
                       event.stopPropagation();
                       openDay(cell.key);
                     }}
-                    className="px-1 text-left font-mono text-[10.5px] tabular-nums text-muted-foreground transition-colors hover:text-foreground"
+                    className="px-1 text-left text-[10.5px] font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground"
                   >
                     +{extra} más
                   </button>
@@ -251,12 +264,12 @@ export function PlannerMonthView({
                   {chips.slice(0, 4).map((chip) => (
                     <span
                       key={chip.id}
-                      className="h-1.5 w-1.5 rounded-full"
+                      className={cn("h-1.5 w-1.5 rounded-full", (pastCell || !cell.inCurrentMonth) && "opacity-50")}
                       style={{ backgroundColor: chip.color }}
                     />
                   ))}
                   {chips.length > 4 ? (
-                    <span className="font-mono text-[9.5px] tabular-nums text-muted-foreground">
+                    <span className="text-[9.5px] tabular-nums text-muted-foreground">
                       +{chips.length - 4}
                     </span>
                   ) : null}
@@ -264,7 +277,7 @@ export function PlannerMonthView({
               ) : null}
 
               {dayClasses.length > 0 ? (
-                <span className="mt-1 hidden items-center gap-1 truncate border-t border-black/[0.05] pt-1 font-mono text-[10px] tabular-nums text-muted-foreground dark:border-white/[0.06] sm:flex">
+                <span className="mt-1 hidden items-center gap-1 truncate border-t border-[var(--ws-border)] pt-1 text-[10px] tabular-nums text-muted-foreground sm:flex">
                   <Clock className="h-2.5 w-2.5 shrink-0" strokeWidth={1.7} />
                   {dayClasses.length} clase{dayClasses.length === 1 ? "" : "s"}
                 </span>

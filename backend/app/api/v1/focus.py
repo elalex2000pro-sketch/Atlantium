@@ -133,7 +133,11 @@ async def focus_stats(current_user: CurrentUser, db: DbSession) -> FocusStats:
     today = now.date()
     today_minutes = per_day.get(today.isoformat(), 0)
     week_days = [(today - timedelta(days=offset)) for offset in range(6, -1, -1)]
+    week_day_keys = {day.isoformat() for day in week_days}
     week_minutes = sum(per_day.get(day.isoformat(), 0) for day in week_days)
+    week_sessions = sum(
+        1 for session in sessions if session.finished_at.date().isoformat() in week_day_keys
+    )
 
     # Racha: dias consecutivos con al menos una sesion, contando hoy o ayer.
     streak = 0
@@ -153,6 +157,7 @@ async def focus_stats(current_user: CurrentUser, db: DbSession) -> FocusStats:
         week_minutes=week_minutes,
         streak_days=streak,
         total_sessions=int(total_sessions or 0),
+        week_sessions=week_sessions,
         days=[
             FocusDay(date=day.isoformat(), minutes=per_day.get(day.isoformat(), 0))
             for day in week_days

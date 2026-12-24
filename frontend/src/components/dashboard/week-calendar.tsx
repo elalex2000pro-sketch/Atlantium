@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion, type Variants } from "framer-motion";
-import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { DASHBOARD_ITEM, PRIORITY_COLOR, capitalize, formatTime } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function WeekCalendar({
       className={cn(
         "flex flex-col",
         embedded
-          ? "border-b border-black/[0.06] px-4 pb-4 pt-4 dark:border-white/[0.07] sm:px-5 sm:pt-5"
+          ? "border-b border-[var(--ws-border)] px-4 pb-4 pt-4 sm:px-5 sm:pt-5"
           : "ws-surface p-4",
       )}
     >
@@ -62,22 +62,22 @@ export function WeekCalendar({
             <span className="truncate text-[12px] text-muted-foreground">{month}</span>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 rounded-[7px] border border-[var(--ws-border)] p-0.5">
           <button
             type="button"
             onClick={() => onShiftWeek(-1)}
             aria-label="Semana anterior"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.97] dark:hover:bg-white/[0.06]"
+            className="flex h-6 w-6 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.97] dark:hover:bg-white/[0.06]"
           >
-            <ChevronLeft className="h-4 w-4" strokeWidth={1.7} />
+            <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
           <button
             type="button"
             onClick={() => onShiftWeek(1)}
             aria-label="Semana siguiente"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.97] dark:hover:bg-white/[0.06]"
+            className="flex h-6 w-6 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.97] dark:hover:bg-white/[0.06]"
           >
-            <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -85,6 +85,7 @@ export function WeekCalendar({
       <div className="mt-3 grid grid-cols-7 gap-1">
         {days.map((day) => {
           const isSelected = day.key === activeKey && !day.isPast;
+          const showSelectionBox = isSelected && !day.isToday;
           const disabled = Boolean(day.isPast);
           const hasBlocks = Boolean(markedDayKeys?.has(day.key));
           return (
@@ -104,18 +105,18 @@ export function WeekCalendar({
                   : "hover:bg-black/[0.035] dark:hover:bg-white/[0.045]",
               )}
             >
-              {isSelected ? (
+              {showSelectionBox ? (
                 animate ? (
                   <motion.span
                     layoutId="dashboard-week-day-active"
                     transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[8px] bg-black/[0.05] ring-1 ring-black/[0.06] dark:bg-white/[0.08] dark:ring-white/[0.09]"
+                    className="absolute inset-0 rounded-[8px] bg-black/[0.055] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:ring-white/[0.08]"
                   />
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[8px] bg-black/[0.05] ring-1 ring-black/[0.06] dark:bg-white/[0.08] dark:ring-white/[0.09]"
+                    className="absolute inset-0 rounded-[8px] bg-black/[0.055] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:ring-white/[0.08]"
                   />
                 )
               ) : null}
@@ -124,9 +125,9 @@ export function WeekCalendar({
               </span>
               <span
                 className={cn(
-                  "relative z-10 flex h-6 w-6 items-center justify-center rounded-full font-mono text-[12.5px] font-medium tabular-nums",
+                  "relative z-10 flex h-6 w-6 items-center justify-center rounded-full text-[12.5px] font-medium tabular-nums",
                   day.isToday
-                    ? "bg-primary font-semibold text-primary-foreground"
+                    ? "bg-primary/15 font-semibold text-primary ring-1 ring-primary/40"
                     : isSelected
                       ? "font-semibold text-foreground"
                       : "text-foreground/85",
@@ -150,15 +151,9 @@ export function WeekCalendar({
         })}
       </div>
 
-      {days.some((day) => day.isPast) ? (
-        <p className="mt-2.5 text-[11.5px] text-muted-foreground">
-          Solo se muestran bloques desde hoy según tu plan actual.
-        </p>
-      ) : null}
-
       {showPreview && !embedded ? (
         <>
-          <div className="mt-3 min-h-0 flex-1 space-y-1 border-t border-black/[0.06] pt-3 dark:border-white/[0.07]">
+          <div className="mt-3 min-h-0 flex-1 space-y-1 border-t border-[var(--ws-border)] pt-3">
             {items.length > 0 ? (
               items.map((item, index) => (
                 <div
@@ -169,7 +164,7 @@ export function WeekCalendar({
                     className="h-2 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: PRIORITY_COLOR[item.priority] ?? "#8e8e93" }}
                   />
-                  <span className="w-10 shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  <span className="w-10 shrink-0 text-[11px] tabular-nums text-muted-foreground">
                     {formatTime(item.start_at)}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground/85">
@@ -189,7 +184,7 @@ export function WeekCalendar({
             className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Ver calendario completo
-            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.7} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
           </Link>
         </>
       ) : null}

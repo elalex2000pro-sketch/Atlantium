@@ -15,6 +15,15 @@ import {
   type PlannerDetailItem,
 } from "@/lib/planner";
 import type { Course, Grade, ImportantDate, Task } from "@/lib/types";
+import { formatDurationEs } from "@/lib/utils";
+
+export type PlannerWeekSummary = {
+  label: string;
+  exams: number;
+  tasks: number;
+  otherEvents: number;
+  estimatedMinutes: number;
+};
 
 type Props = {
   showSelectedDay: boolean;
@@ -34,6 +43,7 @@ type Props = {
   courseById: Map<string, Course>;
   openExamDialog: (mode: ExamDialogMode, exam: Grade) => void;
   onOpenDetail: (item: PlannerDetailItem, trigger?: HTMLElement | null) => void;
+  weekSummary?: PlannerWeekSummary | null;
 };
 
 export function PlannerOverview({
@@ -54,6 +64,7 @@ export function PlannerOverview({
   courseById,
   openExamDialog,
   onOpenDetail,
+  weekSummary,
 }: Props) {
   const isDetailed = density === "detailed";
   const hasSelectedItems =
@@ -85,6 +96,44 @@ export function PlannerOverview({
           <X className="h-4 w-4" strokeWidth={1.7} />
         </button>
       </div>
+
+      {weekSummary ? (
+        <section className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+              Resumen de la semana
+            </h3>
+            <span className="truncate text-[11px] text-muted-foreground">
+              {weekSummary.label}
+            </span>
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            <div className="rounded-[7px] border border-[var(--ws-border)] bg-black/[0.015] px-2.5 py-2 dark:bg-white/[0.025]">
+              <p className="text-[10.5px] text-muted-foreground">Exámenes</p>
+              <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-foreground">
+                {weekSummary.exams}
+              </p>
+            </div>
+            <div className="rounded-[7px] border border-[var(--ws-border)] bg-black/[0.015] px-2.5 py-2 dark:bg-white/[0.025]">
+              <p className="text-[10.5px] text-muted-foreground">Tareas</p>
+              <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-foreground">
+                {weekSummary.tasks}
+              </p>
+            </div>
+            <div className="rounded-[7px] border border-[var(--ws-border)] bg-black/[0.015] px-2.5 py-2 dark:bg-white/[0.025]">
+              <p className="text-[10.5px] text-muted-foreground">Otros hitos</p>
+              <p className="mt-0.5 text-[14px] font-semibold tabular-nums text-foreground">
+                {weekSummary.otherEvents}
+              </p>
+            </div>
+          </div>
+          {weekSummary.estimatedMinutes > 0 ? (
+            <p className="mt-2 text-[11.5px] tabular-nums text-muted-foreground">
+              Tiempo estimado: {formatDurationEs(weekSummary.estimatedMinutes)}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {showSelectedDay ? (
         <section className="p-4">

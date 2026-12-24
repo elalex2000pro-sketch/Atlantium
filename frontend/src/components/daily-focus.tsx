@@ -1,14 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Circle, ListChecks, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, Circle, ListChecks, Loader2, Plus, RefreshCw } from "lucide-react";
 
 import { PriorityBadge } from "@/components/priority";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import type { DailyAgenda, DailyAgendaItem } from "@/lib/types";
 import { capitalize } from "@/lib/dashboard";
-import { cn, formatMinutes } from "@/lib/utils";
+import { cn, formatDurationEs } from "@/lib/utils";
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
@@ -58,16 +59,16 @@ export function DailyFocus({
   return (
     <section
       aria-label="Plan de hoy"
-      className="flex min-w-0 flex-col"
+      className="ws-surface flex min-w-0 flex-col p-4 sm:p-5"
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.018em] text-foreground">
               <ListChecks className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
               <span className="truncate">Plan de hoy</span>
-              {!isDetailed && totalCount > 0 ? (
-                <span className="text-[11.5px] font-normal font-mono tabular-nums text-muted-foreground">
+              {totalCount > 0 ? (
+                <span className="text-[11.5px] font-normal tabular-nums text-muted-foreground">
                   {completedCount}/{totalCount}
                 </span>
               ) : null}
@@ -78,32 +79,46 @@ export function DailyFocus({
               </p>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onReplan}
-            disabled={loading}
-            className="h-9 shrink-0 rounded-[7px] px-2 text-[12px] text-muted-foreground"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            <span>Replanificar</span>
-          </Button>
+          {totalCount > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onReplan}
+              disabled={loading}
+              className="h-8 shrink-0 rounded-[7px] px-2 text-[12px] text-muted-foreground"
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span>Replanificar</span>
+            </Button>
+          ) : (
+            <Button
+              asChild
+              variant="secondary"
+              size="sm"
+              className="h-8 shrink-0 rounded-[7px] px-2.5 text-[12px]"
+            >
+              <Link href="/planner">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Añadir bloque</span>
+              </Link>
+            </Button>
+          )}
         </div>
 
-        {isDetailed ? (
+        {totalCount > 0 ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
               <span>
-                {formatMinutes(agenda?.completed_minutes ?? 0)} de{" "}
-                {formatMinutes(agenda?.total_minutes ?? 0)}
+                {formatDurationEs(agenda?.completed_minutes ?? 0)} de{" "}
+                {formatDurationEs(agenda?.total_minutes ?? 0)}
               </span>
-              <span className="font-mono tabular-nums font-medium">
-                {Math.round(agenda?.progress_percent ?? 0)}%
+              <span className="font-medium tabular-nums">
+                {Math.round(agenda?.progress_percent ?? 0)} %
               </span>
             </div>
             <Progress value={agenda?.progress_percent ?? 0} className="h-1.5" />
@@ -111,13 +126,13 @@ export function DailyFocus({
         ) : null}
       </div>
 
-      <div className="mt-4">
+      <div className="mt-3">
         {loading && (
-          <p className="py-4 text-sm text-muted-foreground">Cargando plan…</p>
+          <p className="py-4 text-[13px] text-muted-foreground">Cargando plan…</p>
         )}
         {!loading && totalCount === 0 && (
-          <p className="py-2 text-[13px] text-muted-foreground">
-            No hay bloques para hoy.
+          <p className="py-1 text-[13px] text-muted-foreground">
+            Sin bloques programados para hoy.
           </p>
         )}
 
