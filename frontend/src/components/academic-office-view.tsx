@@ -9,7 +9,6 @@ import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   Download,
@@ -143,11 +142,13 @@ export function AcademicOfficeView({
   });
   const openDocument = storage.open;
   useEffect(() => {
-    if (documentId) {
-      void openDocument(documentId)
-        .then(() => setLibrary(false))
-        .catch((e) => setLoadError(e.message));
-    }
+    if (!documentId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void openDocument(documentId, signal)
+      .then(() => { if (!signal.aborted) setLibrary(false); })
+      .catch((e) => { if (!signal.aborted) setLoadError(e.message); });
+    return () => controller.abort();
   }, [documentId, openDocument]);
   useEffect(() => {
     if (documentId && storage.active && storage.active.id !== documentId) {
@@ -155,8 +156,6 @@ export function AcademicOfficeView({
     }
   }, [documentId, storage.active, router]);
 
-  const saving = storage.status === "Guardando";
-  const savedAt = storage.savedAt;
   function saveNow(nameOverride?: string) {
     if (nameOverride) void storage.copy(nameOverride);
     else void storage.save();
@@ -297,12 +296,14 @@ export function AcademicOfficeView({
           <FolderOpen className="h-3.5 w-3.5" />
         </OfficeActionButton>
 
-        <span
-          role="status"
-          className="rounded-md bg-black/[0.045] px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-white/[0.08] dark:text-white/65"
-        >
-          {storage.status}
-        </span>
+        {!library && (
+          <span
+            role="status"
+            className="rounded-md bg-black/[0.045] px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-white/[0.08] dark:text-white/65"
+          >
+            {storage.status}
+          </span>
+        )}
 
         {!toolbarCollapsed ? (
           <div className="order-3 flex w-full gap-1 rounded-lg border border-black/[0.07] bg-black/[0.03] p-0.5 sm:order-none sm:ml-2 sm:w-auto dark:border-white/[0.08] dark:bg-white/[0.04]">
@@ -408,19 +409,6 @@ export function AcademicOfficeView({
           <OfficeActionButton label="Excel (.xls)" onClick={() => exportSheet("xls")}>
             <FileSpreadsheet className="h-3.5 w-3.5" />
           </OfficeActionButton>
-          <span className="ml-auto flex items-center gap-1 text-[11px] text-slate-500 dark:text-white/50">
-            {saving ? (
-              <>
-                <Loader2 className="h-3 w-3 animate-spin" /> Guardando...
-              </>
-            ) : savedAt ? (
-              <>
-                <Check className="h-3 w-3 text-emerald-500" /> Guardado en este dispositivo
-              </>
-            ) : (
-              "Los cambios se guardan solos"
-            )}
-          </span>
         </div>
       ) : null}
 
@@ -464,8 +452,6 @@ export function AcademicOfficeView({
             onSaveToPc={(kind) => void saveToPc(kind)}
             html={docHtml}
             documentName={docName}
-            saving={saving}
-            savedAt={savedAt}
             onChange={setDocHtml}
             onNew={newDocument}
             onOpen={() => void openFromPc()}
