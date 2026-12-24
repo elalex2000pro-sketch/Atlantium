@@ -29,7 +29,7 @@ export function SettingsPreview() {
 
   return (
     <div className="settings-preview">
-      <button type="button" className="settings-preview-trigger" onClick={openPreview}
+      <button id="setting-appearance-preview" type="button" className="settings-preview-trigger" onClick={openPreview}
         aria-haspopup="dialog" aria-label="Ampliar vista previa de apariencia">
         <AppearanceSample />
         <Maximize2 aria-hidden className="settings-preview-expand size-4" />

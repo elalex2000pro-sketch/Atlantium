@@ -179,7 +179,9 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'light'));
       await page.locator('a[href="/settings"]:visible').first().click();
       await page.waitForURL('**/settings');
-      await page.getByRole('button', { name: /Esencial/i }).first().click();
+      const settings = page.getByRole('tabpanel');
+      await settings.getByText('Opciones avanzadas', { exact: true }).click();
+      await settings.getByRole('group', { name: 'Densidad de interfaz' }).getByRole('button', { name: 'Esencial', exact: true }).click();
       await page.waitForFunction(() => document.documentElement.dataset.density === 'essential');
       await page.locator('a[href="/"]:visible').first().click();
       await page.waitForURL(url => url.pathname === '/');

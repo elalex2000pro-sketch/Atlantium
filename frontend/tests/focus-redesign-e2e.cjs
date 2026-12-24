@@ -234,7 +234,9 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await page.locator('a[href="/settings"]:visible').first().click();
       await page.waitForURL('**/settings');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'essential');
-      await page.getByRole('button', { name: /Detallada/i }).click();
+      const settings = page.getByRole('tabpanel');
+      await settings.getByText('Opciones avanzadas', { exact: true }).click();
+      await settings.getByRole('group', { name: 'Densidad de interfaz' }).getByRole('button', { name: 'Detallada', exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'detailed');
 
       await page.locator('a[href="/focus"]:visible').first().click();

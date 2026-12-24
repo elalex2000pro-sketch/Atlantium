@@ -3,11 +3,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const categories = [
-  ['general', 'General y apariencia'],
-  ['performance', 'Rendimiento y animaciones'],
-  ['integrations', 'Integraciones y herramientas'],
+  ['general', 'General'],
+  ['performance', 'Rendimiento'],
+  ['integrations', 'Integraciones'],
   ['desktop', 'Aplicación'],
-  ['account', 'Sincronización y cuenta'],
+  ['account', 'Cuenta'],
 ];
 
 async function verifyDesktopFrames(browser, WEB, token, user) {
@@ -119,7 +119,13 @@ async function verifySettings(browser, { WEB, request, output }) {
         await expectFocus(id);
       }
 
-      await heading('General y apariencia').waitFor();
+      await heading('General').waitFor();
+      await theme('Claro').waitFor();
+      await panel.getByLabel("Color de los botones").waitFor();
+      await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).waitFor();
+      await panel.getByRole("button", { name: "Ampliar vista previa de apariencia" }).waitFor({ state: "hidden" });
+      await uiStyle('Cristal').waitFor({ state: "hidden" });
+      await panel.getByRole("combobox", { name: "Tipografía" }).waitFor({ state: "hidden" });
       assert.equal(await page.locator('.cookie-launcher, [data-cookie-welcome]').count(), 0);
       assert.equal(await page.getByRole('button', { name: /Cookie/ }).count(), 0);
       assert.equal(await page.locator('[data-mobile-nav]').isVisible(), viewport.width <= 390);
@@ -127,7 +133,7 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await page.getByRole('tab').count(), categories.length);
 
       await theme('Claro').click();
-      await tab('Rendimiento y animaciones').click();
+      await tab('Rendimiento').click();
       assert.equal(await profile.inputValue(), 'auto');
       await profile.selectOption('quality');
       for (const [id, name] of categories) {
@@ -151,8 +157,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       if (viewport.width === 1920) {
         for (const themeName of ["Claro", "Oscuro"]) {
           for (const style of ["Cristal", "Pure Glass", "Sólido", "Fondo"]) {
-            await tab("General y apariencia").click();
+            await tab("General").click();
             await theme(themeName).click();
+            await findSetting("estilo de interfaz", "setting-interface");
             await uiStyle(style === "Pure Glass" ? "Cristal" : style).click();
             if (style === "Cristal" || style === "Pure Glass") {
               await findSetting("estilo de cristal", "setting-glass");
@@ -176,20 +183,20 @@ async function verifySettings(browser, { WEB, request, output }) {
               await summary.click();
             }
             await checkCard("#setting-notifications");
-            await tab("Integraciones y herramientas").click();
+            await tab("Integraciones").click();
             await checkCard(".settings-advanced > summary");
           }
         }
       }
 
-      await tab("Sincronización y cuenta").click();
-      await tab('Sincronización y cuenta').press('Home');
+      await tab("Cuenta").click();
+      await tab('Cuenta').press('Home');
       await expectFocus('settings-tab-general');
       await page.keyboard.press('ArrowDown');
       await expectFocus('settings-tab-performance');
       await page.keyboard.press('End');
       await expectFocus('settings-tab-account');
-      assert.equal(await tab('Sincronización y cuenta').evaluate(element => getComputedStyle(element).outlineStyle), 'solid');
+      assert.equal(await tab('Cuenta').evaluate(element => getComputedStyle(element).outlineStyle), 'solid');
 
       await search.fill('nada coincide en ajustes');
       await page.getByText('No se encontraron ajustes.').waitFor();
@@ -204,8 +211,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.keyboard.press('Enter');
       await expectFocus('setting-libreoffice');
       assert.equal(await panel.locator('#setting-libreoffice').count(), 1);
-      await tab('General y apariencia').click();
+      await tab('General').click();
 
+      await findSetting('vista previa de apariencia', 'setting-appearance-preview');
       await uiStyle('Cristal').click();
       await findSetting('estilo de cristal', 'setting-glass');
       await panel.getByRole('radiogroup', { name: 'Estilo de cristal' }).waitFor();
@@ -226,21 +234,23 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole("button", { name: "Esencial", exact: true }).click();
       await page.locator('html[data-density="essential"]').waitFor();
       assert.equal(await panel.locator("#setting-theme .settings-row-description").isVisible(), false);
-      await panel.getByRole("switch", { name: "Degradados" }).check();
+      await panel.getByRole("switch", { name: "Degradados de fondo" }).check();
       await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("serif");
       await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).press("ArrowRight");
-      await panel.getByLabel("Color de acento").fill("#c73a6b");
+      await panel.getByLabel("Color de los botones").fill("#c73a6b");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator('html[data-density="essential"][data-gradients="on"][data-typography="serif"]').waitFor();
       assert.equal(await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).inputValue(), "105");
-      assert.equal(await panel.getByLabel("Color de acento").inputValue(), "#c73a6b");
+      assert.equal(await panel.getByLabel("Color de los botones").inputValue(), "#c73a6b");
       assert.match(await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/);
+      await findSetting("densidad de interfaz", "setting-density");
       await panel.getByRole("button", { name: "Detallada", exact: true }).click();
-      await panel.getByRole("switch", { name: "Degradados" }).uncheck();
+      await panel.getByRole("switch", { name: "Degradados de fondo" }).uncheck();
       await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("freesans");
       await page.locator('html[data-typography="freesans"]').waitFor();
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator('html[data-typography="freesans"]').waitFor();
+      await findSetting("tipografía", "setting-typography");
       assert.equal(await panel.getByRole("combobox", { name: "Tipografía" }).inputValue(), "freesans");
       assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /FreeSans/i);
       await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("default");
@@ -266,9 +276,14 @@ async function verifySettings(browser, { WEB, request, output }) {
       await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).selectOption('forest');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('html.dark[data-interface-style="wallpaper"][data-wallpaper-preset="forest"]').waitFor();
+      await findSetting('fondo de pantalla', 'setting-wallpaper');
       assert.equal(await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).inputValue(), 'forest');
-      await theme('Sistema').click();
-      assert.equal(await theme('Sistema').getAttribute('aria-pressed'), 'true');
+      await theme('Automático').click();
+      assert.equal(await theme('Automático').getAttribute('aria-pressed'), 'true');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.locator('html[data-theme="dark"]').waitFor();
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.locator('html[data-theme="light"]').waitFor();
       await uiStyle('Cristal').click();
 
       await findSetting('perfil de rendimiento', 'setting-performance');
@@ -321,6 +336,9 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.locator('html[data-performance-selected="auto"][data-animations="standard"]').waitFor();
       await profile.selectOption('quality');
 
+      await findSetting("vista previa de animaciones", "setting-motion-preview-row");
+      await panel.getByRole("button", { name: "Probar", exact: true }).click();
+      assert.equal(await panel.locator(".settings-motion-sample").getAttribute("data-preview-step"), "1");
       await panel.getByRole("switch", { name: "Ahorro de batería" }).check();
       await page.evaluate(() => window.setChargingFixture(false));
       await page.locator('html[data-performance-selected="quality"][data-performance="efficiency"]').waitFor();
@@ -387,6 +405,8 @@ async function verifySettings(browser, { WEB, request, output }) {
       await findSetting('correo educativo', 'setting-verification');
       await panel.getByLabel('Correo institucional').waitFor();
       await panel.getByRole('button', { name: 'Sincronizar ahora' }).waitFor();
+      await findSetting('historial de sincronización', 'setting-sync-history');
+      assert.equal(await panel.locator('#setting-sync-history').evaluate((element) => element.parentElement.open), true);
       await findSetting("centro de datos", "setting-data-center");
       await panel.locator('[data-data-center-summary="true"]').waitFor();
       const jsonExportResponse = page.waitForResponse(
@@ -452,9 +472,9 @@ async function verifySettings(browser, { WEB, request, output }) {
         const cdp = await context.newCDPSession(page);
         await cdp.send('Performance.enable');
         async function measure(profileName) {
-          await tab('Rendimiento y animaciones').click();
+          await tab('Rendimiento').click();
           await profile.selectOption(profileName);
-          await tab('General y apariencia').click();
+          await tab('General').click();
           const before = await cdp.send('Performance.getMetrics');
           for (const [, name] of categories) {
             await tab(name).click();
