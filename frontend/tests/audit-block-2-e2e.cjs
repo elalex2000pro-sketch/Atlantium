@@ -13,9 +13,9 @@ const VIEWPORTS = [
   { width: 1440, height: 900 },
 ];
 const EXPORTS = [
-  { label: 'Copia completa (JSON)', filename: 'miiboo-mis-datos.json', feedback: /Copia completa descargada/ },
-  { label: 'Tareas (.xlsx)', filename: 'tareas-academic-autopilot.xlsx', feedback: /Tareas exportadas/, content: TASK },
-  { label: 'Cuadernos (.xlsx)', filename: 'cuadernos-academic-autopilot.xlsx', feedback: /Cuadernos exportados/, content: NOTE },
+  { label: 'Copia completa (JSON)', filename: 'atlantium-mis-datos.json', feedback: /Copia completa descargada/ },
+  { label: 'Tareas (.xlsx)', filename: 'tareas-atlantium.xlsx', feedback: /Tareas exportadas/, content: TASK },
+  { label: 'Cuadernos (.xlsx)', filename: 'cuadernos-atlantium.xlsx', feedback: /Cuadernos exportados/, content: NOTE },
 ];
 
 async function assertReachable(locator) {

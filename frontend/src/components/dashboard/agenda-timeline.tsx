@@ -223,7 +223,7 @@ export function AgendaTimeline({
             {isDetailed ? (
               <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">
                 {available === false
-                  ? "Indica tus horas libres para que MiiBoo reparta las tareas en tu semana."
+                  ? "Indica tus horas libres para que Atlantium reparta las tareas en tu semana."
                   : unscheduled > 0
                     ? "Revisa las horas libres y las fechas de entrega. No hay un hueco suficiente antes del margen de entrega."
                     : "Cuando tengas tareas y tiempo disponible, aquí verás tus sesiones."}

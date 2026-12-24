@@ -1175,7 +1175,7 @@ function DesktopUpdateModal() {
     const parsed = parseReleaseNotes(state?.releaseNotes);
     if (parsed.length > 0) return parsed;
     return [
-      "Mejoras de estabilidad, rendimiento y correcciones generales en MiiBoo.",
+      "Mejoras de estabilidad, rendimiento y correcciones generales en Atlantium.",
     ];
   }, [state?.releaseNotes]);
 
@@ -1246,13 +1246,13 @@ function DesktopUpdateModal() {
   const title = isAvailable
     ? `Nueva versión disponible (v${version})`
     : isDownloading
-      ? `Descargando MiiBoo v${version}`
+      ? `Descargando Atlantium v${version}`
       : isReady
         ? installing
           ? "Reiniciando y actualizando…"
           : verifyingSaves
             ? "Comprobando documentos abiertos…"
-            : `MiiBoo v${version} lista para instalar`
+            : `Atlantium v${version} lista para instalar`
         : isChecking
           ? "Buscando actualizaciones…"
           : isCurrent
@@ -1270,7 +1270,7 @@ function DesktopUpdateModal() {
       : isReady
         ? "Tus sesiones, preferencias, documentos y biblioteca local se conservarán automáticamente tras el reinicio."
         : isChecking
-          ? "Consultando el canal oficial de versiones de MiiBoo."
+          ? "Consultando el canal oficial de versiones de Atlantium."
           : isCurrent
             ? `Ya utilizas la versión más reciente disponible (v${currentVersion}).`
             : isDisabled

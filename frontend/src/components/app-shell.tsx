@@ -144,11 +144,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   href="/"
                   className="app-no-drag flex min-w-0 items-center gap-2 rounded-[8px] py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="MiiBoo · Inicio"
+                  aria-label="Atlantium · Inicio"
                 >
                   <Logo className="h-[22px] w-[22px] shrink-0" />
                   <span className="text-[15px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-                    MiiBoo
+                    Atlantium
                   </span>
                 </Link>
                 <div className="app-no-drag flex shrink-0 items-center gap-0.5">

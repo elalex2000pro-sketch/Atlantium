@@ -2,8 +2,8 @@
   "name": "academic-autopilot-desktop",
   "version": "1.8.0",
   "private": true,
-  "description": "App de escritorio de MiiBoo",
-  "author": "MiiBoo",
+  "description": "App de escritorio de Atlantium",
+  "author": "Atlantium",
   "license": "UNLICENSED",
   "main": "main.js",
   "scripts": {
@@ -21,8 +21,8 @@
   },
   "build": {
     "appId": "com.academicautopilot.desktop.iconfix1",
-    "productName": "MiiBoo",
-    "copyright": "Copyright © 2026 MiiBoo",
+    "productName": "Atlantium",
+    "copyright": "Copyright © 2026 Atlantium",
     "asar": true,
     "directories": {
       "output": "dist",
@@ -87,7 +87,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "MiiBoo",
+      "shortcutName": "Atlantium",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",

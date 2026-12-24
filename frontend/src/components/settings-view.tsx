@@ -531,13 +531,13 @@ export function SettingsView() {
     setNotice(
       granted
         ? "Notificaciones activadas: el sistema podrá mostrar los avisos habilitados."
-        : "El sistema bloqueó las notificaciones. Actívalas para MiiBoo en los ajustes de tu navegador u ordenador.",
+        : "El sistema bloqueó las notificaciones. Actívalas para Atlantium en los ajustes de tu navegador u ordenador.",
     );
   }, []);
 
   const handleTestNotification = useCallback(async () => {
     const shown = await showSystemNotification({
-      title: "MiiBoo",
+      title: "Atlantium",
       body: "Así se verán los avisos de mensajes nuevos del chat.",
       tag: "chat-test",
     });
@@ -1046,14 +1046,14 @@ export function SettingsView() {
                       Marco actual · {desktopTitlebar.effectiveCustomTitlebar ? "Personalizado" : "Nativo"}
                     </p>
                     {desktopTitlebar.requiresNativeFrame ? (
-                      <p>LibreOffice necesita el marco nativo para mostrar su editor. La preferencia queda guardada para cuando abras MiiBoo sin LibreOffice.</p>
+                      <p>LibreOffice necesita el marco nativo para mostrar su editor. La preferencia queda guardada para cuando abras Atlantium sin LibreOffice.</p>
                     ) : desktopTitlebar.preferredCustomTitlebar !== desktopTitlebar.effectiveCustomTitlebar ? (
-                      <p>El cambio se aplicará la próxima vez que abras MiiBoo.</p>
+                      <p>El cambio se aplicará la próxima vez que abras Atlantium.</p>
                     ) : null}
-                    <p>En Windows, el marco nativo permite ajustar MiiBoo a una parte de la pantalla con Win + Izquierda o Derecha.</p>
+                    <p>En Windows, el marco nativo permite ajustar Atlantium a una parte de la pantalla con Win + Izquierda o Derecha.</p>
                   </>
                 ) : isDesktop ? (
-                  <p>Actualiza MiiBoo para consultar el marco actual y cambiarlo desde Ajustes.</p>
+                  <p>Actualiza Atlantium para consultar el marco actual y cambiarlo desde Ajustes.</p>
                 ) : (
                   <p>La barra de título personalizada y el inicio automático se aplican en la aplicación de escritorio.</p>
                 )}
@@ -1065,9 +1065,9 @@ export function SettingsView() {
               <SettingsCard icon={AppWindow} title="Segundo plano" className="settings-group-flush">
                 <SettingRow
                   id="setting-desktop-background"
-                  title="Mantener MiiBoo en segundo plano"
+                  title="Mantener Atlantium en segundo plano"
                   titleId="desktop-background-label"
-                  description="Al cerrar la ventana seguirás recibiendo mensajes y avisos. Usa el icono de la bandeja para volver o salir de MiiBoo."
+                  description="Al cerrar la ventana seguirás recibiendo mensajes y avisos. Usa el icono de la bandeja para volver o salir de Atlantium."
                 >
                   <Switch
                     checked={background}
@@ -1102,7 +1102,7 @@ export function SettingsView() {
                   id="setting-desktop-autostart"
                   title="Iniciar con Windows"
                   titleId="desktop-autostart-label"
-                  description="Abre MiiBoo automáticamente al iniciar sesión en tu ordenador."
+                  description="Abre Atlantium automáticamente al iniciar sesión en tu ordenador."
                 >
                   <Switch
                     checked={desktopAutostart.openAtLogin}

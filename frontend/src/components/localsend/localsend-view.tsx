@@ -201,10 +201,10 @@ export function LocalSendView() {
             <WifiOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base font-semibold">Disponible en la app de escritorio MiiBoo</h2>
+            <h2 className="text-base font-semibold">Disponible en la app de escritorio Atlantium</h2>
             <p className="max-w-2xl text-sm text-muted-foreground">
               Los navegadores web bloquean el descubrimiento multicast UDP y la apertura de servidores locales en tu red WiFi.
-              Abre MiiBoo desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend.
+              Abre Atlantium desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend.
             </p>
           </div>
         </section>

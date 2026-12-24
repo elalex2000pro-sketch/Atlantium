@@ -182,7 +182,7 @@ function createInstaller({
         if (![0, 1641, 3010].includes(code)) throw new Error("Windows Installer terminó con un error (" + (code ?? "desconocido") + ").");
         if (detection !== "available") {
           if (code === 1641 || code === 3010) throw new Error("Reinicia Windows y vuelve a comprobar LibreOffice.");
-          throw new Error("Terminó el instalador, pero MiiBoo aún no detecta una instalación compatible.");
+          throw new Error("Terminó el instalador, pero Atlantium aún no detecta una instalación compatible.");
         }
         state = { phase: "done" };
       } catch (error) {

@@ -50,7 +50,7 @@ export function TaskDeliveries({
         <p className={overdue ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
           {overdue ? "Vencida · " : ""}{task.due_at ? `Vence: ${new Date(task.due_at).toLocaleString("es-ES")}` : "Sin fecha límite"}
         </p>
-        {pending && task.status === "completed" && <p className="text-xs text-muted-foreground">Completada en MiiBoo; sin entrega registrada.</p>}
+        {pending && task.status === "completed" && <p className="text-xs text-muted-foreground">Completada en Atlantium; sin entrega registrada.</p>}
         <TaskDeliveryControls task={task} {...actions} />
       </article>
     );

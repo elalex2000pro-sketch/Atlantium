@@ -3,7 +3,7 @@ import type { SVGProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Isotipo de Academic Autopilot.
+ * Isotipo de Atlantium.
  *
  * Dos chevrones ascendentes superpuestos —despegue y progreso— trazados con un
  * degradado azul→violeta. Es SVG puro, sin fondo ni dependencias: se ve igual

@@ -33,7 +33,7 @@ async function verifyLocalCopy(browser, { WEB, request }) {
     const page = await context.newPage();
     await page.goto(WEB + '/settings?tab=account', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Descargar app', exact: true }).click();
-    const modal = page.getByRole('dialog', { name: /Instala MiiBoo/ });
+    const modal = page.getByRole('dialog', { name: /Instala Atlantium/ });
     const save = modal.getByRole('button', { name: 'Guardar copia local ahora' });
     const clear = modal.getByRole('button', { name: 'Borrar copia local' });
     const notice = modal.getByRole('status');

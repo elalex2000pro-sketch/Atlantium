@@ -267,7 +267,7 @@ async function main() {
                     ok: false,
                     reason: "libreoffice-open",
                     message:
-                      "LibreOffice está en ejecución («practica.odt»). Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar MiiBoo.",
+                      "LibreOffice está en ejecución («practica.odt»). Guarda todos tus cambios en LibreOffice y ciérralo por completo antes de actualizar Atlantium.",
                   };
                 }
                 return { ok: true };
@@ -343,7 +343,7 @@ async function main() {
 
       await errorDialog.getByRole("button", { name: "Reintentar" }).click();
       const readyDialog = page.getByRole("dialog", {
-        name: "MiiBoo v1.9.0 lista para instalar",
+        name: "Atlantium v1.9.0 lista para instalar",
       });
       await readyDialog.waitFor({ timeout: 10000 });
 
