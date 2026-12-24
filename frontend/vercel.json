@@ -3,6 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "codex/window-controls": false,
+      "fix/sidebar-e2e-advanced": false,
+      "codex/simplificar-ajustes": false,
       "codex/academic-office-save-layout": false,
       "fix/auditoria-visual-bloque-2": false,
       "codex/copias-verificadas": false,
