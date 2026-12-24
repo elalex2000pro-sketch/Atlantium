@@ -19,6 +19,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     const style = (name) => picker.getByRole('button', { name, exact: true });
     const applied = (value) => page.locator(`html[data-interface-style="${value}"] main`).first().waitFor();
     const appearance = page.getByRole('heading', { name: 'Apariencia', exact: true });
+    const openAdvanced = () => page.getByText('Opciones avanzadas', { exact: true }).click();
     const openSettings = () => page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
 
     await openSettings();
@@ -34,6 +35,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await tour.getByRole('button', { name: 'Saltar tour', exact: true }).last().click();
     await tour.waitFor({ state: 'hidden' });
     await appearance.waitFor();
+    await openAdvanced();
 
     await style('Sólido').click();
     await applied('solid');
@@ -53,6 +55,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await wallpaper.selectOption('forest');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await applied('wallpaper');
+    await openAdvanced();
     assert.equal(await wallpaper.inputValue(), 'forest');
     assert.equal(await style('Fondo').getAttribute('aria-pressed'), 'true');
     assert.match(await page.locator('html').evaluate((element) => getComputedStyle(element).backgroundImage), /linear-gradient/);
