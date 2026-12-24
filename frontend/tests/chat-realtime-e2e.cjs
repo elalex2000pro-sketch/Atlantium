@@ -351,7 +351,6 @@ async function main() {
     await page.clock.resume();
     await closeChatSocket(1008);
     await page.getByRole('tab', { name: 'Cuenta', exact: true }).click();
-    await page.getByRole('tabpanel').locator('.settings-advanced > summary').click();
     await page.locator('#setting-change-password').click();
     await page.getByLabel('Contraseña actual').fill('RealtimeTest456');
     await page.getByLabel('Contraseña nueva').fill('RealtimeTest789');
