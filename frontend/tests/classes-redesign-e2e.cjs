@@ -125,11 +125,11 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     );
 
     // Verify collapsible create form preserves draft when collapsed and reopened.
-    await ownerPage.getByRole('button', { name: 'Crear una clase' }).click();
+    await ownerPage.getByRole('button', { name: 'Crear aula' }).first().click();
     await ownerPage.getByLabel('Nombre', { exact: true }).fill('Historia Contemporánea');
     await ownerPage.getByLabel('Descripción (opcional)', { exact: true }).fill('Apuntes, fechas y trabajos en grupo.');
     await ownerPage.getByRole('button', { name: 'Cerrar formulario de creación' }).click();
-    await ownerPage.getByRole('button', { name: 'Crear una clase' }).click();
+    await ownerPage.getByRole('button', { name: 'Crear aula' }).first().click();
     assert.equal(await ownerPage.getByLabel('Nombre', { exact: true }).inputValue(), 'Historia Contemporánea');
     assert.equal(await ownerPage.getByLabel('Descripción (opcional)', { exact: true }).inputValue(), 'Apuntes, fechas y trabajos en grupo.');
 
@@ -140,9 +140,9 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await ownerPage.getByRole('status').filter({ hasText: 'No hay aulas que coincidan' }).waitFor();
     assert.equal(await ownerPage.locator('[data-class-card]').count(), 0);
     await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
-    await ownerPage.getByRole('button', { name: 'Vista en lista' }).click();
+    await ownerPage.getByRole('button', { name: 'Lista', exact: true }).click();
     await ownerPage.locator('[data-classes-list]').waitFor();
-    await ownerPage.getByRole('button', { name: 'Vista en cuadrícula' }).click();
+    await ownerPage.getByRole('button', { name: 'Cuadrícula', exact: true }).click();
     await ownerPage.locator('[data-classes-grid]').waitFor();
 
     // Capture /classes screenshots at 1920x1080 light & dark.
@@ -157,7 +157,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     // Submit creation of new class and navigate into it.
     await Promise.all([
       ownerPage.waitForURL(/\/classes\/[^/]+$/, { timeout: 30000 }),
-      ownerPage.getByRole('button', { name: 'Crear clase', exact: true }).click(),
+      ownerPage.locator('section[aria-label="Crear aula"]').getByRole('button', { name: 'Crear aula', exact: true }).click(),
     ]);
     createdClassId = new URL(ownerPage.url()).pathname.split('/').pop();
     assert.ok(createdClassId, 'Created class ID should exist');
@@ -197,40 +197,36 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     const memberPage = await memberCtx.newPage();
     memberPage.on('pageerror', (err) => errors.push(`member: ${err.message}`));
     await memberPage.goto(`${WEB}/classes`, { waitUntil: 'domcontentloaded' });
-    await memberPage.getByRole('button', { name: 'Unirse con código' }).click();
-    await memberPage.getByLabel('Código de la clase').waitFor({ timeout: 30000 });
-    await memberPage.getByLabel('Código de la clase').fill(createdClassCode);
+    await memberPage.getByRole('button', { name: 'Unirse con código' }).first().click();
+    await memberPage.getByLabel('Código del aula').waitFor({ timeout: 30000 });
+    await memberPage.getByLabel('Código del aula').fill(createdClassCode);
     await memberPage.getByRole('button', { name: 'Cerrar formulario de incorporación' }).click();
-    await memberPage.getByRole('button', { name: 'Unirse con código' }).click();
-    assert.equal(await memberPage.getByLabel('Código de la clase').inputValue(), createdClassCode);
+    await memberPage.getByRole('button', { name: 'Unirse con código' }).first().click();
+    assert.equal(await memberPage.getByLabel('Código del aula').inputValue(), createdClassCode);
     await Promise.all([
       memberPage.waitForURL(new RegExp(`/classes/${createdClassId}$`), { timeout: 30000 }),
-      memberPage.getByRole('button', { name: 'Unirme a la clase', exact: true }).click(),
+      memberPage.getByRole('button', { name: 'Unirme al aula', exact: true }).click(),
     ]);
     await memberPage.getByRole('heading', { name: 'Historia Contemporánea' }).waitFor({ timeout: 30000 });
 
-    // Verify differentiated permissions: owner sees Opciones de la clase & announcement checkbox; member does not.
+    // Verify differentiated permissions: owner sees Opciones del aula; member does not.
     await ownerPage.reload({ waitUntil: 'domcontentloaded' });
-    await ownerPage.getByText('Opciones de la clase').waitFor({ timeout: 30000 });
-    assert.equal(await memberPage.getByText('Opciones de la clase').count(), 0);
+    await ownerPage.getByText('Opciones del aula').waitFor({ timeout: 30000 });
+    assert.equal(await memberPage.getByText('Opciones del aula').count(), 0);
+    await ownerPage.getByRole('button', { name: 'Comparte un aviso con el aula…' }).click();
     assert.equal(await ownerPage.getByLabel('Publicar como anuncio fijado').count(), 1);
+    await memberPage.getByRole('button', { name: 'Comparte un aviso con el aula…' }).click();
     assert.equal(await memberPage.getByLabel('Publicar como anuncio fijado').count(), 0);
 
-    // Verify expandable lateral navigation via alternative button and non-overlap with content.
+    // Verify horizontal labeled navigation exists and does not overlap news content.
     const sideNav = ownerPage.getByRole('navigation', { name: 'Navegación del aula' });
-    assert.equal(await sideNav.getAttribute('data-class-nav-expanded'), 'false');
-    await ownerPage.getByRole('button', { name: 'Expandir navegación del aula' }).click();
-    await ownerPage.getByRole('button', { name: 'Contraer navegación del aula' }).waitFor();
-    assert.equal(await sideNav.getAttribute('data-class-nav-expanded'), 'true');
+    await sideNav.waitFor({ timeout: 10000 });
     const navBox = await sideNav.boundingBox();
     const panelBox = await ownerPage.locator('[data-class-tab="news"]').boundingBox();
-    assert.ok(navBox && panelBox && navBox.x + navBox.width <= panelBox.x + 2, 'Expanded side nav must not overlap content');
-    await ownerPage.getByRole('button', { name: 'Contraer navegación del aula' }).click();
-    await ownerPage.getByRole('heading', { name: 'Historia Contemporánea' }).click();
-    await ownerPage.locator('[data-class-nav-expanded="false"]').waitFor();
+    assert.ok(navBox && panelBox && navBox.y + navBox.height <= panelBox.y + 4, 'Horizontal nav must sit above tab content');
 
     // News tab: member posts, owner pins, member replies, collapsible upcoming panel preserves draft.
-    await memberPage.getByLabel('Compartir algo con tu clase').fill('Recordatorio de fuentes primarias.');
+    await memberPage.getByRole('textbox').first().fill('Recordatorio de fuentes primarias.');
     await memberPage.getByRole('button', { name: 'Publicar', exact: true }).click();
     await ownerPage.getByText('Recordatorio de fuentes primarias.', { exact: true }).waitFor({ timeout: 20000 });
 
@@ -245,10 +241,10 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await pinnedPost.getByText('Subiré la guía de lectura esta tarde.', { exact: true }).waitFor();
 
     // Collapsible upcoming deliveries preserves composer draft.
-    await ownerPage.getByLabel('Compartir algo con tu clase').fill('Borrador persistente');
+    await ownerPage.getByLabel('Compartir con el aula').fill('Borrador persistente');
     await ownerPage.getByRole('button', { name: 'Ocultar próximas entregas' }).click();
-    await ownerPage.getByRole('button', { name: 'Mostrar próximas entregas' }).click();
-    assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
+    await ownerPage.getByRole('button', { name: 'Próximas entregas', exact: true }).click();
+    assert.equal(await ownerPage.getByLabel('Compartir con el aula').inputValue(), 'Borrador persistente');
 
     await memberPost.getByRole('textbox', { name: /Responder a/ }).fill('Borrador de respuesta');
     const newsSearch = ownerPage.getByRole('searchbox', { name: 'Buscar en Novedades' });
@@ -263,7 +259,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     assert.equal(await archivedPost.getAttribute('data-pinned'), 'true');
     assert.equal(await archivedPost.locator(':focus').getAttribute('id'), `class-message-${historicalReply.id}`);
     await ownerPage.getByRole('button', { name: 'Volver a Novedades' }).click();
-    assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
+    assert.equal(await ownerPage.getByLabel('Compartir con el aula').inputValue(), 'Borrador persistente');
     assert.equal(await memberPost.getByRole('textbox', { name: /Responder a/ }).inputValue(), 'Borrador de respuesta');
 
     const searchPath = (url) => url.pathname === `/api/v1${classPath}/messages/search`;
@@ -294,7 +290,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
       assert.deepEqual(queries, ['cronologia', 'sin coincidencia']);
       assert.equal(await ownerPage.getByRole('button', { name: /Cronología reciente/ }).count(), 0);
       await ownerPage.getByRole('button', { name: 'Limpiar búsqueda' }).click();
-      assert.equal(await ownerPage.getByLabel('Compartir algo con tu clase').inputValue(), 'Borrador persistente');
+      assert.equal(await ownerPage.getByLabel('Compartir con el aula').inputValue(), 'Borrador persistente');
     } finally {
       releaseSlow();
       await ownerPage.unroute(searchPath);
@@ -309,7 +305,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     }
 
     // Classwork tab: create task, update personal state, toggle Board/List.
-    await ownerPage.getByRole('tab', { name: 'Trabajo de clase', exact: true }).click();
+    await ownerPage.getByRole('tab', { name: 'Tareas', exact: true }).click();
     await ownerPage.locator('[data-class-tab="work"]').waitFor();
     await ownerPage.getByRole('button', { name: '+ Nueva tarea', exact: true }).click();
     await ownerPage.getByLabel('Título de la tarea', { exact: true }).fill('Ensayo sobre la máquina de vapor');
@@ -364,7 +360,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     }
 
     // Materials tab (Notebooks + Files): open & edit notebook, upload file, check member cannot delete owner's file.
-    await ownerPage.getByRole('tab', { name: 'Cuadernos y archivos', exact: true }).click();
+    await ownerPage.getByRole('tab', { name: 'Materiales', exact: true }).click();
     await ownerPage.locator('[data-class-tab="notebooks"]').waitFor();
     await ownerPage.getByText('Tema 1 · Revolución Industrial', { exact: true }).waitFor({ timeout: 20000 });
 
@@ -431,7 +427,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
       topic_id: topic.id,
       attachment_ids: [uploaded.id],
     });
-    await memberPage.getByRole('tab', { name: 'Trabajo de clase', exact: true }).click();
+    await memberPage.getByRole('tab', { name: 'Tareas', exact: true }).click();
     const memberSearch = memberPage.getByRole('searchbox', { name: 'Buscar tareas' });
     await memberSearch.fill('REVOLUCION TECNOLOGICA');
     await memberPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
@@ -439,7 +435,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await memberSearch.fill('GUIA-HISTORIA');
     await memberPage.getByRole('status').filter({ hasText: /^1 resultado$/ }).waitFor();
     await memberPage.getByText('Analizar una fuente', { exact: true }).waitFor();
-    await memberPage.getByRole('tab', { name: 'Cuadernos y archivos', exact: true }).click();
+    await memberPage.getByRole('tab', { name: 'Materiales', exact: true }).click();
     await memberPage.getByText('guia-historia.txt', { exact: true }).waitFor({ timeout: 20000 });
     await memberPage.getByRole('searchbox', { name: 'Buscar materiales' }).fill('GUIA');
     const [download] = await Promise.all([
@@ -458,7 +454,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     }
 
     // People tab: verify owner and member roles.
-    await ownerPage.getByRole('tab', { name: 'Personas', exact: true }).click();
+    await ownerPage.getByRole('tab', { name: 'Miembros', exact: true }).click();
     await ownerPage.locator('[data-class-tab="people"]').waitFor();
     await ownerPage.getByText('Propietario · Control total', { exact: true }).waitFor();
     await ownerPage.getByText('Alumno', { exact: true }).waitFor();
@@ -468,7 +464,7 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     await memberPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).waitFor();
     await grant.click();
     await memberPage.getByRole('button', { name: 'Borrar guia-historia.txt' }).waitFor({ state: 'hidden' });
-    await memberPage.getByRole('tab', { name: 'Personas', exact: true }).click();
+    await memberPage.getByRole('tab', { name: 'Miembros', exact: true }).click();
     await memberPage.getByText('Sin permisos adicionales').waitFor();
     assert.equal(await memberPage.getByRole('button', { name: 'Expulsar' }).count(), 0);
 
@@ -518,10 +514,10 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
 
   const tabs = [
     ['Novedades', 'news'],
-    ['Trabajo de clase', 'work'],
-    ['Personas', 'people'],
+    ['Tareas', 'work'],
+    ['Miembros', 'people'],
     ['Calendario', 'calendar'],
-    ['Cuadernos y archivos', 'notebooks'],
+    ['Materiales', 'notebooks'],
   ];
   const viewports = [
     { width: 1920, height: 1080 },
@@ -547,14 +543,14 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
         await page.locator('[data-boot-splash]').waitFor({ state: 'detached' });
         await assertNoHorizontalOverflow(page, `classes-grid-${label}`);
         if (shotDir) await page.screenshot({ path: path.join(shotDir, `classes-grid-${label}.png`) });
-        await page.getByRole('button', { name: 'Vista en lista' }).click();
+        await page.getByRole('button', { name: 'Lista', exact: true }).click();
         await page.locator('[data-classes-list]').waitFor();
         await assertNoHorizontalOverflow(page, `classes-list-${label}`);
         if (shotDir && viewport.width === 1366) {
           await page.screenshot({ path: path.join(shotDir, `classes-list-${label}.png`) });
         }
         if (viewport.width === 390) {
-          const createToggle = page.getByRole('button', { name: 'Crear una clase' });
+          const createToggle = page.getByRole('button', { name: 'Crear aula' }).first();
           await createToggle.click();
           const nameInput = page.getByLabel('Nombre', { exact: true });
           await nameInput.fill('Borrador móvil');
@@ -576,7 +572,8 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
           await page.getByRole('button', { name: 'Limpiar búsqueda' }).click();
         }
         if (performanceProfile === 'efficiency') {
-          const composer = page.getByRole('textbox', { name: 'Compartir algo con tu clase' }).locator('..');
+          await page.getByRole('button', { name: 'Comparte un aviso con el aula…' }).click();
+          const composer = page.getByRole('textbox', { name: 'Compartir con el aula' }).locator('..');
           assert.equal(await composer.evaluate((el) => getComputedStyle(el).backdropFilter), 'none');
         }
 

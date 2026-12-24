@@ -112,10 +112,10 @@ async function main() {
     await q.getByText("Respuesta en directo", { exact: true }).waitFor();
     for (const [name, id] of [
       ["Novedades", "news"],
-      ["Trabajo de clase", "work"],
-      ["Personas", "people"],
+      ["Tareas", "work"],
+      ["Miembros", "people"],
       ["Calendario", "calendar"],
-      ["Cuadernos y archivos", "notebooks"],
+      ["Materiales", "notebooks"],
     ]) {
       await p.getByRole("tab", { name, exact: true }).click();
       const panel = p.locator('[data-class-tab="' + id + '"]');
@@ -124,15 +124,15 @@ async function main() {
       await p.getByRole("tab", { name, exact: true }).click();
       assert.ok(await panel.isVisible());
     }
-    await p.getByRole("tab", { name: "Personas", exact: true }).click();
+    await p.getByRole("tab", { name: "Miembros", exact: true }).click();
     await p.getByText("Administrador/a", { exact: true }).waitFor();
     await p.setViewportSize({ width: 390, height: 844 });
     for (const [name, id] of [
       ["Novedades", "news"],
-      ["Trabajo de clase", "work"],
-      ["Personas", "people"],
+      ["Tareas", "work"],
+      ["Miembros", "people"],
       ["Calendario", "calendar"],
-      ["Cuadernos y archivos", "notebooks"],
+      ["Materiales", "notebooks"],
     ]) {
       await p.getByRole("tab", { name, exact: true }).click();
       await p.locator('[data-class-tab="' + id + '"]').waitFor();

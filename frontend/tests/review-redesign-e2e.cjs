@@ -40,7 +40,7 @@ async function verifyLongCardRatings(page, { WEB, request, token }) {
     });
   }
   await page.goto(WEB + '/review?notebook=' + notebook.id);
-  await page.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
+  await page.getByRole('button', { name: 'Estudiar 4 pendientes' }).click();
   const show = page.getByRole('button', { name: 'Mostrar respuesta' });
   const ratings = page.getByRole('group', { name: 'Valorar respuesta' });
   for (const [width, height, label] of cases) {
@@ -163,7 +163,7 @@ async function verifyManualQuiz(page, { width, notebookId, token, request, shotD
   await row(renamed).getByRole('button', { name: 'Abrir' }).waitFor();
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
   await row(renamed).getByRole('button', { name: 'Abrir' }).click();
   await page.locator('#exam-q-0').getByRole('button', { name: /Lisboa/ }).click();
   await page.locator('#exam-q-1').getByRole('button', { name: /Sevilla/ }).click();
@@ -174,7 +174,7 @@ async function verifyManualQuiz(page, { width, notebookId, token, request, shotD
   assert.equal(await row(renamed).getByRole('button', { name: 'Editar' }).count(), 0);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+  await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
   await row(renamed).getByRole('button', { name: 'Abrir' }).click();
   await page.getByText('50% de aciertos', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Corregir examen' }).count(), 0);
@@ -235,7 +235,7 @@ async function verifyStudyGames(browser, { WEB, request }) {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${WEB}/review?notebook=${large.id}`);
-      await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Minijuegos', exact: true }).click();
       const deck = page.getByLabel('Mazo', { exact: true });
       const difficulty = page.getByLabel('Dificultad', { exact: true });
       const quiz = page.getByRole('button', { name: /Quiz relámpago/ });
@@ -616,20 +616,11 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       const sourcePanel = workspace.locator('[data-review-panel="sources"]');
       const materialPanel = workspace.locator('[data-review-panel="material"]');
-      const { width: openMaterialWidth } = await materialPanel.boundingBox();
-      const { width: openSourceWidth } = await sourcePanel.boundingBox();
-      await page.getByRole('button', { name: 'Plegar panel de Fuentes' }).click();
-      assert.equal(await sourcePanel.getAttribute('data-collapsed'), 'true');
-      assert.ok((await materialPanel.boundingBox()).width > openMaterialWidth, 'Material reclaims the source column');
-      await page.getByRole('button', { name: 'Plegar panel de material' }).click();
-      assert.equal(await materialPanel.getAttribute('data-collapsed'), 'true');
-      assert.ok((await workspace.boundingBox()).height < 72, 'Both collapsed panels fit on a single compact row');
-      await page.getByRole('button', { name: 'Mostrar panel de Fuentes' }).click();
-      assert.ok((await sourcePanel.boundingBox()).width > openSourceWidth, 'Sources reclaim the material column');
-      await page.getByRole('button', { name: 'Mostrar panel de material' }).click();
+      assert.ok(await sourcePanel.isVisible());
+      assert.ok(await materialPanel.isVisible());
       await workspace.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
       await workspace.getByText('Progreso de estudio', { exact: true }).waitFor();
-      await material.getByText(bioNotebook.content.split('\n')[0], { exact: false }).waitFor();
+      await workspace.getByText(bioNotebook.content.split('\n')[0], { exact: false }).first().waitFor();
 
       // Capture workspace screenshots (light & dark).
       if (shotDir) {
@@ -640,11 +631,10 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'light');
       }
 
-      // El acceso desde Material usa este mazo. El acceso general mezcla todos.
-      await material.getByRole('button', { name: 'Minijuegos', exact: true }).click();
-      assert.equal(await page.getByLabel('Mazo', { exact: true }).inputValue(), bioNotebook.id);
+      // El acceso general a Minijuegos usa el SegmentedControl superior.
+      await page.getByRole('tab', { name: 'Minijuegos', exact: true }).click();
       await page.getByRole('button', { name: 'Volver al cuaderno' }).click();
-      await material.getByRole('button', { name: 'Estudiar 4 tarjetas' }).click();
+      await material.getByRole('button', { name: 'Estudiar 4 pendientes' }).click();
       await page.locator('[data-review-mode="study"]').waitFor({ timeout: 15000 });
       await page.getByText('Sesión de repaso').waitFor({ timeout: 10000 });
       await assertNoHorizontalOverflow(page, '1920 flashcards');
@@ -684,24 +674,32 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       const minH = Math.min(...deckHeights);
       assert.ok(maxH - minH <= 2, `Deck cards should have uniform height, got ${deckHeights.join(',')}`);
 
+      const pickReviewOption = async (combobox, label) => {
+        await combobox.click();
+        await page.getByRole('listbox').getByRole('option').filter({ hasText: label }).first().click();
+      };
+      const expectReviewLabel = async (combobox, label, message) => {
+        assert.ok((await combobox.innerText()).includes(label), message || `Esperaba "${label}" en "${await combobox.innerText()}"`);
+      };
+
       // Create a manual flashcard and verify count increases.
-      const source = page.getByLabel('Cuaderno de origen', { exact: true });
-      assert.equal(await source.inputValue(), bioNotebook.id);
+      const source = page.getByRole('combobox', { name: 'Cuaderno de origen', exact: true });
+      await expectReviewLabel(source, bioNotebook.title);
       const manual = page.getByRole('combobox', { name: 'Destino de la tarjeta', exact: true });
-      assert.equal(await manual.inputValue(), bioNotebook.id);
-      await manual.selectOption('');
-      assert.equal(await manual.inputValue(), '', 'Se puede crear sin cuaderno');
-      assert.equal(await source.inputValue(), bioNotebook.id, 'El generador sigue necesitando apuntes');
-      await manual.selectOption(bioNotebook.id);
+      await expectReviewLabel(manual, bioNotebook.title);
+      await pickReviewOption(manual, 'Sin cuaderno');
+      await expectReviewLabel(manual, 'Sin cuaderno', 'Se puede crear sin cuaderno');
+      await expectReviewLabel(source, bioNotebook.title, 'El generador sigue necesitando apuntes');
+      await pickReviewOption(manual, bioNotebook.title);
       const beforeCardsCount = (await request('/flashcards', token)).length;
       await page.getByLabel('Pregunta de la tarjeta').fill('¿Qué es la ósmosis?');
       await page.getByLabel('Respuesta de la tarjeta').fill('Paso de agua a través de una membrana semipermeable.');
       // Consultar otra materia no borra el borrador ni lo reasigna silenciosamente.
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
-      await page.getByLabel('Cuaderno para el examen').selectOption(historyNotebook.id);
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
-      assert.equal(await source.inputValue(), historyNotebook.id);
-      assert.equal(await manual.inputValue(), bioNotebook.id);
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
+      await pickReviewOption(page.getByRole('combobox', { name: 'Cuaderno para el examen', exact: true }), historyNotebook.title);
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
+      await expectReviewLabel(source, historyNotebook.title);
+      await expectReviewLabel(manual, bioNotebook.title);
       assert.equal(await page.getByLabel('Pregunta de la tarjeta').inputValue(), '¿Qué es la ósmosis?');
       assert.equal(await page.getByLabel('Respuesta de la tarjeta').inputValue(), 'Paso de agua a través de una membrana semipermeable.');
       await page.getByRole('button', { name: 'Añadir al mazo' }).click();
@@ -711,8 +709,8 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(afterManual.find(card => card.front === '¿Qué es la ósmosis?')?.notebook_id, bioNotebook.id);
 
       // Generate heuristic flashcards from notebook.
-      assert.equal(await manual.inputValue(), historyNotebook.id);
-      await source.selectOption(bioNotebook.id);
+      await expectReviewLabel(manual, historyNotebook.title);
+      await pickReviewOption(source, bioNotebook.title);
       const generateButton = page.getByRole('button', { name: 'Generar', exact: true });
       await generateButton.waitFor({ state: 'visible', timeout: 10000 });
       await generateButton.click();
@@ -727,7 +725,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await importer.getByRole('button', { name: 'Cerrar' }).click();
 
       // Fase 8 final: Extraer tarjetas por reglas desde texto en prosa sin IA.
-      await page.getByRole('button', { name: 'Extraer con reglas', exact: true }).click();
+      await page.getByRole('button', { name: 'Extraer desde notas', exact: true }).click();
       const cardRuleDialog = page.getByRole('dialog', { name: 'Generador por reglas sin IA' });
       await cardRuleDialog.waitFor();
       await cardRuleDialog.getByLabel('Origen del material').selectOption('text');
@@ -749,7 +747,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       }
 
       // Switch to Minijuegos, play Quiz relámpago to completion, verify XP awarded ONCE (no duplicate XP).
-      await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Minijuegos', exact: true }).click();
       await page.getByText('Minijuegos de estudio').waitFor({ timeout: 10000 });
       assert.equal(await page.getByLabel('Mazo', { exact: true }).inputValue(), 'all');
       await assertNoHorizontalOverflow(page, '1920 games');
@@ -802,16 +800,16 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(xpLater, xpAfter, 'XP must not be awarded twice for the same round');
 
       // Switch to Modo examen, generate exam, answer all questions, grade, and verify history.
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
-      const examSource = page.getByLabel('Cuaderno para el examen');
-      assert.equal(await examSource.inputValue(), bioNotebook.id);
-      await examSource.selectOption(historyNotebook.id);
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
-      assert.equal(await source.inputValue(), historyNotebook.id);
-      await source.selectOption(bioNotebook.id);
-      assert.equal(await manual.inputValue(), bioNotebook.id);
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
-      assert.equal(await examSource.inputValue(), bioNotebook.id);
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
+      const examSource = page.getByRole('combobox', { name: 'Cuaderno para el examen', exact: true });
+      await expectReviewLabel(examSource, bioNotebook.title);
+      await pickReviewOption(examSource, historyNotebook.title);
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
+      await expectReviewLabel(source, historyNotebook.title);
+      await pickReviewOption(source, bioNotebook.title);
+      await expectReviewLabel(manual, bioNotebook.title);
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
+      await expectReviewLabel(examSource, bioNotebook.title);
       await page.getByRole('button', { name: 'Generar desde apuntes' }).click();
       await page.getByLabel('Navegación del examen').waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, '1920 exam');
@@ -840,7 +838,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       const persistedStats = await request('/flashcards/stats', token);
       assert.ok(persistedStats.total > seededCards.length, 'Created flashcards must persist after reload');
       assert.ok(persistedStats.total - persistedStats.due >= 1, 'SM-2 review progress must persist after reload');
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
       await page.getByRole('heading', { name: 'Historial de exámenes' }).waitFor();
       await page.getByText(new RegExp(`Nota: \\d+/${qCount}`)).waitFor();
 
@@ -889,13 +887,15 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
 
       if (width === 1366) {
         const select = page.getByRole('combobox', { name: 'Cuaderno', exact: true });
-        await select.selectOption(historyNotebook.id);
+        await select.click();
+        await page.getByRole('listbox').getByRole('option').filter({ hasText: historyNotebook.title }).first().click();
         await page.getByText(historyNotebook.content, { exact: true }).waitFor();
         assert.equal(await page.evaluate(id => localStorage.getItem('atlantium:review-last-notebook:' + id), user.id), historyNotebook.id);
         await page.goto(`${WEB}/review`, { waitUntil: 'domcontentloaded' });
         await page.getByText(historyNotebook.content, { exact: true }).waitFor();
-        assert.equal(await select.inputValue(), historyNotebook.id);
-        await select.selectOption(bioNotebook.id);
+        assert.ok((await select.innerText()).includes(historyNotebook.title));
+        await select.click();
+        await page.getByRole('listbox').getByRole('option').filter({ hasText: bioNotebook.title }).first().click();
         await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
       }
       await assertNoHorizontalOverflow(page, `${width} workspace essential`);
@@ -908,7 +908,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'light');
       }
 
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
       await page.locator('[data-review-deck-card]').first().waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, `${width} decks essential`);
 
@@ -962,8 +962,9 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.equal(await panels.getByRole('button').count(), 2);
       await panels.getByRole('button', { name: 'Fuentes', exact: true }).click();
       await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
+      await page.getByText('Apuntes del cuaderno', { exact: true }).waitFor();
       await panels.getByRole('button', { name: 'Material', exact: true }).click();
-      await page.getByText('Notas guardadas', { exact: true }).waitFor();
+      await page.getByText('Estudio y material', { exact: true }).waitFor();
       const material = page.getByRole('region', { name: 'Material', exact: true });
       for (const [label, resource] of [['Tarjetas', 'flashcards'], ['Cuestionario', 'quizzes']]) {
         const response = page.waitForResponse(r => r.url().endsWith(`/api/v1/${resource}/generate`) && r.request().method() === 'POST');
@@ -981,7 +982,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await setTheme(page, 'light');
       }
 
-      await page.getByRole('button', { name: 'Mazos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Mazos', exact: true }).click();
       await page.locator('[data-review-deck-card]').first().waitFor({ timeout: 15000 });
       await assertNoHorizontalOverflow(page, '390 decks');
 
@@ -1013,7 +1014,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       await assertRatingsReachable(page);
       await page.setViewportSize({ width: 390, height: 844 });
 
-      await page.getByRole('button', { name: 'Minijuegos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Minijuegos', exact: true }).click();
       await page.getByRole('button', { name: /Quiz relámpago/ }).click();
       await assertNoHorizontalOverflow(page, '390 game round');
       const changeGame = page.getByRole('button', { name: 'Cambiar juego' });
@@ -1033,15 +1034,16 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       }
       await page.getByText('Ronda completada', { exact: true }).waitFor();
 
-      await page.getByRole('button', { name: 'Modo examen', exact: true }).click();
-      await page.getByLabel('Cuaderno para el examen').selectOption(bioNotebook.id);
+      await page.getByRole('tab', { name: 'Modo examen', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Cuaderno para el examen', exact: true }).click();
+      await page.getByRole('listbox').getByRole('option').filter({ hasText: bioNotebook.title }).first().click();
       await page.getByRole('button', { name: 'Generar desde apuntes' }).click();
       await page.getByLabel('Navegación del examen').waitFor();
       await assertNoHorizontalOverflow(page, '390 exam');
       await verifyManualQuiz(page, { width: 390, token, request, shotDir });
 
       // Fase 8 final: Generador por reglas sin IA (390px claro/oscuro, sin desbordamiento).
-      await page.getByRole('button', { name: 'Generar con reglas', exact: true }).click();
+      await page.getByRole('button', { name: 'Rápido desde notas', exact: true }).click();
       const ruleDialog = page.getByRole('dialog', { name: 'Generador por reglas sin IA' });
       await ruleDialog.waitFor();
       await ruleDialog.getByRole('button', { name: 'Generar vista previa' }).click();

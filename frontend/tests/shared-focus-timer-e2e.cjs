@@ -103,7 +103,8 @@ async function verifySharedFocusTimer(browser, { WEB, request }) {
     const key = 'autopilot:focus:timer:v1:' + user.id;
     const snapshot = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
 
-    await page.goto(WEB + '/settings', { waitUntil: 'domcontentloaded' });
+    await page.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Mostrar panel contextual', exact: true }).click();
     await button(panel, 'Empezar').click();
     await button(panel, 'Pausar').waitFor();
     const first = await snapshot();
@@ -122,9 +123,9 @@ async function verifySharedFocusTimer(browser, { WEB, request }) {
     assert.equal(await clock(panel).innerText(), await clock(focusMain).innerText());
     await button(panel, 'Reiniciar temporizador').click();
     await button(focusMain, 'Empezar').waitFor();
-    await button(panel, '5').click();
+    await button(panel, '5 min').click();
     await focusMain.getByText('05:00', { exact: true }).waitFor();
-    await button(panel, '25').click();
+    await button(panel, '25 min').click();
     await focusMain.getByText('25:00', { exact: true }).waitFor();
 
     await button(focusMain, 'Empezar').click();
@@ -203,15 +204,15 @@ async function verifyPendingFocusSaves(browser, { WEB, request }) {
     let other = await context.newPage();
     await other.clock.install();
     await other.goto(WEB, { waitUntil: 'domcontentloaded' });
-    const dashboard = other.getByRole('region', { name: 'Modo Enfoque' });
+    const dashboard = other.getByRole('region', { name: 'Enfoque' });
     await dashboard.getByText('25:00', { exact: true }).waitFor();
 
     await main(page).getByText('Duraciones', { exact: true }).click();
     await main(page).getByRole('spinbutton', { name: 'Concentración (min)' }).fill('2');
     await main(page).getByRole('spinbutton', { name: 'Descanso (min)' }).fill('7');
-    await button(main(page), 'Guardar duraciones').click();
+    await button(main(page), 'Guardar').click();
     await dashboard.getByText('02:00', { exact: true }).waitFor();
-    await button(dashboard, '7').click();
+    await button(dashboard, '7 min').click();
     await main(page).getByText('07:00', { exact: true }).waitFor();
     await button(main(page), 'Enfoque 2 min').click();
     await dashboard.getByText('02:00', { exact: true }).waitFor();

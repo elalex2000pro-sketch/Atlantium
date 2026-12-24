@@ -38,7 +38,7 @@ async function verifyFirstSession(browser, { WEB }) {
     const question = page.getByRole('dialog', { name: '¿Qué estilo prefieres?' });
     await question.waitFor();
     const original = await page.locator('html').getAttribute('data-density');
-    await question.getByRole('button', { name: original === 'detailed' ? 'Esencial' : 'Detallada' }).click();
+    await question.getByRole('tab', { name: original === 'detailed' ? 'Compacta' : 'Completa' }).click();
     await button('Omitir').click();
     const tour = page.getByRole('dialog', { name: 'Planificador' });
     await tour.waitFor();
@@ -67,7 +67,7 @@ async function verifyFirstSession(browser, { WEB }) {
 
     // Recuperación real con la cuenta temporal y la API aislada del smoke.
     await page.setViewportSize({ width: 1366, height: 800 });
-    await button('Cerrar sesión').click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await field('Email').fill(email);
     await button('¿Has olvidado tu contraseña?').click();
     await button('Buscar mi cuenta').click();

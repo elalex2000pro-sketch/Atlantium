@@ -4,6 +4,7 @@ const path = require('node:path');
 
 const categories = [
   ['general', 'General'],
+  ['notifications', 'Notificaciones'],
   ['performance', 'Rendimiento'],
   ['integrations', 'Integraciones'],
   ['desktop', 'Aplicación'],
@@ -108,6 +109,14 @@ async function verifySettings(browser, { WEB, request, output }) {
       const profile = panel.getByRole('combobox', { name: 'Perfil de rendimiento' });
       const uiStyle = name => panel.getByRole('group', { name: 'Estilo de interfaz' }).getByRole('button', { name, exact: true });
       const theme = name => panel.getByRole('group', { name: 'Tema de la aplicación' }).getByRole('button', { name, exact: true });
+      const PERF_LABELS = { auto: 'Automático', balanced: 'Equilibrado', efficiency: 'Ahorro', quality: 'Calidad' };
+      const MOTION_LABELS = { reduced: 'Reducidas', standard: 'Estándar', ultra: 'Intensas' };
+      const TYPOGRAPHY_LABELS = { default: 'Predeterminada', system: 'Sistema', serif: 'Georgia', freesans: 'FreeSans' };
+      const WALLPAPER_LABELS = { coast: 'Costa', forest: 'Bosque', dusk: 'Atardecer' };
+      async function pickOption(combobox, optionLabel) {
+        await combobox.click();
+        await page.getByRole('listbox').getByRole('option', { name: optionLabel, exact: true }).click();
+      }
 
       async function expectFocus(id) {
         await page.waitForFunction(id => document.activeElement?.id === id, id);
@@ -121,9 +130,8 @@ async function verifySettings(browser, { WEB, request, output }) {
 
       await heading('General').waitFor();
       await theme('Claro').waitFor();
-      await panel.getByLabel("Color de los botones").waitFor();
+      await panel.getByLabel("Elegir color personalizado").waitFor();
       await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).waitFor();
-      await panel.getByRole("button", { name: "Ampliar vista previa de apariencia" }).waitFor({ state: "hidden" });
       await uiStyle('Cristal').waitFor({ state: "hidden" });
       await panel.getByRole("combobox", { name: "Tipografía" }).waitFor({ state: "hidden" });
       assert.equal(await page.locator('.cookie-launcher, [data-cookie-welcome]').count(), 0);
@@ -134,8 +142,8 @@ async function verifySettings(browser, { WEB, request, output }) {
 
       await theme('Claro').click();
       await tab('Rendimiento').click();
-      assert.equal(await profile.inputValue(), 'auto');
-      await profile.selectOption('quality');
+      assert.match(await profile.innerText(), /Automático/);
+      await pickOption(profile, PERF_LABELS.quality);
       for (const [id, name] of categories) {
         await tab(name).click();
         await heading(name).waitFor();
@@ -182,7 +190,6 @@ async function verifySettings(browser, { WEB, request, output }) {
               assert.deepEqual(await surface(), { background: expected, border: "solid", width: "1px", open: true });
               await summary.click();
             }
-            await checkCard("#setting-notifications");
             await tab("Integraciones").click();
             await checkCard(".settings-advanced > summary");
           }
@@ -193,7 +200,7 @@ async function verifySettings(browser, { WEB, request, output }) {
       await tab('Cuenta').press('Home');
       await expectFocus('settings-tab-general');
       await page.keyboard.press('ArrowDown');
-      await expectFocus('settings-tab-performance');
+      await expectFocus('settings-tab-notifications');
       await page.keyboard.press('End');
       await expectFocus('settings-tab-account');
       assert.equal(await tab('Cuenta').evaluate(element => getComputedStyle(element).outlineStyle), 'solid');
@@ -213,17 +220,10 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await panel.locator('#setting-libreoffice').count(), 1);
       await tab('General').click();
 
-      await findSetting('vista previa de apariencia', 'setting-appearance-preview');
+      await findSetting('estilo de interfaz', 'setting-interface');
       await uiStyle('Cristal').click();
       await findSetting('estilo de cristal', 'setting-glass');
       await panel.getByRole('radiogroup', { name: 'Estilo de cristal' }).waitFor();
-      const previewButton = panel.getByRole('button', { name: 'Ampliar vista previa de apariencia' });
-      await previewButton.click();
-      const preview = page.getByRole('dialog', { name: 'Vista previa de apariencia' });
-      await preview.waitFor();
-      await page.keyboard.press('Escape');
-      await preview.waitFor({ state: 'hidden' });
-      assert.equal(await previewButton.evaluate(element => element === document.activeElement), true);
 
       await search.fill('Cookie');
       await search.press('Enter');
@@ -231,31 +231,31 @@ async function verifySettings(browser, { WEB, request, output }) {
       assert.equal(await panel.locator('#setting-cookie-appearance').count(), 0);
       await search.press('Escape');
       await findSetting("densidad de interfaz", "setting-density");
-      await panel.getByRole("button", { name: "Esencial", exact: true }).click();
+      await panel.getByRole("tab", { name: "Compacta", exact: true }).click();
       await page.locator('html[data-density="essential"]').waitFor();
       assert.equal(await panel.locator("#setting-theme .settings-row-description").isVisible(), false);
       await panel.getByRole("switch", { name: "Degradados de fondo" }).check();
-      await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("serif");
+      await pickOption(panel.getByRole("combobox", { name: "Tipografía" }), TYPOGRAPHY_LABELS.serif);
       await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).press("ArrowRight");
-      await panel.getByLabel("Color de los botones").fill("#c73a6b");
+      await panel.getByLabel("Elegir color personalizado").fill("#c73a6b");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator('html[data-density="essential"][data-gradients="on"][data-typography="serif"]').waitFor();
       assert.equal(await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).inputValue(), "105");
-      assert.equal(await panel.getByLabel("Color de los botones").inputValue(), "#c73a6b");
+      assert.equal(await panel.getByLabel("Elegir color personalizado").inputValue(), "#c73a6b");
       assert.match(await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/);
       await findSetting("densidad de interfaz", "setting-density");
-      await panel.getByRole("button", { name: "Detallada", exact: true }).click();
+      await panel.getByRole("tab", { name: "Completa", exact: true }).click();
       await panel.getByRole("switch", { name: "Degradados de fondo" }).uncheck();
-      await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("freesans");
+      await pickOption(panel.getByRole("combobox", { name: "Tipografía" }), TYPOGRAPHY_LABELS.freesans);
       await page.locator('html[data-typography="freesans"]').waitFor();
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator('html[data-typography="freesans"]').waitFor();
       await findSetting("tipografía", "setting-typography");
-      assert.equal(await panel.getByRole("combobox", { name: "Tipografía" }).inputValue(), "freesans");
+      assert.match(await panel.getByRole("combobox", { name: "Tipografía" }).innerText(), /FreeSans/);
       assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /FreeSans/i);
-      await panel.getByRole("combobox", { name: "Tipografía" }).selectOption("default");
+      await pickOption(panel.getByRole("combobox", { name: "Tipografía" }), TYPOGRAPHY_LABELS.default);
       await panel.getByRole("slider", { name: "Tamaño del texto", exact: true }).press("ArrowLeft");
-      await panel.getByRole("button", { name: "Restablecer color" }).click();
+      await panel.getByRole("button", { name: "Restablecer" }).first().click();
 
       // Los apartados retirados de Dashboard y Barra lateral ya no deben mostrarse ni aparecer en el buscador.
       assert.equal(await panel.locator("#setting-dashboard").count(), 0);
@@ -273,11 +273,11 @@ async function verifySettings(browser, { WEB, request, output }) {
       await findSetting('fondo de pantalla', 'setting-interface');
       await uiStyle('Fondo').click();
       await findSetting('fondo de pantalla', 'setting-wallpaper');
-      await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).selectOption('forest');
+      await pickOption(panel.getByRole('combobox', { name: 'Fondo de pantalla' }), WALLPAPER_LABELS.forest);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('html.dark[data-interface-style="wallpaper"][data-wallpaper-preset="forest"]').waitFor();
       await findSetting('fondo de pantalla', 'setting-wallpaper');
-      assert.equal(await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).inputValue(), 'forest');
+      assert.match(await panel.getByRole('combobox', { name: 'Fondo de pantalla' }).innerText(), /Bosque/);
       await theme('Automático').click();
       assert.equal(await theme('Automático').getAttribute('aria-pressed'), 'true');
       await page.emulateMedia({ colorScheme: 'dark' });
@@ -287,58 +287,56 @@ async function verifySettings(browser, { WEB, request, output }) {
       await uiStyle('Cristal').click();
 
       await findSetting('perfil de rendimiento', 'setting-performance');
-      await profile.selectOption('efficiency');
-      await motionLevel.selectOption('ultra');
+      await pickOption(profile, PERF_LABELS.efficiency);
+      await pickOption(motionLevel, MOTION_LABELS.ultra);
       await page.locator('html[data-performance="efficiency"][data-animations="ultra"]').waitFor();
       assert.equal(await layout.getAttribute('data-motion'), 'off');
       assert.equal(await layout.locator('.settings-sidebar').evaluate(element => getComputedStyle(element).backdropFilter), 'none');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('html[data-performance="efficiency"][data-animations="ultra"]').waitFor();
-      assert.equal(await profile.inputValue(), 'efficiency');
-      assert.equal(await motionLevel.inputValue(), 'ultra');
+      assert.match(await profile.innerText(), /Ahorro/);
+      assert.match(await motionLevel.innerText(), /Intensas/);
 
-      await profile.selectOption('quality');
+      await pickOption(profile, PERF_LABELS.quality);
       await page.locator('.settings-layout[data-motion="on"]').waitFor();
-      await motionLevel.selectOption('reduced');
+      await pickOption(motionLevel, MOTION_LABELS.reduced);
       await page.locator('html[data-animations="reduced"] .settings-layout[data-motion="off"]').waitFor();
       await findSetting("velocidad de animación", "setting-motion-speed");
       await panel.getByRole("slider", { name: "Velocidad de animación" }).press("ArrowRight");
       assert.equal(await page.locator("html").evaluate(element => element.style.getPropertyValue("--user-motion-scale")), "0.8");
-      await profile.selectOption("quality");
+      await findSetting("intensidad del cristal", "setting-crystal-intensity");
       const blur = () => panel.locator(".settings-group.app-glass-soft").first().evaluate(element => getComputedStyle(element).backdropFilter);
       const originalBlur = await blur();
       await panel.getByRole("slider", { name: "Intensidad del cristal" }).press("ArrowLeft");
       assert.notEqual(await blur(), originalBlur);
-      await profile.selectOption("balanced");
+      await findSetting("perfil de rendimiento", "setting-performance");
+      await pickOption(profile, PERF_LABELS.balanced);
       const balancedBlur = await blur();
       assert.notEqual(balancedBlur, originalBlur);
       assert.equal(await page.locator("html").getAttribute("data-performance"), "quality");
-      await profile.selectOption("efficiency");
+      await pickOption(profile, PERF_LABELS.efficiency);
       assert.equal(await blur(), "none");
-      await profile.selectOption("quality");
+      await pickOption(profile, PERF_LABELS.quality);
+      await findSetting("animar navegación", "setting-motion-navigation");
       await panel.getByRole("switch", { name: "Animar navegación" }).uncheck();
       await panel.getByRole("switch", { name: "Animar paneles de Ajustes" }).uncheck();
-      await panel.getByRole("switch", { name: "Animar vistas previas de Ajustes" }).uncheck();
       await panel.getByRole("switch", { name: "Reducir efectos en segundo plano" }).uncheck();
       await page.reload({ waitUntil: "domcontentloaded" });
       await findSetting("velocidad de animación", "setting-motion-speed");
       assert.equal(await panel.getByRole("slider", { name: "Velocidad de animación" }).inputValue(), "125");
-      assert.equal(await panel.getByRole("slider", { name: "Intensidad del cristal" }).inputValue(), "95");
       assert.equal(await layout.getAttribute("data-motion-navigation"), "off");
       assert.equal(await layout.getAttribute("data-motion-panels"), "off");
-      assert.equal(await layout.getAttribute("data-motion-preview"), "off");
       assert.equal(await page.locator("html").getAttribute("data-background-effects"), "full");
+      await findSetting("intensidad del cristal", "setting-crystal-intensity");
+      assert.equal(await panel.getByRole("slider", { name: "Intensidad del cristal" }).inputValue(), "95");
       await findSetting("diagnóstico de rendimiento", "setting-diagnostics");
       await panel.getByText(/Cadencia de callbacks del navegador/).scrollIntoViewIfNeeded();
       await panel.getByText(/callbacks por segundo/).waitFor();
       await findSetting('valores recomendados', 'setting-performance-reset');
       await page.keyboard.press('Enter');
       await page.locator('html[data-performance-selected="auto"][data-animations="standard"]').waitFor();
-      await profile.selectOption('quality');
+      await pickOption(profile, PERF_LABELS.quality);
 
-      await findSetting("vista previa de animaciones", "setting-motion-preview-row");
-      await panel.getByRole("button", { name: "Probar", exact: true }).click();
-      assert.equal(await panel.locator(".settings-motion-sample").getAttribute("data-preview-step"), "1");
       await panel.getByRole("switch", { name: "Ahorro de batería" }).check();
       await page.evaluate(() => window.setChargingFixture(false));
       await page.locator('html[data-performance-selected="quality"][data-performance="efficiency"]').waitFor();
@@ -440,12 +438,14 @@ async function verifySettings(browser, { WEB, request, output }) {
       await findSetting('recuperacion de contrasena', 'setting-recovery');
       await page.waitForFunction(question => document.getElementById('accountRecoveryQuestion')?.value === question, question);
       await findSetting("editar perfil", "setting-edit-profile");
+      await page.waitForFunction(() => document.getElementById('settings-account-name')?.value === 'Perfil de prueba actualizado');
       assert.equal(await panel.getByLabel("Nombre visible").inputValue(), "Perfil de prueba actualizado");
       assert.equal(await panel.getByRole("textbox", { name: "Zona horaria" }).inputValue(), "Europe/Madrid");
 
       if (output) {
         const expandedTargets = {
-          general: ["notificaciones", "setting-notifications", "estilo de cristal", "setting-glass"],
+          general: ["intensidad del cristal", "setting-crystal-intensity", "estilo de cristal", "setting-glass"],
+          notifications: ["notificaciones", "setting-notifications", "notificaciones", "setting-notifications"],
           performance: ["velocidad de animación", "setting-motion-speed", "diagnóstico de rendimiento", "setting-diagnostics"],
           integrations: ["Moodle", "setting-moodle", "importar horario", "setting-import-timetable"],
           desktop: ["marco transparente", "setting-window", "LibreOffice", "setting-libreoffice"],
@@ -473,7 +473,7 @@ async function verifySettings(browser, { WEB, request, output }) {
         await cdp.send('Performance.enable');
         async function measure(profileName) {
           await tab('Rendimiento').click();
-          await profile.selectOption(profileName);
+          await pickOption(profile, PERF_LABELS[profileName]);
           await tab('General').click();
           const before = await cdp.send('Performance.getMetrics');
           for (const [, name] of categories) {

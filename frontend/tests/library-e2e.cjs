@@ -339,20 +339,20 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
       assert.equal(await lecturaTab.getAttribute('aria-selected'), 'true');
       await waitForArticleCount(page, 1, 'Lectura tab should show 1 book');
       await page.keyboard.press('Home');
-      const allTab = page.getByRole('tab', { name: /Todos/i });
+      const allTab = page.getByRole('tab', { name: /^Todos\s+\d+$/i });
       assert.equal(await allTab.getAttribute('aria-selected'), 'true');
       await waitForArticleCount(page, 3, 'Todos tab should show 3 books');
 
       // Reading filters: En curso (1 book: Manual previo) vs Sin empezar (2 books).
-      await page.getByRole('button', { name: 'En curso', exact: true }).click();
+      await page.getByRole('tab', { name: 'En curso', exact: true }).click();
       await waitForArticleCount(page, 1, 'En curso filter should show 1 book');
-      await page.getByRole('button', { name: 'Sin empezar', exact: true }).click();
+      await page.getByRole('tab', { name: 'Sin empezar', exact: true }).click();
       await waitForArticleCount(page, 2, 'Sin empezar filter should show 2 books');
-      await page.getByRole('button', { name: 'Todos', exact: true }).click();
+      await page.getByRole('tab', { name: 'Todos', exact: true }).click();
       await waitForArticleCount(page, 3, 'Todos filter should show 3 books');
 
       // Grid / List toggle persistence per user + Recents collapse persistence per user.
-      await page.getByRole('button', { name: 'Vista en lista' }).click();
+      await page.getByRole('button', { name: 'Lista', exact: true }).click();
       assert.equal(await page.locator('[data-library-books]').getAttribute('data-view-mode'), 'list');
       await page.getByRole('button', { name: 'Ocultar lecturas recientes' }).click();
       await page.locator('[data-library-recents]').waitFor({ state: 'detached', timeout: 5000 });
@@ -409,7 +409,7 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
       await page.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-library-view]').waitFor({ timeout: 30000 });
       await context.setOffline(true);
-      await page.getByRole('button', { name: 'Vista en cuadrícula' }).click();
+      await page.getByRole('button', { name: 'Cuadrícula', exact: true }).click();
       assert.equal(await page.locator('[data-library-books]').getAttribute('data-view-mode'), 'grid');
       const offlineDb = await readIndexedDbBooks(page);
       const preserved = offlineDb.books.find((b) => b.id === preExistingBookId);

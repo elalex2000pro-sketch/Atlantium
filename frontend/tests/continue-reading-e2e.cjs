@@ -93,7 +93,7 @@ async function verifyContinueReading(browser, { WEB, request }) {
     // Importado pero no abierto: no cuenta como leído y no se inventa fecha.
     const a = await importBook('Libro Alfa', 3);
     await page.goto(WEB + '/');
-    await page.getByText('Continuar leyendo').first().waitFor({ timeout: 30000 });
+    await page.getByText('Recientes').first().waitFor({ timeout: 30000 });
     assert.equal(await bookLink(a).count(), 0, 'Un PDF no abierto no aparece');
     const imported = await dbGet(page, 'library_books', a);
     assert.equal(imported.lastOpenedAt, undefined);
@@ -105,7 +105,7 @@ async function verifyContinueReading(browser, { WEB, request }) {
     assert.equal(opened.updatedAt, imported.updatedAt, 'Abrir no cambia updatedAt');
     await page.goto(WEB + '/');
     await bookLink(a).waitFor({ timeout: 30000 });
-    assert.match(await bookLink(a).innerText(), /Libro Alfa[\s\S]*Página 1[\s\S]*0%/);
+    assert.match(await bookLink(a).innerText(), /Libro Alfa[\s\S]*pág\. 1[\s\S]*0%/i);
 
     // Varios libros consecutivos: el último leído gana y conserva su página.
     const b = await importBook('Libro Beta', 10);
@@ -116,7 +116,7 @@ async function verifyContinueReading(browser, { WEB, request }) {
     await page.waitForTimeout(1200);
     await page.goto(WEB + '/');
     await bookLink(b).waitFor({ timeout: 30000 });
-    assert.match(await bookLink(b).innerText(), /Libro Beta[\s\S]*Página 4[\s\S]*40%/);
+    assert.match(await bookLink(b).innerText(), /Libro Beta[\s\S]*pág\. 4[\s\S]*40%/i);
     assert.equal(await bookLink(a).count(), 0);
     await page.reload();
     await bookLink(b).waitFor({ timeout: 30000 });

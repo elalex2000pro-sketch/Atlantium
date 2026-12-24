@@ -143,7 +143,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
   }
 
   async function logoutViaUi() {
-    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await page.waitForURL('**/login', { timeout: 30000 });
   }
 
@@ -246,7 +246,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     await page.goto(WEB + '/', { waitUntil: 'domcontentloaded' });
     const linkA = page.locator(`a[href="/library/${bookAId}"]`);
     await linkA.waitFor({ timeout: 30000 });
-    assert.match(await linkA.innerText(), /Apuntes Cuenta A[\s\S]*Página 3[\s\S]*75%/);
+    assert.match(await linkA.innerText(), /Apuntes Cuenta A[\s\S]*pág\. 3[\s\S]*75%/i);
 
     // 2. Cierre de sesión real con edición pendiente: editar nota (timer 400 ms), volver a Biblioteca y pulsar Cerrar sesión de inmediato.
     await openReader(bookAId);
@@ -369,7 +369,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
       // Abrir diálogo de borrado (dentro de AnimatePresence) y disparar cierre de sesión real sin cerrarlo antes.
       await animPage.getByRole('button', { name: /Eliminar Secreto Animacion A/i }).click();
       await animPage.getByRole('dialog').waitFor({ timeout: 5000 });
-      await animPage.getByRole('button', { name: 'Cerrar sesión', exact: true }).evaluate((el) => el.click());
+      await require('./e2e-logout.cjs').logoutViaSidebarMenu(animPage, { evaluateClick: true });
       // Verificar de inmediato (sin esperar animación de salida) que el diálogo y el título privado desaparecen del DOM.
       await animPage.waitForFunction(
         () => document.querySelector('[role="dialog"]') === null && !document.body.innerText.includes('Secreto Animacion A'),

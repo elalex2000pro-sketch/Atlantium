@@ -95,7 +95,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       page.on('pageerror', err => pageErrors.push(err.message));
 
       await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
-      await page.getByRole('heading', { name: 'Modo Enfoque' }).waitFor();
+      await page.getByRole('heading', { name: 'Enfoque' }).waitFor();
 
       const main = page.getByRole('main');
       const timerKey = `autopilot:focus:timer:v1:${user.id}`;
@@ -104,7 +104,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await main.getByText('Duraciones', { exact: true }).click();
       const focusMinutes = main.getByRole('spinbutton', { name: 'Concentración (min)' });
       const breakMinutes = main.getByRole('spinbutton', { name: 'Descanso (min)' });
-      const saveDurations = main.getByRole('button', { name: 'Guardar duraciones', exact: true });
+      const saveDurations = main.getByRole('button', { name: 'Guardar', exact: true });
       await focusMinutes.fill('121');
       await breakMinutes.fill('60');
       await saveDurations.click();
@@ -147,7 +147,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       assert.equal(audio.closed, 0);
 
       // Cambiar a Inmersivo: conserva temporizador y audio sin duplicar motor
-      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.getByRole('tab', { name: 'Inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="immersive"]').waitFor();
       await main.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
       // Una transformación residual en la entrada de ruta crea un bloque de
@@ -183,7 +183,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
 
       await options.getByRole('spinbutton', { name: 'Concentración (min)' }).fill('3');
       await options.getByRole('spinbutton', { name: 'Descanso (min)' }).fill('4');
-      await options.getByRole('button', { name: 'Guardar duraciones' }).click();
+      await options.getByRole('button', { name: 'Guardar' }).click();
       await options.getByRole('button', { name: 'Descanso 4 min' }).waitFor();
       await options.getByRole('button', { name: 'Enfoque 120 min' }).waitFor();
       const updatedSnapshot = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), timerKey);
@@ -200,7 +200,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
 
       // Cambiar densidad a Esencial desde menú de Inmersivo: guarda solo view en prefs de Enfoque y actualiza PreferencesProvider
       await optionsBtn.click();
-      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).getByRole('button', { name: 'Esencial', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Opciones de Modo Enfoque' }).getByRole('button', { name: 'Compacta', exact: true }).click();
       const storedPrefs = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), prefsKey);
       assert.equal(storedPrefs.view, 'immersive');
       assert.equal('density' in storedPrefs, false, 'No debe persistirse density en autopilot:focus:prefs');
@@ -231,12 +231,13 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await main.getByText('03:00', { exact: true }).waitFor();
 
       // Coherencia con Ajustes: Ajustes refleja Esencial, cambia a Detallada y Enfoque lo hereda
-      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.locator('aside[aria-label="Barra lateral"] button[aria-haspopup="menu"]').first().click();
+      await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
       await page.waitForURL('**/settings');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'essential');
       const settings = page.getByRole('tabpanel');
       await settings.getByText('Opciones avanzadas', { exact: true }).click();
-      await settings.getByRole('group', { name: 'Densidad de interfaz' }).getByRole('button', { name: 'Detallada', exact: true }).click();
+      await settings.getByRole('tablist', { name: 'Densidad de interfaz' }).getByRole('tab', { name: 'Completa', exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'detailed');
 
       await page.locator('a[href="/focus"]:visible').first().click();
@@ -254,7 +255,8 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       const beforeLeave = await page.evaluate(() => window.__audioStats);
       assert.equal(beforeLeave.active, 1);
 
-      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.locator('aside[aria-label="Barra lateral"] button[aria-haspopup="menu"]').first().click();
+      await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
       await page.waitForURL('**/settings');
       await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
       const afterLeave = await page.evaluate(() => window.__audioStats);
@@ -306,7 +308,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
 
       await page.goto(WEB + '/focus', { waitUntil: 'domcontentloaded' });
       const main = page.getByRole('main');
-      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.getByRole('tab', { name: 'Inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="immersive"]').waitFor();
       assert.equal(await page.evaluate(() => window.__fsCalls.request), 0, 'Inmersivo no debe activar fullscreen automáticamente');
 
@@ -330,7 +332,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
 
       // Rechazo de Fullscreen API: muestra aviso discreto, mantiene botón habilitado y permite reintentar
       await page.evaluate(() => { window.__fsCalls.shouldReject = true; });
-      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.getByRole('tab', { name: 'Inmersivo', exact: true }).click();
       const fsBtn = main.getByRole('button', { name: 'Pantalla completa', exact: true });
       await fsBtn.click();
       await main.getByText(/No se pudo activar la pantalla completa/i).waitFor();
@@ -349,7 +351,8 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
 
       // Al abandonar /focus, cierra la pantalla completa iniciada por esta vista
       const exitsBeforeLeaveOwn = await page.evaluate(() => window.__fsCalls.exit);
-      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.locator('aside[aria-label="Barra lateral"] button[aria-haspopup="menu"]').first().click();
+      await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
       await page.waitForURL('**/settings');
       await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveOwn + 1);
@@ -361,7 +364,8 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       await main.locator('[data-focus-view="habitual"]').waitFor();
       await page.evaluate(() => window.__simulateExternalFullscreen());
       const exitsBeforeLeaveExternal = await page.evaluate(() => window.__fsCalls.exit);
-      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.locator('aside[aria-label="Barra lateral"] button[aria-haspopup="menu"]').first().click();
+      await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
       await page.waitForURL('**/settings');
       await page.locator('[data-focus-view]').waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => window.__fsCalls.exit), exitsBeforeLeaveExternal);
@@ -402,7 +406,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
       assert.equal(ringTransition, 'none');
 
       // Inmersivo sigue funcionando sin Fullscreen API
-      await main.getByRole('button', { name: 'Inmersivo', exact: true }).click();
+      await main.getByRole('tab', { name: 'Inmersivo', exact: true }).click();
       await main.locator('[data-focus-view="immersive"]').waitFor();
       assert.equal(await main.getByRole('button', { name: /pantalla completa/i }).count(), 0);
       assert.deepEqual(pageErrors, []);
@@ -484,7 +488,7 @@ async function verifyFocusRedesign(browser, { WEB, request, output } = {}) {
             });
           }
 
-          await page.getByRole('main').getByRole('button', { name: 'Inmersivo', exact: true }).click();
+          await page.getByRole('main').getByRole('tab', { name: 'Inmersivo', exact: true }).click();
           const immersive = page.locator('[data-focus-view="immersive"]');
           await immersive.waitFor();
           assert.ok(await immersive.evaluate(el => el.scrollWidth <= el.clientWidth + 1), vp.label);

@@ -247,7 +247,7 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
   }
 
   async function logoutViaUi() {
-    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await page.waitForURL('**/login', { timeout: 30000 });
   }
 
