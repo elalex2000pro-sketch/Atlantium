@@ -115,11 +115,16 @@ async function main() {
         await verifyStickySidebar(page, sidebar);
         await page.screenshot({ path: path.join(output, `${width}-${theme}-compact.png`), animations: 'disabled' });
         await sidebar.getByRole('link', { name: 'Ajustes', exact: true }).click();
-        const names = page.getByRole('switch', { name: 'Mostrar nombres en la barra', exact: true });
+        await page.waitForURL('**/settings');
+        const settings = page.getByRole('tabpanel');
+        const openAdvanced = () => settings.getByText('Opciones avanzadas', { exact: true }).click();
+        await openAdvanced();
+        const names = settings.getByRole('switch', { name: 'Mostrar nombres en la barra', exact: true });
         await names.click();
         assert.equal(await sidebar.getAttribute('data-collapsed'), 'false');
-        await page.getByRole('button', { name: 'Derecha', exact: true }).click();
+        await settings.getByRole('button', { name: 'Derecha', exact: true }).click();
         await page.reload({ waitUntil: 'domcontentloaded' });
+        await openAdvanced();
         await names.waitFor({ state: 'visible' });
         assert.equal(await sidebar.getAttribute('data-side'), 'right');
         assert.equal(await sidebar.getAttribute('data-collapsed'), 'false');
