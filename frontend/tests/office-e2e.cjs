@@ -194,7 +194,7 @@ async function main(){
   await editor.fill(offlineText);
   await waitForStatus('Error de guardado');
   assert.ok((await page.evaluate(key=>localStorage.getItem(key),draftKey)).includes(offlineText));
-  const blockedRestart=await page.evaluate(()=>window.__miibooPrepareSafeRestart());
+  const blockedRestart=await page.evaluate(()=>window.__atlantiumPrepareSafeRestart());
   assert.equal(blockedRestart.ok,false);
   assert.ok(blockedRestart.blockers.some(blocker=>blocker.source==='office'));
   assert.ok(!(await read(offlineId)).content.includes(offlineText));
@@ -221,7 +221,7 @@ async function main(){
   const synced=await read(offlineId);
   assert.ok(synced.content.includes(offlineText),'La API debe confirmar el contenido escrito sin conexión');
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),draftKey),null);
-  assert.equal((await page.evaluate(()=>window.__miibooPrepareSafeRestart())).ok,true);
+  assert.equal((await page.evaluate(()=>window.__atlantiumPrepareSafeRestart())).ok,true);
 
   phase='reapertura del documento sincronizado';
   const loaded=page.waitForResponse(response=>
@@ -301,7 +301,7 @@ async function main(){
   assert.deepEqual(redundantPrompts,[]);
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),copyDraftKey),null);
   assert.equal((await read(copyId)).revision,confirmed.revision,'La reapertura no debe repetir el PUT confirmado');
-  assert.equal((await page.evaluate(()=>window.__miibooPrepareSafeRestart())).ok,true);
+  assert.equal((await page.evaluate(()=>window.__atlantiumPrepareSafeRestart())).ok,true);
   await page.unroute(copyUrl);
 
   phase='importación con PUT pendiente';

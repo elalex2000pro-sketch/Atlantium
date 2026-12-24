@@ -162,8 +162,9 @@ test('prepareDesktopSafeRestart verifica Cuadernos, PDF, Pizarras y Academic Off
 
   // Sin editores abiertos -> reinicio seguro permitido.
   desktopUpdater.bindDesktopSafeRestartGlobal();
-  assert.equal(typeof win.__miibooPrepareSafeRestart, 'function');
-  assert.deepEqual(plain(await win.__miibooPrepareSafeRestart()), { ok: true, blockers: [] });
+  assert.equal(typeof win.__atlantiumPrepareSafeRestart, 'function');
+  assert.equal(win.__miibooPrepareSafeRestart, win.__atlantiumPrepareSafeRestart);
+  assert.deepEqual(plain(await win.__atlantiumPrepareSafeRestart()), { ok: true, blockers: [] });
 
   // Cuatro editores activos: Cuadernos y Office bloqueados, PDF y Pizarras limpios tras volcar.
   const flushed = [];
@@ -184,7 +185,7 @@ test('prepareDesktopSafeRestart verifica Cuadernos, PDF, Pizarras y Academic Off
     message: 'Academic Office: cambios sin sincronizar.',
   }));
 
-  const blocked = plain(await win.__miibooPrepareSafeRestart());
+  const blocked = plain(await win.__atlantiumPrepareSafeRestart());
   assert.equal(blocked.ok, false);
   assert.equal(blocked.blockers.length, 2);
   assert.deepEqual(flushed.sort(), ['canvas', 'pdf']);
@@ -201,7 +202,7 @@ test('prepareDesktopSafeRestart verifica Cuadernos, PDF, Pizarras y Academic Off
 
   // Una vez guardados todos los editores -> desbloquea el reinicio.
   offThrowing();
-  const clear = plain(await win.__miibooPrepareSafeRestart());
+  const clear = plain(await win.__atlantiumPrepareSafeRestart());
   assert.deepEqual(clear, { ok: true, blockers: [] });
   offPdf();
   offCanvas();

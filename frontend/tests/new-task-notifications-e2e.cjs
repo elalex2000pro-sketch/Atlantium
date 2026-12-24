@@ -37,11 +37,11 @@ async function main() {
       Object.defineProperty(document, "visibilityState", { get: () => "hidden" });
     }, { token, user });
     await page.goto(web + "/");
-    await page.waitForFunction(id => localStorage.getItem("miiboo:new-tasks:v1:" + id), user.id);
+    await page.waitForFunction(id => localStorage.getItem("atlantium:new-tasks:v1:" + id), user.id);
     assert.equal(alerts.length, 0);
     const task = await request("/tasks", { title: "Prueba ATL-006" });
     await page.waitForFunction(({ user, task }) =>
-      localStorage.getItem("miiboo:new-tasks:v1:" + user.id)?.includes(task.id), { user, task });
+      localStorage.getItem("atlantium:new-tasks:v1:" + user.id)?.includes(task.id), { user, task });
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].url, "/planner?task=" + task.id);
     await page.goto(web + alerts[0].url);

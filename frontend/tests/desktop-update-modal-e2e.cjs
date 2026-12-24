@@ -287,7 +287,7 @@ async function main() {
       // Sembrar dato local en IndexedDB para verificar conservación de datos locales.
       await page.evaluate(async (ownerId) => {
         await new Promise((resolve, reject) => {
-          const req = indexedDB.open(`miiboo-local-continuity-${ownerId}`, 1);
+          const req = indexedDB.open(`atlantium-local-continuity-${ownerId}`, 1);
           req.onupgradeneeded = () => req.result.createObjectStore("books");
           req.onsuccess = () => {
             const db = req.result;
@@ -422,7 +422,7 @@ async function main() {
 
       const preserved = await page.evaluate(async (ownerId) => {
         const book = await new Promise((resolve, reject) => {
-          const req = indexedDB.open(`miiboo-local-continuity-${ownerId}`, 1);
+          const req = indexedDB.open(`atlantium-local-continuity-${ownerId}`, 1);
           req.onsuccess = () => {
             const db = req.result;
             const tx = db.transaction("books", "readonly");

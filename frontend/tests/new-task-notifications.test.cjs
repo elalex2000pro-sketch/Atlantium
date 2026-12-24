@@ -12,6 +12,7 @@ function fixture() {
     localStorage: {
       getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key),
     },
     autopilotDesktop: { notify: payload => { alerts.push(payload); return { ok: true }; } },
   };
@@ -92,3 +93,24 @@ test("un fallo de entrega permite reintentar sin repetir la carga inicial", asyn
   await check([task("fallo")]);
   assert.equal(alerts.length, 1);
 });
+
+test("migra estado heredado desde miiboo:new-tasks:v1: sin reactivar ni duplicar avisos", async () => {
+  const { check, alerts, values, taskAlertsEnabled, setTaskAlertsEnabled } = fixture();
+  values.set("miiboo:new-tasks:v1:a", "off");
+  assert.equal(taskAlertsEnabled("a"), false);
+  await check([task("ignorada")]);
+  assert.equal(alerts.length, 0);
+
+  setTaskAlertsEnabled("a", true);
+  assert.equal(values.has("miiboo:new-tasks:v1:a"), false);
+  assert.equal(values.get("atlantium:new-tasks:v1:a"), "");
+
+  const seen = { since: Date.now() - 10_000, seen: { previa: Date.now() } };
+  values.delete("atlantium:new-tasks:v1:a");
+  values.set("miiboo:new-tasks:v1:a", JSON.stringify(seen));
+  await check([task("previa")]);
+  assert.equal(alerts.length, 0);
+  assert.equal(values.has("miiboo:new-tasks:v1:a"), false);
+  assert.ok(values.get("atlantium:new-tasks:v1:a")?.includes("previa"));
+});
+
