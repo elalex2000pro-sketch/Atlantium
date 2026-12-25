@@ -20,8 +20,10 @@ export interface Task {
   topic_id: string | null;
   my_state: WorkState;
   completed_count: number;
+  in_progress_count?: number;
   total_members: number;
   finished: Person[];
+  working?: Person[];
   attachments: { id: string; name: string }[];
   works: Work[];
 }
