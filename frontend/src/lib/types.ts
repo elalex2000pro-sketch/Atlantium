@@ -23,6 +23,12 @@ export interface User {
   /** Tick azul del chat: la cuenta acreditó un correo institucional. */
   is_verified?: boolean;
   institutional_email?: string | null;
+  /** Acceso administrativo y 2FA (sin notas internas ni secretos). */
+  is_admin?: boolean;
+  is_superadmin?: boolean;
+  admin_permissions?: string[];
+  totp_enabled?: boolean;
+  is_suspended?: boolean;
 }
 
 export interface Course {

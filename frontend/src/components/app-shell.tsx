@@ -19,6 +19,8 @@ import { NotificationBell, NotificationCenter } from "@/components/notification-
 import { OfflineStatus } from "@/components/offline-status";
 import { PageTransition } from "@/components/page-transition";
 import { usePreferences } from "@/components/preferences-provider";
+import { MaintenanceGate } from "@/components/maintenance-gate";
+import { PlatformProvider } from "@/components/platform-provider";
 import { SystemNotifications } from "@/components/system-notifications";
 import { OverdueTaskPrompt } from "@/components/overdue-task-prompt";
 import { ThemeCycleButton } from "@/components/theme-toggle";
@@ -43,7 +45,7 @@ const OnboardingModal = lazy(() =>
   })),
 );
 
-const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review", "/localsend"]);
+const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review", "/localsend", "/admin"]);
 
 const CONTEXT_PANEL_ROUTES = new Set(["/library", "/academics", "/documents", "/review"]);
 
@@ -119,27 +121,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const supportsContextPanel = CONTEXT_PANEL_ROUTES.has(pathname);
 
   return (
-    <NotificationCenter>
-      <SystemNotifications />
-      <OverdueTaskPrompt key={`overdue:${user.id}`} />
-      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
-      <div
-        className={cn(
-          "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
-          !isBookReader && (sidebarLayout.side === "right"
-            ? "md:flex-row-reverse"
-            : sidebarLayout.collapsed ? "md:[--shell-left-rail:var(--sidebar-collapsed-width)]" : "md:[--shell-left-rail:var(--sidebar-width)]"),
-        )}
-      >
-        {!isBookReader && (
-          <Sidebar
-            reduceMotion={reduceMotion}
-            logout={logout}
-            name={name}
-            email={user.email}
-            onOpenSearch={isChat ? () => setSearchOpen(true) : undefined}
-          />
-        )}
+    <PlatformProvider suppressEntrySurveys={showOnboarding}>
+      <NotificationCenter>
+        <SystemNotifications />
+        <OverdueTaskPrompt key={`overdue:${user.id}`} />
+        <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
+        <div
+          className={cn(
+            "app-shell flex min-h-dvh flex-col bg-transparent md:flex-row",
+            !isBookReader && (sidebarLayout.side === "right"
+              ? "md:flex-row-reverse"
+              : sidebarLayout.collapsed ? "md:[--shell-left-rail:var(--sidebar-collapsed-width)]" : "md:[--shell-left-rail:var(--sidebar-width)]"),
+          )}
+        >
+          {!isBookReader && (
+            <Sidebar
+              reduceMotion={reduceMotion}
+              logout={logout}
+              name={name}
+              email={user.email}
+              isAdmin={Boolean(user.is_admin)}
+              onOpenSearch={isChat ? () => setSearchOpen(true) : undefined}
+            />
+          )}
 
         <div className="flex min-w-0 flex-1 flex-col bg-transparent">
           {!isBookReader ? (
@@ -248,7 +252,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <ErrorBoundary resetKey={pathname}>
-                  <PageTransition>{children}</PageTransition>
+                  <MaintenanceGate>
+                    <PageTransition>{children}</PageTransition>
+                  </MaintenanceGate>
                 </ErrorBoundary>
               </div>
             </main>
@@ -260,7 +266,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {!isBookReader ? (
-          <MobileNavigationBar logout={logout} name={name} email={user.email} />
+          <MobileNavigationBar
+            logout={logout}
+            name={name}
+            email={user.email}
+            isAdmin={Boolean(user.is_admin)}
+          />
         ) : null}
       </div>
 
@@ -273,5 +284,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Suspense>
       ) : null}
     </NotificationCenter>
+    </PlatformProvider>
   );
 }

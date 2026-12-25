@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Settings,
   Share2,
+  ShieldCheck,
   Target,
   Users,
   type LucideIcon,
@@ -54,6 +55,7 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 export const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Ajustes", icon: Settings };
+export const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 export const ALL_ITEMS: NavItem[] = [
   ...NAV_GROUPS.flatMap((group) => group.items),
@@ -105,6 +107,8 @@ export function isActive(pathname: string, href: string): boolean {
   return pathname.startsWith(href);
 }
 
-export function isMoreNavActive(pathname: string): boolean {
+export function isMoreNavActive(pathname: string, isAdmin = false): boolean {
+  if (isAdmin && isActive(pathname, ADMIN_ITEM.href)) return true;
+  if (pathname.startsWith("/surveys")) return true;
   return MOBILE_MORE_ITEMS.some((item) => isActive(pathname, item.href));
 }

@@ -17,6 +17,7 @@ import { usePreferences } from "@/components/preferences-provider";
 import { motionAllowed } from "@/lib/interface-preferences";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
+  ADMIN_ITEM,
   MOBILE_MORE_ITEMS,
   PRIMARY_NAV_ITEMS,
   isActive,
@@ -51,10 +52,12 @@ export function MobileNavigationBar({
   logout,
   name,
   email,
+  isAdmin = false,
 }: {
   logout?: () => void;
   name?: string;
   email?: string;
+  isAdmin?: boolean;
 }) {
   const pathname = usePathname() ?? "/";
   const {
@@ -130,7 +133,8 @@ export function MobileNavigationBar({
     }
   }
 
-  const moreRouteActive = isMoreNavActive(pathname);
+  const moreRouteActive = isMoreNavActive(pathname, isAdmin);
+  const moreItems = isAdmin ? [...MOBILE_MORE_ITEMS, ADMIN_ITEM] : MOBILE_MORE_ITEMS;
   const moreHighlighted = moreOpen || moreRouteActive;
   const Group = LayoutGroupComp ?? PassthroughGroup;
   const initials = getAvatarInitials(name?.trim() || email?.split("@")[0] || "A", "A");
@@ -191,7 +195,7 @@ export function MobileNavigationBar({
           ) : null}
 
           <nav aria-label="Otras secciones" className="grid grid-cols-2 gap-1.5">
-            {MOBILE_MORE_ITEMS.map(({ href, label, icon: Icon }) => {
+            {moreItems.map(({ href, label, icon: Icon }) => {
               const active = isActive(pathname, href);
               return (
                 <Link
