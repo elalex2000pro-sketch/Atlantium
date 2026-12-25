@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "feat/atl096-feedback-emergente": false,
+      "docs/atl057-atl059-docs-y-marca": false,
       "feat/visual-audit-overhaul": false,
       "codex/window-controls": false,
       "fix/sidebar-e2e-advanced": false,
