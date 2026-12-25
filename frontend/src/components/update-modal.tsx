@@ -1203,7 +1203,7 @@ function DesktopUpdateModal() {
         <button
           type="button"
           onClick={() => setMinimizedDownload(false)}
-          className="flex items-center gap-3 rounded-2xl border border-slate-300/45 bg-white/92 px-3.5 py-2.5 text-left shadow-[0_18px_45px_-20px_rgba(15,23,42,0.45),inset_0_1px_0_rgba(255,255,255,0.8)] backdrop-blur-2xl transition-transform hover:-translate-y-0.5 dark:border-white/[0.12] dark:bg-[#141720]/92 dark:shadow-[0_18px_45px_-16px_rgba(0,0,0,0.85)]"
+          className="flex items-center gap-3 rounded-2xl border border-slate-300/45 bg-white/[0.92] px-3.5 py-2.5 text-left shadow-[0_18px_45px_-20px_rgba(15,23,42,0.45),inset_0_1px_0_rgba(255,255,255,0.8)] backdrop-blur-2xl transition-transform hover:-translate-y-0.5 dark:border-white/[0.12] dark:bg-[#141720]/[0.92] dark:shadow-[0_18px_45px_-16px_rgba(0,0,0,0.85)]"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0A84FF]/15 text-[#0A84FF] dark:bg-[#0A84FF]/25 dark:text-[#82bcff]">
             <Download className="h-4 w-4" />

@@ -148,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 "sticky top-0 z-40 border-b pt-[env(safe-area-inset-top,0px)] md:hidden",
                 isOffice
                   ? "border-transparent bg-transparent"
-                  : "border-black/[0.06] bg-[#fbfbfa]/88 backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#191919]/88",
+                  : "border-black/[0.06] bg-[#fbfbfa]/[0.88] backdrop-blur-xl dark:border-white/[0.07] dark:bg-[#191919]/[0.88]",
               )}
             >
               <div className={cn("flex items-center justify-between gap-2 px-4 py-2", customFrame && "app-drag")}>

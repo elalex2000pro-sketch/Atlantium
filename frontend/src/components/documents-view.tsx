@@ -243,7 +243,7 @@ export function DocumentsView() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
                     transition={{ duration: panelDuration * 0.75, ease: [0.22, 1, 0.36, 1] }}
-                    className="ws-surface absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[10px] border border-black/[0.09] !bg-white/96 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                    className="ws-surface absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                   >
                     <button
                       type="button"

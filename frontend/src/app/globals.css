@@ -498,9 +498,10 @@
     scrollbar-gutter: stable;
   }
 
-  /* El lector PDF es una vista inmersiva a pantalla completa con su propio
-     scroll interno; reservar canal de scrollbar en html recorta 11px al lienzo. */
-  html:has(.pdf-reader) {
+  /* Las vistas inmersivas a pantalla completa con scroll interno (lector PDF
+     y chat) no deben reservar canal de scrollbar en html o se recorta 11px al borde. */
+  html:has(.pdf-reader),
+  html:has(.chat-workspace) {
     scrollbar-gutter: auto;
   }
 }
