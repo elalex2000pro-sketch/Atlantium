@@ -1,5 +1,5 @@
 """Router agregador de la API v1."""
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api.v1 import (
     assistant,
@@ -17,6 +17,7 @@ from app.api.v1 import (
     integrations,
     learning,
     notebooks,
+    platform,
     realtime,
     schedule,
     studio,
@@ -25,11 +26,17 @@ from app.api.v1 import (
     timetable,
     uploads,
 )
-
 from app.api.v1 import classwork
+from app.api.v1.admin import admin_router
+from app.services.feature_flags import enforce_platform_access
 
-api_router = APIRouter(prefix="/api/v1")
+api_router = APIRouter(
+    prefix="/api/v1",
+    dependencies=[Depends(enforce_platform_access)],
+)
 api_router.include_router(auth.router)
+api_router.include_router(platform.router)
+api_router.include_router(admin_router)
 api_router.include_router(integrations.router)
 api_router.include_router(sync.router)
 api_router.include_router(courses.router)

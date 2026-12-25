@@ -5,9 +5,10 @@ import uuid
 from dataclasses import dataclass
 
 import jwt
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -203,11 +204,13 @@ def _user_can_bypass_maintenance(user: User) -> bool:
 
 
 async def enforce_platform_access(
-    request: Request,
+    connection: HTTPConnection,
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Guardia de servidor que bloquea apartados en mantenimiento o solo lectura."""
-    feature_key = map_api_path_to_feature(request.url.path)
+    if connection.scope.get("type") != "http":
+        return
+    feature_key = map_api_path_to_feature(connection.url.path)
     if feature_key is None:
         return
 
@@ -238,7 +241,7 @@ async def enforce_platform_access(
         return
 
     # Solo evaluamos si existe un Bearer token válido; si no, el endpoint devolverá 401.
-    auth_header = request.headers.get("authorization", "")
+    auth_header = connection.headers.get("authorization", "")
     if not auth_header.lower().startswith("bearer "):
         return
     raw_token = auth_header.split(" ", 1)[1].strip()
@@ -258,7 +261,6 @@ async def enforce_platform_access(
 
     group_names = await get_user_group_names(db, user.id)
     if target is None:
-        # Si el apartado aún no existe como fila pero emergency_lock está activo, aplicar emergencia.
         if emergency is not None and emergency.mode in ("maintenance", "read_only"):
             meta = DEFAULT_FEATURES_BY_KEY.get(feature_key, (feature_key, feature_key, ""))
             effective = EffectiveFeatureState(
@@ -288,7 +290,8 @@ async def enforce_platform_access(
             },
         )
 
-    if effective.mode == "read_only" and request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
+    method = str(connection.scope.get("method", "GET")).upper()
+    if effective.mode == "read_only" and method not in ("GET", "HEAD", "OPTIONS"):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
