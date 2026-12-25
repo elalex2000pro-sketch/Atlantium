@@ -56,13 +56,27 @@ export function canNotifySystem(): boolean {
  * Pide permiso solo si aun no se ha decidido. Nunca insiste si el usuario ya lo
  * rechazo: en ese caso devuelve `false` y la app sigue funcionando sin avisos.
  */
+const REMINDER_CHANGED_EVENT = "atlantium-task-reminder-changed";
+
+function notifyPermissionChanged(): void {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.dispatchEvent === "function" &&
+    typeof Event === "function"
+  ) {
+    window.dispatchEvent(new Event(REMINDER_CHANGED_EVENT));
+  }
+}
+
 export async function ensureSystemNotificationPermission(): Promise<boolean> {
   if (desktopBridge()) return true;
   if (!supportsSystemNotifications()) return false;
   if (Notification.permission === "granted") return true;
   if (Notification.permission === "denied") return false;
   try {
-    return (await Notification.requestPermission()) === "granted";
+    const granted = (await Notification.requestPermission()) === "granted";
+    if (granted) notifyPermissionChanged();
+    return granted;
   } catch {
     return false;
   }
