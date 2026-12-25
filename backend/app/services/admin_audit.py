@@ -54,11 +54,11 @@ def sanitize_audit_payload(value: Any, *, depth: int = 0) -> Any:
             else:
                 cleaned[key_str] = sanitize_audit_payload(v, depth=depth + 1)
         return cleaned
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return [sanitize_audit_payload(item, depth=depth + 1) for item in value[:100]]
     if isinstance(value, uuid.UUID):
         return str(value)
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if isinstance(value, str | int | float | bool) or value is None:
         if isinstance(value, str) and len(value) > 1000:
             return value[:1000] + "…"
         return value

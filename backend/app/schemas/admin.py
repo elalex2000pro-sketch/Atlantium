@@ -162,7 +162,7 @@ class TelemetryEventItem(BaseModel):
             raise ValueError(f"Claves no permitidas en telemetría: {sorted(forbidden)}")
         cleaned: dict[str, Any] = {}
         for key, item in value.items():
-            if isinstance(item, (int, float, bool)) or item is None:
+            if isinstance(item, int | float | bool) or item is None:
                 cleaned[key] = item
             else:
                 cleaned[key] = str(item)[:64]

@@ -1,5 +1,4 @@
 """Endpoints públicos autenticados de plataforma: flags, avisos, encuestas emergentes y telemetría."""
-from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
