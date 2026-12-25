@@ -33,4 +33,5 @@ class FocusStats(BaseModel):
     week_minutes: int
     streak_days: int
     total_sessions: int
+    week_sessions: int = 0
     days: list[FocusDay]

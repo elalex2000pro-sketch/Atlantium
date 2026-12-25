@@ -31,7 +31,14 @@ async function verifyLocalCopy(browser, { WEB, request }) {
       };
     }, { token, user });
     const page = await context.newPage();
+    const initialNotifications = Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/tasks'),
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/grades'),
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/courses'),
+    ]);
     await page.goto(WEB + '/settings?tab=account', { waitUntil: 'networkidle' });
+    await initialNotifications;
+    await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: 'Descargar app', exact: true }).click();
     const modal = page.getByRole('dialog', { name: /Instala Atlantium/ });
     const save = modal.getByRole('button', { name: 'Guardar copia local ahora' });

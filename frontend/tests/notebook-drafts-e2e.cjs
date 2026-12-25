@@ -63,7 +63,7 @@ async function verifyNotebookDrafts(browser, { WEB, request }) {
   }
 
   async function logout() {
-    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await page.waitForURL('**/login');
   }
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, CalendarClock, Check, RefreshCw } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, RefreshCw } from "lucide-react";
 
 import {
   PRIORITY_COLOR,
@@ -218,23 +218,14 @@ export function AgendaTimeline({
         {!loading && !hasAnything && !outdated && (
           <div className="flex flex-col items-start py-2">
             <p className="text-[13px] font-medium text-foreground/90">
-              {available === false ? "Elige cuándo estudiar" : isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
+              {available === false ? "Sin horario de estudio" : isSelectedToday ? "Sin bloques hoy" : "Sin bloques en esta fecha"}
             </p>
-            {isDetailed ? (
-              <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">
-                {available === false
-                  ? "Indica tus horas libres para que Atlantium reparta las tareas en tu semana."
-                  : unscheduled > 0
-                    ? "Revisa las horas libres y las fechas de entrega. No hay un hueco suficiente antes del margen de entrega."
-                    : "Cuando tengas tareas y tiempo disponible, aquí verás tus sesiones."}
-              </p>
-            ) : null}
             <Link
               href={available === false || unscheduled > 0 ? "/settings?tab=integrations&focus=availability" : "/planner"}
-              className="mt-3 inline-flex h-8 items-center justify-center gap-1 rounded-[7px] border border-black/[0.08] bg-white/60 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground dark:border-white/[0.09] dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
+              className="mt-2.5 inline-flex h-8 items-center justify-center gap-1 rounded-[7px] border border-[var(--ws-border)] bg-white/60 px-3 text-[12px] font-medium text-foreground/85 transition-colors hover:bg-black/[0.04] hover:text-foreground dark:bg-white/[0.03] dark:hover:bg-white/[0.07]"
             >
               {available === false || unscheduled > 0 ? "Configurar disponibilidad" : "Abrir planificador"}
-              <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />
             </Link>
           </div>
         )}
@@ -396,7 +387,7 @@ export function AgendaTimeline({
                     className="mt-2.5 inline-flex items-center gap-1 px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                   >
                     Ver horario completo
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
                   </Link>
                 )}
               </div>

@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { motion, type Variants } from "framer-motion";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DASHBOARD_ITEM, formatTime } from "@/lib/dashboard";
-import { formatMinutes } from "@/lib/utils";
+import { formatDurationEs } from "@/lib/utils";
 
 type HorizonBlock = {
   task_id: string;
@@ -63,18 +63,16 @@ export function DashboardHero({
   return (
     <motion.div
       variants={variants}
-      className="border-b border-black/[0.06] pb-5 dark:border-white/[0.07]"
+      className="border-b border-[var(--ws-border)] pb-4"
     >
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-wrap items-end justify-between gap-3"
+        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
       >
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
-            <span className="-ml-1.5 inline-flex items-center rounded-[5px] px-1.5 py-0.5 font-medium backdrop-blur-xl">
-              {dateLabel}
-            </span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
+            <span className="font-medium">{dateLabel}</span>
             {urgentCount > 0 ? (
               <>
                 <span aria-hidden="true" className="opacity-40">·</span>
@@ -85,7 +83,7 @@ export function DashboardHero({
               </>
             ) : null}
             {isDetailed && nextExamDays !== null && nextExamDays >= 0 ? (
-              <span className="hidden items-center gap-x-2.5 sm:inline-flex">
+              <span className="hidden items-center gap-x-2 sm:inline-flex">
                 <span aria-hidden="true" className="opacity-40">·</span>
                 <span className="font-medium tabular-nums text-foreground/75">
                   {nextExamDays === 0
@@ -98,77 +96,56 @@ export function DashboardHero({
             ) : null}
           </div>
 
-          <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground [overflow-wrap:anywhere] sm:text-[30px]">
-            <span
-              className="relative inline-block pb-[3px] text-[31px] font-normal leading-[1.06] tracking-[-0.005em] sm:text-[36px]"
-              style={{ fontFamily: '"Caveat Brush", cursive' }}
-            >
-              {greeting}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 220 14"
-                preserveAspectRatio="none"
-                className="pointer-events-none absolute -bottom-[1px] left-[-1%] h-[9px] w-[102%] text-[#f5d547]/75 dark:text-[#f5db68]/45"
-              >
-                <path
-                  d="M2 9.5C38 5.2 92 4.1 146 6.4C178 7.8 199 6.6 218 4.4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="4.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M12 11.4C64 8.1 132 7.8 206 9.6"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  opacity="0.7"
-                />
-              </svg>
-            </span>
+          <h1 className="mt-1 text-[26px] leading-[1.15] tracking-[-0.025em] [overflow-wrap:anywhere] sm:text-[28px]">
+            <span className="font-normal text-muted-foreground">{greeting}</span>
             {isDetailed ? (
               <>
-                {", "}
-                <span className="italic">{name}</span>.
+                <span className="font-normal text-muted-foreground">{", "}</span>
+                <span className="font-semibold text-foreground">{name}</span>
               </>
             ) : null}
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-          <Button type="button" onClick={onCreate} aria-haspopup="dialog" className="rounded-[9px] px-3">
-            <Plus strokeWidth={2} />
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+          <Button
+            type="button"
+            size="sm"
+            onClick={onCreate}
+            aria-haspopup="dialog"
+            className="h-8 rounded-[7px] px-3 text-[12.5px]"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nueva tarea
           </Button>
           <Button
             type="button"
+            size="sm"
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="rounded-[9px] px-3"
+            className="h-8 rounded-[7px] border-[var(--ws-border)] px-3 text-[12.5px]"
           >
-            <Plus strokeWidth={2} />
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] px-1 text-[12.5px] font-medium text-foreground/80 transition-colors hover:text-primary hover:underline md:h-9"
+            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[7px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
           >
             Abrir planificador
-            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.7} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           </Link>
         </div>
       </header>
 
       {/* Resumen diario abierto tipo Notion: cifras tabulares claras sin tarjeta extra */}
-      <div className={`mt-4 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
+      <div className={`mt-3.5 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
           {totalMinutes > 0 && (
             <div className="flex items-baseline gap-1.5">
               <span className="font-semibold tabular-nums text-foreground">
-                {formatMinutes(totalMinutes)}
+                {formatDurationEs(totalMinutes)}
               </span>
               <span className="text-[12.5px] text-muted-foreground">planificados hoy</span>
             </div>
@@ -216,7 +193,7 @@ export function DashboardHero({
         </div>
 
         {firstStart && lastEnd && (
-          <span className="font-mono text-[12px] tabular-nums text-muted-foreground">
+          <span className="text-[12px] tabular-nums text-muted-foreground">
             {firstStart} – {lastEnd}
           </span>
         )}

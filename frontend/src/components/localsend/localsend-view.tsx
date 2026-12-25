@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Check,
+  ExternalLink,
   FolderOpen,
   Laptop,
   Loader2,
@@ -15,11 +16,16 @@ import {
   ShieldCheck,
   Smartphone,
   Upload,
-  WifiOff,
   X,
 } from "lucide-react";
 
+import { InstallAppButton } from "@/components/install-app-button";
 import { usePreferences } from "@/components/preferences-provider";
+import { UpdateCheckButton } from "@/components/update-check-button";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { GITHUB_LATEST_RELEASE_URL } from "@/lib/app-update";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import {
   formatLocalSendBytes,
@@ -30,10 +36,9 @@ import {
 import { cn } from "@/lib/utils";
 import type { LocalSendPeer, LocalSendState } from "@/types/desktop";
 
-const GLASS_PANEL =
-  "rounded-[18px] border border-border/60 bg-card/75 backdrop-blur-xl shadow-sm";
+const GLASS_PANEL = "ws-surface";
 const CONTROL_BTN =
-  "inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3 py-2 text-[0.8125rem] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-[7px] px-3 py-2 text-[0.8125rem] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 function PeerIcon({ deviceType }: { deviceType: string }) {
   const normalized = deviceType.toLowerCase();
@@ -47,6 +52,7 @@ export function LocalSendView() {
   const bridge = getLocalSendBridge();
   const systemReduced = useReducedMotion();
   const {
+    isDesktop,
     animationLevel,
     systemReducedMotion,
     effectivePerformanceProfile,
@@ -54,6 +60,8 @@ export function LocalSendView() {
     panelMotion,
     animationSpeed,
   } = usePreferences();
+  const isDesktopEnv =
+    isDesktop || (typeof window !== "undefined" && Boolean(window.autopilotDesktop));
   const animate = motionAllowed(
     animationLevel,
     Boolean(systemReduced || systemReducedMotion),
@@ -153,7 +161,7 @@ export function LocalSendView() {
           setManualIp("");
           setFeedback(`Dispositivo añadido: ${res.peer.alias} (${res.peer.ip}).`);
         } else {
-          setFeedback("No se encontró ningún dispositivo LocalSend en esa dirección IP.");
+          setFeedback("No se encontró ningún dispositivo compatible en esa dirección IP.");
         }
       } finally {
         setBusyAction(false);
@@ -186,26 +194,105 @@ export function LocalSendView() {
     [bridge],
   );
 
-  if (!bridge) {
+  if (!bridge && isDesktopEnv) {
     return (
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 py-4">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">LocalSend</h1>
-          <p className="text-sm text-muted-foreground">
-            Transferencia directa de archivos en tu red local sin subir nada a la nube.
-          </p>
-        </header>
+      <div className="mx-auto w-full max-w-[1680px] space-y-5 px-4 pb-10 pt-2 sm:px-6 lg:px-8">
+        <PageHeader
+          title="Envío local"
+          subtitle="Transferencia directa por WiFi en tu red local · Compatible con LocalSend"
+        />
 
         <section className={cn(GLASS_PANEL, "flex flex-col items-start gap-4 p-6")}>
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <WifiOff className="h-5 w-5" aria-hidden="true" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-black/[0.045] text-foreground dark:bg-white/[0.08]">
+            <RefreshCw className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base font-semibold">Disponible en la app de escritorio Atlantium</h2>
-            <p className="max-w-2xl text-sm text-muted-foreground">
-              Los navegadores web bloquean el descubrimiento multicast UDP y la apertura de servidores locales en tu red WiFi.
-              Abre Atlantium desde la aplicación de escritorio para enviar y recibir archivos directamente con cualquier móvil o PC que tenga LocalSend.
+            <h2 className="text-base font-semibold">Actualiza la app de escritorio</h2>
+            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              Esta versión de Atlantium de escritorio aún no incluye Envío local. Actualiza la aplicación
+              para enviar y recibir apuntes o PDFs directamente por tu red WiFi.
             </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <UpdateCheckButton />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-8 rounded-[7px]"
+              onClick={() => window.location.reload()}
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Comprobar de nuevo
+            </Button>
+            <Button variant="ghost" size="sm" className="h-8 rounded-[7px]" asChild>
+              <a href={GITHUB_LATEST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+                Ver última versión
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (!bridge) {
+    return (
+      <div className="mx-auto w-full max-w-[1680px] space-y-5 px-4 pb-10 pt-2 sm:px-6 lg:px-8">
+        <PageHeader
+          title="Envío local"
+          subtitle="Transferencia directa por WiFi en tu red local · Compatible con LocalSend"
+        />
+
+        <section className={cn(GLASS_PANEL, "flex flex-col gap-6 p-6 sm:p-7")}>
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-black/[0.045] text-foreground dark:bg-white/[0.08]">
+              <Laptop className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold">Disponible en la app de escritorio Atlantium</h2>
+              <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                Desde el navegador no es posible descubrir dispositivos cercanos en tu red WiFi.
+                Usa la app de escritorio de Atlantium para compartir archivos al instante y sin subirlos a la nube.
+              </p>
+            </div>
+          </div>
+
+          <ol className="grid gap-3 border-t border-[var(--ws-border)] pt-5 sm:grid-cols-3">
+            {[
+              { step: "1", title: "Instala Atlantium en tu ordenador", desc: "Descarga la versión de escritorio para Windows." },
+              { step: "2", title: "Usa la misma red WiFi", desc: "Conecta tu móvil y tu ordenador a la misma red." },
+              { step: "3", title: "Envía archivos al instante", desc: "Compatible con la app gratuita LocalSend en iOS y Android." },
+            ].map((item) => (
+              <li
+                key={item.step}
+                className="flex items-start gap-3 rounded-[10px] border border-[var(--ws-border)] bg-black/[0.015] p-3.5 dark:bg-white/[0.025]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-xs font-semibold tabular-nums text-foreground dark:bg-white/[0.1]">
+                  {item.step}
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[13px] font-semibold text-foreground">{item.title}</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{item.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <InstallAppButton label="Descargar app de escritorio" />
+            <Button variant="secondary" size="sm" className="h-9 rounded-[7px]" asChild>
+              <a
+                href="https://localsend.org/download"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Smartphone className="h-4 w-4" aria-hidden="true" />
+                Descargar LocalSend móvil
+                <ExternalLink className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+              </a>
+            </Button>
           </div>
         </section>
       </div>
@@ -213,49 +300,47 @@ export function LocalSendView() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 py-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">LocalSend</h1>
-          <p className="text-sm text-muted-foreground">
-            Envía y recibe archivos por WiFi o cable en tu red local, compatible con LocalSend oficial.
-          </p>
-        </div>
+    <div className="mx-auto w-full max-w-[1680px] space-y-5 px-4 pb-10 pt-2 sm:px-6 lg:px-8">
+      <PageHeader
+        title="Envío local"
+        subtitle="Transferencia directa por WiFi en tu red local · Compatible con LocalSend"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleEnabled}
+              disabled={loading || busyAction}
+              className={cn(
+                CONTROL_BTN,
+                "h-8",
+                state?.enabled
+                  ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                  : "bg-primary text-primary-foreground hover:bg-primary/90",
+              )}
+            >
+              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+              {state?.enabled ? "Visible en red local" : "Activar Envío local"}
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleEnabled}
-            disabled={loading || busyAction}
-            className={cn(
-              CONTROL_BTN,
-              state?.enabled
-                ? "bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-300"
-                : "bg-primary text-primary-foreground hover:bg-primary/90",
-            )}
-          >
-            <Radio className="h-4 w-4" aria-hidden="true" />
-            {state?.enabled ? "Visible en red local" : "Activar LocalSend"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRefreshPeers}
-            disabled={loading || state?.scanning}
-            className={cn(
-              CONTROL_BTN,
-              "border border-border/70 bg-background/60 hover:bg-accent",
-            )}
-          >
-            {state?.scanning ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            )}
-            Buscar dispositivos
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={handleRefreshPeers}
+              disabled={loading || state?.scanning}
+              className={cn(
+                CONTROL_BTN,
+                "h-8 border border-[var(--ws-border)] bg-background/60 hover:bg-accent",
+              )}
+            >
+              {state?.scanning ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Buscar dispositivos
+            </button>
+          </div>
+        }
+      />
 
       <AnimatePresence>
         {state?.error && (
@@ -456,21 +541,17 @@ export function LocalSendView() {
               Cargando estado de LocalSend…
             </div>
           ) : !state?.enabled ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 py-10 text-center">
-              <Radio className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm font-medium">LocalSend está en pausa</p>
-              <p className="max-w-md text-xs text-muted-foreground">
-                Pulsa «Activar LocalSend» para descubrir dispositivos en tu WiFi/Ethernet y recibir archivos con tu confirmación.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Radio className="h-5 w-5" aria-hidden="true" />}
+              title="Envío local está en pausa"
+              description="Pulsa «Activar Envío local» para descubrir dispositivos en tu red WiFi y recibir archivos con tu confirmación."
+            />
           ) : state.peers.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 py-10 text-center">
-              <Upload className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm font-medium">No hay dispositivos detectados todavía</p>
-              <p className="max-w-md text-xs text-muted-foreground">
-                Abre LocalSend en tu móvil u otro PC conectado a la misma red, o pulsa «Buscar dispositivos». Si la red del centro bloquea multicast, añádelo por IP.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Upload className="h-5 w-5" aria-hidden="true" />}
+              title="No hay dispositivos detectados todavía"
+              description="Abre LocalSend en tu móvil u otro PC conectado a la misma red, o pulsa «Buscar dispositivos». Si la red bloquea el descubrimiento automático, añádelo por IP."
+            />
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2">
               {state.peers.map((peer) => (

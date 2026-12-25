@@ -16,7 +16,6 @@ import { useParams, useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  BookOpen,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -33,8 +32,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   NotebookPen,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pencil,
   Pin,
   PinOff,
@@ -56,6 +53,7 @@ import { useAuth } from "@/components/auth-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { api, ApiError } from "@/lib/api";
 import { clearClassLocalCache, getDeletedClassIds } from "@/lib/class-cache";
+import { getClassIdentity } from "@/lib/class-identity";
 import { normalizeFilename } from "@/lib/filename";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { uploadFileInChunks, type UploadProgress } from "@/lib/upload";
@@ -75,10 +73,10 @@ type Tab = "news" | "work" | "people" | "calendar" | "notebooks";
 // La vista conserva los datos y handlers compartidos; cada pestaña renderiza su sección.
 const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "news", label: "Novedades", icon: MessageSquare },
-  { id: "work", label: "Trabajo de clase", icon: ClipboardCheck },
-  { id: "people", label: "Personas", icon: Users },
+  { id: "work", label: "Tareas", icon: ClipboardCheck },
+  { id: "notebooks", label: "Materiales", icon: NotebookPen },
   { id: "calendar", label: "Calendario", icon: CalendarDays },
-  { id: "notebooks", label: "Cuadernos y archivos", icon: NotebookPen },
+  { id: "people", label: "Miembros", icon: Users },
 ];
 
 const WEEKDAYS = ["Lun", "Mar", "Mie", "Jue", "Vie", "Sab", "Dom"];
@@ -264,11 +262,6 @@ export default function ClassDetailView() {
   const [shareDatesOpen, setShareDatesOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("news");
   const [copied, setCopied] = useState(false);
-  const [navPinned, setNavPinned] = useState(false);
-  const [navHovered, setNavHovered] = useState(false);
-  const [navFocused, setNavFocused] = useState(false);
-  const navExpanded = navPinned || navHovered || navFocused;
-  const navPreview = navExpanded && !navPinned;
 
   const isOwner = detail?.my_role === "owner";
   const permissions = detail?.members.find((m) => m.user_id === user?.id)?.permissions;
@@ -475,7 +468,7 @@ export default function ClassDetailView() {
   async function regenerateCode() {
     if (
       !window.confirm(
-        "Se generara un codigo nuevo. El codigo actual dejara de servir para unirse. ¿Continuar?",
+        "Se generará un código nuevo. El código actual dejará de servir para unirse. ¿Continuar?",
       )
     )
       return;
@@ -491,7 +484,7 @@ export default function ClassDetailView() {
   async function deleteClass() {
     if (
       !window.confirm(
-        "Se eliminara la clase con su chat, calendario y archivos compartidos. ¿Seguro?",
+        "Se eliminará el aula con su chat, calendario y archivos compartidos. ¿Seguro?",
       )
     )
       return;
@@ -506,7 +499,7 @@ export default function ClassDetailView() {
   }
 
   async function leaveClass() {
-    if (!window.confirm("¿Salir de la clase? Podras volver con el codigo.")) return;
+    if (!window.confirm("¿Salir del aula? Podrás volver con el código.")) return;
     try {
       await api.leaveClass(classId);
       setDetail(null);
@@ -668,7 +661,7 @@ export default function ClassDetailView() {
   }
 
   async function removeAssignment(assignment: ClassAssignment) {
-    if (!window.confirm(`¿Eliminar la tarea "${assignment.title}" de la clase?`)) return;
+    if (!window.confirm(`¿Eliminar la tarea "${assignment.title}" del aula?`)) return;
     try {
       await api.deleteClassAssignment(classId, assignment.id);
       setAssignments((prev) => prev.filter((item) => item.id !== assignment.id));
@@ -1009,7 +1002,7 @@ export default function ClassDetailView() {
           role="alert"
           className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
         >
-          {error ?? "No se pudo cargar la clase"}
+          {error ?? "No se pudo cargar el aula"}
         </div>
         <Link
           href="/classes"
@@ -1021,11 +1014,14 @@ export default function ClassDetailView() {
     );
   }
 
+  const classIdentity = getClassIdentity(detail.id, detail.name);
+  const ClassIcon = classIdentity.Icon;
+
   return (
     <div
       data-class-detail-density={density}
       className={cn(
-        "mx-auto w-full min-w-0 max-w-screen-2xl px-4 py-4 sm:px-6 lg:py-5",
+        "mx-auto w-full min-w-0 max-w-screen-2xl px-4 pb-8 pt-3 sm:px-6 lg:px-8",
         isDetailed ? "space-y-4" : "space-y-3",
       )}
     >
@@ -1033,31 +1029,29 @@ export default function ClassDetailView() {
       <nav aria-label="Ruta del aula" className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Link
           href="/classes"
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-accent hover:text-foreground"
+          className="rounded-md px-1 py-0.5 transition-colors hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Aulas
+          Aulas
         </Link>
-        <span aria-hidden="true">/</span>
+        <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
         <span className="truncate font-medium text-foreground">{detail.name}</span>
       </nav>
 
       {/* Cabecera refinada del aula */}
-      <header className="border-b border-border/60 pb-3">
-        <div
-          className={cn(
-            "flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3",
-            isDetailed ? "pb-2" : "pb-1",
-          )}
-        >
+      <header className="space-y-3">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3">
           <div className="flex min-w-0 max-w-full items-start gap-3">
             <span
               aria-hidden="true"
-              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
+              className={cn(
+                "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                classIdentity.iconClass,
+              )}
             >
-              <BookOpen className="h-5 w-5" />
+              <ClassIcon className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
+              <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-[26px]">
                 {detail.name}
               </h1>
               {detail.description && (
@@ -1071,22 +1065,25 @@ export default function ClassDetailView() {
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                <span className={cn(isOwner && "font-medium text-primary")}>
-                  {isOwner ? "Propietario" : "Miembro"}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1">
+                {isOwner ? (
+                  <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-foreground/80 dark:bg-white/[0.08]">
+                    Propietario
+                  </span>
+                ) : (
+                  <span>Miembro</span>
+                )}
+                <span className="inline-flex items-center gap-1 tabular-nums">
                   <Users className="h-3.5 w-3.5" />
                   {detail.member_count} {detail.member_count === 1 ? "miembro" : "miembros"}
                 </span>
                 {isDetailed && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>
+                    <span className="tabular-nums">
                       {assignments.length} {assignments.length === 1 ? "tarea" : "tareas"}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
+                    <span className="tabular-nums">
                       {files.length + notebooks.length}{" "}
                       {files.length + notebooks.length === 1 ? "material" : "materiales"}
                     </span>
@@ -1100,16 +1097,18 @@ export default function ClassDetailView() {
             <button
               type="button"
               onClick={copyCode}
-              title="Copiar código para invitar"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/60 bg-background/80 px-2.5 font-mono text-xs tracking-widest transition-colors hover:border-primary/40 hover:bg-accent"
+              title={copied ? "Código copiado" : "Copiar código para invitar"}
+              aria-label={copied ? `Código ${detail.code} copiado` : `Copiar código ${detail.code}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.025] px-2.5 font-mono text-xs tabular-nums tracking-wider text-foreground/85 transition-colors hover:bg-black/[0.055] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
             >
-              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
               <span>{detail.code}</span>
-              <span className="font-sans text-xs tracking-normal text-muted-foreground">
-                {copied ? "Copiado" : "Copiar"}
-              </span>
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="font-sans text-[11.5px] font-medium tracking-normal text-emerald-700 dark:text-emerald-300">
+                    Copiado
+                  </span>
+                </>
               ) : (
                 <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               )}
@@ -1123,15 +1122,15 @@ export default function ClassDetailView() {
                   closeClassOptions(event.currentTarget);
                 }}
               >
-                <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border/60 bg-background/80 px-3 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-accent">
+                <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-background/80 px-2.5 text-xs font-medium transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.08]">
                   <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
-                  <span>Opciones de la clase</span>
+                  <span>Opciones del aula</span>
                 </summary>
-                <div className="absolute left-0 z-30 mt-1.5 grid min-w-[180px] gap-1 rounded-xl border border-border/70 bg-card p-1.5 shadow-lg sm:left-auto sm:right-0">
+                <div className="absolute left-0 z-30 mt-1.5 grid min-w-[180px] gap-1 rounded-[10px] border border-[var(--ws-border)] bg-card p-1.5 shadow-lg sm:left-auto sm:right-0">
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="justify-start rounded-lg"
+                    className="justify-start rounded-[7px]"
                     onClick={(event) => {
                       const options = event.currentTarget.closest("details");
                       if (options) closeClassOptions(options);
@@ -1143,19 +1142,19 @@ export default function ClassDetailView() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="justify-start rounded-lg"
+                    className="justify-start rounded-[7px]"
                     onClick={() => void regenerateCode()}
                   >
                     <KeyRound className="h-3.5 w-3.5" /> Nuevo código
                   </Button>
-                  <div className="my-0.5 h-px bg-border/60" />
+                  <div className="my-0.5 h-px bg-[var(--ws-border)]" />
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="justify-start rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    className="justify-start rounded-[7px] text-destructive hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => void deleteClass()}
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                    <Trash2 className="h-3.5 w-3.5" /> Eliminar aula
                   </Button>
                 </div>
               </details>
@@ -1164,7 +1163,7 @@ export default function ClassDetailView() {
         </div>
 
         {editing && (
-          <form onSubmit={saveEditing} className="app-glass-soft mt-3 max-w-2xl space-y-3 rounded-xl border border-border/60 p-3 sm:p-4">
+          <form onSubmit={saveEditing} className="ws-surface mt-2 max-w-2xl space-y-3 p-3.5 sm:p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="edit-name" className="text-xs">
@@ -1192,14 +1191,14 @@ export default function ClassDetailView() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Button type="submit" size="sm" className="rounded-lg" disabled={!editName.trim()}>
+              <Button type="submit" size="sm" className="h-8 rounded-[7px]" disabled={!editName.trim()}>
                 Guardar
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="rounded-lg"
+                className="h-8 rounded-[7px]"
                 onClick={() => setEditing(false)}
               >
                 Cancelar
@@ -1207,6 +1206,45 @@ export default function ClassDetailView() {
             </div>
           </form>
         )}
+
+        {/* Navegación horizontal con etiquetas claras */}
+        <nav aria-label="Navegación del aula" className="overflow-x-auto border-b border-[var(--ws-border)]">
+          <div
+            role="tablist"
+            aria-label="Secciones del aula"
+            className="isolate flex min-w-max items-center gap-1 pb-2"
+          >
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    "relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:bg-black/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]",
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      initial={false}
+                      layoutId="class-tab-indicator"
+                      className="absolute inset-0 -z-10 rounded-[7px] bg-white shadow-sm ring-1 ring-black/[0.06] dark:bg-white/[0.13] dark:ring-white/[0.06]"
+                      transition={{ duration: tabTransitionDuration, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  )}
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="whitespace-nowrap">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </header>
 
       {error && (
@@ -1218,105 +1256,8 @@ export default function ClassDetailView() {
         </div>
       )}
 
-      {/* Cuerpo del aula: navegación secundaria lateral expandible (escritorio) / barra horizontal (móvil) + contenido */}
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
-        <nav
-          aria-label="Navegación del aula"
-          data-class-nav-expanded={navExpanded ? "true" : "false"}
-          onMouseEnter={() => setNavHovered(true)}
-          onMouseLeave={() => setNavHovered(false)}
-          onFocus={(event) => setNavFocused(event.target.matches(":focus-visible"))}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              setNavFocused(false);
-            }
-          }}
-          className={cn(
-            "w-full min-w-0 shrink-0 lg:sticky lg:top-4",
-            navPinned ? "lg:w-52" : "lg:w-12",
-            navPreview && "lg:z-20",
-          )}
-        >
-          <div
-            className={cn(
-              "lg:rounded-xl lg:border lg:border-border/60 lg:p-1.5",
-              navExpanded ? "lg:w-52" : "lg:w-12",
-              navPreview ? "lg:pointer-events-none lg:bg-card lg:shadow-lg" : "lg:bg-card/70",
-            )}
-          >
-            <div className="mb-1 hidden items-center gap-2 px-1 pb-1 lg:flex lg:border-b lg:border-border/50">
-              <button
-                type="button"
-                onClick={() => setNavPinned((prev) => !prev)}
-                aria-expanded={navPinned}
-                aria-label={
-                  navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"
-                }
-                title={navPinned ? "Contraer navegación del aula" : "Expandir navegación del aula"}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 lg:pointer-events-auto"
-              >
-                {navPinned ? (
-                  <PanelLeftClose className="h-4 w-4" />
-                ) : (
-                  <PanelLeftOpen className="h-4 w-4" />
-                )}
-              </button>
-              {navExpanded && (
-                <span className="truncate text-xs font-medium text-muted-foreground">
-                  Secciones
-                </span>
-              )}
-            </div>
-
-            <div
-              role="tablist"
-              aria-label="Secciones de la clase"
-              className="isolate flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap"
-            >
-              {TABS.map(({ id, label, icon: Icon }) => {
-                const active = tab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    title={label}
-                    onClick={() => setTab(id)}
-                    className={cn(
-                      "relative flex min-h-9 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 lg:gap-2 lg:text-sm",
-                      active
-                        ? cn("text-primary", !allowNavMotion && "bg-primary/10")
-                        : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
-                      !navPinned && "lg:w-8 lg:justify-center lg:px-0",
-                      navPreview && "lg:pointer-events-auto",
-                    )}
-                  >
-                    {active && allowNavMotion && (
-                      <motion.span
-                        initial={false}
-                        layoutId="class-tab-indicator"
-                        className="absolute inset-0 -z-10 rounded-lg border border-primary/20 bg-primary/10"
-                        transition={{ duration: tabTransitionDuration }}
-                      />
-                    )}
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span
-                      className={cn(
-                        "whitespace-nowrap",
-                        !navExpanded && "lg:sr-only",
-                        navPreview && "lg:pointer-events-none lg:absolute lg:left-full lg:ml-2",
-                      )}
-                    >
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </nav>
-
+      {/* Cuerpo del aula */}
+      <div className="min-w-0">
         <div className="min-w-0 flex-1">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -1716,7 +1657,7 @@ function ShareDatesDialog({
           <div>
             <h2 className="text-base font-semibold">Compartir fechas de mi calendario</h2>
             <p className="text-xs text-muted-foreground">
-              Se añadirán al calendario de la clase y las verá todo el mundo.
+              Se añadirán al calendario del aula y las verá todo el mundo.
             </p>
           </div>
           <button
@@ -1737,7 +1678,7 @@ function ShareDatesDialog({
           ) : items.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               No quedan fechas por compartir: tus fechas importantes y exámenes ya están en el
-              calendario de la clase.
+              calendario del aula.
             </p>
           ) : (
             <ul className="space-y-1">
@@ -1787,7 +1728,7 @@ function ShareDatesDialog({
               disabled={busy || selected.length === 0}
             >
               {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : null}
-              Compartir en la clase
+              Compartir en el aula
             </Button>
           </div>
         </div>

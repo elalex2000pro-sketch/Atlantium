@@ -10,8 +10,7 @@ async function assertNoHorizontalOverflow(page, label) {
 }
 
 async function switchOfficeAccount(page, WEB, email, password) {
-  const sidebar = page.getByRole('complementary', { name: 'Barra lateral' });
-  await sidebar.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+  await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
   await page.waitForURL('**/login');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Contraseña', { exact: true }).fill(password);
@@ -111,12 +110,10 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       await dialog.waitFor({ state: 'detached', timeout: 5000 });
 
       // Calculator preserved and toggleable.
-      await page.getByRole('button', { name: 'Calculadora', exact: true }).click();
-      assert.equal(
-        await page.getByRole('button', { name: 'Calculadora', exact: true }).getAttribute('aria-expanded'),
-        'true',
-      );
-      await page.getByRole('button', { name: 'Calculadora', exact: true }).click();
+      await page.getByRole('button', { name: 'Herramientas', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Calculadora', exact: true }).click();
+      await page.getByRole('button', { name: 'Herramientas', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Ocultar calculadora', exact: true }).click();
 
       // Switch to Documentos y hojas tab via keyboard (ArrowRight).
       const notesTab = page.getByRole('tab', { name: /Cuadernos/ });
@@ -157,12 +154,16 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       await page.getByRole('button', { name: 'Mostrar recientes' }).waitFor({ timeout: 5000 });
 
       // Folder filter + type filter.
-      await page.getByLabel('Carpeta', { exact: true }).selectOption('Biología');
+      const selectMenuOption = async (label, optionName) => {
+        await page.getByRole('combobox', { name: label, exact: true }).click();
+        await page.getByRole('listbox').getByRole('option', { name: optionName, exact: true }).click();
+      };
+      await selectMenuOption('Carpeta', 'Biología');
       await page.waitForFunction(() => document.querySelectorAll('[data-office-list] article').length === 1, { timeout: 5000 });
-      await page.getByLabel('Carpeta', { exact: true }).selectOption('');
-      await page.getByLabel('Filtrar por tipo', { exact: true }).selectOption('sheet');
+      await selectMenuOption('Carpeta', 'Todas las carpetas');
+      await selectMenuOption('Filtrar por tipo', 'Hojas');
       await page.waitForFunction(() => document.querySelectorAll('[data-office-list] article').length === 1, { timeout: 5000 });
-      await page.getByLabel('Filtrar por tipo', { exact: true }).selectOption('');
+      await selectMenuOption('Filtrar por tipo', 'Todos los tipos');
       await page.waitForFunction(() => document.querySelectorAll('[data-office-list] article').length === 2, { timeout: 5000 });
 
       // Expand Recientes again and verify opening from Recientes in /documents opens the editor directly.
@@ -217,8 +218,7 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
         window.__ckNode = document.querySelector('.ck-editor__editable');
       });
 
-      // Collapse top Documents workspace bar and Office toolbar while editing.
-      await page.getByRole('button', { name: 'Plegar barra de espacios' }).click();
+      // Collapse Office toolbar while editing.
       await page.getByRole('button', { name: 'Plegar barra de herramientas' }).click();
       const preservedEditor = await page.evaluate(() => ({
         sameNode: window.__ckNode === document.querySelector('.ck-editor__editable'),
@@ -230,9 +230,8 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
         'Collapsing toolbars must preserve typed editor content',
       );
 
-      // Restore bars and verify content + editor instance still intact.
+      // Restore bar and verify content + editor instance still intact.
       await page.getByRole('button', { name: 'Mostrar barra de herramientas' }).click();
-      await page.getByRole('button', { name: 'Mostrar barra de espacios' }).click();
       assert.equal(
         await page.evaluate(() => window.__ckNode === document.querySelector('.ck-editor__editable')),
         true,

@@ -297,7 +297,7 @@ async function run() {
     assert.equal(clsRes.status, 201, clsRaw);
     const cls = JSON.parse(clsRaw);
     const classCase = await openWithToken(context, classUser.token, `/classes/${cls.id}`, 'light');
-    await classCase.page.getByRole('tab', { name: 'Cuadernos y archivos', exact: true }).click();
+    await classCase.page.getByRole('tab', { name: 'Materiales', exact: true }).click();
     await classCase.page.getByRole('button', { name: 'Archivos', exact: true }).click();
     await classCase.page.getByText(/hasta 100\.0 MB por archivo/i).waitFor({ timeout: 15000 });
     assert.equal(await classCase.page.getByText('20 GB').count(), 0, 'No debe aparecer 20 GB en Aulas');

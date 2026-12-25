@@ -129,7 +129,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       const columnsBox = await page.locator('[data-dashboard-columns]').boundingBox();
       const tasksBox = await page.locator('[data-panel-id="tasks"]').boundingBox();
       const calendarBox = await page.locator('[data-panel-id="calendar"]').boundingBox();
-      const timerBox = await page.getByRole('region', { name: 'Modo Enfoque' }).boundingBox();
+      const timerBox = await page.getByRole('region', { name: 'Enfoque' }).boundingBox();
       const agendaBox = await page.locator('[data-panel-id="agenda"]').boundingBox();
       assert.ok(columnsBox && tasksBox && calendarBox && timerBox && agendaBox);
       assert.ok(columnsBox.width > 1350, `Expected fluid width at 1920px, got ${columnsBox.width}`);
@@ -147,7 +147,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
         await page.screenshot({ path: path.join(shotDir, 'dashboard-1920-dark-detailed.png'), fullPage: false });
       }
 
-      const timerSurface = page.getByRole('region', { name: 'Modo Enfoque' });
+      const timerSurface = page.getByRole('region', { name: 'Enfoque' });
       const filters = await timerSurface.evaluate(element => {
         const root = document.documentElement;
         const original = { style: root.dataset.interfaceStyle, performance: root.dataset.performance };
@@ -168,7 +168,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       }
 
       // Start focus timer & fill exam draft before switching density to verify state preservation.
-      const timerSection = page.getByRole('region', { name: 'Modo Enfoque' });
+      const timerSection = page.getByRole('region', { name: 'Enfoque' });
       await timerSection.getByRole('button', { name: 'Empezar', exact: true }).click();
       await timerSection.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
       const gradeInput = page.getByLabel('Nota de Examen de UD2-3 DAS');
@@ -177,11 +177,12 @@ async function verifyDashboard(browser, { WEB, request, output }) {
 
       // Switch to Light theme + Essential density via Settings & return.
       await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'light'));
-      await page.locator('a[href="/settings"]:visible').first().click();
+      await page.locator('aside[aria-label="Barra lateral"] button[aria-haspopup="menu"]').first().click();
+      await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
       await page.waitForURL('**/settings');
       const settings = page.getByRole('tabpanel');
       await settings.getByText('Opciones avanzadas', { exact: true }).click();
-      await settings.getByRole('group', { name: 'Densidad de interfaz' }).getByRole('button', { name: 'Esencial', exact: true }).click();
+      await settings.getByRole('tablist', { name: 'Densidad de interfaz' }).getByRole('tab', { name: 'Compacta', exact: true }).click();
       await page.waitForFunction(() => document.documentElement.dataset.density === 'essential');
       await page.locator('a[href="/"]:visible').first().click();
       await page.waitForURL(url => url.pathname === '/');
@@ -189,14 +190,14 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       await page.waitForTimeout(450);
 
       // Timer still running, no duplicate session POST, focus/break controls available in Essential.
-      const essentialTimer = page.getByRole('region', { name: 'Modo Enfoque' });
+      const essentialTimer = page.getByRole('region', { name: 'Enfoque' });
       await essentialTimer.getByRole('button', { name: 'Pausar', exact: true }).waitFor();
       assert.equal(focusPosts, 0, 'Running timer must not duplicate session POST');
       await essentialTimer.getByRole('button', { name: 'Pausar', exact: true }).click();
       await essentialTimer.getByRole('button', { name: 'Reiniciar temporizador' }).click();
-      await essentialTimer.getByRole('button', { name: '5', exact: true }).click();
+      await essentialTimer.getByRole('button', { name: '5 min', exact: true }).click();
       await essentialTimer.getByText('05:00', { exact: true }).waitFor();
-      await essentialTimer.getByRole('button', { name: '25', exact: true }).click();
+      await essentialTimer.getByRole('button', { name: '25 min', exact: true }).click();
       await essentialTimer.getByText('25:00', { exact: true }).waitFor();
 
       if (shotDir) {
@@ -234,7 +235,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
         );
       }
       await calendarPanel.getByRole('button', { name: 'Semana anterior' }).click();
-      await calendarPanel.getByText('Solo se muestran bloques desde hoy según tu plan actual.').waitFor();
+      await calendarPanel.locator('button[aria-pressed][disabled]').first().waitFor();
       assert.ok((await calendarPanel.locator('button[aria-pressed][disabled]').count()) > 0, 'Past days must be disabled');
 
       assert.deepEqual(errors, [], 'Dashboard 1920px browser errors');
@@ -309,7 +310,7 @@ async function verifyDashboard(browser, { WEB, request, output }) {
       } else if (cfg.width >= 1024) {
         assert.ok(tasksBox.x < calendarBox.x, `Two columns expected at ${cfg.width}px`);
       } else {
-        const timer = await page.getByRole('region', { name: 'Modo Enfoque' }).boundingBox();
+        const timer = await page.getByRole('region', { name: 'Enfoque' }).boundingBox();
         assert.ok(timer && timer.y >= tasksBox.y + tasksBox.height - 4, 'Mobile stacks the columns');
         assert.ok(calendarBox.y >= timer.y + timer.height - 4, 'Mobile puts Pomodoro before Calendar');
       }

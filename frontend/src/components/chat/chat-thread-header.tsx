@@ -8,7 +8,7 @@ import {
   conversationSubtitle,
   presenceLabel,
 } from "@/lib/chat-format";
-import { ArrowLeft, Bell, BellOff, Info, Palette, Search } from "lucide-react";
+import { ArrowLeft, Info, Palette, Search, Volume2, VolumeX } from "lucide-react";
 import { VerifiedTick } from "@/components/verified-tick";
 import { setChatMuted } from "@/lib/chat-mutes";
 import type { ChatConversation, ChatUser } from "@/lib/types";
@@ -54,6 +54,7 @@ export function ChatThreadHeader({
   const isOwner =
     active.kind === "group" &&
     active.members.find((member) => member.user.id === meId)?.role === "owner";
+  const subtitle = conversationSubtitle(active, meId);
 
   return (
     <header className="chat-thread-header">
@@ -67,6 +68,7 @@ export function ChatThreadHeader({
       </button>
       <Avatar
         name={conversationTitle(active, meId)}
+        seed={peer?.id ?? active.id}
         group={active.kind === "group"}
         online={active.kind === "direct" && !!peer?.online}
       />
@@ -78,11 +80,11 @@ export function ChatThreadHeader({
           ) : null}
         </p>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {conversationSubtitle(active, meId)}
+          {subtitle ? <span>{subtitle}</span> : null}
           {active.kind === "direct" ? (
             <span
               className={cn(
-                "ml-2",
+                subtitle && "ml-2",
                 peer?.online && "text-emerald-700 dark:text-emerald-400",
               )}
             >
@@ -100,12 +102,12 @@ export function ChatThreadHeader({
             activeMuted ? "Activar notificaciones" : "Silenciar conversación"
           }
           aria-pressed={activeMuted}
-          title={activeMuted ? "Activar notificaciones" : "Silenciar"}
+          title={activeMuted ? "Activar sonido" : "Silenciar"}
         >
           {activeMuted ? (
-            <BellOff className="h-4 w-4" strokeWidth={1.6} />
+            <VolumeX className="h-4 w-4" strokeWidth={1.6} />
           ) : (
-            <Bell className="h-4 w-4" strokeWidth={1.6} />
+            <Volume2 className="h-4 w-4" strokeWidth={1.6} />
           )}
         </button>
         <button

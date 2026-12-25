@@ -6,13 +6,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   BarChart3,
-  Bell,
+  BellRing,
   Brain,
   CheckCircle2,
   ChevronDown,
   Coffee,
   Flame,
-  Layers,
+  Headphones,
   Loader2,
   Maximize2,
   Minimize2,
@@ -31,6 +31,9 @@ import { useFocusTimer } from "@/components/focus/focus-timer-provider";
 import { usePreferences } from "@/components/preferences-provider";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { api, ApiError } from "@/lib/api";
 import { capitalize } from "@/lib/dashboard";
 import { MAX_MINUTES, type TimerMode } from "@/lib/focus-timer";
@@ -38,8 +41,8 @@ import { awardTaskXp } from "@/lib/gamification";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { ensureSystemNotificationPermission } from "@/lib/system-notifications";
 import { markTaskCompleted, restoreTaskExclusion } from "@/lib/task-store";
-import type { DailyAgenda, FocusStats } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { Course, DailyAgenda, FocusStats } from "@/lib/types";
+import { cn, formatDurationEs } from "@/lib/utils";
 
 type FocusView = "habitual" | "immersive";
 type FocusDensity = "essential" | "detailed";
@@ -113,6 +116,8 @@ export default function FocusPage() {
   } = usePreferences();
 
   const [agenda, setAgenda] = useState<DailyAgenda | null>(null);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [contextValue, setContextValue] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<FocusStats | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -126,6 +131,7 @@ export default function FocusPage() {
     return document.querySelector(".app-shell main") ?? document.body;
   }, [view]);
   const [ambientOpen, setAmbientOpen] = useState(false);
+  const [durationsOpen, setDurationsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [immersiveMenuOpen, setImmersiveMenuOpen] = useState(false);
 
@@ -249,7 +255,9 @@ export default function FocusPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setAgenda(await api.today());
+      const [agendaRes, coursesRes] = await Promise.allSettled([api.today(), api.courses()]);
+      if (agendaRes.status === "fulfilled") setAgenda(agendaRes.value);
+      if (coursesRes.status === "fulfilled") setCourses(coursesRes.value);
     } finally {
       setLoading(false);
     }
@@ -366,14 +374,48 @@ export default function FocusPage() {
       ? mode === "focus"
         ? "Estudio"
         : "Descanso"
-      : secondsLeft === 0 ? "Tiempo agotado" : "En pausa";
+      : paused
+        ? "En pausa"
+        : secondsLeft === 0
+          ? "Tiempo agotado"
+          : "Listo";
   const controlsDisabled = !ready || finishing;
+
+  const contextOptions = useMemo(() => {
+    const items: Array<{ value: string; label: string; dotColor?: string; meta?: string }> = [
+      { value: "", label: "Sin contexto específico" },
+    ];
+    for (const item of agenda?.items ?? []) {
+      if (item.completed) continue;
+      items.push({
+        value: `task:${item.task_id}`,
+        label: item.title,
+        meta: item.course_name ? `Tarea · ${item.course_name}` : "Tarea de hoy",
+      });
+    }
+    for (const course of courses) {
+      items.push({
+        value: `course:${course.id}`,
+        label: course.name,
+        dotColor: course.color || undefined,
+        meta: "Asignatura",
+      });
+    }
+    return items;
+  }, [agenda?.items, courses]);
+
+  const activeContextLabel = useMemo(() => {
+    if (!contextValue) return null;
+    return contextOptions.find((opt) => opt.value === contextValue)?.label ?? null;
+  }, [contextValue, contextOptions]);
 
   const maxDay = useMemo(
     () => Math.max(1, ...(stats?.days?.map((day) => day.minutes) ?? [1])),
     [stats],
   );
   const weekMetric = formatDurationCompact(stats?.week_minutes ?? 0);
+  const weekSessionsCount = stats?.week_sessions ?? 0;
+  const totalSessionsAllTime = stats?.total_sessions ?? 0;
   const activeNotice = timerNotice ?? notice;
   const renderCounter = (value: number, suffix = "") => allowPanelMotion
     ? <AnimatedCounter value={value} suffix={suffix} />
@@ -393,7 +435,7 @@ export default function FocusPage() {
     <div
       role="group"
       aria-label="Modo del temporizador"
-      className="inline-flex items-center gap-1 rounded-[10px] bg-foreground/[0.055] p-1"
+      className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
     >
       {(
         [
@@ -410,7 +452,7 @@ export default function FocusPage() {
             aria-pressed={active}
             onClick={() => changeMode(id)}
             className={cn(
-              "relative flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-[12px] max-md:min-h-11 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35 disabled:opacity-50",
+              "relative flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 max-md:min-h-11",
               active
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -420,7 +462,7 @@ export default function FocusPage() {
               <motion.span
                 layoutId={allowNavMotion ? `focus-mode-${view}` : undefined}
                 transition={{ duration: navDuration, ease: "easeOut" }}
-                className="absolute inset-0 rounded-[7px] bg-primary/10"
+                className="absolute inset-0 rounded-[6px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.13] dark:ring-white/[0.08]"
               />
             ) : null}
             <Icon className="relative z-10 h-3.5 w-3.5" strokeWidth={1.8} />
@@ -434,7 +476,7 @@ export default function FocusPage() {
   const durationControls = (
     <form
       key={`${durations.focus}:${durations.break}`}
-      className="mt-2 flex flex-wrap items-end gap-2"
+      className="mt-2.5 flex flex-wrap items-end justify-center gap-2.5 rounded-[9px] border border-[var(--ws-border)] bg-black/[0.02] p-3 dark:bg-white/[0.03]"
       onSubmit={(event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
@@ -445,7 +487,7 @@ export default function FocusPage() {
         { mode: "focus", label: "Concentración (min)" },
         { mode: "break", label: "Descanso (min)" },
       ] as const).map(({ mode, label }) => (
-        <label key={mode} className="flex flex-col gap-1 text-[12px] font-medium text-muted-foreground">
+        <label key={mode} className="flex flex-col gap-1 text-[11.5px] font-medium text-muted-foreground">
           {label}
           <input
             type="number"
@@ -456,12 +498,12 @@ export default function FocusPage() {
             step={1}
             required
             disabled={!ready}
-            className="h-9 w-20 rounded-[7px] border border-border bg-background px-2 font-mono tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+            className="h-8 w-20 rounded-[7px] border border-[var(--ws-border)] bg-background px-2 tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
           />
         </label>
       ))}
-      <Button type="submit" variant="secondary" size="sm" disabled={!ready} className="h-9 rounded-[7px] px-3 text-[12px]">
-        Guardar duraciones
+      <Button type="submit" variant="secondary" size="sm" disabled={!ready} className="h-8 rounded-[7px] px-3 text-[12px]">
+        Guardar
       </Button>
     </form>
   );
@@ -469,13 +511,13 @@ export default function FocusPage() {
   const densitySwitcher = (
     <div
       role="group"
-      aria-label="Densidad de Modo Enfoque"
-      className="inline-flex items-center gap-0.5 rounded-[10px] bg-foreground/[0.055] p-1"
+      aria-label="Densidad de Enfoque"
+      className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
     >
       {(
         [
-          { id: "essential" as FocusDensity, label: "Esencial" },
-          { id: "detailed" as FocusDensity, label: "Detallada" },
+          { id: "essential" as FocusDensity, label: "Compacta" },
+          { id: "detailed" as FocusDensity, label: "Completa" },
         ] as const
       ).map(({ id, label }) => {
         const active = density === id;
@@ -486,9 +528,9 @@ export default function FocusPage() {
             aria-pressed={active}
             onClick={() => selectDensity(id)}
             className={cn(
-              "rounded-[7px] px-2 py-1 text-[12px] max-md:min-h-11 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+              "rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 max-md:min-h-11",
               active
-                ? "bg-primary/10 text-foreground"
+                ? "bg-white text-foreground shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.13] dark:text-white dark:ring-white/[0.08]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -508,8 +550,8 @@ export default function FocusPage() {
           r={ringRadius}
           fill="none"
           stroke="currentColor"
-          strokeWidth="3.5"
-          className="text-foreground/[0.12]"
+          strokeWidth="4.5"
+          className="text-foreground/[0.14] dark:text-white/[0.14]"
         />
         <circle
           cx="108"
@@ -517,7 +559,7 @@ export default function FocusPage() {
           r={ringRadius}
           fill="none"
           stroke="currentColor"
-          strokeWidth="3.5"
+          strokeWidth="4.5"
           strokeLinecap="round"
           strokeOpacity={progress > 0 ? 1 : 0}
           strokeDasharray={ringCircumference}
@@ -528,24 +570,41 @@ export default function FocusPage() {
           className="text-primary"
         />
       </svg>
-      <div className="relative text-center">
-        <p className="font-mono text-[3.5rem] font-medium leading-none tabular-nums tracking-[-0.06em] text-foreground sm:text-[4.25rem]">
+      <div className="relative max-w-[74%] text-center">
+        <p className="text-[3.25rem] font-semibold leading-none tabular-nums tracking-[-0.04em] text-foreground sm:text-[4rem]">
           {clockLabel}
         </p>
         <p className="mt-2 text-[13px] font-medium text-muted-foreground">
           {statusLabel}
         </p>
+        {activeContextLabel ? (
+          <p className="mt-1 truncate text-[11.5px] text-muted-foreground/85" title={activeContextLabel}>
+            {activeContextLabel}
+          </p>
+        ) : null}
       </div>
     </div>
   );
 
   const renderMainControls = (showNotify: boolean) => (
-    <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+    <div className="mt-3 grid grid-cols-[44px_auto_44px] items-center justify-center gap-3">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={reset}
+        disabled={controlsDisabled}
+        aria-label="Reiniciar temporizador"
+        title="Reiniciar temporizador"
+        className="h-11 w-11 rounded-full border border-[var(--ws-border)] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+      >
+        <RotateCcw className="h-4 w-4" />
+      </Button>
       <Button
         type="button"
         onClick={toggle}
         disabled={controlsDisabled}
-        className="h-11 min-w-36 rounded-[7px] bg-primary px-5 text-[14px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85"
+        className="h-11 min-w-36 rounded-[8px] bg-primary px-6 text-[14px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85"
       >
         {finishing ? (
           <Loader2 className={cn("h-4 w-4", allowPanelMotion && "animate-spin")} />
@@ -556,31 +615,21 @@ export default function FocusPage() {
         )}
         {actionLabel}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={reset}
-        disabled={controlsDisabled}
-        aria-label="Reiniciar temporizador"
-        title="Reiniciar temporizador"
-        className="h-11 w-11 rounded-[7px] text-muted-foreground hover:text-foreground"
-      >
-        <RotateCcw className="h-4 w-4" />
-      </Button>
       {showNotify ? (
         <Button
           type="button"
           variant="ghost"
           size="icon"
           onClick={() => void askNotifications()}
-          aria-label="Activar notificaciones"
-          title="Activar notificaciones"
-          className="h-11 w-11 rounded-[7px] text-muted-foreground hover:text-foreground"
+          aria-label="Activar avisos al terminar la sesión"
+          title="Avisos al terminar la sesión"
+          className="h-11 w-11 rounded-full border border-[var(--ws-border)] text-muted-foreground hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
         >
-          <Bell className="h-4 w-4" />
+          <BellRing className="h-4 w-4" />
         </Button>
-      ) : null}
+      ) : (
+        <span aria-hidden className="h-11 w-11" />
+      )}
     </div>
   );
 
@@ -689,8 +738,8 @@ export default function FocusPage() {
                       onClick={() => void askNotifications()}
                       className="h-9 w-full justify-start rounded-[7px] text-[12px]"
                     >
-                      <Bell className="h-3.5 w-3.5" />
-                      Activar notificaciones
+                      <BellRing className="h-3.5 w-3.5" />
+                      Activar avisos de fin de sesión
                     </Button>
                   </div>
                 </motion.div>
@@ -742,125 +791,136 @@ export default function FocusPage() {
     <div
       data-focus-view="habitual"
       data-focus-density={density}
-      className="mx-auto w-full max-w-[1440px] space-y-6 px-4 pb-6 pt-2 sm:space-y-7 sm:px-6 lg:px-8"
+      className="w-full space-y-6 px-4 pb-6 pt-2 sm:px-6 lg:px-8"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-foreground/10 pb-4">
-        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.026em] text-foreground">
-          Modo Enfoque
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Vista de Modo Enfoque"
-            className="inline-flex items-center gap-0.5 rounded-[10px] bg-foreground/[0.055] p-1"
-          >
-            {(
-              [
-                { id: "habitual" as FocusView, label: "Habitual" },
-                { id: "immersive" as FocusView, label: "Inmersivo" },
-              ] as const
-            ).map(({ id, label }) => {
-              const active = view === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => selectView(id)}
-                  className={cn(
-                    "relative rounded-[7px] px-3 py-1.5 text-[12px] max-md:min-h-11 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
-                    active
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {active ? (
-                    <motion.span
-                      layoutId={allowNavMotion ? "focus-view-indicator" : undefined}
-                      transition={{ duration: navDuration, ease: "easeOut" }}
-                      className="absolute inset-0 rounded-[7px] bg-primary/10"
-                    />
-                  ) : null}
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
+      <PageHeader
+        title="Enfoque"
+        subtitle="Temporizador Pomodoro, sonido ambiente y bloques del día."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              ariaLabel="Vista de Enfoque"
+              layoutId="focus-view-indicator"
+              value={view}
+              onChange={selectView}
+              options={[
+                { value: "habitual" as FocusView, label: "Habitual" },
+                { value: "immersive" as FocusView, label: "Inmersivo" },
+              ]}
+            />
+            {fullscreenSupported ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void toggleFullscreen()}
+                aria-label={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+                title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+                className="h-8 rounded-[7px] border-[var(--ws-border)] px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
+              >
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">
+                  {isFullscreen ? "Salir" : "Pantalla completa"}
+                </span>
+              </Button>
+            ) : null}
           </div>
-
-          {densitySwitcher}
-
-          {fullscreenSupported ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void toggleFullscreen()}
-              aria-label={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-              title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-              className="h-9 rounded-[7px] px-3 text-[12px] text-muted-foreground"
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              <span className="hidden xl:inline">
-                {isFullscreen ? "Salir pantalla completa" : "Pantalla completa"}
-              </span>
-            </Button>
-          ) : null}
-        </div>
-      </header>
+        }
+      />
 
       {timerFeedback}
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:items-start xl:gap-10">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:items-stretch">
         <section
           aria-label="Temporizador de enfoque"
-          className="flex min-w-0 flex-col"
+          className="ws-surface flex min-w-0 flex-col justify-between p-5 sm:p-6"
         >
-          <div className="flex justify-center">{modeSwitcher}</div>
+          <div className="flex flex-col items-center">
+            {modeSwitcher}
 
-          <div className="mt-3 sm:mt-4">{renderTimerRing("size-[17rem] max-w-full sm:size-80")}</div>
+            <div className="mt-4 w-full max-w-xs">
+              <SelectMenu
+                value={contextValue}
+                onValueChange={setContextValue}
+                options={contextOptions}
+                placeholder="Asignar tarea o asignatura (opcional)"
+                ariaLabel="Contexto del temporizador"
+                className="w-full"
+              />
+            </div>
 
-          <AnimatePresence>
-            {completed ? (
-              <motion.div
-                key="habitual-completed"
-                initial={allowPanelMotion ? { opacity: 0, y: 4 } : false}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: panelDuration, ease: "easeOut" }}
-                className="mt-4 flex justify-center"
+            <div className="mt-5 sm:mt-6">{renderTimerRing("size-[16.5rem] max-w-full sm:size-[19rem]")}</div>
+
+            <AnimatePresence>
+              {completed ? (
+                <motion.div
+                  key="habitual-completed"
+                  initial={allowPanelMotion ? { opacity: 0, y: 4 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: panelDuration, ease: "easeOut" }}
+                  className="mt-3 flex justify-center"
+                >
+                  <span className="inline-flex items-center gap-1.5 px-1 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {mode === "focus" ? "Sesión completada" : "Descanso terminado"}
+                  </span>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+
+            {renderMainControls(true)}
+
+            <div className="mt-3 flex w-full max-w-md flex-col items-center">
+              <button
+                type="button"
+                aria-expanded={durationsOpen}
+                aria-controls="focus-durations-panel"
+                onClick={() => setDurationsOpen((open) => !open)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.06]"
               >
-                <span className="inline-flex items-center gap-1.5 px-1 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {mode === "focus" ? "Sesión completada" : "Descanso terminado"}
-                </span>
-              </motion.div>
+                <span>Duraciones</span>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform",
+                    durationsOpen && "rotate-180",
+                  )}
+                />
+              </button>
+              <AnimatePresence initial={false}>
+                {durationsOpen ? (
+                  <motion.div
+                    id="focus-durations-panel"
+                    key="focus-durations-panel"
+                    initial={allowPanelMotion ? { opacity: 0, height: 0 } : false}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={allowPanelMotion ? { opacity: 0, height: 0 } : { opacity: 0 }}
+                    transition={{ duration: panelDuration, ease: "easeOut" }}
+                    className="w-full overflow-hidden"
+                  >
+                    {durationControls}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+
+            {isDetailed && sessionsDone > 0 ? (
+              <p className="mt-3 text-center text-[12px] text-muted-foreground">
+                Sesiones de enfoque en esta visita: {renderCounter(sessionsDone)}
+              </p>
             ) : null}
-          </AnimatePresence>
+          </div>
 
-          {renderMainControls(true)}
-
-          <details className="mt-2 self-center text-[12px] text-muted-foreground">
-            <summary className="ws-row mx-auto w-fit cursor-pointer px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:py-3.5">Duraciones</summary>
-            {durationControls}
-          </details>
-
-          {isDetailed && sessionsDone > 0 ? (
-            <p className="mt-4 text-center text-[12px] text-muted-foreground">
-              Sesiones de enfoque en esta visita: {renderCounter(sessionsDone)}
-            </p>
-          ) : null}
-
-          <div className="mx-auto mt-6 w-full max-w-lg border-y border-foreground/10 py-1">
+          <div className="mt-5 rounded-[10px] border border-[var(--ws-border)] bg-black/[0.015] px-3 py-1 dark:bg-white/[0.02]">
             <button
               type="button"
               aria-expanded={ambientOpen}
               aria-controls="focus-ambient-panel"
               onClick={() => setAmbientOpen((open) => !open)}
-              className="ws-row flex min-h-11 w-full items-center justify-between gap-2 px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-10 w-full items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-foreground">
-                <Layers className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+                <Headphones className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                 <span className="truncate">Ambiente de estudio</span>
                 {ambient.playing ? (
                   <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
@@ -887,7 +947,7 @@ export default function FocusPage() {
                   animate={{ opacity: 1, height: "auto" }}
                   exit={allowPanelMotion ? { opacity: 0, height: 0 } : { opacity: 0 }}
                   transition={{ duration: panelDuration, ease: "easeOut" }}
-                  className="overflow-hidden px-2"
+                  className="overflow-hidden pb-2"
                 >
                   <AmbientPlayer controller={ambient} />
                 </motion.div>
@@ -896,20 +956,20 @@ export default function FocusPage() {
           </div>
         </section>
 
-        <div className="min-w-0 space-y-6 border-t border-foreground/10 pt-5 xl:border-l xl:border-t-0 xl:pl-8 xl:pt-0">
+        <div className="flex min-w-0 flex-col gap-5">
           <section
             aria-label="Estadísticas de enfoque"
-            className="min-w-0"
+            className="ws-surface min-w-0 p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.015em] text-foreground">
                 <BarChart3 className="h-4 w-4 text-muted-foreground" strokeWidth={1.8} />
                 Estadísticas
               </h2>
 
               <div className="flex items-center gap-2">
                 {isDetailed ? (
-                  <span className="inline-flex items-center gap-1 font-mono text-[12px] font-medium tabular-nums text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 text-[12px] font-medium tabular-nums text-muted-foreground">
                     <Flame className="h-3.5 w-3.5 text-amber-500" />
                     {renderCounter(stats?.streak_days ?? 0, " días")}
                   </span>
@@ -920,7 +980,7 @@ export default function FocusPage() {
                   aria-expanded={historyOpen}
                   aria-controls="focus-history-panel"
                   onClick={() => setHistoryOpen((open) => !open)}
-                  className="ws-row inline-flex min-h-11 items-center gap-1 px-2 text-[12px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-8 items-center gap-1 rounded-[7px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.06]"
                 >
                   <span>Últimos 7 días</span>
                   <ChevronDown
@@ -934,23 +994,30 @@ export default function FocusPage() {
               </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-3 divide-x divide-foreground/10 border-y border-foreground/10 py-3">
+            <div className="mt-3 grid grid-cols-3 divide-x divide-[var(--ws-border)] border-t border-[var(--ws-border)] pt-3">
               <div className="pr-3">
                 <p className="text-[11.5px] font-medium text-muted-foreground">Hoy</p>
-                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground sm:text-xl">
-                  {renderCounter(stats?.today_minutes ?? 0, " min")}
+                <p className="mt-1 text-base font-semibold tabular-nums text-foreground sm:text-xl">
+                  {formatDurationEs(stats?.today_minutes ?? 0)}
                 </p>
               </div>
               <div className="px-3">
                 <p className="text-[11.5px] font-medium text-muted-foreground">Semana</p>
-                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground sm:text-xl">
+                <p className="mt-1 text-base font-semibold tabular-nums text-foreground sm:text-xl">
                   {renderCounter(weekMetric.value, weekMetric.suffix)}
                 </p>
               </div>
-              <div className="pl-3">
-                <p className="text-[11.5px] font-medium text-muted-foreground">Sesiones</p>
-                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground sm:text-xl">
-                  {renderCounter(stats?.total_sessions ?? 0)}
+              <div
+                className="pl-3"
+                title={
+                  totalSessionsAllTime !== weekSessionsCount
+                    ? `Histórico total: ${totalSessionsAllTime} ${totalSessionsAllTime === 1 ? "sesión" : "sesiones"}`
+                    : undefined
+                }
+              >
+                <p className="text-[11.5px] font-medium text-muted-foreground">Sesiones (7 d)</p>
+                <p className="mt-1 text-base font-semibold tabular-nums text-foreground sm:text-xl">
+                  {renderCounter(weekSessionsCount)}
                 </p>
               </div>
             </div>
@@ -966,7 +1033,7 @@ export default function FocusPage() {
                   transition={{ duration: panelDuration, ease: "easeOut" }}
                   className="overflow-hidden"
                 >
-                  <div className="mt-4">
+                  <div className="mt-4 border-t border-[var(--ws-border)] pt-3">
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                       <span>Actividad reciente</span>
                       <span>minutos de enfoque</span>
@@ -982,7 +1049,7 @@ export default function FocusPage() {
                             <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
                               {day.minutes}
                             </span>
-                            <div aria-hidden="true" className="flex h-16 w-full max-w-8 items-end border-b border-foreground/10">
+                            <div aria-hidden="true" className="flex h-16 w-full max-w-8 items-end border-b border-[var(--ws-border)]">
                               <div
                                 className="w-full origin-bottom rounded-t-sm bg-primary/75"
                                 style={{ height: `${height}%` }}

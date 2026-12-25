@@ -17,18 +17,23 @@ import {
   Check,
   FolderInput,
   HardDrive,
-  LayoutGrid,
-  List,
   Loader2,
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { usePreferences } from "@/components/preferences-provider";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SelectMenu } from "@/components/ui/select-menu";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import {
   animationDuration,
   motionAllowed,
@@ -68,11 +73,17 @@ function stageLabel(stage: ImportStage): string {
 
 type LibraryFilter = "all" | "reading" | "not-started";
 type LibraryViewMode = "grid" | "list";
+type LibrarySortMode = "recent" | "title";
 
 const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
   { value: "all", label: "Todos" },
   { value: "reading", label: "En curso" },
   { value: "not-started", label: "Sin empezar" },
+];
+
+const SORT_OPTIONS: Array<{ value: LibrarySortMode; label: string }> = [
+  { value: "recent", label: "Más recientes" },
+  { value: "title", label: "Título (A-Z)" },
 ];
 
 const controlClass =
@@ -81,13 +92,12 @@ const iconControlClass =
   "ws-row inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground max-md:size-11";
 const segmentClass =
   "relative inline-flex h-8 items-center justify-center whitespace-nowrap text-muted-foreground hover:text-foreground max-md:h-11";
-const segmentGroupClass = "inline-flex items-center gap-0.5 rounded-[10px] bg-foreground/5 p-0.5";
 const primaryActionClass =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-2 bg-foreground px-3 text-background hover:bg-foreground/85 max-md:h-11";
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90 max-md:h-11";
 const secondaryActionClass =
-  "ws-row inline-flex h-8 items-center gap-2 border border-foreground/10 px-3 text-foreground max-md:h-11";
+  "ws-row inline-flex h-8 items-center gap-2 border border-[var(--ws-border)] px-3 text-foreground max-md:h-11";
 const coverFrameClass =
-  "relative aspect-[3/4] shrink-0 overflow-hidden rounded-md border border-foreground/10 bg-muted shadow-sm";
+  "relative aspect-[3/4] shrink-0 overflow-hidden rounded-md border border-[var(--ws-border)] bg-muted shadow-sm";
 const menuWidth = 216;
 const menuHeight = 224;
 const iconClass = "size-4 shrink-0";
@@ -157,7 +167,7 @@ function ReadingProgress({ percent, className }: { percent: number; className?: 
       <span className="h-0.5 flex-1 overflow-hidden rounded-full bg-foreground/10">
         <span className="block h-full bg-primary" style={{ width: `${percent}%` }} />
       </span>
-      <span aria-hidden="true" className="w-[4ch] shrink-0 text-right font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+      <span aria-hidden="true" className="w-[4ch] shrink-0 text-right text-[0.7rem] tabular-nums text-muted-foreground">
         {percent}%
       </span>
     </span>
@@ -188,6 +198,9 @@ export default function LibraryView() {
   const [deleting, setDeleting] = useState(false);
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [category, setCategory] = useState<"all" | LibraryCategoryId>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortMode, setSortMode] = useState<LibrarySortMode>("recent");
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [importCategory, setImportCategory] = useState<LibraryCategoryId>("apuntes");
   const [menu, setMenu] = useState<{ book: LocalBook; x: number; y: number } | null>(null);
   const [viewMode, setViewMode] = useState<LibraryViewMode>("grid");
@@ -235,7 +248,7 @@ export default function LibraryView() {
       aria-hidden="true"
       layoutId={allowEntryMotion ? layoutId : undefined}
       transition={{ duration: allowEntryMotion ? animationDuration(0.18, animationSpeed) : 0, ease: [0.22, 1, 0.36, 1] }}
-      className="absolute inset-0 rounded-[7px] bg-primary/10"
+      className="absolute inset-0 rounded-[6px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.13] dark:ring-white/[0.06]"
     />
   );
 
@@ -562,16 +575,40 @@ export default function LibraryView() {
     [books],
   );
 
-  const visibleBooks = useMemo(
-    () =>
-      books.filter((book) => {
-        if (category !== "all" && book.category !== category) return false;
-        if (filter === "reading") return book.lastPage > 1;
-        if (filter === "not-started") return book.lastPage <= 1;
-        return true;
-      }),
-    [books, category, filter],
-  );
+  const visibleBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = books.filter((book) => {
+      if (category !== "all" && book.category !== category) return false;
+      if (filter === "reading" && !(book.lastPage > 1)) return false;
+      if (filter === "not-started" && !(book.lastPage <= 1)) return false;
+      if (q && !book.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (sortMode === "title") {
+      return [...list].sort((a, b) =>
+        a.title.localeCompare(b.title, "es", { sensitivity: "base" }),
+      );
+    }
+    return list;
+  }, [books, category, filter, searchQuery, sortMode]);
+
+  const handleDragOverDropzone = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (!draggingFiles) setDraggingFiles(true);
+  };
+
+  const handleDragLeaveDropzone = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDraggingFiles(false);
+    }
+  };
+
+  const handleDropDropzone = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDraggingFiles(false);
+    if (isImportingForAccount) return;
+    void handleFiles(event.dataTransfer.files);
+  };
 
   const categoryTabs = useMemo(
     () => [
@@ -628,58 +665,50 @@ export default function LibraryView() {
         }}
       />
 
-      <header
-        data-library-header
-        className="flex flex-wrap items-end justify-between gap-4 border-b border-foreground/10 pb-4"
-      >
-        <div className="min-w-0">
-          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.026em]">
-            Biblioteca
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-muted-foreground">
-            <span className="inline-flex items-center gap-2">
-              <HardDrive className={iconClass} strokeWidth={1.7} />
-              Solo en este dispositivo
-            </span>
-            {isDetailed && books.length > 0 ? (
-              <p className="font-mono tabular-nums">
-                {books.length} {books.length === 1 ? "PDF" : "PDFs"} · {formatBytes(totalSize)}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center rounded-[7px] border border-foreground/10 pl-2 text-[0.75rem] text-muted-foreground">
-            <span className="whitespace-nowrap">Guardar en</span>
-            <select
-              value={importCategory}
-              onChange={(event) => setImportCategory(normalizeCategory(event.target.value))}
-              aria-label="Sección para los nuevos PDFs"
-              className="h-8 max-w-32 cursor-pointer truncate rounded-[7px] bg-transparent px-1 font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
-            >
-              {LIBRARY_CATEGORIES.map((option) => (
-                <option key={option.id} value={option.id} className="bg-card text-foreground">
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={isImportingForAccount}
-            className={cn(controlClass, primaryActionClass)}
+      <PageHeader
+        title="Biblioteca"
+        badge={
+          <span
+            title="Los PDFs y anotaciones de esta biblioteca se guardan solo en este dispositivo"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ws-border)] bg-black/[0.03] px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:bg-white/[0.05]"
           >
-            {isImportingForAccount ? (
-              <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
-            ) : (
-              <Plus className={iconClass} strokeWidth={1.7} />
-            )}
-            {isImportingForAccount ? "Importando…" : "Importar PDF"}
-          </button>
-        </div>
-      </header>
+            <HardDrive className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+            Almacenamiento local
+          </span>
+        }
+        subtitle={
+          isDetailed && books.length > 0
+            ? `${books.length} ${books.length === 1 ? "PDF" : "PDFs"} · ${formatBytes(totalSize)}`
+            : "Tus libros y apuntes en PDF guardados en este equipo."
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectMenu
+              value={importCategory}
+              onValueChange={(value) => setImportCategory(normalizeCategory(value))}
+              options={LIBRARY_CATEGORIES.map((option) => ({
+                value: option.id,
+                label: option.label,
+              }))}
+              ariaLabel="Sección para los nuevos PDFs"
+              triggerClassName="min-w-[8.5rem]"
+            />
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={isImportingForAccount}
+              className={cn(controlClass, primaryActionClass)}
+            >
+              {isImportingForAccount ? (
+                <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
+              ) : (
+                <Plus className={iconClass} strokeWidth={1.7} />
+              )}
+              {isImportingForAccount ? "Importando…" : "Importar PDF"}
+            </button>
+          </div>
+        }
+      />
 
       {isAccountSynced && error ? (
         <div
@@ -702,7 +731,7 @@ export default function LibraryView() {
         <div
           role="status"
           data-legacy-library-notice
-          className="mt-4 flex items-start gap-3 rounded-[10px] border border-foreground/10 bg-card/60 p-3 text-[0.8125rem] text-muted-foreground backdrop-blur-md"
+          className="mt-4 flex items-start gap-3 rounded-[10px] border border-[var(--ws-border)] bg-card/60 p-3 text-[0.8125rem] text-muted-foreground backdrop-blur-md"
         >
           <span className="min-w-0 flex-1 break-words leading-relaxed">
             Hay PDFs o anotaciones locales de una versión anterior sin cuenta asignada en este
@@ -725,28 +754,21 @@ export default function LibraryView() {
           <Loader2 className={cn(iconClass, allowPanelMotion && "animate-spin")} strokeWidth={1.7} />
           Leyendo tu biblioteca local…
         </div>
-      ) : books.length === 0 ? (
-        <section className="space-y-2 py-6">
-          <h2 className="text-base font-semibold tracking-[-0.018em]">Aún no tienes libros</h2>
-          <p className="text-sm text-muted-foreground">Importa un PDF para empezar tu biblioteca local.</p>
-        </section>
       ) : (
         <div
           data-library-layout
           className={cn(
-            "mt-6 grid grid-cols-1 items-start gap-6 sm:mt-7 lg:gap-8",
-            !recentsCollapsed && "xl:[grid-template-columns:minmax(0,1fr)_clamp(13rem,20%,16rem)]",
+            "mt-5 grid grid-cols-1 items-start gap-6 lg:gap-8",
+            books.length > 0 && !recentsCollapsed && "xl:[grid-template-columns:minmax(0,1fr)_clamp(13rem,20%,16rem)]",
           )}
         >
-          {/* Columna principal: Colecciones arriba + controles + cuadrícula/lista */}
-          <div className="min-w-0 space-y-6 sm:space-y-7">
-            {/* Colecciones (categorías existentes con contadores reales) */}
+          <div className="min-w-0 space-y-5">
+            {/* Colecciones siempre visibles */}
             <section aria-label="Colecciones">
-              <h2 className="mb-2 text-base font-semibold tracking-[-0.018em]">Colecciones</h2>
               <div
                 role="tablist"
                 aria-label="Secciones de la biblioteca"
-                className="flex flex-wrap gap-1 border-b border-foreground/10 pb-2"
+                className="flex flex-wrap gap-1 border-b border-[var(--ws-border)] pb-2"
               >
                 {categoryTabs.map((tab, index) => {
                   const active = category === tab.id;
@@ -765,13 +787,13 @@ export default function LibraryView() {
                       className={cn(
                         controlClass,
                         segmentClass,
-                        "gap-1.5 px-2",
+                        "gap-1.5 px-2.5",
                         active && "text-foreground",
                       )}
                     >
                       {active ? segmentIndicator("library-collection") : null}
-                      <span className="relative">{tab.label}</span>
-                      <span className="relative font-mono text-[0.7rem] tabular-nums text-muted-foreground">
+                      <span className="relative z-10">{tab.label}</span>
+                      <span className="relative z-10 text-[0.7rem] tabular-nums text-muted-foreground">
                         {tab.count}
                       </span>
                     </button>
@@ -780,86 +802,52 @@ export default function LibraryView() {
               </div>
             </section>
 
-            {/* Barra de herramientas: título activo, filtros de lectura, alternancia lista/cuadrícula y botón de recientes */}
+            {/* Barra de herramientas siempre visible */}
             <section aria-label="Libros">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="text-base font-semibold tracking-[-0.018em]">
-                    {category === "all" ? "Todos los libros" : categoryLabel(category)}
-                    <span className="ml-2 align-middle font-mono text-[0.75rem] font-normal tabular-nums text-muted-foreground">
-                      {visibleBooks.length} de {books.length}
-                    </span>
-                  </h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Buscar en tus PDFs…"
+                    aria-label="Buscar libros en la biblioteca"
+                    className="h-8 w-full rounded-[7px] border border-[var(--ws-border)] bg-white/75 pl-8 pr-2.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-white/[0.04]"
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div
-                    role="group"
-                    aria-label="Filtrar por estado de lectura"
-                    className={segmentGroupClass}
-                  >
-                    {FILTERS.map((option) => {
-                      const active = filter === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          onClick={() => setFilter(option.value)}
-                          aria-pressed={active}
-                          className={cn(
-                            controlClass,
-                            segmentClass,
-                            "px-2.5",
-                            active && "text-foreground",
-                          )}
-                        >
-                          {active ? segmentIndicator("library-filter") : null}
-                          <span className="relative">{option.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <SegmentedControl
+                    ariaLabel="Filtrar por estado de lectura"
+                    layoutId="library-filter"
+                    value={filter}
+                    onChange={setFilter}
+                    options={FILTERS.map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                    }))}
+                  />
 
-                  <div
-                    role="group"
-                    aria-label="Modo de visualización"
-                    className={segmentGroupClass}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => updateViewMode("grid")}
-                      aria-pressed={viewMode === "grid"}
-                      aria-label="Vista en cuadrícula"
-                      title="Vista en cuadrícula"
-                      className={cn(
-                        controlClass,
-                        segmentClass,
-                        "w-8 max-md:w-11",
-                        viewMode === "grid" && "text-foreground",
-                      )}
-                    >
-                      {viewMode === "grid" ? segmentIndicator("library-view-mode") : null}
-                      <LayoutGrid className={cn(iconClass, "relative")} strokeWidth={1.7} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateViewMode("list")}
-                      aria-pressed={viewMode === "list"}
-                      aria-label="Vista en lista"
-                      title="Vista en lista"
-                      className={cn(
-                        controlClass,
-                        segmentClass,
-                        "w-8 max-md:w-11",
-                        viewMode === "list" && "text-foreground",
-                      )}
-                    >
-                      {viewMode === "list" ? segmentIndicator("library-view-mode") : null}
-                      <List className={cn(iconClass, "relative")} strokeWidth={1.7} />
-                    </button>
-                  </div>
+                  <SelectMenu
+                    value={sortMode}
+                    onValueChange={(value) => setSortMode(value as LibrarySortMode)}
+                    options={SORT_OPTIONS}
+                    ariaLabel="Ordenar libros"
+                    triggerClassName="min-w-[8.75rem]"
+                  />
 
-                  {recentsCollapsed ? (
+                  <ViewToggle
+                    value={viewMode}
+                    onChange={updateViewMode}
+                    ariaLabel="Modo de visualización"
+                    layoutId="library-view-mode"
+                  />
+
+                  {books.length > 0 && recentsCollapsed ? (
                     <button
                       type="button"
                       onClick={toggleRecents}
@@ -874,6 +862,50 @@ export default function LibraryView() {
                 </div>
               </div>
 
+              {books.length === 0 ? (
+                <EmptyState
+                  variant="dropzone"
+                  dragging={draggingFiles}
+                  onDragOver={handleDragOverDropzone}
+                  onDragLeave={handleDragLeaveDropzone}
+                  onDrop={handleDropDropzone}
+                  icon={<Upload className="h-5 w-5" strokeWidth={1.7} />}
+                  title="Aún no tienes PDFs en tu biblioteca"
+                  description="Arrastra archivos PDF aquí o impórtalos desde tu equipo. Se guardan localmente en este dispositivo para leer y subrayar sin conexión."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      disabled={isImportingForAccount}
+                      className={cn(controlClass, primaryActionClass)}
+                    >
+                      <Plus className={iconClass} strokeWidth={1.7} />
+                      Importar PDF
+                    </button>
+                  }
+                  className="min-h-[300px]"
+                />
+              ) : visibleBooks.length === 0 ? (
+                <EmptyState
+                  icon={<Search className="h-5 w-5" strokeWidth={1.7} />}
+                  title="No hay PDFs que coincidan"
+                  description="Prueba con otro término de búsqueda o limpia los filtros activos."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setFilter("all");
+                        setCategory("all");
+                      }}
+                      className={cn(controlClass, secondaryActionClass)}
+                    >
+                      Limpiar filtros
+                    </button>
+                  }
+                />
+              ) : null}
+
               {/* Colección de libros: cuadrícula o lista */}
               <motion.div
                 layout={allowPanelMotion}
@@ -881,9 +913,11 @@ export default function LibraryView() {
                 data-view-mode={viewMode}
                 transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
                 className={
-                  viewMode === "grid"
-                    ? "relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6 xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] xl:gap-x-6"
-                    : "relative flex flex-col divide-y divide-foreground/10 border-y border-foreground/10"
+                  visibleBooks.length === 0
+                    ? "hidden"
+                    : viewMode === "grid"
+                      ? "relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6 xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] xl:gap-x-6"
+                      : "relative flex flex-col divide-y divide-[var(--ws-border)] border-y border-[var(--ws-border)]"
                 }
               >
                 <AnimatePresence key={accountId ?? "signed-out"} mode="popLayout" initial={false}>
@@ -1051,21 +1085,6 @@ export default function LibraryView() {
                     );
                   })}
                 </AnimatePresence>
-
-                {visibleBooks.length === 0 ? (
-                  <motion.p
-                    key="library-empty"
-                    initial={allowPanelMotion ? { opacity: 0, y: 6 } : false}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: itemDuration }}
-                    className="col-span-full py-4 text-sm text-muted-foreground"
-                  >
-                    {filter !== "all"
-                      ? "No hay libros que coincidan con el filtro."
-                      : `Aún no hay PDFs en ${categoryLabel(category)}.`}
-                  </motion.p>
-                ) : null}
               </motion.div>
             </section>
           </div>

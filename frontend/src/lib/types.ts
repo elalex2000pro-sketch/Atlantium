@@ -466,6 +466,7 @@ export interface FocusStats {
   week_minutes: number;
   streak_days: number;
   total_sessions: number;
+  week_sessions?: number;
   days: FocusDay[];
 }
 

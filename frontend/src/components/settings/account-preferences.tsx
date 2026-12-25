@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound, UserRound } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -19,6 +19,14 @@ export function AccountPreferences() {
   const [busy, setBusy] = useState<"profile" | "password" | null>(null);
   const [profileNotice, setProfileNotice] = useState("");
   const [passwordNotice, setPasswordNotice] = useState("");
+
+  useEffect(() => {
+    if (user?.full_name !== undefined) setName(user.full_name ?? "");
+  }, [user?.full_name]);
+
+  useEffect(() => {
+    if (user?.timezone) setZone(user.timezone);
+  }, [user?.timezone]);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

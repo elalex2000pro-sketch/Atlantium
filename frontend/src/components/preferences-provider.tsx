@@ -262,20 +262,40 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    type Battery = EventTarget & { charging: boolean };
+    type Battery = EventTarget & {
+      charging: boolean;
+      level?: number;
+      chargingTime?: number;
+      dischargingTime?: number;
+    };
+    const isSyntheticDesktopBattery = (value: Battery) =>
+      value.charging === true &&
+      value.level === 1 &&
+      value.chargingTime === 0 &&
+      value.dischargingTime === Infinity;
     const device = navigator as Navigator & { getBattery?: () => Promise<Battery> };
     let disposed = false;
     let battery: Battery | undefined;
-    const update = () => setCharging(battery?.charging ?? null);
+    const update = () => {
+      if (!battery || isSyntheticDesktopBattery(battery)) {
+        setCharging(null);
+      } else {
+        setCharging(battery.charging);
+      }
+    };
     void device.getBattery?.().then((value) => {
       if (disposed) return;
       battery = value;
       update();
       battery.addEventListener("chargingchange", update);
+      battery.addEventListener("levelchange", update);
+      battery.addEventListener("dischargingtimechange", update);
     }).catch(() => {});
     return () => {
       disposed = true;
       battery?.removeEventListener("chargingchange", update);
+      battery?.removeEventListener("levelchange", update);
+      battery?.removeEventListener("dischargingtimechange", update);
     };
   }, []);
 

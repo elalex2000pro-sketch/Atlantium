@@ -101,7 +101,7 @@
 
 .settings-tab[aria-selected="true"] {
   font-weight: 600;
-  color: var(--settings-accent-text);
+  color: hsl(var(--foreground));
 }
 
 .settings-tab-selection {
@@ -109,12 +109,21 @@
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: hsl(var(--primary) / 0.14);
+  background: rgb(0 0 0 / 0.06);
+}
+
+.dark .settings-tab-selection {
+  background: rgb(255 255 255 / 0.1);
 }
 
 .settings-tab:hover, .settings-results button:hover,
 .settings-disclosure > :is(summary, button):hover {
-  background-color: hsl(var(--primary) / 0.07);
+  background-color: rgb(0 0 0 / 0.04);
+}
+
+.dark .settings-tab:hover, .dark .settings-results button:hover,
+.dark .settings-disclosure > :is(summary, button):hover {
+  background-color: rgb(255 255 255 / 0.06);
 }
 
 .settings-main, .settings-stack, .settings-panel, .settings-advanced-body {
@@ -314,8 +323,15 @@
 }
 
 .settings-layout .settings-segments > button[aria-pressed="true"] {
-  background: var(--settings-accent);
-  color: hsl(var(--primary-foreground));
+  background: rgb(255 255 255);
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), inset 0 0 0 1px rgb(0 0 0 / 0.05);
+}
+
+.dark .settings-layout .settings-segments > button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.14);
+  color: #f5f5f3;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 
 .settings-appearance {
@@ -535,13 +551,28 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
 @media (min-width: 64rem) {
   .settings-layout {
     grid-template-columns: minmax(12.75rem, 15rem) minmax(0, 1fr);
-    gap: 1rem;
-    padding: 0.5rem 2rem 2rem;
+    gap: 1.25rem;
+    height: calc(100dvh - 2.75rem);
+    overflow: hidden;
+    align-items: stretch;
+    padding: 0 2rem;
   }
 
   .settings-sidebar {
-    position: sticky;
-    top: 1rem;
+    position: static;
+    align-self: stretch;
+    align-content: start;
+    margin-block: 1rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .settings-main {
+    height: 100%;
+    overflow-y: auto;
+    padding: 1rem 0.25rem 2.5rem 0;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 }
 
@@ -554,17 +585,6 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-s
   .settings-tab {
     gap: 0.375rem;
     font-size: 0.8125rem;
-  }
-}
-
-@media (min-width: 80rem) {
-  .settings-appearance {
-    grid-template-columns: minmax(0, 1fr) 8.5rem;
-  }
-
-  .settings-preview {
-    border-top: 0;
-    border-left: 1px solid var(--settings-line);
   }
 }
 

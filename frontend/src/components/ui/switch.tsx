@@ -23,9 +23,9 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative inline-flex h-[30px] w-[52px] shrink-0 items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ease-mac focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0066FF]/25 disabled:cursor-not-allowed disabled:opacity-45",
+        "relative inline-flex h-[30px] w-[52px] shrink-0 items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ease-mac focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-45",
         checked
-          ? "border-[#0066FF]/30 bg-[#0066FF] shadow-[0_6px_18px_-8px_rgba(0,102,255,0.9),inset_0_1px_0_rgba(255,255,255,0.28)]"
+          ? "border-primary/30 bg-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
           : "border-slate-300/80 bg-slate-300/70 shadow-[inset_0_1px_2px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-white/15",
         className,
       )}

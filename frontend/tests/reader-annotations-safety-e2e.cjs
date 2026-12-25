@@ -475,7 +475,7 @@ async function verifyReaderAnnotationsSafety(browser, { WEB, request }) {
     });
     await page.getByRole('link', { name: 'Volver a la biblioteca' }).click();
     await page.waitForURL('**/library', { timeout: 30000 });
-    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await page.waitForURL('**/login', { timeout: 30000 });
     await loginViaUi(page, accB.email);
 

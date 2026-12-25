@@ -114,7 +114,8 @@ async function main() {
         // Scrolling dismisses the tooltip. Check the compact rail after the keyboard flow.
         await verifyStickySidebar(page, sidebar);
         await page.screenshot({ path: path.join(output, `${width}-${theme}-compact.png`), animations: 'disabled' });
-        await sidebar.getByRole('link', { name: 'Ajustes', exact: true }).click();
+        await sidebar.locator('button[aria-haspopup="menu"]').click();
+        await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
         await page.waitForURL('**/settings');
         const settings = page.getByRole('tabpanel');
         const openAdvanced = () => settings.getByText('Opciones avanzadas', { exact: true }).click();

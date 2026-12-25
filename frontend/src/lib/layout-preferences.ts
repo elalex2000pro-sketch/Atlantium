@@ -305,6 +305,42 @@ export function useLayoutEditing(): boolean {
   return useSyncExternalStore(subscribeEditing, isLayoutEditing, () => false);
 }
 
+const CONTEXT_PANEL_KEY = "layout_context_panel";
+let contextPanelSnapshot: boolean | null = null;
+
+function readContextPanelOpen(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(CONTEXT_PANEL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getContextPanelOpen(): boolean {
+  if (contextPanelSnapshot === null) contextPanelSnapshot = readContextPanelOpen();
+  return contextPanelSnapshot;
+}
+
+export function setContextPanelOpen(open: boolean): void {
+  contextPanelSnapshot = open;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(CONTEXT_PANEL_KEY, open ? "1" : "0");
+    } catch {
+      // Sin almacenamiento solo se pierde la persistencia.
+    }
+  }
+  emitLayout();
+}
+
+export function useContextPanelPreference() {
+  const open = useSyncExternalStore(subscribe, getContextPanelOpen, () => false);
+  const setOpen = useCallback((value: boolean) => setContextPanelOpen(value), []);
+  const toggle = useCallback(() => setContextPanelOpen(!getContextPanelOpen()), []);
+  return { open, setOpen, toggle };
+}
+
 export function rectsOverlap(a: PanelRect, b: PanelRect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }

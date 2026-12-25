@@ -75,7 +75,10 @@ export function localDateKey(date = new Date()): string {
 export function gradeOverTen(percent: number | null | undefined): string {
   return percent === null || percent === undefined || !Number.isFinite(percent)
     ? "—"
-    : (percent / 10).toFixed(1);
+    : new Intl.NumberFormat("es-ES", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }).format(percent / 10);
 }
 
 export function parseGradeInput(value: string): number | null {

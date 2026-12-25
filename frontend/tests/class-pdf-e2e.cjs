@@ -35,7 +35,7 @@ async function main() {
         localStorage.setItem("hasCompletedOnboarding_v1", "true");
       }, account);
       await page.goto("http://127.0.0.1:3000/classes/" + group.id);
-      await page.getByTitle("Cuadernos y archivos", { exact: true }).click();
+      await page.getByRole("tab", { name: "Materiales", exact: true }).click();
       return page;
     }
     const source = await browser.newPage();

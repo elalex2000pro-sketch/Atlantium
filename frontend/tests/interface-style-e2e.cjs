@@ -52,11 +52,12 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
 
     await style('Fondo').click();
     const wallpaper = page.getByRole('combobox', { name: 'Fondo de pantalla', exact: true });
-    await wallpaper.selectOption('forest');
+    await wallpaper.click();
+    await page.getByRole('listbox').getByRole('option', { name: 'Bosque', exact: true }).click();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await applied('wallpaper');
     await openAdvanced();
-    assert.equal(await wallpaper.inputValue(), 'forest');
+    assert.match(await wallpaper.innerText(), /Bosque/);
     assert.equal(await style('Fondo').getAttribute('aria-pressed'), 'true');
     assert.match(await page.locator('html').evaluate((element) => getComputedStyle(element).backgroundImage), /linear-gradient/);
     assert.equal(await question.count(), 0);
@@ -93,15 +94,14 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });
     const hero = page.locator('[data-dashboard-hero]');
     await hero.getByRole('link', { name: 'Abrir planificador' }).waitFor();
-    const dateBadge = hero.locator('[class~="backdrop-blur-xl"]');
     await page.locator('html.dark[data-interface-style="solid"]').waitFor();
-    assert.equal(await dateBadge.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(241, 242, 246)');
-    assert.match(await hero.getByRole('heading').innerText(), /, Prueba\.$/);
+    assert.equal(await page.locator('.ws-surface').first().evaluate((element) => getComputedStyle(element).backdropFilter), 'none');
+    assert.match(await hero.getByRole('heading').innerText(), /, Prueba\.?$/);
     assert.equal(await hero.getByRole('button', { name: 'Crear con IA' }).count(), 0);
     assert.equal(await page.getByRole('complementary', { name: 'Panel de contexto' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Mes anterior' }).count(), 0);
-    const focusTimer = page.getByRole('region', { name: 'Modo Enfoque' });
-    await focusTimer.getByRole('button', { name: '5', exact: true }).click();
+    const focusTimer = page.getByRole('region', { name: 'Enfoque' });
+    await focusTimer.getByRole('button', { name: '5 min', exact: true }).click();
     await focusTimer.getByText('05:00', { exact: true }).waitFor();
     await navigation.waitFor();
 

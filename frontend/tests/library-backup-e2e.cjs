@@ -171,7 +171,7 @@ async function verifyLibraryBackup(browser, { WEB, request }) {
   }
 
   async function logoutViaUi() {
-    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).first().click();
+    await require('./e2e-logout.cjs').logoutViaSidebarMenu(page);
     await page.waitForURL('**/login', { timeout: 30000 });
   }
 

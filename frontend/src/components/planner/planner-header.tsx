@@ -66,34 +66,30 @@ export function PlannerHeader({
 
   return (
     <>
-      <header className="border-b border-black/[0.06] pb-5 dark:border-white/[0.07]">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted-foreground">
-          <span className="-ml-1.5 inline-flex items-center rounded-[5px] px-1.5 py-0.5 font-medium">
-            {todayLabel}
-          </span>
-          {density === "detailed" && monthPendingExamCount > 0 ? (
-            <>
-              <span aria-hidden="true" className="opacity-40">·</span>
-              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-rose-600 dark:text-rose-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                {monthPendingExamCount === 1
-                  ? "1 examen sin nota"
-                  : `${monthPendingExamCount} exámenes sin nota`}
-              </span>
-            </>
-          ) : null}
-        </div>
-
-        <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-5">
-            <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.026em] text-foreground sm:text-[30px]">
-              Planificador
-            </h1>
+      <header className="border-b border-[var(--ws-border)] pb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] text-foreground sm:text-[28px]">
+                  Planificador
+                </h1>
+                {density === "detailed" && monthPendingExamCount > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/20 bg-rose-500/[0.08] px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-rose-600 dark:text-rose-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    {monthPendingExamCount === 1
+                      ? "1 examen sin nota"
+                      : `${monthPendingExamCount} exámenes sin nota`}
+                  </span>
+                ) : null}
+              </div>
+              {todayLabel ? <span className="sr-only">{todayLabel}</span> : null}
+            </div>
 
             <div
               role="tablist"
               aria-label="Secciones del planificador"
-              className="inline-flex items-center rounded-[7px] bg-black/[0.04] p-0.5 dark:bg-white/[0.06]"
+              className="inline-flex h-8 items-center rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
             >
               {SECTIONS.map((section, index) => {
                 const Icon = section.icon;
@@ -110,7 +106,7 @@ export function PlannerHeader({
                     onClick={() => onSectionChange(section.id)}
                     onKeyDown={(event) => handleTabKeyDown(event, index)}
                     className={cn(
-                      "relative isolate flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "relative isolate flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       selected
                         ? "text-foreground"
                         : "text-muted-foreground hover:text-foreground",
@@ -122,12 +118,12 @@ export function PlannerHeader({
                           layoutId="planner-section-tab"
                           aria-hidden
                           transition={{ duration: navDuration, ease: [0.22, 1, 0.36, 1] }}
-                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
+                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.13] dark:ring-white/[0.06]"
                         />
                       ) : (
                         <span
                           aria-hidden
-                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.12] dark:ring-white/[0.08]"
+                          className="absolute inset-0 -z-10 rounded-[5px] bg-white shadow-sm ring-1 ring-black/[0.05] dark:bg-white/[0.13] dark:ring-white/[0.06]"
                         />
                       ))}
                     <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
