@@ -6,7 +6,8 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession
 from app.core.rate_limit import limiter
 from app.models.bug_report import BugReport
-from app.schemas.feedback import BugReportCreate, BugReportRead
+from app.schemas.feedback import BugReportCreate, BugReportMineRead, BugReportRead
+from app.services.sheets_sync import enqueue_report_sync
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
 
@@ -29,12 +30,14 @@ async def submit_feedback(
         platform=payload.platform,
     )
     db.add(report)
+    await db.flush()
+    await enqueue_report_sync(db, report.id)
     await db.commit()
     await db.refresh(report)
     return report
 
 
-@router.get("/mine", response_model=list[BugReportRead])
+@router.get("/mine", response_model=list[BugReportMineRead])
 async def list_my_feedback(
     current_user: CurrentUser,
     db: DbSession,

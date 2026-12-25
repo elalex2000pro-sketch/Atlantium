@@ -73,3 +73,11 @@ class BugReportRead(BaseModel):
     app_version: str | None
     platform: BugReportPlatform
     created_at: datetime
+
+
+class BugReportMineRead(BugReportRead):
+    """Lectura extendida para /feedback/mine con el estado y respuesta de administración."""
+
+    status: str = "open"
+    resolution_message: str | None = None
+    resolved_at: datetime | None = None

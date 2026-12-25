@@ -53,9 +53,8 @@ async def _authenticate_token(raw_token: str) -> tuple[uuid.UUID, int, float] | 
 
     async with AsyncSessionLocal() as session:
         user = await session.get(User, user_id)
-    # Igual que en las rutas REST: un reset de contrasena invalida los tokens
-    # anteriores tambien para el WebSocket.
-    if user is None or token_version != int(user.token_version or 0):
+    # Igual que en las rutas REST: reset/cierre forzado/suspensión invalidan el WebSocket.
+    if user is None or user.is_suspended or token_version != int(user.token_version or 0):
         return None
     return user_id, token_version, expires_at
 
@@ -90,7 +89,11 @@ async def _check_session_and_checkpoint_presence(user_id: uuid.UUID, token_versi
     now = datetime.now(tz=UTC)
     cutoff = now - _PRESENCE_CHECKPOINT_INTERVAL
     stale = or_(User.last_seen_at.is_(None), User.last_seen_at <= cutoff)
-    current_session = (User.id == user_id, User.token_version == token_version)
+    current_session = (
+        User.id == user_id,
+        User.token_version == token_version,
+        User.is_suspended.is_(False),
+    )
     async with AsyncSessionLocal() as session:
         needs_checkpoint = await session.scalar(select(stale).where(*current_session))
         if needs_checkpoint is None:
@@ -106,7 +109,11 @@ async def _presence_changed(user_id: uuid.UUID, *, token_version: int | None = N
     now = datetime.now(tz=UTC)
     async with AsyncSessionLocal() as session:
         user = await session.get(User, user_id)
-        if user is None or (token_version is not None and token_version != int(user.token_version or 0)):
+        if (
+            user is None
+            or user.is_suspended
+            or (token_version is not None and token_version != int(user.token_version or 0))
+        ):
             return False
         user.last_seen_at = now
         await session.commit()
