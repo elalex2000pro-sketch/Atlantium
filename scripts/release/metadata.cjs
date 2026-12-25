@@ -18,6 +18,9 @@ if(require.main===module){
   const root=path.resolve(__dirname,'../..'),version=checkVersions(root,process.env.GITHUB_REF_NAME);
   const notes=fs.readFileSync(path.join(root,'docs/releases',version+'.md'),'utf8');
   const directory=process.argv[2];assert.ok(directory,'Indicar carpeta de artefactos');
-  const manifest=createMetadata(version,notes,path.join(directory,'Academic-Autopilot-Setup.exe'));
+  const preferred=path.join(directory,'Atlantium-Setup.exe');
+  const legacy=path.join(directory,'Academic-Autopilot-Setup.exe');
+  const installer=fs.existsSync(preferred)?preferred:legacy;
+  const manifest=createMetadata(version,notes,installer);
   fs.writeFileSync(path.join(directory,'version.json'),JSON.stringify(manifest,null,2)+'\n');
 }

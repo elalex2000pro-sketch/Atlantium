@@ -53,18 +53,20 @@ function checkManifest(root,version){
 function checkReleaseAssets(directory,version){
   assert.match(version,/^\d+\.\d+\.\d+$/,'Versión inválida para validar artefactos');
   const required=[
-    'Academic-Autopilot-Setup.exe',
-    'Academic-Autopilot-Setup.exe.blockmap',
-    `Academic-Autopilot-${version}-mac.dmg`,
-    `Academic-Autopilot-${version}-mac.zip`,
+    'Atlantium-Setup.exe',
+    'Atlantium-Setup.exe.blockmap',
+    `Atlantium-${version}-mac.dmg`,
+    `Atlantium-${version}-mac.zip`,
     'latest.yml',
     'latest-mac.yml',
     'version.json',
   ];
   const allowed=new Set([
     ...required,
-    `Academic-Autopilot-${version}-mac.dmg.blockmap`,
-    `Academic-Autopilot-${version}-mac.zip.blockmap`,
+    `Atlantium-${version}-mac.dmg.blockmap`,
+    `Atlantium-${version}-mac.zip.blockmap`,
+    'Academic-Autopilot-Setup.exe',
+    'Academic-Autopilot-Setup.exe.blockmap',
   ]);
   const entries=fs.readdirSync(directory,{withFileTypes:true});
   for(const entry of entries){

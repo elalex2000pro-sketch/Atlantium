@@ -142,7 +142,24 @@ async def task_read(db, task, uid):
         .all()
     )
 
-    done = [person(await db.get(User, w.user_id)) for w in works if w.state == "done"]
+    work_user_ids = {w.user_id for w in works}
+    users_by_id: dict[uuid.UUID, User] = {}
+    if work_user_ids:
+        user_rows = (
+            (await db.execute(select(User).where(User.id.in_(work_user_ids)))).scalars().all()
+        )
+        users_by_id = {u.id: u for u in user_rows}
+
+    done = [
+        person(users_by_id[w.user_id])
+        for w in works
+        if w.state == "done" and w.user_id in users_by_id
+    ]
+    working = [
+        person(users_by_id[w.user_id])
+        for w in works
+        if w.state == "in_progress" and w.user_id in users_by_id
+    ]
 
     attachments = (
         (
@@ -175,8 +192,10 @@ async def task_read(db, task, uid):
         "my_state": mine.state if mine else "pending",
         "my_completed": bool(mine and mine.state == "done"),
         "completed_count": len(done),
+        "in_progress_count": len(working),
         "total_members": len(members),
         "finished": done,
+        "working": working,
         "attachments": [{"id": str(d.id), "name": d.filename} for d in attachments],
         "works": [await work_read(db, w) for w in works if w.user_id == uid or w.shared],
     }
