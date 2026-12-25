@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "docs/atl057-atl059-docs-y-marca": false,
       "feat/visual-audit-overhaul": false,
       "fix/sidebar-e2e-advanced": false,
       "codex/simplificar-ajustes": false,
