@@ -215,6 +215,30 @@ export function AssignmentCard({
           <p className="mt-3 text-xs font-medium text-muted-foreground">
             {task.completed_count} de {task.total_members} han terminado
           </p>
+          {task.working && task.working.length > 0 && (
+            <div className="mt-2 space-y-1">
+              <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                Haciéndola contigo ({task.in_progress_count ?? task.working.length})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {task.working.map((p) => (
+                  <span
+                    key={`working-${p.id}`}
+                    title={`${p.name} está trabajando en esta tarea`}
+                    className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-800 dark:text-sky-200"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-4 w-4 items-center justify-center rounded-full bg-sky-500/20 text-[10px] font-semibold text-sky-700 dark:text-sky-200"
+                    >
+                      {p.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    @{p.username}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {task.finished.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {task.finished.map((p) => (
