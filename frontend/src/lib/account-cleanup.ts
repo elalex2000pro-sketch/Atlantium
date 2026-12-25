@@ -8,6 +8,7 @@ import { timetableCacheKey } from "@/lib/custom-timetable";
 import { clearSessionCache } from "@/lib/local-cache";
 import { LIBRARY_DB_NAME } from "@/lib/local-library";
 import { readerHighlightsStorageKey } from "@/lib/reader-highlights";
+import { feedbackPromptStorageKey } from "@/lib/feedback-prompt";
 import { clearTaskExclusions } from "@/lib/task-store";
 
 const USER_CACHE_KEY = "autopilot_user";
@@ -142,6 +143,7 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
     if (typeof window !== "undefined") {
       const keys = [
         readerHighlightsStorageKey(normalized),
+        feedbackPromptStorageKey(normalized),
         timetableCacheKey(normalized),
         `autopilot:focus:prefs:v1:${normalized}`,
         `autopilot:focus:timer:v1:${normalized}`,
