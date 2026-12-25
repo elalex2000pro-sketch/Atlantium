@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Index, String, func
+from sqlalchemy import JSON, Boolean, DateTime, Index, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPkMixin
@@ -56,6 +56,29 @@ class User(UUIDPkMixin, TimestampMixin, Base):
     # emitidos antes del cambio.
     token_version: Mapped[int] = mapped_column(default=0, nullable=False)
 
+    # Administración, suspensión, permisos granulares y 2FA TOTP.
+    is_superadmin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    is_suspended: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    suspended_reason: Mapped[str | None] = mapped_column(String(500))
+    # Notas privadas visibles únicamente en /admin. Nunca se exponen en /auth/me.
+    admin_notes: Mapped[str | None] = mapped_column(Text)
+    admin_permissions: Mapped[list[str]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(String(512))
+    totp_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    totp_recovery_hashes: Mapped[list[str]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
+    totp_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Relaciones (cascade para limpieza total al borrar el usuario).
     integrations: Mapped[list[Integration]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -88,6 +111,11 @@ class User(UUIDPkMixin, TimestampMixin, Base):
     def has_recovery(self) -> bool:
         """Indica si la cuenta puede recuperarse con pregunta de seguridad."""
         return bool(self.recovery_question and self.recovery_answer_hash)
+
+    @property
+    def is_admin(self) -> bool:
+        """Indica si la cuenta tiene acceso administrativo por rol o permisos delegados."""
+        return bool(self.is_superadmin or (self.admin_permissions and len(self.admin_permissions) > 0))
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<User {self.email}>"
