@@ -3,6 +3,12 @@
   "git": {
     "deploymentEnabled": {
       "docs/atl038-atl055-atl056-preparacion-piloto": false,
+      "docs/atl140-evaluacion-pdfcraft": false,
+      "feat/atl037-renombrar-instalador-compatible": false,
+      "feat/atl082-preferencias-predeterminadas": false,
+      "feat/atl096-feedback-emergente": false,
+      "feat/atl004-companeros-en-tareas": false,
+      "docs/atl057-atl059-docs-y-marca": false,
       "feat/visual-audit-overhaul": false,
       "fix/sidebar-e2e-advanced": false,
       "codex/simplificar-ajustes": false,

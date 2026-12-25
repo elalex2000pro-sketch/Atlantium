@@ -50,8 +50,12 @@ test('escritorio consulta GitHub y no el manifiesto web',async()=>{
   assert.equal(requests.length,1);
   assert.match(requests[0],/^https:\/\/api\.github\.com\/repos\/elalex2000pro-sketch\/Atlantium-Releases\/releases/);
   assert.equal(versions.UPDATE_REPO,'elalex2000pro-sketch/Atlantium-Releases');
-  assert.equal(versions.DESKTOP_DOWNLOAD_URL,'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe');
+  assert.equal(versions.DESKTOP_DOWNLOAD_URL,'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Atlantium-Setup.exe');
+  assert.equal(versions.LEGACY_DESKTOP_INSTALLER_NAME,'Academic-Autopilot-Setup.exe');
   assert.equal(versions.GITHUB_LATEST_RELEASE_URL,'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest');
+  const preferredUrl='https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/download/v1.8.1/Atlantium-Setup.exe';
+  const both=await checkMetadata([{tag_name:'v1.8.1',assets:[{...asset,size:100},{name:'Atlantium-Setup.exe',size:200,browser_download_url:preferredUrl}]}],true,'1.8.1');
+  assert.equal(both.downloadUrl,preferredUrl);
 });
 test('ignora borradores y preliminares incluso si falta su bandera',async()=>{
   for(const release of [{tag_name:'v1.4.0',draft:true},{tag_name:'v1.4.0',prerelease:true},{tag_name:'v1.4.0-beta.1'}])assert.equal(await checkMetadata([{...release,assets:[asset]}],true),null);

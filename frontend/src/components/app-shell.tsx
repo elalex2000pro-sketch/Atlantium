@@ -42,6 +42,11 @@ const OnboardingModal = lazy(() =>
     default: module.OnboardingModal,
   })),
 );
+const FeedbackPrompt = lazy(() =>
+  import("@/components/feedback-prompt").then((module) => ({
+    default: module.FeedbackPrompt,
+  })),
+);
 
 const WIDE_CONTENT_ROUTES = new Set(["/classes", "/academics", "/library", "/documents", "/review", "/localsend"]);
 
@@ -266,6 +271,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <GamificationToast key={`gamification-toast:${user.id}`} userId={user.id} reduceMotion={reduceMotion} />
       <GamificationThemeSync />
+
+      {!showOnboarding && !isBookReader && !isImmersive ? (
+        <Suspense fallback={null}>
+          <FeedbackPrompt key={`feedback-prompt:${user.id}`} userId={user.id} reduceMotion={reduceMotion} />
+        </Suspense>
+      ) : null}
 
       {showOnboarding ? (
         <Suspense fallback={null}>

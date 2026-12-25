@@ -2,8 +2,8 @@
  * Comprobación de actualizaciones de Atlantium.
  *
  * - Escritorio (Electron): lee la última release de GitHub con instalador
- *   `Academic-Autopilot-Setup.exe` y compara con la versión del user agent
- *   `AcademicAutopilotDesktop/x.y.z`.
+ *   `Atlantium-Setup.exe` (o copia compatible `Academic-Autopilot-Setup.exe`)
+ *   y compara con la versión del user agent `AcademicAutopilotDesktop/x.y.z`.
  * - Web / PWA: lee `/version.json`, que se actualiza con cada despliegue.
  *
  * La descarga se simula en el modal; la instalación real abre el instalador
@@ -16,7 +16,8 @@ import packageInfo from "../../package.json";
 export const UPDATE_REPO = "elalex2000pro-sketch/Atlantium-Releases";
 export const GITHUB_RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_URL = `${GITHUB_RELEASES_URL}/latest`;
-export const DESKTOP_INSTALLER_NAME = "Academic-Autopilot-Setup.exe";
+export const DESKTOP_INSTALLER_NAME = "Atlantium-Setup.exe";
+export const LEGACY_DESKTOP_INSTALLER_NAME = "Academic-Autopilot-Setup.exe";
 export const DESKTOP_DOWNLOAD_URL = `${GITHUB_RELEASES_URL}/latest/download/${DESKTOP_INSTALLER_NAME}`;
 
 const GITHUB_RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=15`;
@@ -323,7 +324,9 @@ function pickDesktopRelease(releases: GithubRelease[]): DesktopReleaseCandidate 
 
     const assets = release.assets ?? [];
     if (!Array.isArray(assets)) continue;
-    const asset = assets.find((item) => item?.name === DESKTOP_INSTALLER_NAME && validAssetUrl(item.browser_download_url));
+    const asset =
+      assets.find((item) => item?.name === DESKTOP_INSTALLER_NAME && validAssetUrl(item.browser_download_url)) ??
+      assets.find((item) => item?.name === LEGACY_DESKTOP_INSTALLER_NAME && validAssetUrl(item.browser_download_url));
 
     if (!asset) continue;
 

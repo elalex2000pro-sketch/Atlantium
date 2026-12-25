@@ -42,8 +42,8 @@ test('el feed público cambia a Atlantium-Releases sin cambiar identidad ni inst
   assert.equal(config.build.productName, 'Atlantium');
   assert.equal(config.build.appId, 'com.academicautopilot.desktop.iconfix1');
   assert.equal(config.build.win.executableName, 'Academic Autopilot 1310');
-  assert.equal(config.build.win.artifactName, 'Academic-Autopilot-Setup.exe');
-  assert.equal(config.build.mac.artifactName, 'Academic-Autopilot-${version}-mac.${ext}');
+  assert.equal(config.build.win.artifactName, 'Atlantium-Setup.exe');
+  assert.equal(config.build.mac.artifactName, 'Atlantium-${version}-mac.${ext}');
   assert.equal(config.build.nsis.guid, '7D4A2C91-3B6E-4F8A-9C1D-2E5B7A9F4C60');
   assert.equal(config.build.nsis.shortcutName, 'Atlantium');
   assert.equal(config.build.nsis.deleteAppDataOnUninstall, false);

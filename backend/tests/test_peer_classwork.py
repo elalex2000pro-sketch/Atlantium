@@ -84,7 +84,20 @@ def test_two_students_workflow_and_privacy(client):
         json={"state": "in_progress", "shared": False, "note": "Otra privada"},
     )
     assert c.get(url, headers=a).status_code == 404
-    assert c.get(base + "/assignments", headers=a).json()[0]["completed_count"] == 0
+    updated = c.get(base + "/assignments", headers=a).json()[0]
+    assert updated["completed_count"] == 0
+    assert updated["in_progress_count"] == 1
+    assert len(updated["working"]) == 1
+    assert set(updated["working"][0].keys()) == {"id", "username", "name"}
+    assert "Otra privada" not in str(updated)
+    assert c.get(base + "/assignments", headers=x).status_code == 403
+    c.put(
+        path + "/work",
+        headers=b,
+        json={"state": "pending", "shared": False, "note": "Otra privada"},
+    )
+    pending_view = c.get(base + "/assignments", headers=a).json()[0]
+    assert pending_view["in_progress_count"] == 0 and pending_view["working"] == []
 
 
 def test_permissions_and_cross_class_links(client):

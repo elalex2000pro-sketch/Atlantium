@@ -42,11 +42,11 @@ cd desktop
 npm run dist
 ```
 
-El resultado es `desktop/dist/Academic-Autopilot-Setup.exe` (NSIS, Windows x64). El nombre del
-archivo es fijo para que funcione la URL estable de descarga:
+El resultado es `desktop/dist/Atlantium-Setup.exe` (NSIS, Windows x64). El workflow de release
+publica además una copia compatible `Academic-Autopilot-Setup.exe` para clientes/enlaces `<= 1.8.0`:
 
 ```text
-https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe
+https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Atlantium-Setup.exe
 ```
 
 En macOS (x64):
@@ -56,7 +56,7 @@ cd desktop
 npm run dist:mac
 ```
 
-El resultado es `desktop/dist/Academic-Autopilot-<versión>-mac.dmg` y el `.zip` que usa el
+El resultado es `desktop/dist/Atlantium-<versión>-mac.dmg` y el `.zip` que usa el
 actualizador.
 
 `desktop/dist/` no se sube al repositorio. El instalador se adjunta a una release en el
@@ -76,7 +76,7 @@ repositorio público `elalex2000pro-sketch/Atlantium-Releases`.
    privado en el repositorio público. Mientras el repositorio principal siga público, también crea
    un borrador temporal en `Atlantium` para distribuir la versión puente a instalaciones previas.
 4. Revisa el borrador y pruébalo antes de publicarlo manualmente; después comprueba
-   `https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe`.
+   `https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Atlantium-Setup.exe`.
 
 El instalador no está firmado digitalmente. Windows puede mostrar SmartScreen con "Editor
 desconocido"; es necesario indicar al usuario que pulse **Más información → Ejecutar de todas
@@ -97,7 +97,7 @@ En **Web / PWA**, el frontend sigue leyendo `frontend/public/version.json`.
 
 - **macOS (sin certificado Apple Developer):** los paquetes `.dmg` y `.zip` se compilan actualmente sin firma digital ni notarización (`CSC_IDENTITY_AUTO_DISCOVERY="false"`). Por seguridad del sistema operativo, `Squirrel.Mac` rechaza sustituir automáticamente aplicaciones sin firma válida; Atlantium no desactiva esa validación, informa claramente al usuario en macOS y enlaza al `.dmg` oficial en GitHub Releases hasta que se incorpore firma de Apple.
 - **Windows (SmartScreen y elevación UAC):** el instalador NSIS no tiene certificado Authenticode, por lo que la primera instalación manual puede mostrar SmartScreen (**Más información → Ejecutar de todas formas**). Las instalaciones por usuario (`perMachine: false`, por defecto) se actualizan en segundo plano sin asistente ni desinstalación manual; si una instalación antigua se ubicó en una carpeta protegida (`Program Files`), Windows solicitará confirmación UAC al reiniciar.
-- **Compatibilidad con versiones `<= 1.6.0` (puente pendiente de publicación):** las instalaciones `<= 1.6.0` consultaban el repositorio original (`academic-autopilot2.0` / `Atlantium`) y usaban la descarga automática previa; a partir de `1.7.1` el feed apunta a `Atlantium-Releases`. Actualmente en `Atlantium` la última release publicada es `v1.7.1` (`v1.8.0` permanece en borrador). Antes de privatizar `Atlantium` deberá mantenerse publicada una release puente en ese repositorio para que los clientes `<= 1.6.0` migren de canal sin recibir `404` ni requerir reinstalación manual.
+- **Compatibilidad con versiones `<= 1.6.0` (puente):** las instalaciones `<= 1.6.0` consultaban el repositorio original (`academic-autopilot2.0` / `Atlantium`) y usaban la descarga automática previa; a partir de `1.7.1` el feed apunta a `Atlantium-Releases`. `frontend/public/version.json` declara `1.8.0` habilitada (`publishedAt: 2026-12-11T14:13:33Z`). Antes de privatizar `Atlantium` deberá mantenerse publicada una release puente en ese repositorio para que los clientes `<= 1.6.0` migren de canal sin recibir `404` ni requerir reinstalación manual.
 
 ## Datos y continuidad del perfil
 

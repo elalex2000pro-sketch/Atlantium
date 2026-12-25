@@ -52,16 +52,22 @@ jobs:
       - name: Verify Windows artifacts
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist/Academic-Autopilot-Setup.exe")) {
-            throw "No se generó Academic-Autopilot-Setup.exe."
+          if (-not (Test-Path "dist/Atlantium-Setup.exe")) {
+            throw "No se generó Atlantium-Setup.exe."
           }
           if (-not (Test-Path "dist/latest.yml")) {
             throw "No se generó latest.yml."
+          }
+          Copy-Item "dist/Atlantium-Setup.exe" "dist/Academic-Autopilot-Setup.exe" -Force
+          if (Test-Path "dist/Atlantium-Setup.exe.blockmap") {
+            Copy-Item "dist/Atlantium-Setup.exe.blockmap" "dist/Academic-Autopilot-Setup.exe.blockmap" -Force
           }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
+            desktop/dist/Atlantium-Setup.exe
+            desktop/dist/Atlantium-Setup.exe.blockmap
             desktop/dist/Academic-Autopilot-Setup.exe
             desktop/dist/Academic-Autopilot-Setup.exe.blockmap
             desktop/dist/latest.yml
