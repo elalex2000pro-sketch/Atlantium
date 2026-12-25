@@ -15,30 +15,12 @@ import { applyTaskExclusions } from "@/lib/task-store";
 import { buildNotifications } from "@/lib/notifications";
 import { isPastSchoolDay, TASK_REMINDER_EVENT } from "@/lib/task-snooze";
 import {
-  ensureSystemNotificationPermission,
   notifyOnce,
   supportsSystemNotifications,
   systemNotificationPermission,
 } from "@/lib/system-notifications";
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000;
-const PROMPTED_KEY = "autopilot_notify_prompted_v1";
-
-function wasPrompted(): boolean {
-  try {
-    return window.localStorage.getItem(PROMPTED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function markPrompted(): void {
-  try {
-    window.localStorage.setItem(PROMPTED_KEY, "1");
-  } catch {
-    // Si no hay localStorage se volvera a preguntar en la proxima sesion.
-  }
-}
 
 export function SystemNotifications() {
   const userId = useAuth().user?.id;
@@ -49,24 +31,17 @@ export function SystemNotifications() {
 
   useEffect(() => {
     if (!userId || !supportsSystemNotifications()) return;
-    let active = true;
 
     const changed = () => {
       const granted = systemNotificationPermission() === "granted";
       setEnabled(granted);
       if (granted) void refresh();
     };
-    async function start() {
-      if (!wasPrompted()) {
-        markPrompted();
-        await ensureSystemNotificationPermission();
-      }
-      if (active) changed();
-    }
-    void start();
+    // ATL-082: nunca pedir permiso de notificaciones sin un gesto explícito
+    // del usuario (Ajustes, Enfoque o Chat). Si ya fue concedido, se activa solo.
+    changed();
     window.addEventListener(TASK_REMINDER_EVENT, changed);
     return () => {
-      active = false;
       window.removeEventListener(TASK_REMINDER_EVENT, changed);
     };
   }, [userId, refresh]);
