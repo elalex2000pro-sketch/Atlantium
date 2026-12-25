@@ -16,20 +16,22 @@ Alcance: piloto controlado de **~20 compañeros** (registro libre, sin códigos 
 
 ### Producto y canal de feedback
 - [x] `ATL-095` — Botón discreto de reporte de fallos (`POST /api/v1/feedback`, fusionado).
-- [ ] `ATL-096` — Revisar y fusionar PR `#222` (preguntas emergentes opcionales con cooldown 7d/14d y opt-out).
+- [x] `ATL-096` — PR `#222` fusionado (preguntas emergentes opcionales con cooldown 7d/14d y opt-out).
+- [x] Panel de administración integrado (`/admin`) — PR `#227` fusionado (cuentas, mantenimiento, encuestas emergentes al entrar, reportes/comunicados, analítica agregada sin contenido privado ni pulsaciones y 2FA TOTP activado en producción).
 - [ ] `ATL-097` — Revisión visual final de primer uso y métricas mínimas agregadas (sin vigilancia individual ni pulsaciones).
-- [ ] `ATL-082` — Revisar y fusionar PR `#223` (evita solicitud automática de notificaciones sin gesto explícito).
-- [ ] `ATL-004` — Revisar y fusionar PR `#221` (compañeros trabajando en cada tarea).
+- [x] `ATL-082` — PR `#223` fusionado (evita solicitud automática de notificaciones sin gesto explícito).
+- [x] `ATL-004` — PR `#221` fusionado (compañeros trabajando en cada tarea).
 
 ### Calidad visual, móvil y escritorio
 - [ ] Confirmar revisión visual tras PR `#219` (auditoría visual completa, tokens grafito y navegación) y `#215`/`#216` (Ajustes).
 - [ ] Validar `#212` (Agenda/exportación móvil) y `#213` (Academic Office) en Safari y un móvil físico.
-- [ ] `ATL-038` / `#211` — Validar actualización y reinstalación NSIS en Windows real (ver `docs/checklist-actualizacion-escritorio.md`).
+- [ ] `ATL-038` / `#211` — Validar actualización directa (`1.8.0 → 1.9.0`) y reinstalación NSIS en Windows real (ver `docs/checklist-actualizacion-escritorio.md`).
 
 ### Documentación y marca
-- [ ] Revisar y fusionar PR `#220` (`ATL-057`, `ATL-059`).
-- [ ] Decidir y fusionar PR `#224` (`ATL-037`, instalador `Atlantium-Setup.exe` + copia compatible).
-- [ ] Preparar release `1.8.1` / `1.9.0` si se desea que los alumnos instalen directamente la build con nombre **Atlantium** y `#211`–`#219`.
+- [x] PR `#220` fusionado (`ATL-057`, `ATL-059`).
+- [x] PR `#224` fusionado (`ATL-037`, instalador `Atlantium-Setup.exe` + copia compatible).
+- [x] PR `#225` fusionado (`ATL-140`, evaluación técnica y de licencia de PdfCraft) y PR `#226` (checklists).
+- [ ] Release candidato **`1.9.0`** (en preparación en `feat/release-1.9.0`): validar borrador en `Atlantium-Releases` y aprobar publicación final para que los alumnos instalen/actualicen directamente a la build con nombre **Atlantium** y `#211`–`#227`.
 
 ## 2. Operación durante las 2–4 semanas de piloto
 
