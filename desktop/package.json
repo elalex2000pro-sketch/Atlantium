@@ -58,7 +58,7 @@
       ],
       "icon": "build/icon.ico",
       "executableName": "Academic Autopilot 1310",
-      "artifactName": "Academic-Autopilot-Setup.exe",
+      "artifactName": "Atlantium-Setup.exe",
       "requestedExecutionLevel": "asInvoker"
     },
     "mac": {
@@ -77,7 +77,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "artifactName": "Academic-Autopilot-${version}-mac.${ext}"
+      "artifactName": "Atlantium-${version}-mac.${ext}"
     },
     "nsis": {
       "oneClick": false,

@@ -42,11 +42,11 @@ cd desktop
 npm run dist
 ```
 
-El resultado es `desktop/dist/Academic-Autopilot-Setup.exe` (NSIS, Windows x64). El nombre del
-archivo es fijo para que funcione la URL estable de descarga:
+El resultado es `desktop/dist/Atlantium-Setup.exe` (NSIS, Windows x64). El workflow de release
+publica además una copia compatible `Academic-Autopilot-Setup.exe` para clientes/enlaces `<= 1.8.0`:
 
 ```text
-https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe
+https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Atlantium-Setup.exe
 ```
 
 En macOS (x64):
@@ -56,7 +56,7 @@ cd desktop
 npm run dist:mac
 ```
 
-El resultado es `desktop/dist/Academic-Autopilot-<versión>-mac.dmg` y el `.zip` que usa el
+El resultado es `desktop/dist/Atlantium-<versión>-mac.dmg` y el `.zip` que usa el
 actualizador.
 
 `desktop/dist/` no se sube al repositorio. El instalador se adjunta a una release en el
@@ -76,7 +76,7 @@ repositorio público `elalex2000pro-sketch/Atlantium-Releases`.
    privado en el repositorio público. Mientras el repositorio principal siga público, también crea
    un borrador temporal en `Atlantium` para distribuir la versión puente a instalaciones previas.
 4. Revisa el borrador y pruébalo antes de publicarlo manualmente; después comprueba
-   `https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Academic-Autopilot-Setup.exe`.
+   `https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/latest/download/Atlantium-Setup.exe`.
 
 El instalador no está firmado digitalmente. Windows puede mostrar SmartScreen con "Editor
 desconocido"; es necesario indicar al usuario que pulse **Más información → Ejecutar de todas
