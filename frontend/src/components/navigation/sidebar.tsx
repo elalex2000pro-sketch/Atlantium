@@ -338,7 +338,7 @@ export function Sidebar({
                         right: menuPos.right,
                         zIndex: 85,
                       }}
-                      className="ws-surface w-56 rounded-[10px] border border-black/[0.09] !bg-white/96 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                      className="ws-surface w-56 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1.5 shadow-xl backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                     >
                       <div className="mb-1 border-b border-[var(--ws-border)] px-2 pb-2 pt-1">
                         <p className="truncate text-[12.5px] font-semibold text-foreground">{name}</p>

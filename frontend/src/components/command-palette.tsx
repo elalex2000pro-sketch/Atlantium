@@ -289,7 +289,7 @@ export function CommandPalette({
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: -6 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
             onClick={(event) => event.stopPropagation()}
-            className="ws-surface w-full max-w-lg overflow-hidden rounded-[12px] border border-black/[0.1] !bg-white/96 shadow-2xl backdrop-blur-xl dark:border-white/[0.12] dark:!bg-[#202020]/96"
+            className="ws-surface w-full max-w-lg overflow-hidden rounded-[12px] border border-black/[0.1] !bg-white/[0.96] shadow-2xl backdrop-blur-xl dark:border-white/[0.12] dark:!bg-[#202020]/[0.96]"
           >
             <div className="flex items-center gap-2.5 border-b border-[var(--ws-border)] px-3.5 py-2.5">
               <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
