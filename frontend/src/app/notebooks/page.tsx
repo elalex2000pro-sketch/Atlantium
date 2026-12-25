@@ -905,7 +905,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                         <div
                           role="menu"
                           aria-label="Colores del cuaderno"
-                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/96 p-2 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-2 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                         >
                           {COLORS.map((color) => (
                             <button
@@ -951,7 +951,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                       {moreOpen ? (
                         <div
                           role="menu"
-                          className="ws-surface absolute right-0 top-full z-30 mt-1 w-48 rounded-[10px] border border-black/[0.09] !bg-white/96 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/98"
+                          className="ws-surface absolute right-0 top-full z-30 mt-1 w-48 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                         >
                           {confirmDelete ? (
                             <div className="space-y-1.5 p-1.5">

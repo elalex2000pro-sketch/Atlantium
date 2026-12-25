@@ -249,7 +249,7 @@ export function SelectMenu({
                     zIndex: 90,
                   }}
                   className={cn(
-                    "ws-surface overflow-y-auto overscroll-contain rounded-[10px] border border-black/[0.09] !bg-white/95 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/96",
+                    "ws-surface overflow-y-auto overscroll-contain rounded-[10px] border border-black/[0.09] !bg-white/95 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.96]",
                     menuClassName,
                   )}
                 >
