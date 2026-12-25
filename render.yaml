@@ -1,11 +1,16 @@
-# Despliegue gratis (sin tarjeta) en Render:
+# Despliegue en Render para Atlantium:
 #   - academic-autopilot-api : backend FastAPI (Docker) + planificador interno
-#   - academic-autopilot-web : frontend Next.js (Docker)
-#   - Base de datos         : Neon (gratis, sin tarjeta) -> se pegan las URLs en
-#                             DATABASE_URL / DATABASE_URL_SYNC desde el panel.
+#   - academic-autopilot-web : frontend Next.js (Docker) — web principal en Vercel
+#   - Base de datos y objetos: Neon (PostgreSQL + Object Storage privado en prod).
+#
+# NOTA DE MARCA (ATL-059): los identificadores "academic-autopilot-api" y
+# "academic-autopilot-web" se conservan a propósito porque corresponden a los
+# servicios y URLs activos en Render (*.onrender.com). Renombrarlos rompería el
+# despliegue actual y las variables de clientes publicados.
+# El manifiesto web (frontend/public/version.json) ya apunta a Atlantium-Releases.
 #
 # Render construye cada servicio desde su Dockerfile y vuelve a desplegar solo
-# en cada push a la rama main. No hay que configurar nada mas.
+# en cada push a la rama main.
 #
 # IMPORTANTE: si al crear los servicios Render cambia el "name" (porque ya
 # existe ese subdominio), hay que actualizar aqui las dos URLs publicas:

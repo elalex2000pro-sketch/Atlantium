@@ -72,3 +72,31 @@ test("SystemNotifications no solicita permiso automático al montar (ATL-082)", 
   assert.doesNotMatch(source, /ensureSystemNotificationPermission/);
   assert.match(source, /systemNotificationPermission\(\)\s*===\s*"granted"/);
 });
+
+test("ensureSystemNotificationPermission avisa al conceder permiso (ATL-082)", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../src/lib/system-notifications.ts"),
+    "utf8",
+  );
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const events = [];
+  class Registration { showNotification() {} }
+  const Notification = { permission: "default", async requestPermission() { return "granted"; } };
+  const exports = {};
+  vm.runInNewContext(outputText, {
+    exports,
+    Notification,
+    Event: class { constructor(type) { this.type = type; } },
+    ServiceWorkerRegistration: Registration,
+    navigator: { serviceWorker: {} },
+    window: {
+      Notification,
+      isSecureContext: true,
+      dispatchEvent(ev) { events.push(ev.type); },
+    },
+  });
+  assert.equal(await exports.ensureSystemNotificationPermission(), true);
+  assert.deepEqual(events, ["atlantium-task-reminder-changed"]);
+});
