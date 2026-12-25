@@ -2,8 +2,8 @@
  * Comprobación de actualizaciones de Atlantium.
  *
  * - Escritorio (Electron): lee la última release de GitHub con instalador
- *   `Academic-Autopilot-Setup.exe` y compara con la versión del user agent
- *   `AcademicAutopilotDesktop/x.y.z`.
+ *   `Atlantium-Setup.exe` (o copia compatible `Academic-Autopilot-Setup.exe`)
+ *   y compara con la versión del user agent `AcademicAutopilotDesktop/x.y.z`.
  * - Web / PWA: lee `/version.json`, que se actualiza con cada despliegue.
  *
  * La descarga se simula en el modal; la instalación real abre el instalador
