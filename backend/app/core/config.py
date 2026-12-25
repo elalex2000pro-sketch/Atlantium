@@ -101,6 +101,17 @@ class Settings(BaseSettings):
     # --- Tiempo real (WebSocket) ---
     realtime_enabled: bool = True
 
+    # --- Administración y Google Sheets (opcional) ---
+    admin_emails: str = ""
+    admin_require_2fa: bool = False
+    admin_telemetry_retention_days: int = Field(default=90, gt=0)
+    admin_audit_retention_days: int = Field(default=365, gt=0)
+    google_sheets_spreadsheet_id: str = ""
+    google_sheets_credentials_json: str = ""
+    google_sheets_feedback_tab: str = "Feedback de usuarios"
+    google_sheets_state_tab: str = "Feedback estado"
+    google_sheets_sync_interval_minutes: int = Field(default=5, gt=0)
+
     # --- CORS ---
     # Regex de origenes permitidos (util para LAN y tuneles). Ej: ^https?://.*$
     cors_origin_regex: str = ""
@@ -124,6 +135,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def admin_emails_list(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def google_scopes_list(self) -> list[str]:

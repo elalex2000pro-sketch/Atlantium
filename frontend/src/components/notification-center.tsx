@@ -22,7 +22,9 @@ import {
   Clock3,
   ListTodo,
   Loader2,
+  Megaphone,
   RefreshCw,
+  Sparkles,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +33,11 @@ import { useAuth } from "@/components/auth-provider";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { useRealtime } from "@/components/realtime-provider";
 import { Button } from "@/components/ui/button";
+import {
+  platformApi,
+  type PlatformAnnouncementItem,
+  type SurveyPublic,
+} from "@/lib/admin-api";
 import { notifyNewTasks } from "@/lib/new-task-notifications";
 import { api } from "@/lib/api";
 import {
@@ -103,6 +110,8 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
   const [tasks, setTasks] = useState<Task[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [platformAnnouncements, setPlatformAnnouncements] = useState<PlatformAnnouncementItem[]>([]);
+  const [pendingSurveys, setPendingSurveys] = useState<SurveyPublic[]>([]);
   const [seenIds, setSeenIds] = useState<string[]>(() => readSeenNotificationIds());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -129,10 +138,11 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
       setError(null);
 
       try {
-        const [tasksResult, gradesResult, coursesResult] = await Promise.allSettled([
+        const [tasksResult, gradesResult, coursesResult, platformResult] = await Promise.allSettled([
           api.tasks(),
           api.grades(),
           api.courses(),
+          platformApi.notifications(),
         ]);
 
         if (requestId !== requestRef.current) return;
@@ -151,6 +161,11 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
         }
         if (coursesResult.status === "fulfilled") {
           setCourses(coursesResult.value);
+        }
+        if (platformResult.status === "fulfilled") {
+          setPlatformAnnouncements(platformResult.value.announcements);
+          setPendingSurveys(platformResult.value.pending_surveys);
+          loadedSomething = true;
         }
 
         if (!loadedSomething) {
@@ -307,6 +322,23 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
     markAllSeen();
   }, [open, items, markAllSeen]);
 
+  const markAnnouncementRead = useCallback(async (announcementId: string) => {
+    setPlatformAnnouncements((current) =>
+      current.map((item) => (item.id === announcementId ? { ...item, read: true } : item)),
+    );
+    try {
+      await platformApi.markNotificationRead(announcementId);
+    } catch {
+      // Mantiene lectura local optimista sin bloquear la navegación.
+    }
+  }, []);
+
+  const unreadPlatformCount = useMemo(
+    () =>
+      platformAnnouncements.filter((a) => !a.read).length + pendingSurveys.length,
+    [platformAnnouncements, pendingSurveys],
+  );
+
   const openPanel = useCallback(() => {
     setOpen(true);
     if (!loading && !refreshing) void load({ silent: true });
@@ -325,7 +357,7 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
       loading,
       refreshing,
       error,
-      unreadCount: unreadIds.length,
+      unreadCount: unreadIds.length + unreadPlatformCount,
       updatedAt,
       refresh,
     }),
@@ -339,6 +371,7 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
       refresh,
       refreshing,
       unreadIds.length,
+      unreadPlatformCount,
       updatedAt,
     ],
   );
@@ -350,12 +383,15 @@ function AccountNotificationCenter({ userId, children }: { userId?: string; chil
         ? createPortal(
             <NotificationPanel
               items={items}
+              announcements={platformAnnouncements}
+              pendingSurveys={pendingSurveys}
               loading={loading}
               refreshing={refreshing}
               error={error}
               updatedAt={updatedAt}
               onClose={closePanel}
               onRefresh={() => void refresh()}
+              onReadAnnouncement={(id) => void markAnnouncementRead(id)}
             />,
             document.body,
           )
@@ -435,22 +471,28 @@ const TONE_STYLES: Record<NotificationTone, { icon: string; meta: string }> = {
 
 interface NotificationPanelProps {
   items: AppNotification[];
+  announcements: PlatformAnnouncementItem[];
+  pendingSurveys: SurveyPublic[];
   loading: boolean;
   refreshing: boolean;
   error: string | null;
   updatedAt: number | null;
   onClose: () => void;
   onRefresh: () => void;
+  onReadAnnouncement: (id: string) => void;
 }
 
 function NotificationPanel({
   items,
+  announcements,
+  pendingSurveys,
   loading,
   refreshing,
   error,
   updatedAt,
   onClose,
   onRefresh,
+  onReadAnnouncement,
 }: NotificationPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -587,9 +629,9 @@ function NotificationPanel({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
           {loading ? (
             <NotificationSkeleton />
-          ) : error && items.length === 0 ? (
+          ) : error && items.length === 0 && announcements.length === 0 && pendingSurveys.length === 0 ? (
             <NotificationError message={error} onRetry={onRefresh} />
-          ) : items.length === 0 ? (
+          ) : items.length === 0 && announcements.length === 0 && pendingSurveys.length === 0 ? (
             <NotificationEmpty />
           ) : (
             <>
@@ -598,6 +640,68 @@ function NotificationPanel({
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>{error}</span>
                 </div>
+              )}
+
+              {(pendingSurveys.length > 0 || announcements.length > 0) && (
+                <section className="mb-3 space-y-1.5" aria-label="Novedades y encuestas">
+                  <p className="px-2 pt-1 text-[11px] font-semibold text-slate-500 dark:text-white/45">
+                    Novedades y encuestas
+                  </p>
+                  {pendingSurveys.map((survey) => (
+                    <Link
+                      key={`survey-${survey.id}`}
+                      href="/surveys"
+                      onClick={onClose}
+                      className="group flex items-start gap-3 rounded-2xl border border-primary/20 bg-primary/[0.06] px-3 py-2.5 transition-colors hover:bg-primary/[0.11]"
+                    >
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                        <Sparkles className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12.5px] font-semibold text-foreground">
+                          {survey.title}
+                        </span>
+                        <span className="mt-0.5 block text-[11.5px] text-muted-foreground">
+                          Encuesta rápida disponible · responder u omitir
+                        </span>
+                      </span>
+                      <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-primary/70" />
+                    </Link>
+                  ))}
+                  {announcements.map((ann) => (
+                    <Link
+                      key={`ann-${ann.id}`}
+                      href={ann.href || "/"}
+                      onClick={() => {
+                        if (!ann.read) onReadAnnouncement(ann.id);
+                        onClose();
+                      }}
+                      className={cn(
+                        "group flex items-start gap-3 rounded-2xl border px-3 py-2.5 transition-colors",
+                        ann.read
+                          ? "border-transparent bg-black/[0.02] hover:bg-black/[0.045] dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
+                          : "border-primary/20 bg-primary/[0.05] hover:bg-primary/[0.1]",
+                      )}
+                    >
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300">
+                        <Megaphone className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate text-[12.5px] font-semibold text-foreground">
+                            {ann.title}
+                          </span>
+                          {!ann.read ? (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-label="Sin leer" />
+                          ) : null}
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 block text-[11.5px] text-muted-foreground">
+                          {ann.body}
+                        </span>
+                      </span>
+                    </Link>
+                  ))}
+                </section>
               )}
 
               {upcoming.length > 0 && (

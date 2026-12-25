@@ -26,7 +26,7 @@ import { useTheme } from "@/components/theme-provider";
 import { WindowControls } from "@/components/window-controls";
 import { motionAllowed } from "@/lib/interface-preferences";
 import { useSidebarPreferences } from "@/lib/layout-preferences";
-import { NAV_GROUPS, isActive } from "@/lib/navigation";
+import { ADMIN_ITEM, NAV_GROUPS, isActive } from "@/lib/navigation";
 import { cn, getAvatarInitials } from "@/lib/utils";
 import { SidebarLink } from "./sidebar-link";
 
@@ -35,12 +35,14 @@ export function Sidebar({
   logout,
   name,
   email,
+  isAdmin = false,
   onOpenSearch,
 }: {
   reduceMotion: boolean;
   logout: () => void;
   name: string;
   email: string;
+  isAdmin?: boolean;
   onOpenSearch?: () => void;
 }) {
   const pathname = usePathname();
@@ -275,6 +277,39 @@ export function Sidebar({
               ))}
             </div>
           ))}
+          {isAdmin ? (
+            <div
+              key="Administración"
+              style={{
+                marginTop: "var(--sidebar-group-gap)",
+                gap: "var(--sidebar-row-gap)",
+              }}
+              className="flex flex-col"
+            >
+              {!sidebar.collapsed ? (
+                <p className="truncate px-[var(--sidebar-item-px)] pb-[calc(var(--sidebar-pad-x)*0.4)] text-[length:var(--sidebar-group-font-size)] font-medium leading-tight text-muted-foreground/85">
+                  Administración
+                </p>
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="mx-2.5 my-2 border-t border-black/[0.06] dark:border-white/[0.07]"
+                />
+              )}
+              <SidebarLink
+                key={ADMIN_ITEM.href}
+                item={ADMIN_ITEM}
+                active={isActive(pathname, ADMIN_ITEM.href)}
+                collapsed={sidebar.collapsed}
+                side={sidebar.side}
+                reduced={reduced}
+                animationLevel={animationLevel}
+                animationSpeed={animationSpeed}
+                hovered={hovered === ADMIN_ITEM.href}
+                onHighlight={setHovered}
+              />
+            </div>
+          ) : null}
         </nav>
 
         <div

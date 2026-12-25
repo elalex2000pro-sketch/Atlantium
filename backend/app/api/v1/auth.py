@@ -1,17 +1,20 @@
 """Endpoints de autenticacion (registro, login, perfil y recuperacion)."""
 
-from dataclasses import dataclass
 import re
-import uuid
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import (
+    CurrentUser,
+    DbSession,
+    is_effective_superadmin,
+    user_has_admin_access,
+)
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.rate_limit import limiter
 from app.core.security import (
@@ -20,11 +23,6 @@ from app.core.security import (
     normalize_recovery_answer,
     verify_password,
 )
-from app.models.chat import ChatConversation, ChatMessage
-from app.models.classwork import ClassAssignment, ClassAssignmentCompletion, ClassWorkFile
-from app.models.document import Document
-from app.models.shared_class import ClassMembership, SharedClass
-from app.models.upload_session import UploadSession
 from app.models.user import User
 from app.schemas.auth import (
     AccountDeleteRequest,
@@ -41,7 +39,7 @@ from app.schemas.auth import (
     VerificationRequest,
 )
 from app.schemas.chat import UsernameAvailability, UsernameUpdate
-from app.services import object_lifecycle, storage_service
+from app.services.account_deletion import delete_user_account_by_id
 from app.services.realtime import manager
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -57,6 +55,27 @@ _USERNAME_RE = re.compile(r"^[a-z0-9_]{3,24}$")
 
 def _clean_username(value: str) -> str:
     return (value or "").strip().lstrip("@").lower()
+
+
+def _serialize_user(user: User) -> UserRead:
+    superadmin = is_effective_superadmin(user)
+    return UserRead(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        username=user.username,
+        timezone=user.timezone,
+        created_at=user.created_at,
+        recovery_question=user.recovery_question,
+        has_recovery=user.has_recovery,
+        is_verified=bool(user.is_verified),
+        institutional_email=user.institutional_email,
+        is_admin=user_has_admin_access(user),
+        is_superadmin=superadmin,
+        admin_permissions=list(user.admin_permissions or []),
+        totp_enabled=bool(user.totp_enabled),
+        is_suspended=bool(user.is_suspended),
+    )
 
 
 def _normalize_recovery_pair(
@@ -91,9 +110,14 @@ def _normalize_recovery_pair(
     return clean_question, clean_answer
 
 
-def _token_for(user: User) -> Token:
-    """Emite un JWT ligado a la version de contrasena del usuario."""
-    return Token(access_token=create_access_token(user.id, {"ver": int(user.token_version or 0)}))
+def _token_for(user: User, *, mfa: bool = False) -> Token:
+    """Emite un JWT ligado a la version de contrasena y estado MFA del usuario."""
+    return Token(
+        access_token=create_access_token(
+            user.id,
+            {"ver": int(user.token_version or 0), "mfa": bool(mfa)},
+        )
+    )
 
 
 def _validated_timezone(value: str) -> str:
@@ -109,7 +133,8 @@ def _validated_timezone(value: str) -> str:
 @limiter.limit("10/minute")
 async def register(request: Request, payload: UserRegister, db: DbSession) -> Token:
     """Crea una cuenta y devuelve un token de acceso."""
-    existing = await db.execute(select(User).where(User.email == payload.email.lower()))
+    email_lower = payload.email.lower()
+    existing = await db.execute(select(User).where(User.email == email_lower))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -122,7 +147,7 @@ async def register(request: Request, payload: UserRegister, db: DbSession) -> To
 
     timezone = _validated_timezone(payload.timezone)
     user = User(
-        email=payload.email.lower(),
+        email=email_lower,
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name,
         timezone=timezone,
@@ -130,6 +155,8 @@ async def register(request: Request, payload: UserRegister, db: DbSession) -> To
         recovery_answer_hash=(
             hash_password(recovery_answer) if recovery_answer is not None else None
         ),
+        is_superadmin=email_lower in settings.admin_emails_list,
+        last_seen_at=datetime.now(UTC),
     )
     db.add(user)
     try:
@@ -140,218 +167,55 @@ async def register(request: Request, payload: UserRegister, db: DbSession) -> To
             status_code=409, detail="Ya existe una cuenta con ese email o identificador"
         ) from None
     await db.refresh(user)
-    return _token_for(user)
+    return _token_for(user, mfa=False)
 
 
 @router.post("/login", response_model=Token)
 @limiter.limit("20/minute")
 async def login(request: Request, payload: UserLogin, db: DbSession) -> Token:
     """Valida credenciales y emite un JWT."""
-    result = await db.execute(select(User).where(User.email == payload.email.lower()))
+    email_lower = payload.email.lower()
+    result = await db.execute(select(User).where(User.email == email_lower))
     user = result.scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email o contrasena incorrectos",
         )
-    return _token_for(user)
+    if user.is_suspended:
+        reason = f" Motivo: {user.suspended_reason}" if user.suspended_reason else ""
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Tu cuenta está suspendida.{reason}",
+        )
+    dirty = False
+    if email_lower in settings.admin_emails_list and not user.is_superadmin:
+        user.is_superadmin = True
+        dirty = True
+    user.last_seen_at = datetime.now(UTC)
+    dirty = True
+    if dirty:
+        await db.commit()
+        await db.refresh(user)
+    return _token_for(user, mfa=False)
 
 
 @router.get("/me", response_model=UserRead)
-async def me(current_user: CurrentUser) -> User:
+async def me(current_user: CurrentUser) -> UserRead:
     """Devuelve el perfil del usuario autenticado."""
-    return current_user
+    return _serialize_user(current_user)
 
 
 @router.patch("/me", response_model=UserRead)
-async def update_account_profile(payload: AccountProfileUpdate, current_user: CurrentUser, db: DbSession) -> User:
+async def update_account_profile(
+    payload: AccountProfileUpdate, current_user: CurrentUser, db: DbSession
+) -> UserRead:
     timezone = _validated_timezone(payload.timezone)
     current_user.full_name = payload.full_name.strip() or None
     current_user.timezone = timezone
     await db.commit()
     await db.refresh(current_user)
-    return current_user
-
-
-@dataclass(frozen=True, slots=True)
-class _StorageCleanupTarget:
-    backend: str
-    bucket: str | None
-    key: str
-    multipart_id: str | None = None
-    incomplete: bool = False
-
-
-async def _transfer_or_collect_owned_classes(
-    db: AsyncSession, user_id: uuid.UUID
-) -> list[uuid.UUID]:
-    """Transfiere la propiedad de clases compartidas al miembro más antiguo o marca las exclusivas para borrado."""
-    owned_classes = (
-        await db.execute(
-            select(SharedClass)
-            .where(SharedClass.owner_id == user_id)
-            .order_by(SharedClass.created_at.asc(), SharedClass.id.asc())
-        )
-    ).scalars().all()
-
-    sole_owned_class_ids: list[uuid.UUID] = []
-    for shared_class in owned_classes:
-        next_owner = (
-            await db.execute(
-                select(ClassMembership)
-                .where(
-                    ClassMembership.class_id == shared_class.id,
-                    ClassMembership.user_id != user_id,
-                )
-                .order_by(ClassMembership.created_at.asc(), ClassMembership.id.asc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if next_owner is not None:
-            shared_class.owner_id = next_owner.user_id
-            next_owner.role = "owner"
-        else:
-            sole_owned_class_ids.append(shared_class.id)
-    return sole_owned_class_ids
-
-
-async def _collect_user_storage_targets(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    sole_owned_class_ids: list[uuid.UUID],
-) -> list[_StorageCleanupTarget]:
-    """Recolecta las rutas de almacenamiento de los registros que desaparecerán con la cuenta."""
-    targets: set[_StorageCleanupTarget] = set()
-
-    def _add_target(
-        backend: str | None,
-        bucket: str | None,
-        raw_key: str | None,
-        *,
-        multipart_id: str | None = None,
-        incomplete: bool = False,
-    ) -> None:
-        if not raw_key:
-            return
-        try:
-            normalized = storage_service.normalize_storage_key(raw_key)
-        except storage_service.StorageValidationError:
-            return
-        targets.add(
-            _StorageCleanupTarget(
-                backend=(backend or "local").strip().lower(),
-                bucket=bucket,
-                key=normalized,
-                multipart_id=multipart_id,
-                incomplete=incomplete,
-            )
-        )
-
-    doc_condition = Document.user_id == user_id
-    if sole_owned_class_ids:
-        doc_condition = or_(doc_condition, Document.class_id.in_(sole_owned_class_ids))
-    doc_rows = (
-        await db.execute(
-            select(
-                Document.storage_backend,
-                Document.storage_bucket,
-                Document.storage_key,
-                Document.storage_path,
-            ).where(doc_condition)
-        )
-    ).all()
-    for backend, bucket, storage_key, storage_path in doc_rows:
-        _add_target(backend, bucket, storage_key or storage_path)
-
-    assignment_condition = ClassAssignment.created_by == user_id
-    if sole_owned_class_ids:
-        assignment_condition = or_(
-            assignment_condition, ClassAssignment.class_id.in_(sole_owned_class_ids)
-        )
-    deleted_assignments = select(ClassAssignment.id).where(assignment_condition)
-    classwork_rows = (
-        await db.execute(
-            select(
-                ClassWorkFile.storage_backend,
-                ClassWorkFile.storage_bucket,
-                ClassWorkFile.storage_path,
-            )
-            .join(
-                ClassAssignmentCompletion,
-                ClassWorkFile.work_id == ClassAssignmentCompletion.id,
-            )
-            .where(
-                or_(
-                    ClassAssignmentCompletion.user_id == user_id,
-                    ClassAssignmentCompletion.assignment_id.in_(deleted_assignments),
-                )
-            )
-        )
-    ).all()
-    for backend, bucket, storage_path in classwork_rows:
-        _add_target(backend, bucket, storage_path)
-
-    chat_rows = (
-        await db.execute(
-            select(
-                ChatMessage.storage_backend,
-                ChatMessage.storage_bucket,
-                ChatMessage.attachment_path,
-            ).where(
-                ChatMessage.sender_id == user_id,
-                ChatMessage.attachment_path.is_not(None),
-            )
-        )
-    ).all()
-    for backend, bucket, attachment_path in chat_rows:
-        _add_target(backend, bucket, attachment_path)
-
-    upload_rows = (
-        await db.execute(
-            select(
-                UploadSession.storage_backend,
-                UploadSession.storage_bucket,
-                UploadSession.storage_key,
-                UploadSession.storage_path,
-                UploadSession.multipart_upload_id,
-                UploadSession.status,
-            ).where(UploadSession.user_id == user_id)
-        )
-    ).all()
-    for backend, bucket, storage_key, storage_path, multipart_id, upload_status in upload_rows:
-        _add_target(
-            backend,
-            bucket,
-            storage_key or storage_path,
-            multipart_id=multipart_id,
-            incomplete=upload_status != "completed",
-        )
-
-    return list(targets)
-
-
-async def _cleanup_deleted_storage_targets(
-    db: AsyncSession, targets: list[_StorageCleanupTarget]
-) -> None:
-    """Elimina de forma best-effort los objetos físicos no referenciados tras el commit."""
-    await object_lifecycle.retry_cleanup(db)
-    for target in targets:
-        try:
-            backend = storage_service.get_storage_backend(target.backend, bucket=target.bucket)
-            location = storage_service.StorageLocation(
-                backend.name,
-                target.key,
-                getattr(backend, "bucket", None),
-            )
-            if await object_lifecycle._is_referenced(db, location):
-                continue
-            if target.incomplete and (location.backend == "local" or target.multipart_id):
-                await backend.abort_multipart_upload(
-                    location.key, target.multipart_id or "local"
-                )
-            await backend.delete(location.key)
-        except (OSError, storage_service.StorageError):
-            logger.warning("Limpieza best-effort de objeto omitida tras borrado de cuenta")
+    return _serialize_user(current_user)
 
 
 @router.delete("/me", status_code=status.HTTP_200_OK)
@@ -381,27 +245,7 @@ async def delete_account(
             detail="La contraseña actual no es correcta.",
         )
 
-    user_id = current_user.id
-    next_token_version = int(current_user.token_version or 0) + 1
-
-    sole_owned_class_ids = await _transfer_or_collect_owned_classes(db, user_id)
-    storage_targets = await _collect_user_storage_targets(db, user_id, sole_owned_class_ids)
-
-    await db.flush()
-    await db.execute(
-        update(ChatConversation)
-        .where(ChatConversation.owner_id == user_id)
-        .values(owner_id=None)
-    )
-    if sole_owned_class_ids:
-        await db.execute(
-            delete(SharedClass).where(SharedClass.id.in_(sole_owned_class_ids))
-        )
-    await db.execute(delete(User).where(User.id == user_id))
-    await db.commit()
-
-    manager.revoke_older(user_id, next_token_version)
-    await _cleanup_deleted_storage_targets(db, storage_targets)
+    await delete_user_account_by_id(db, current_user, commit=True)
     return {"deleted": True}
 
 
@@ -476,7 +320,7 @@ async def reset_password(request: Request, payload: PasswordResetRequest, db: Db
 
 
 @router.put("/recovery", response_model=UserRead)
-async def set_recovery(payload: RecoverySetup, current_user: CurrentUser, db: DbSession) -> User:
+async def set_recovery(payload: RecoverySetup, current_user: CurrentUser, db: DbSession) -> UserRead:
     """Configura o actualiza la pregunta de seguridad de la cuenta."""
     question, answer = _normalize_recovery_pair(payload.question, payload.answer)
     assert question is not None and answer is not None
@@ -485,7 +329,7 @@ async def set_recovery(payload: RecoverySetup, current_user: CurrentUser, db: Db
     current_user.recovery_answer_hash = hash_password(answer)
     await db.commit()
     await db.refresh(current_user)
-    return current_user
+    return _serialize_user(current_user)
 
 
 # Dominios educativos habituales que no siguen el patrón .edu / .ac.
@@ -540,7 +384,7 @@ def _is_academic_domain(email: str) -> bool:
 @router.post("/verification", response_model=UserRead)
 async def request_verification(
     payload: VerificationRequest, current_user: CurrentUser, db: DbSession
-) -> User:
+) -> UserRead:
     """Acredita la cuenta con un correo institucional y activa el tick."""
     email = str(payload.institutional_email).strip().lower()
     if not _is_academic_domain(email):
@@ -556,7 +400,7 @@ async def request_verification(
     current_user.institutional_email = email
     await db.commit()
     await db.refresh(current_user)
-    return current_user
+    return _serialize_user(current_user)
 
 
 @router.get("/username/available", response_model=UsernameAvailability)
@@ -584,7 +428,7 @@ async def username_available(
 @router.put("/username", response_model=UserRead)
 async def update_username(
     payload: UsernameUpdate, current_user: CurrentUser, db: DbSession
-) -> User:
+) -> UserRead:
     """Elige el @usuario publico con el que te encuentran en el chat."""
     username = _clean_username(payload.username)
     if not _USERNAME_RE.fullmatch(username):
@@ -609,4 +453,4 @@ async def update_username(
         await db.rollback()
         raise HTTPException(status_code=409, detail="Ese @usuario ya esta en uso") from None
     await db.refresh(current_user)
-    return current_user
+    return _serialize_user(current_user)

@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "feat/admin-panel": false,
       "docs/atl038-atl055-atl056-preparacion-piloto": false,
       "docs/atl140-evaluacion-pdfcraft": false,
       "feat/atl037-renombrar-instalador-compatible": false,

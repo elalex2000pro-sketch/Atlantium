@@ -42,6 +42,12 @@ class UserRead(BaseModel):
     # Tick azul del chat: la cuenta acreditó un correo institucional.
     is_verified: bool = False
     institutional_email: str | None = None
+    # Acceso administrativo y estado (sin notas internas ni secretos TOTP).
+    is_admin: bool = False
+    is_superadmin: bool = False
+    admin_permissions: list[str] = Field(default_factory=list)
+    totp_enabled: bool = False
+    is_suspended: bool = False
 
 
 class VerificationRequest(BaseModel):

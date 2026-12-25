@@ -93,3 +93,36 @@ __all__ = [
 ]
 
 from app.models.office import OfficeDocument, OfficeDocumentVersion
+from app.models.admin import (
+    AdminAnnouncement,
+    AdminAuditLog,
+    AdminSurvey,
+    AdminSurveyProposal,
+    AdminSurveyProposalVote,
+    AdminSurveyResponse,
+    AnnouncementReceipt,
+    FeatureFlag,
+    SheetSyncJob,
+    UserActivityEvent,
+    UserGroup,
+    UserGroupMember,
+)
+
+__all__.extend(
+    [
+        "AdminAnnouncement",
+        "AdminAuditLog",
+        "AdminSurvey",
+        "AdminSurveyProposal",
+        "AdminSurveyProposalVote",
+        "AdminSurveyResponse",
+        "AnnouncementReceipt",
+        "FeatureFlag",
+        "OfficeDocument",
+        "OfficeDocumentVersion",
+        "SheetSyncJob",
+        "UserActivityEvent",
+        "UserGroup",
+        "UserGroupMember",
+    ]
+)
