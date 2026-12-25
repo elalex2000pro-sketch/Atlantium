@@ -3,6 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/atl082-preferencias-predeterminadas": false,
+      "feat/atl096-feedback-emergente": false,
+      "feat/atl004-companeros-en-tareas": false,
       "docs/atl057-atl059-docs-y-marca": false,
       "feat/visual-audit-overhaul": false,
       "codex/window-controls": false,
