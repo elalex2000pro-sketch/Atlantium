@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import jwt
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
@@ -103,7 +104,10 @@ async def ensure_default_features(db: AsyncSession) -> list[FeatureFlag]:
             existing.append(flag)
             added = True
     if added:
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
         existing = list((await db.scalars(select(FeatureFlag))).all())
     return existing
 
