@@ -4,6 +4,7 @@ const {
   app,
   BrowserWindow,
   WebContentsView,
+  clipboard,
   dialog,
   Menu,
   Notification,
@@ -70,6 +71,7 @@ try {
 
 // DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
 const { readEnabled, registerSurface, isLocalSender } = require("./libreoffice/surface.cjs");
+const { attachContextMenu, resolveSpellCheckerLanguages } = require("./context-menu.cjs");
 const LOCAL_OFFICE_PANEL = !NATIVE_OFFICE && process.platform === "win32" && typeof WebContentsView === "function";
 let officeEnabled = LOCAL_OFFICE_PANEL && readEnabled(app.getPath("userData"));
 if (NATIVE_OFFICE || officeEnabled) app.commandLine.appendSwitch("disable-direct-composition");
@@ -128,6 +130,9 @@ if (!gotTheLock) {
   app.on("before-quit", () => { quitting = true; });
 
   app.whenReady().then(() => {
+    app.on("web-contents-created", (_event, contents) => {
+      attachContextMenu(contents, { BrowserWindow, Menu, clipboard, openExternal });
+    });
     configureSession(session.fromPartition(PARTITION));
     registerWindowControls();
     registerFileControls();
@@ -319,6 +324,7 @@ function createWindow(options = {}) {
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
+            spellcheck: true,
           },
         },
       };
@@ -1465,6 +1471,29 @@ function registerUpdaterControls() {
 }
 
 function configureSession(appSession) {
+  try {
+    if (
+      typeof appSession.setSpellCheckerLanguages === "function" &&
+      Array.isArray(appSession.availableSpellCheckerLanguages)
+    ) {
+      const preferred = [
+        ...(typeof app.getPreferredSystemLanguages === "function"
+          ? app.getPreferredSystemLanguages()
+          : []),
+        ...(typeof app.getLocale === "function" ? [app.getLocale()] : []),
+      ];
+      const languages = resolveSpellCheckerLanguages(
+        preferred,
+        appSession.availableSpellCheckerLanguages,
+      );
+      if (languages.length > 0) {
+        appSession.setSpellCheckerLanguages(languages);
+      }
+    }
+  } catch (error) {
+    console.warn("No se pudieron configurar los idiomas del corrector:", error.message);
+  }
+
   const allowedPermissions = new Set([
     "notifications",
     "clipboard-sanitized-write",
