@@ -73,8 +73,20 @@ def insert(conn, table, **values):
 
 def account(conn):
     name = f"test_{uuid.uuid4().hex[:12]}"
-    return insert(conn, "users", email=f"{name}@example.invalid", username=name,
-                  hashed_password="unused", full_name="Cuenta sintética")
+    return conn.execute(
+        sa.text("""
+            INSERT INTO users (id, email, username, hashed_password, full_name, is_verified, timezone, token_version)
+            VALUES (:id, :email, :username, :hashed_password, :full_name, false, 'UTC', 0)
+            RETURNING id
+        """),
+        {
+            "id": uuid.uuid4(),
+            "email": f"{name}@example.invalid",
+            "username": name,
+            "hashed_password": "unused",
+            "full_name": "Cuenta sintética",
+        },
+    ).scalar_one()
 
 
 def seed_legacy(conn, user, *, start):
@@ -246,6 +258,7 @@ async def test_protected_data_and_backup_restored(database, tmp_path, monkeypatc
     assert snapshot(restored) == before
     assert sha256((tmp_path / "restored_files" / "historico.pdf").read_bytes()).digest() == original_hash
 
+    migrate(engine, "head")
     monkeypatch.setattr(settings, "files_dir", str(files))
     monkeypatch.setattr(settings, "storage_backend", "local")
     async_engine = create_async_engine(engine.url.set(drivername="postgresql+asyncpg"))
