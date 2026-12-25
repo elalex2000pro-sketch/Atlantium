@@ -60,14 +60,14 @@ test('el manifiesto usa bytes reales y las mismas notas, sin fecha de publicaci�
 test('la release pública solo admite instaladores, blockmaps y manifiestos no vacíos',()=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'assets-check-'));
   try{
-    const files=['Academic-Autopilot-Setup.exe','Academic-Autopilot-Setup.exe.blockmap','Academic-Autopilot-1.7.1-mac.dmg','Academic-Autopilot-1.7.1-mac.dmg.blockmap','Academic-Autopilot-1.7.1-mac.zip','Academic-Autopilot-1.7.1-mac.zip.blockmap','latest.yml','latest-mac.yml','version.json'];
+    const files=['Atlantium-Setup.exe','Atlantium-Setup.exe.blockmap','Academic-Autopilot-Setup.exe','Academic-Autopilot-Setup.exe.blockmap','Atlantium-1.8.1-mac.dmg','Atlantium-1.8.1-mac.dmg.blockmap','Atlantium-1.8.1-mac.zip','Atlantium-1.8.1-mac.zip.blockmap','latest.yml','latest-mac.yml','version.json'];
     for(const f of files)fs.writeFileSync(path.join(tmp,f),'ok');
-    assert.equal(checkReleaseAssets(tmp,'1.7.1').length,9);
+    assert.equal(checkReleaseAssets(tmp,'1.8.1').length,11);
     fs.writeFileSync(path.join(tmp,'source.tar.gz'),'privado');
-    assert.throws(()=>checkReleaseAssets(tmp,'1.7.1'),/no permitido/);
+    assert.throws(()=>checkReleaseAssets(tmp,'1.8.1'),/no permitido/);
     fs.rmSync(path.join(tmp,'source.tar.gz'));
     fs.writeFileSync(path.join(tmp,'latest.yml'),'');
-    assert.throws(()=>checkReleaseAssets(tmp,'1.7.1'),/vacío/);
+    assert.throws(()=>checkReleaseAssets(tmp,'1.8.1'),/vacío/);
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
