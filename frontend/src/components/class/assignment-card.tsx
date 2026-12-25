@@ -218,7 +218,7 @@ export function AssignmentCard({
           {task.working && task.working.length > 0 && (
             <div className="mt-2 space-y-1">
               <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                Haciéndola contigo ({task.in_progress_count ?? task.working.length})
+                Trabajando ahora ({task.in_progress_count ?? task.working.length})
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {task.working.map((p) => (
