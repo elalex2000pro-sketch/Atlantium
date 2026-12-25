@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "docs/atl140-evaluacion-pdfcraft": false,
       "feat/visual-audit-overhaul": false,
       "fix/sidebar-e2e-advanced": false,
       "codex/simplificar-ajustes": false,
