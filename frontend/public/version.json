@@ -1,16 +1,14 @@
 {
-  "version": "1.8.0",
-  "publishedAt": "2026-12-11T14:13:33Z",
-  "sizeBytes": 112797498,
+  "version": "1.9.0",
   "notes": [
-    "Aislamiento completo por cuenta en Biblioteca PDF, pizarras locales, borradores y horarios sincronizados.",
-    "Lector PDF mucho más rápido y ligero, con virtualización de páginas y miniaturas y protección reforzada de notas y subrayados.",
-    "Copia de seguridad local en .zip desde Ajustes para exportar y restaurar tu Biblioteca PDF y anotaciones.",
-    "Aviso de privacidad y borrado definitivo de cuenta y datos propios en Ajustes.",
-    "Mejoras en Chat, Aulas, Repaso, Planificador (edición de fechas importantes) y gestión de almacenamiento en la nube.",
-    "App de escritorio actualizada con integración de LibreOffice, inicio automático, controles de ventana y conexión en tiempo real más segura.",
-    "El instalador de Windows no está firmado y puede mostrar una advertencia de SmartScreen; el instalador de Mac aún no se ha validado."
+    "Panel de administración integrado con verificación en dos pasos, avisos de mantenimiento, comunicados y seguimiento de reportes.",
+    "Encuestas emergentes opcionales al entrar con opción de omitir y propuestas votables, además de sugerencias discretas con pausa configurable.",
+    "Vista de compañeros trabajando en cada tarea de Aulas y renovación visual de colores, navegación y paneles.",
+    "Las notificaciones del sistema ya no se solicitan automáticamente al abrir la app.",
+    "Mejoras de estabilidad y fiabilidad en el proceso de actualización y en el manejo de preferencias predeterminadas.",
+    "En Windows, si vienes de la versión 1.8.0, la app ofrece actualización directa con un reinicio sin necesidad de ejecutar el instalador manualmente. El instalador de Windows sigue sin firma (puede mostrar SmartScreen en instalaciones nuevas).",
+    "En macOS la app sigue sin firma ni notarización de Apple, por lo que deberás descargar el archivo .dmg desde el enlace mostrado si el sistema impide el reemplazo automático."
   ],
-  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.8.0",
-  "enabled": true
+  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.0",
+  "enabled": false
 }
