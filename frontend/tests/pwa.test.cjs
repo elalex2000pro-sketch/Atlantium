@@ -183,7 +183,7 @@ test('un worker nuevo se activa y la navegación obtiene la página nueva de la 
   assert.equal(await (await next.request('/', { mode: 'navigate' })).text(), 'new page');
 });
 
-test('precacheShell no guarda "/" si falla la descarga de un CSS o JS referenciado', async () => {
+test('precacheShell no guarda "/" ni assets parciales si falla un CSS o JS referenciado', async () => {
   const worker = workerHarness();
   worker.state.handler = (url) => {
     if (url === 'https://app.test/') {
@@ -201,21 +201,22 @@ test('precacheShell no guarda "/" si falla la descarga de un CSS o JS referencia
     return new Response('ok');
   };
   await worker.dispatch('install');
-  const precache = [...worker.stores.entries()].find(([name]) => name.startsWith('autopilot-precache-'))[1];
-  assert.equal(precache.has('https://app.test/'), false);
+  const precacheEntry = [...worker.stores.entries()].find(([name]) => name.startsWith('autopilot-precache-'));
+  assert.ok(precacheEntry, 'debe existir el store autopilot-precache-*');
+  assert.equal(precacheEntry[1].has('https://app.test/'), false);
+  const staticEntry = [...worker.stores.entries()].find(([name]) => name.startsWith('autopilot-static-'));
+  assert.equal(staticEntry, undefined, 'no debe quedar app.css guardado parcialmente en autopilot-static-*');
 });
 
 test('networkFirstPage descarta HTML cacheado con assets ausentes y cae a offline.html', async () => {
   const worker = workerHarness();
+  const staleHtml = '<html><link rel="stylesheet" href="/_next/static/css/deleted.css"></html>';
   worker.state.handler = (url) => {
     if (url === 'https://app.test/offline.html') {
       return new Response('offline page', { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
     if (url === 'https://app.test/') {
-      return new Response(
-        '<html><link rel="stylesheet" href="/_next/static/css/deleted.css"></html>',
-        { headers: { 'content-type': 'text/html; charset=utf-8' } },
-      );
+      return new Response(staleHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
     if (url === 'https://app.test/_next/static/css/deleted.css') {
       return new Response('missing', { status: 404 });
@@ -223,8 +224,10 @@ test('networkFirstPage descarta HTML cacheado con assets ausentes y cae a offlin
     return new Response('ok');
   };
   await worker.dispatch('install');
-  // Simulamos un HTML guardado en PAGES_CACHE cuyo CSS no está en Cache Storage.
   await worker.request('/', { mode: 'navigate' });
+  const pagesEntry = [...worker.stores.entries()].find(([name]) => name.startsWith('autopilot-pages-'));
+  assert.ok(pagesEntry, 'el HTML online debe haberse guardado en autopilot-pages-*');
+  assert.equal(await pagesEntry[1].get('https://app.test/').clone().text(), staleHtml);
   worker.state.offline = true;
   const fallback = await worker.request('/', { mode: 'navigate' });
   assert.equal(await fallback.text(), 'offline page');
@@ -235,9 +238,16 @@ test('cacheFirstStatic no almacena ni reutiliza text/html para rutas CSS o JS', 
   worker.state.handler = () => new Response('<html>portal cautivo</html>', {
     headers: { 'content-type': 'text/html; charset=utf-8' },
   });
-  await worker.request('/_next/static/css/broken.css');
+  const first = await worker.request('/_next/static/css/broken.css');
+  assert.match(first.headers.get('content-type') || '', /text\/html/i);
   const staticStore = [...worker.stores.entries()].find(([name]) => name.startsWith('autopilot-static-'));
   assert.equal(staticStore, undefined);
+  worker.state.handler = () => new Response('body{color:red}', {
+    headers: { 'content-type': 'text/css' },
+  });
+  const second = await worker.request('/_next/static/css/broken.css');
+  assert.equal(second.headers.get('content-type'), 'text/css');
+  assert.equal(await second.text(), 'body{color:red}');
 });
 
 function notifications({ permission = 'granted', secure = true, supported = true, active = true, bridge, fail = false } = {}) {

@@ -92,21 +92,25 @@ async function precacheShell(cache) {
     if (!shell.ok || shell.type === "opaqueredirect") return;
     const html = await shell.clone().text();
     const assets = extractStaticAssets(html);
+    const entries = [];
     if (assets.length > 0) {
-      const staticCache = await caches.open(STATIC_CACHE);
       const results = await Promise.all(
         assets.map(async (url) => {
           try {
             const assetResponse = await fetch(url);
-            if (!isUsableStaticResponse(url, assetResponse)) return false;
-            await staticCache.put(url, assetResponse);
-            return true;
+            if (!isUsableStaticResponse(url, assetResponse)) return null;
+            return { url, response: assetResponse };
           } catch {
-            return false;
+            return null;
           }
         }),
       );
-      if (!results.every(Boolean)) return;
+      if (results.some((entry) => !entry)) return;
+      entries.push(...results);
+    }
+    if (entries.length > 0) {
+      const staticCache = await caches.open(STATIC_CACHE);
+      await Promise.all(entries.map((entry) => staticCache.put(entry.url, entry.response)));
     }
     await cache.put("/", shell);
   } catch {

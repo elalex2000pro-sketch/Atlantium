@@ -182,6 +182,8 @@ function attachLoadFailureHandlers(win) {
   let minimalRequested = false;
   let assetRecoveryAttempted = false;
   let verifyingAssets = false;
+  let pendingAssetCheck = false;
+  let checkToken = 0;
   const showOffline = (description) => {
     if (offlineRequested || minimalRequested || win.isDestroyed()) return;
     offlineRequested = true;
@@ -189,27 +191,21 @@ function attachLoadFailureHandlers(win) {
       query: { target: APP_URL, error: description },
     }).catch(() => {});
   };
-  win.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
-    if (isMainFrame && isAppUrl(url)) {
-      if (offlineRequested) assetRecoveryAttempted = false;
-      offlineRequested = false;
-      minimalRequested = false;
-    }
-  });
-  win.webContents.on("did-navigate", (_event, url, status) => {
-    starting = false;
-    if (isAppUrl(url) && status >= 400) showOffline(`HTTP ${status}`);
-  });
-  win.webContents.on("did-finish-load", () => {
-    if (SMOKE || offlineRequested || minimalRequested || verifyingAssets || win.isDestroyed()) return;
+  const verifyStylesheets = () => {
+    if (SMOKE || offlineRequested || minimalRequested || win.isDestroyed()) return;
     if (
       typeof win.webContents.getURL !== "function" ||
       typeof win.webContents.executeJavaScript !== "function"
     ) {
       return;
     }
+    if (verifyingAssets) {
+      pendingAssetCheck = true;
+      return;
+    }
     const currentUrl = win.webContents.getURL();
     if (!isAppUrl(currentUrl)) return;
+    const token = ++checkToken;
     verifyingAssets = true;
     void (async () => {
       try {
@@ -229,20 +225,21 @@ function attachLoadFailureHandlers(win) {
           })()`,
           true,
         );
-        if (!result?.missingCss || win.isDestroyed() || offlineRequested || minimalRequested) return;
+        if (token !== checkToken || win.isDestroyed() || offlineRequested || minimalRequested) return;
+        if (!result?.missingCss) {
+          if (assetRecoveryAttempted) {
+            assetRecoveryAttempted = false;
+            // La recarga sin caché funcionó: renueva el service worker sin borrar Cache Storage.
+            void win.webContents.executeJavaScript(
+              `try { navigator.serviceWorker?.getRegistration?.().then((r) => r?.update?.()).catch(() => {}); } catch {}`,
+              true,
+            ).catch(() => {});
+          }
+          return;
+        }
         if (!assetRecoveryAttempted) {
           assetRecoveryAttempted = true;
-          const appSession = win.webContents.session;
-          const tasks = [];
-          if (typeof appSession?.clearCache === "function") {
-            tasks.push(appSession.clearCache());
-          }
-          if (typeof appSession?.clearStorageData === "function") {
-            // Limpia solo cachés públicas y service workers; conserva sesión e IndexedDB.
-            tasks.push(appSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }));
-          }
-          if (tasks.length > 0) await Promise.allSettled(tasks);
-          if (!win.isDestroyed()) win.webContents.reloadIgnoringCache();
+          win.webContents.reloadIgnoringCache();
           return;
         }
         showOffline("No se pudieron cargar los estilos de la aplicación. Comprueba tu conexión y vuelve a intentarlo.");
@@ -250,9 +247,26 @@ function attachLoadFailureHandlers(win) {
         // Ignorar si la ventana navegó o se cerró durante la comprobación.
       } finally {
         verifyingAssets = false;
+        if (pendingAssetCheck && !win.isDestroyed()) {
+          pendingAssetCheck = false;
+          verifyStylesheets();
+        }
       }
     })();
+  };
+  win.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame && isAppUrl(url)) {
+      checkToken++;
+      if (offlineRequested) assetRecoveryAttempted = false;
+      offlineRequested = false;
+      minimalRequested = false;
+    }
   });
+  win.webContents.on("did-navigate", (_event, url, status) => {
+    starting = false;
+    if (isAppUrl(url) && status >= 400) showOffline(`HTTP ${status}`);
+  });
+  win.webContents.on("did-finish-load", verifyStylesheets);
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || win.isDestroyed()) return;
     const retryStartup = starting && code === -2 && url === startupUrl;

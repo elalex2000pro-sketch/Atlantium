@@ -81,6 +81,11 @@ const INTERFACE_SCRIPT = `(function(){try{
 // de mostrar el instalador nativo.
 const INSTALL_SCRIPT = `(function(){try{window.__autopilotInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__autopilotInstallPrompt=e;try{window.dispatchEvent(new Event("autopilot-install-ready"));}catch(_){}});}catch(e){}})();`;
 
+// Recuperación única si falla algún CSS de Next.js antes o después de hidratar
+// React (Next eleva los <link rel="stylesheet"> al inicio de <head>, por lo que
+// también comprobamos los estilos ya presentes en el evento "load").
+const CSS_RECOVERY_SCRIPT = `(function(){try{var k="autopilot:css-reload";function r(){if(navigator.onLine===false)return;try{if(sessionStorage.getItem(k)==="1")return;sessionStorage.setItem(k,"1");}catch(_){return;}location.reload();}function c(el){if(!el||el.tagName!=="LINK")return false;var rel=(el.getAttribute("rel")||el.rel||"").toLowerCase();var href=el.getAttribute("href")||el.href||"";return rel==="stylesheet"&&href.indexOf("/_next/static/css/")!==-1;}window.addEventListener("error",function(e){if(c(e.target))r();},true);window.addEventListener("load",function(){var ls=document.querySelectorAll('link[rel="stylesheet"]');for(var i=0;i<ls.length;i++){var el=ls[i];if(!c(el))continue;if(!el.sheet){r();return;}try{if(el.sheet.cssRules.length===0){r();return;}}catch(_){}}},{once:true});}catch(_){}})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" suppressHydrationWarning>
@@ -89,6 +94,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INTERFACE_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: CSS_RECOVERY_SCRIPT }} />
       </head>
       <body className="min-h-dvh bg-transparent">
         <BootSplash />
