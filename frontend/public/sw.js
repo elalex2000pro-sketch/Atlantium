@@ -5,7 +5,7 @@
  *   (asi no se mezclan datos privados con la cache publica del service worker).
  * - Navegacion: red primero; si falla, usa la ultima pagina visitada.
  */
-const VERSION = "2026-11-16-1";
+const VERSION = "2026-12-28-1";
 const PDF_WORKER = "/pdf.worker.min.mjs";
 const PRECACHE = `autopilot-precache-${VERSION}`;
 const STATIC_CACHE = `autopilot-static-${VERSION}`;
@@ -21,19 +21,94 @@ const PRECACHE_URLS = [
   PDF_WORKER,
 ];
 
-// Guarda el HTML inicial y los chunks que referencia. Sin esto, la primera
-// apertura sin conexión podría tener el armazón pero no el JavaScript de Next.
+function extractStaticAssets(html) {
+  if (typeof html !== "string" || !html) return [];
+  return Array.from(
+    new Set(
+      Array.from(
+        html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g),
+        (match) => match[1],
+      ),
+    ),
+  );
+}
+
+function isUsableStaticResponse(url, response) {
+  if (!response || !response.ok) return false;
+  if (response.type === "opaqueredirect") return false;
+  try {
+    const rawUrl = typeof url === "string" ? url : url?.url || "";
+    const pathname = new URL(rawUrl, self.location.origin).pathname;
+    if (/\.(?:css|js)$/i.test(pathname)) {
+      const contentType = response.headers?.get?.("content-type") || "";
+      if (/text\/html/i.test(contentType)) return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+async function hasAllCachedAssets(response) {
+  if (!response || !response.ok || response.type === "opaqueredirect") return false;
+  try {
+    const html = await response.clone().text();
+    const assets = extractStaticAssets(html);
+    if (assets.length === 0) return true;
+    const checks = await Promise.all(
+      assets.map((assetUrl) =>
+        caches.match(assetUrl).then(
+          (cached) => isUsableStaticResponse(assetUrl, cached),
+          () => false,
+        ),
+      ),
+    );
+    return checks.every(Boolean);
+  } catch {
+    return false;
+  }
+}
+
+async function findValidCachedPage(request) {
+  const findCached = (key) => caches.match(key).catch(() => undefined);
+  const candidates = [
+    await caches.open(PAGES_CACHE).then((cache) => cache.match(request)).catch(() => undefined),
+    await findCached(request),
+    await findCached("/"),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && (await hasAllCachedAssets(candidate))) {
+      return candidate;
+    }
+  }
+  return findCached("/offline.html");
+}
+
+// Guarda el HTML inicial y los chunks que referencia. Solo persiste "/" si
+// todos sus CSS/JS de /_next/static/ se descargaron y validaron correctamente.
 async function precacheShell(cache) {
   try {
     const shell = await fetch("/", { cache: "reload" });
-    if (!shell.ok) return;
-    await cache.put("/", shell.clone());
-    const html = await shell.text();
-    const assets = Array.from(
-      html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g),
-      (match) => match[1],
-    );
-    await Promise.allSettled(assets.map((url) => cache.add(url)));
+    if (!shell.ok || shell.type === "opaqueredirect") return;
+    const html = await shell.clone().text();
+    const assets = extractStaticAssets(html);
+    if (assets.length > 0) {
+      const staticCache = await caches.open(STATIC_CACHE);
+      const results = await Promise.all(
+        assets.map(async (url) => {
+          try {
+            const assetResponse = await fetch(url);
+            if (!isUsableStaticResponse(url, assetResponse)) return false;
+            await staticCache.put(url, assetResponse);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      if (!results.every(Boolean)) return;
+    }
+    await cache.put("/", shell);
   } catch {
     // Si falla, todavía queda la página offline y la copia de navegación.
   }
@@ -112,11 +187,11 @@ async function networkFirstPage(request) {
   let response;
   try {
     response = await fetch(request);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok || response.type === "opaqueredirect") {
+      throw new Error(`HTTP ${response.status}`);
+    }
   } catch {
-    const cachedPage = await caches.open(PAGES_CACHE).then((cache) => cache.match(request)).catch(() => undefined);
-    const findCached = (key) => caches.match(key).catch(() => undefined);
-    return cachedPage || await findCached(request) || await findCached("/") || await findCached("/offline.html");
+    return findValidCachedPage(request);
   }
   try {
     const cache = await caches.open(PAGES_CACHE);
@@ -129,9 +204,9 @@ async function networkFirstPage(request) {
 
 async function cacheFirstStatic(request) {
   const cached = await caches.match(request).catch(() => undefined);
-  if (cached) return cached;
+  if (cached && isUsableStaticResponse(request, cached)) return cached;
   const response = await fetch(request);
-  if (response.ok) {
+  if (isUsableStaticResponse(request, response)) {
     try {
       const cache = await caches.open(STATIC_CACHE);
       await cache.put(request, response.clone());

@@ -8,18 +8,9 @@ export function PwaRegister() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // Tras un despliegue, una pestaña abierta puede pedir un chunk que ya no
-    // existe. Un único recargo por sesión recupera la versión nueva sin bucles.
-    const onError = (event: ErrorEvent) => {
-      const text = event.message ?? "";
-      if (
-        !/ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module/i.test(
-          text,
-        )
-      ) {
-        return;
-      }
-      const key = "autopilot:chunk-reload";
+    // Tras un despliegue, una pestaña abierta puede pedir un chunk o CSS que ya
+    // no existe. Un único recargo por sesión recupera la versión nueva sin bucles.
+    const reloadOnce = (key: string) => {
       try {
         if (window.sessionStorage.getItem(key) === "1") return;
         window.sessionStorage.setItem(key, "1");
@@ -29,8 +20,33 @@ export function PwaRegister() {
       window.location.reload();
     };
 
+    const onError = (event: ErrorEvent) => {
+      const text = event.message ?? "";
+      if (
+        !/ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module/i.test(
+          text,
+        )
+      ) {
+        return;
+      }
+      reloadOnce("autopilot:chunk-reload");
+    };
+
+    const onAssetError = (event: Event) => {
+      const target = event.target as HTMLLinkElement | null;
+      if (!target || target.tagName !== "LINK") return;
+      const rel = (target.getAttribute?.("rel") || target.rel || "").toLowerCase();
+      const href = target.getAttribute?.("href") || target.href || "";
+      if (rel !== "stylesheet" || !href.includes("/_next/static/css/")) return;
+      reloadOnce("autopilot:css-reload");
+    };
+
     window.addEventListener("error", onError);
-    return () => window.removeEventListener("error", onError);
+    window.addEventListener("error", onAssetError, true);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("error", onAssetError, true);
+    };
   }, []);
 
   useEffect(() => {

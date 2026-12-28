@@ -117,3 +117,61 @@ test('will-navigate confía en ambos orígenes HTTPS y bloquea otros', () => {
   }
   assert.equal(external.length, 3);
 });
+
+const flushMicrotasks = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+
+function assetWindowFixture({ url = origins[0] + '/', results = [], session } = {}) {
+  const files = [], urls = [], reloads = [], cleared = [];
+  let idx = 0;
+  const webContents = new EventEmitter();
+  webContents.getURL = () => url;
+  webContents.reloadIgnoringCache = () => reloads.push(true);
+  webContents.executeJavaScript = async () => results[idx++] ?? { missingCss: false };
+  webContents.session = session ?? {
+    clearCache: async () => { cleared.push('cache'); },
+    clearStorageData: async opts => { cleared.push(opts); },
+  };
+  const win = { webContents, isDestroyed: () => false, loadFile: async (...args) => files.push(args), loadURL: async next => urls.push(next) };
+  context.attachLoadFailureHandlers(win);
+  return { files, urls, reloads, cleared, webContents };
+}
+
+test('CSS ausente en did-finish-load limpia solo caché/SW y recarga una sola vez', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: true }, { missingCss: false }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.deepEqual(JSON.parse(JSON.stringify(w.cleared)), ['cache', { storages: ['serviceworkers', 'cachestorage'] }]);
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+});
+
+test('CSS ausente persistente tras recuperación muestra offline sin bucles y permite reintento', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: true }, { missingCss: true }, { missingCss: true }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  w.webContents.emit('did-start-navigation', {}, origins[0] + '/', false, true);
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 1);
+  w.webContents.emit('did-start-navigation', {}, origins[0] + '/', false, true);
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 2);
+});
+
+test('página con CSS cargado no limpia caché ni recarga', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: false }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.cleared.length, 0);
+  assert.equal(w.reloads.length, 0);
+  assert.equal(w.files.length, 0);
+});
+

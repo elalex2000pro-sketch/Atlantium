@@ -180,6 +180,8 @@ function attachLoadFailureHandlers(win) {
   let starting = true;
   let offlineRequested = false;
   let minimalRequested = false;
+  let assetRecoveryAttempted = false;
+  let verifyingAssets = false;
   const showOffline = (description) => {
     if (offlineRequested || minimalRequested || win.isDestroyed()) return;
     offlineRequested = true;
@@ -189,6 +191,7 @@ function attachLoadFailureHandlers(win) {
   };
   win.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
     if (isMainFrame && isAppUrl(url)) {
+      if (offlineRequested) assetRecoveryAttempted = false;
       offlineRequested = false;
       minimalRequested = false;
     }
@@ -196,6 +199,59 @@ function attachLoadFailureHandlers(win) {
   win.webContents.on("did-navigate", (_event, url, status) => {
     starting = false;
     if (isAppUrl(url) && status >= 400) showOffline(`HTTP ${status}`);
+  });
+  win.webContents.on("did-finish-load", () => {
+    if (SMOKE || offlineRequested || minimalRequested || verifyingAssets || win.isDestroyed()) return;
+    if (
+      typeof win.webContents.getURL !== "function" ||
+      typeof win.webContents.executeJavaScript !== "function"
+    ) {
+      return;
+    }
+    const currentUrl = win.webContents.getURL();
+    if (!isAppUrl(currentUrl)) return;
+    verifyingAssets = true;
+    void (async () => {
+      try {
+        const result = await win.webContents.executeJavaScript(
+          `(() => {
+            const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+              .filter((el) => (el.getAttribute("href") || "").includes("/_next/static/css/"));
+            const missingCss = links.length > 0 && links.some((el) => {
+              if (!el.sheet) return true;
+              try {
+                return el.sheet.cssRules.length === 0;
+              } catch {
+                return false;
+              }
+            });
+            return { missingCss };
+          })()`,
+          true,
+        );
+        if (!result?.missingCss || win.isDestroyed() || offlineRequested || minimalRequested) return;
+        if (!assetRecoveryAttempted) {
+          assetRecoveryAttempted = true;
+          const appSession = win.webContents.session;
+          const tasks = [];
+          if (typeof appSession?.clearCache === "function") {
+            tasks.push(appSession.clearCache());
+          }
+          if (typeof appSession?.clearStorageData === "function") {
+            // Limpia solo cachés públicas y service workers; conserva sesión e IndexedDB.
+            tasks.push(appSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }));
+          }
+          if (tasks.length > 0) await Promise.allSettled(tasks);
+          if (!win.isDestroyed()) win.webContents.reloadIgnoringCache();
+          return;
+        }
+        showOffline("No se pudieron cargar los estilos de la aplicación. Comprueba tu conexión y vuelve a intentarlo.");
+      } catch {
+        // Ignorar si la ventana navegó o se cerró durante la comprobación.
+      } finally {
+        verifyingAssets = false;
+      }
+    })();
   });
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || win.isDestroyed()) return;
@@ -339,7 +395,8 @@ function createWindow(options = {}) {
     const ctrl = input.control || input.meta;
     if (input.key === "F5" || (ctrl && input.key.toLowerCase() === "r")) {
       event.preventDefault();
-      win.webContents.reload();
+      if (input.shift) win.webContents.reloadIgnoringCache();
+      else win.webContents.reload();
     } else if (input.key === "F11") {
       event.preventDefault();
       win.setFullScreen(!win.isFullScreen());
