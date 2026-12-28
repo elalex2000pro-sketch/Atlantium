@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "chore/enable-v1.9.0-manifest": false,
       "feat/release-1.9.0": false,
       "feat/admin-panel": false,
       "docs/atl038-atl055-atl056-preparacion-piloto": false,
