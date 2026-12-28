@@ -137,7 +137,7 @@ export function ScrollStoryStage() {
   // Stacked clean fallback for mobile or reduced motion
   if (!isDesktop || prefersReducedMotion) {
     return (
-      <section id="funciones" className="px-4 py-20 sm:px-6">
+      <section id="funciones" className="bg-canvas px-4 py-20 text-ink sm:px-6">
         <div className="mx-auto max-w-5xl">
           <div className="mx-auto max-w-2xl text-center">
             <h2 className="text-balance text-3xl font-bold tracking-[-0.03em] text-ink sm:text-4xl">
@@ -173,6 +173,7 @@ export function ScrollStoryStage() {
                       videoSrc={chapter.videoSrc}
                       alt={chapter.title}
                       title={chapter.windowTitle}
+                      variant="dark"
                     />
                   </div>
                 </article>
@@ -187,7 +188,7 @@ export function ScrollStoryStage() {
   const activeChapter = CHAPTERS[activeIndex];
 
   return (
-    <section id="funciones" ref={containerRef} className="relative h-[340vh]">
+    <section id="funciones" ref={containerRef} className="relative h-[340vh] bg-canvas text-ink">
       <div className="sticky top-0 flex h-screen items-center overflow-hidden px-6 pt-14">
         <div className="mx-auto grid w-full max-w-7xl grid-cols-12 items-center gap-10 lg:gap-12">
           {/* Editorial Left Column */}

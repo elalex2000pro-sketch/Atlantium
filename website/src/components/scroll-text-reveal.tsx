@@ -140,7 +140,7 @@ export function ScrollTextReveal() {
   });
 
   return (
-    <section className="relative px-4 py-24 sm:px-6 lg:py-32">
+    <section className="relative bg-canvas px-4 py-24 text-ink sm:px-6 lg:py-32">
       <div className="mx-auto max-w-6xl">
         {/* Word-by-word scroll reveal manifesto */}
         <div ref={textRef} className="mx-auto max-w-4xl py-8 text-center lg:py-14">

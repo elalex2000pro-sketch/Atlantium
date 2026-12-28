@@ -31,8 +31,8 @@ export function Navbar() {
         className={cn(
           'flex w-full max-w-5xl items-center justify-between rounded-full border px-3 py-2 transition-all duration-300',
           scrolled
-            ? 'border-white/90 bg-white/80 shadow-glass-nav backdrop-blur-2xl'
-            : 'border-white/60 bg-white/55 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.08)] backdrop-blur-xl'
+            ? 'border-white/90 bg-white/95 shadow-glass-nav backdrop-blur-2xl'
+            : 'border-white/85 bg-white/90 shadow-[0_12px_36px_-14px_rgba(0,0,0,0.32)] backdrop-blur-2xl'
         )}
       >
         <a

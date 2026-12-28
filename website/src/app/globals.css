@@ -4,7 +4,7 @@
 
 @layer base {
   html {
-    background-color: #f4f7fb;
+    background-color: #07112e;
     color: #0b1220;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -13,21 +13,33 @@
 
   body {
     overflow-x: clip;
-    background-color: #f4f7fb;
+    background-color: #07112e;
     color: #0b1220;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 }
 
+/* Light Liquid Glass surface (used on #F4F7FB light sections) */
 .liquid-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.68) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.78) 100%);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
     0 20px 60px -26px rgba(15, 23, 42, 0.14),
-    0 0 0 1px rgba(15, 23, 42, 0.05),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
     0 1px 0 rgba(255, 255, 255, 0.95) inset;
+}
+
+/* Dark Liquid Glass surface (used on #07112E / #081330 dark sections) */
+.liquid-card-dark {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 26px 70px -28px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.16) inset;
 }
 
 .spotlight-card {
@@ -44,8 +56,8 @@
   transition: opacity 0.35s ease;
   background: radial-gradient(
     420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    rgba(29, 94, 255, 0.1),
-    rgba(56, 189, 248, 0.05) 35%,
+    rgba(29, 94, 255, 0.12),
+    rgba(56, 189, 248, 0.06) 35%,
     transparent 65%
   );
 }

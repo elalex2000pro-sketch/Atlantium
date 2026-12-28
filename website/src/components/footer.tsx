@@ -23,7 +23,7 @@ export function Footer({ release }: FooterProps) {
   const logoSpread = useTransform(smooth, [0, 1], [0, 9]);
 
   return (
-    <footer className="px-4 pb-10 pt-8 sm:px-6">
+    <footer className="bg-canvas px-4 pb-10 pt-8 sm:px-6">
       <div className="mx-auto max-w-6xl">
         {/* Monumental Midnight Sapphire closing CTA with scroll-separating F2.2 logo */}
         <motion.div

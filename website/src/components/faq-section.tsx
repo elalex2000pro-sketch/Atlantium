@@ -32,7 +32,7 @@ export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="ayuda" className="scroll-mt-24 px-4 py-20 sm:px-6 lg:py-28">
+    <section id="ayuda" className="scroll-mt-24 bg-canvas px-4 py-20 text-ink sm:px-6 lg:py-28">
       <div className="mx-auto max-w-3xl">
         <div className="text-center">
           <h2 className="text-balance text-3xl font-bold tracking-[-0.03em] text-ink sm:text-4xl">
