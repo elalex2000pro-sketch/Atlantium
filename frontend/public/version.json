@@ -1,5 +1,7 @@
 {
   "version": "1.9.0",
+  "publishedAt": "2026-12-28T03:36:50Z",
+  "sizeBytes": 112816805,
   "notes": [
     "Panel de administración integrado con verificación en dos pasos, avisos de mantenimiento, comunicados y seguimiento de reportes.",
     "Encuestas emergentes opcionales al entrar con opción de omitir y propuestas votables, además de sugerencias discretas con pausa configurable.",
@@ -10,5 +12,5 @@
     "En macOS la app sigue sin firma ni notarización de Apple, por lo que deberás descargar el archivo .dmg desde el enlace mostrado si el sistema impide el reemplazo automático."
   ],
   "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.0",
-  "enabled": false
+  "enabled": true
 }
