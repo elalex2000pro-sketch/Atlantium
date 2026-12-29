@@ -109,6 +109,8 @@ export function BugReportButton({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      setSubmitted(false);
+      setError(null);
       return;
     }
     if (wasOpenRef.current) return;
