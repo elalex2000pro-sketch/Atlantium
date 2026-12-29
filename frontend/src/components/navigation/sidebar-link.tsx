@@ -60,25 +60,42 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
         )}
       >
         {active && (
-          <motion.span
-            aria-hidden="true"
-            layoutId="sidebar-active"
-            className="absolute inset-0 rounded-[7px] bg-black/[0.06] dark:bg-white/[0.085]"
-            transition={
-              reduced
-                ? { duration: 0 }
-                : animationLevel === "ultra"
-                  ? motionSpring(380, 28, animationSpeed)
-                  : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
-            }
-          />
+          <>
+            <motion.span
+              aria-hidden="true"
+              layoutId="sidebar-active"
+              className="absolute inset-0 rounded-[7px] bg-white/95 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-black/[0.065] dark:bg-white/[0.09] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:ring-white/[0.08]"
+              transition={
+                reduced
+                  ? { duration: 0 }
+                  : animationLevel === "ultra"
+                    ? motionSpring(380, 28, animationSpeed)
+                    : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
+              }
+            />
+            <motion.span
+              aria-hidden="true"
+              layoutId="sidebar-active-bar"
+              className={cn(
+                "absolute bottom-1.5 top-1.5 w-[2.5px] rounded-full bg-primary",
+                side === "right" ? "right-0.5" : "left-0.5",
+              )}
+              transition={
+                reduced
+                  ? { duration: 0 }
+                  : animationLevel === "ultra"
+                    ? motionSpring(420, 32, animationSpeed)
+                    : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
+              }
+            />
+          </>
         )}
         <AnimatePresence>
           {hovered && !active && (
             <motion.span
               aria-hidden="true"
               layoutId="sidebar-hover"
-              className="absolute inset-0 rounded-[7px] bg-black/[0.035] dark:bg-white/[0.045]"
+              className="absolute inset-0 rounded-[7px] bg-black/[0.04] dark:bg-white/[0.05]"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -96,9 +113,9 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
           aria-hidden="true"
           className={cn(
             "relative z-10 h-[var(--sidebar-icon-size)] w-[var(--sidebar-icon-size)] shrink-0 transition-colors",
-            active ? "text-foreground" : "text-muted-foreground",
+            active ? "text-primary" : "text-muted-foreground",
           )}
-          strokeWidth={active ? 1.85 : 1.65}
+          strokeWidth={active ? 1.9 : 1.65}
         />
         {!collapsed && <span className="relative z-10 truncate">{label}</span>}
       </Link>

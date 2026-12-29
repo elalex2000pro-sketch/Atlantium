@@ -113,7 +113,7 @@ export function DashboardHero({
             size="sm"
             onClick={onCreate}
             aria-haspopup="dialog"
-            className="h-8 rounded-[7px] px-3 text-[12.5px]"
+            className="h-8 rounded-[8px] px-3 text-[12.5px] shadow-[0_1px_2px_rgba(15,23,42,0.12)]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nueva tarea
@@ -124,14 +124,14 @@ export function DashboardHero({
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="h-8 rounded-[7px] border-[var(--ws-border)] px-3 text-[12.5px]"
+            className="h-8 rounded-[8px] border border-[var(--ws-border)] px-3 text-[12.5px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[7px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
           >
             Abrir planificador
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -139,9 +139,9 @@ export function DashboardHero({
         </div>
       </header>
 
-      {/* Resumen diario abierto tipo Notion: cifras tabulares claras sin tarjeta extra */}
-      <div className={`mt-3.5 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+      {/* Resumen diario abierto tipo Notion/Linear: cifras tabulares claras y micro-anillo de progreso */}
+      <div className={`mt-3 flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           {totalMinutes > 0 && (
             <div className="flex items-baseline gap-1.5">
               <span className="font-semibold tabular-nums text-foreground">
@@ -160,6 +160,32 @@ export function DashboardHero({
 
           {blockCount > 0 && (
             <div className="flex items-center gap-2">
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 -rotate-90" aria-hidden="true">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  className="text-foreground/[0.12]"
+                />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={56.55}
+                  strokeDashoffset={56.55 * (1 - Math.max(0, Math.min(100, planProgress)) / 100)}
+                  className="text-primary"
+                  style={{
+                    transition: animate ? `stroke-dashoffset ${motionDuration}s ease-out` : "none",
+                  }}
+                />
+              </svg>
               <span className="font-semibold tabular-nums text-foreground">{planProgress}%</span>
               <span className="text-[12.5px] text-muted-foreground">del plan</span>
               <div
@@ -168,15 +194,9 @@ export function DashboardHero({
                 aria-valuemax={100}
                 aria-valuenow={planProgress}
                 aria-label="Progreso del plan diario"
-                className="h-1.5 w-14 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
+                className="sr-only"
               >
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{
-                    width: progressWidth,
-                    transition: animate ? `width ${motionDuration}s ease-out` : "none",
-                  }}
-                />
+                <div style={{ width: progressWidth }} />
               </div>
             </div>
           )}

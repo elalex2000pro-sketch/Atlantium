@@ -111,12 +111,12 @@ export function WeekCalendar({
                     layoutId="dashboard-week-day-active"
                     transition={{ duration: motionDuration, ease: [0.22, 1, 0.36, 1] }}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[8px] bg-black/[0.055] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:ring-white/[0.08]"
+                    className="absolute inset-0 rounded-[8px] bg-primary/[0.09] ring-1 ring-primary/35 dark:bg-primary/[0.16] dark:ring-primary/45"
                   />
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-[8px] bg-black/[0.055] ring-1 ring-black/[0.06] dark:bg-white/[0.09] dark:ring-white/[0.08]"
+                    className="absolute inset-0 rounded-[8px] bg-primary/[0.09] ring-1 ring-primary/35 dark:bg-primary/[0.16] dark:ring-primary/45"
                   />
                 )
               ) : null}

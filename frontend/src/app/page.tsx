@@ -562,10 +562,10 @@ export default function DashboardPage() {
             "--dashboard-right-fr": `${rightColumnRatio}fr`,
           } as React.CSSProperties
         }
-        className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] lg:gap-8 xl:gap-10 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
+        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(330px,46%),var(--dashboard-right-fr))] lg:gap-5 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(360px,46%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): cabecera abierta, avisos planos, tareas con próxima entrega integrada y recursos/progreso discretos */}
-        <div className="min-w-0 space-y-4 sm:space-y-7">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
           <DashboardHero
             dateLabel={dateLabel}
             greeting={greeting}

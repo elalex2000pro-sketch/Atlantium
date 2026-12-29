@@ -241,7 +241,7 @@ export function AgendaTimeline({
         {!loading && hasAnything && (
           <div>
             {hasToday ? (
-              <div className="space-y-0.5">
+              <div className="space-y-1.5">
                 {todayItems.map((item) => {
                   const current = isNow(item);
                   const color = PRIORITY_COLOR[item.priority] ?? "#8e8e93";
@@ -249,10 +249,10 @@ export function AgendaTimeline({
                     <div
                       key={`today-${item.task_id}`}
                       className={cn(
-                        "group relative flex items-start gap-2.5 rounded-[7px] px-2 py-2 transition-colors",
+                        "group relative flex items-start gap-2.5 rounded-[8px] border px-2.5 py-2 transition-colors",
                         current
-                          ? "bg-black/[0.04] dark:bg-white/[0.06]"
-                          : "hover:bg-black/[0.025] dark:hover:bg-white/[0.035]",
+                          ? "border-primary/25 bg-primary/[0.055] dark:border-primary/35 dark:bg-primary/[0.1]"
+                          : "border-black/[0.05] bg-black/[0.018] hover:border-black/[0.09] hover:bg-black/[0.035] dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-white/[0.11] dark:hover:bg-white/[0.045]",
                       )}
                     >
                       <div className="w-[44px] shrink-0 pt-0.5 text-right font-mono tabular-nums">

@@ -85,8 +85,8 @@ export function DashboardFocusTimer({
                 r={ringRadius}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
-                className="text-foreground/[0.09]"
+                strokeWidth="3"
+                className="text-foreground/[0.1]"
               />
               <circle
                 cx="26"
@@ -94,7 +94,7 @@ export function DashboardFocusTimer({
                 r={ringRadius}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
+                strokeWidth="3"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
                 strokeDashoffset={ringOffset}
