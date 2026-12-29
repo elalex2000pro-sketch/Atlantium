@@ -117,3 +117,98 @@ test('will-navigate confía en ambos orígenes HTTPS y bloquea otros', () => {
   }
   assert.equal(external.length, 3);
 });
+
+const flushMicrotasks = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+
+function assetWindowFixture({ url = origins[0] + '/', results = [], execute } = {}) {
+  const files = [], urls = [], reloads = [], cleared = [], scripts = [];
+  let idx = 0;
+  const webContents = new EventEmitter();
+  webContents.getURL = () => url;
+  webContents.reloadIgnoringCache = () => reloads.push(true);
+  webContents.executeJavaScript = async (code) => {
+    scripts.push(code);
+    if (execute) return execute(code);
+    if (code.includes('serviceWorker')) return undefined;
+    return results[idx++] ?? { missingCss: false };
+  };
+  webContents.session = {
+    clearCache: async () => { cleared.push('cache'); },
+    clearStorageData: async opts => { cleared.push(opts); },
+  };
+  const win = { webContents, isDestroyed: () => false, loadFile: async (...args) => files.push(args), loadURL: async next => urls.push(next) };
+  context.attachLoadFailureHandlers(win);
+  return { files, urls, reloads, cleared, scripts, webContents };
+}
+
+test('CSS ausente en did-finish-load recarga sin caché sin borrar SW ni Cache Storage y se rearma al recuperarse', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: true }, { missingCss: false }, { missingCss: true }, { missingCss: false }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.cleared.length, 0);
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  // La recarga funciona: se rearma la recuperación y se solicita actualización no destructiva del SW.
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  assert.equal(w.cleared.length, 0);
+  assert.ok(w.scripts.some(code => code.includes('serviceWorker')));
+  // Un fallo posterior en la misma ventana vuelve a intentar la recarga sin caché.
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 2);
+  assert.equal(w.files.length, 0);
+  assert.equal(w.cleared.length, 0);
+});
+
+test('CSS ausente persistente tras recuperación muestra offline sin borrar Cache Storage ni hacer bucle', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: true }, { missingCss: true }, { missingCss: true }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 0);
+  assert.equal(w.cleared.length, 0);
+  w.webContents.emit('did-start-navigation', {}, origins[0] + '/', false, true);
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.files.length, 1);
+  assert.equal(w.cleared.length, 0);
+  w.webContents.emit('did-start-navigation', {}, origins[0] + '/', false, true);
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.reloads.length, 2);
+});
+
+test('did-finish-load ocurrido durante una comprobación en curso se encola y se comprueba al terminar', async () => {
+  let resolveFirst;
+  let calls = 0;
+  const w = assetWindowFixture({
+    execute: () => {
+      calls++;
+      if (calls === 1) return new Promise(resolve => { resolveFirst = resolve; });
+      return Promise.resolve({ missingCss: true });
+    },
+  });
+  w.webContents.emit('did-finish-load');
+  // Segundo did-finish-load mientras el primero sigue pendiente.
+  w.webContents.emit('did-finish-load');
+  resolveFirst({ missingCss: false });
+  await flushMicrotasks();
+  await flushMicrotasks();
+  assert.equal(calls, 2);
+  assert.equal(w.reloads.length, 1);
+  assert.equal(w.cleared.length, 0);
+});
+
+test('página con CSS cargado no limpia caché ni recarga', async () => {
+  const w = assetWindowFixture({ results: [{ missingCss: false }] });
+  w.webContents.emit('did-finish-load');
+  await flushMicrotasks();
+  assert.equal(w.cleared.length, 0);
+  assert.equal(w.reloads.length, 0);
+  assert.equal(w.files.length, 0);
+});
+

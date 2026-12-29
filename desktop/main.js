@@ -180,6 +180,10 @@ function attachLoadFailureHandlers(win) {
   let starting = true;
   let offlineRequested = false;
   let minimalRequested = false;
+  let assetRecoveryAttempted = false;
+  let verifyingAssets = false;
+  let pendingAssetCheck = false;
+  let checkToken = 0;
   const showOffline = (description) => {
     if (offlineRequested || minimalRequested || win.isDestroyed()) return;
     offlineRequested = true;
@@ -187,8 +191,73 @@ function attachLoadFailureHandlers(win) {
       query: { target: APP_URL, error: description },
     }).catch(() => {});
   };
+  const verifyStylesheets = () => {
+    if (SMOKE || offlineRequested || minimalRequested || win.isDestroyed()) return;
+    if (
+      typeof win.webContents.getURL !== "function" ||
+      typeof win.webContents.executeJavaScript !== "function"
+    ) {
+      return;
+    }
+    if (verifyingAssets) {
+      pendingAssetCheck = true;
+      return;
+    }
+    const currentUrl = win.webContents.getURL();
+    if (!isAppUrl(currentUrl)) return;
+    const token = ++checkToken;
+    verifyingAssets = true;
+    void (async () => {
+      try {
+        const result = await win.webContents.executeJavaScript(
+          `(() => {
+            const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+              .filter((el) => (el.getAttribute("href") || "").includes("/_next/static/css/"));
+            const missingCss = links.length > 0 && links.some((el) => {
+              if (!el.sheet) return true;
+              try {
+                return el.sheet.cssRules.length === 0;
+              } catch {
+                return false;
+              }
+            });
+            return { missingCss };
+          })()`,
+          true,
+        );
+        if (token !== checkToken || win.isDestroyed() || offlineRequested || minimalRequested) return;
+        if (!result?.missingCss) {
+          if (assetRecoveryAttempted) {
+            assetRecoveryAttempted = false;
+            // La recarga sin caché funcionó: renueva el service worker sin borrar Cache Storage.
+            void win.webContents.executeJavaScript(
+              `try { navigator.serviceWorker?.getRegistration?.().then((r) => r?.update?.()).catch(() => {}); } catch {}`,
+              true,
+            ).catch(() => {});
+          }
+          return;
+        }
+        if (!assetRecoveryAttempted) {
+          assetRecoveryAttempted = true;
+          win.webContents.reloadIgnoringCache();
+          return;
+        }
+        showOffline("No se pudieron cargar los estilos de la aplicación. Comprueba tu conexión y vuelve a intentarlo.");
+      } catch {
+        // Ignorar si la ventana navegó o se cerró durante la comprobación.
+      } finally {
+        verifyingAssets = false;
+        if (pendingAssetCheck && !win.isDestroyed()) {
+          pendingAssetCheck = false;
+          verifyStylesheets();
+        }
+      }
+    })();
+  };
   win.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
     if (isMainFrame && isAppUrl(url)) {
+      checkToken++;
+      if (offlineRequested) assetRecoveryAttempted = false;
       offlineRequested = false;
       minimalRequested = false;
     }
@@ -197,6 +266,7 @@ function attachLoadFailureHandlers(win) {
     starting = false;
     if (isAppUrl(url) && status >= 400) showOffline(`HTTP ${status}`);
   });
+  win.webContents.on("did-finish-load", verifyStylesheets);
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || win.isDestroyed()) return;
     const retryStartup = starting && code === -2 && url === startupUrl;
@@ -339,7 +409,8 @@ function createWindow(options = {}) {
     const ctrl = input.control || input.meta;
     if (input.key === "F5" || (ctrl && input.key.toLowerCase() === "r")) {
       event.preventDefault();
-      win.webContents.reload();
+      if (input.shift) win.webContents.reloadIgnoringCache();
+      else win.webContents.reload();
     } else if (input.key === "F11") {
       event.preventDefault();
       win.setFullScreen(!win.isFullScreen());

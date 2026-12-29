@@ -157,7 +157,10 @@ async function verifyPwa(browser, { WEB, API, token, user, office, output, pdfFi
       window.unsavedDraft = 'keep this text';
       localStorage.setItem('draft', 'keep this text');
     });
-    source = original.replace('2026-11-16-1', 'pwa-next-deploy');
+    const versionMatch = original.match(/const VERSION = "([^"]+)"/);
+    assert.ok(versionMatch, 'sw.js debe declarar VERSION');
+    const currentVersion = versionMatch[1];
+    source = original.replace(/const VERSION = "[^"]+"/, 'const VERSION = "pwa-next-deploy"');
     await page.evaluate(async () => {
       navigator.serviceWorker.addEventListener('controllerchange', () => { window.workerChanged = true; }, { once: true });
       await (await navigator.serviceWorker.getRegistration()).update();
@@ -168,7 +171,7 @@ async function verifyPwa(browser, { WEB, API, token, user, office, output, pdfFi
     assert.equal(await page.evaluate(() => localStorage.getItem('draft')), 'keep this text');
     const names = await page.evaluate(() => caches.keys());
     assert.ok(names.some(name => name.endsWith('pwa-next-deploy')));
-    assert.ok(names.every(name => !name.endsWith('2026-11-16-1')));
+    assert.ok(names.every(name => !name.endsWith(currentVersion)));
     reports.push({ realServiceWorkerUpdate: true, draftsPreserved: true, oldCachesRemoved: true });
     console.log('PASS PWA: real worker update, old caches removed, no reload or lost draft');
   } finally {

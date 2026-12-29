@@ -10,8 +10,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
-  type RefObject,
 } from "react";
 import {
   AlertCircle,
@@ -39,14 +37,12 @@ import {
   RotateCw,
   Search,
   Settings2,
-  Trash2,
   Undo2,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { Document, Page, pdfjs } from "react-pdf";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { Document, pdfjs } from "react-pdf";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import { useAuth } from "@/components/auth-provider";
 import { ThemeCycleButton } from "@/components/theme-toggle";
@@ -69,659 +65,41 @@ import {
   type ReaderHighlightRect,
 } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
+import {
+  BOOK_SYNC_CHANNEL,
+  DEFAULT_READER_TOOLS,
+  DEFAULT_TOOLBAR_OPTIONS,
+  PAGE_ASPECT,
+  READER_TOOLBAR_KEY,
+  READER_TOOLS,
+  SIDEBAR_DESKTOP_WIDTH,
+  applyPendingHighlightOps,
+  buildOutline,
+  clamp,
+  clamp01,
+  formatMetadataSaveError,
+  getRegionRect,
+  highlightText,
+  isStorageQuotaError,
+  readToolbarOptions,
+  safeDownloadName,
+  searchDocument,
+  type BookSyncMessage,
+  type FitMode,
+  type HighlightDrag,
+  type HighlightSession,
+  type OutlineNode,
+  type ReaderTab,
+  type ReaderTool,
+  type ReaderToolbarOptions,
+  type SearchHit,
+  type SearchToken,
+} from "./library/reader-helpers";
+import { PdfPage, ReaderState } from "./library/reader-pdf-page";
+import { ReaderSidebar } from "./library/reader-sidebar";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
-type ReaderTab = "outline" | "pages" | "bookmarks" | "notes" | "search";
-type FitMode = "custom" | "width" | "height";
-
-interface OutlineNode {
-  title: string;
-  page: number | null;
-  children: OutlineNode[];
-}
-
-interface SearchHit {
-  page: number;
-  snippet: string;
-  count: number;
-}
-
-interface SearchToken {
-  cancelled: boolean;
-}
-
-const PAGE_ASPECT = 1.414;
-const SIDEBAR_DESKTOP_WIDTH = 1024;
-const READER_TOOLBAR_KEY = "atlantium:reader-toolbar";
-const READER_TOOLS = {
-  select: { label: "Seleccionar texto", icon: MousePointer2 },
-  highlight: { label: "Subrayar texto", icon: Highlighter },
-  undo: { label: "Deshacer subrayado", icon: Undo2 },
-  bookmark: { label: "Marcapáginas", icon: Bookmark },
-  notes: { label: "Notas", icon: NotebookPen },
-  width: { label: "Ajustar al ancho", icon: MoveHorizontal },
-  height: { label: "Ajustar al alto", icon: MoveVertical },
-} satisfies Record<string, { label: string; icon: LucideIcon }>;
-type ReaderTool = keyof typeof READER_TOOLS;
-const DEFAULT_READER_TOOLS = Object.keys(READER_TOOLS) as ReaderTool[];
-
-type HighlightSession = {
-  bookId: string;
-  marks: ReaderHighlight[];
-  undoIds: string[];
-};
-
-type HighlightDrag = {
-  pointerId: number;
-  page: number;
-  pageBox: DOMRect;
-  startX: number;
-  startY: number;
-};
-
-type ReaderToolbarOptions = {
-  order: ReaderTool[];
-  hidden: ReaderTool[];
-  collapsed: boolean;
-  navigationRight: boolean;
-};
-
-const DEFAULT_TOOLBAR_OPTIONS: ReaderToolbarOptions = {
-  order: DEFAULT_READER_TOOLS,
-  hidden: [],
-  collapsed: false,
-  navigationRight: false,
-};
-
-const BOOK_SYNC_CHANNEL = "atlantium:library-book-sync";
-
-type BookSyncMessage = {
-  accountId: string;
-  bookId: string;
-  fields: string[];
-};
-
-function isStorageQuotaError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const candidate = error as { name?: unknown; code?: unknown };
-  return (
-    candidate.name === "QuotaExceededError" ||
-    candidate.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-    candidate.code === 22 ||
-    candidate.code === 1014
-  );
-}
-
-function formatMetadataSaveError(error: unknown): string {
-  if (isStorageQuotaError(error)) {
-    return "No hay espacio suficiente en este dispositivo para guardar notas, marcapáginas o progreso.";
-  }
-  return "No se pudieron guardar los cambios del PDF en el almacenamiento local.";
-}
-
-function applyPendingHighlightOps(
-  baseMarks: ReaderHighlight[],
-  ops: HighlightChangeOp[],
-): ReaderHighlight[] {
-  let next = baseMarks;
-  for (const op of ops) {
-    if (op.type === "add") {
-      if (!next.some((mark) => mark.id === op.mark.id)) {
-        next = [...next, op.mark];
-      }
-    } else if (op.type === "remove") {
-      next = next.filter((mark) => mark.id !== op.id);
-    }
-  }
-  return next;
-}
-
-function readToolbarOptions(): ReaderToolbarOptions {
-  try {
-    const saved = JSON.parse(localStorage.getItem(READER_TOOLBAR_KEY) ?? "null");
-    if (!saved) return DEFAULT_TOOLBAR_OPTIONS;
-    const isTool = (value: unknown): value is ReaderTool =>
-      typeof value === "string" && Object.prototype.hasOwnProperty.call(READER_TOOLS, value);
-    const order = Array.isArray(saved.order) ? saved.order.filter(isTool) : [];
-    return {
-      order: [...new Set<ReaderTool>([...order, ...DEFAULT_READER_TOOLS])],
-      hidden: Array.isArray(saved.hidden) ? saved.hidden.filter(isTool) : [],
-      collapsed: saved.collapsed === true,
-      navigationRight: saved.navigationRight === true,
-    };
-  } catch {
-    return DEFAULT_TOOLBAR_OPTIONS;
-  }
-}
-
-function clamp(value: number, max: number): number {
-  if (!Number.isFinite(value)) return 1;
-  return Math.min(Math.max(Math.trunc(value), 1), Math.max(1, max));
-}
-
-/** Normaliza una coordenada de la página al rango 0-1. */
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(1, Math.max(0, value));
-}
-
-function getRegionRect(drag: HighlightDrag, clientX: number, clientY: number): ReaderHighlightRect | null {
-  const box = drag.pageBox;
-  if (box.width < 2 || box.height < 2) return null;
-  const x = clamp01((Math.min(clientX, drag.startX) - box.left) / box.width);
-  const y = clamp01((Math.min(clientY, drag.startY) - box.top) / box.height);
-  return {
-    x,
-    y,
-    w: Math.min(Math.abs(clientX - drag.startX) / box.width, 1 - x),
-    h: Math.min(Math.abs(clientY - drag.startY) / box.height, 1 - y),
-  };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[character] ?? character,
-  );
-}
-
-function highlightText(text: string, query: string): string {
-  const term = query.trim();
-  if (!term) return escapeHtml(text);
-  const safeTerm = escapeHtml(term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return escapeHtml(text).replace(
-    new RegExp(`(${safeTerm})`, "gi"),
-    '<mark class="pdf-search-hit">$1</mark>',
-  );
-}
-
-function safeDownloadName(value: string): string {
-  return (
-    value
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^\w.-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .toLowerCase() || "libro"
-  );
-}
-
-async function resolveDestPage(
-  pdf: PDFDocumentProxy,
-  dest: unknown,
-): Promise<number | null> {
-  try {
-    const explicit =
-      typeof dest === "string" ? await pdf.getDestination(dest) : dest;
-    if (!Array.isArray(explicit) || explicit.length === 0) return null;
-    const reference = explicit[0];
-    if (typeof reference === "number") {
-      return clamp(reference + 1, pdf.numPages);
-    }
-    const index = await pdf.getPageIndex(
-      reference as Parameters<PDFDocumentProxy["getPageIndex"]>[0],
-    );
-    return clamp(index + 1, pdf.numPages);
-  } catch {
-    return null;
-  }
-}
-
-interface RawOutlineItem {
-  title: string;
-  dest?: unknown;
-  items?: RawOutlineItem[];
-}
-
-async function mapOutline(
-  pdf: PDFDocumentProxy,
-  items: RawOutlineItem[],
-  isCancelled: () => boolean,
-): Promise<OutlineNode[]> {
-  if (isCancelled()) return [];
-  const nodes: OutlineNode[] = [];
-  for (const item of items) {
-    if (isCancelled()) return [];
-    const page = await resolveDestPage(pdf, item.dest);
-    if (isCancelled()) return [];
-    const children = item.items?.length
-      ? await mapOutline(pdf, item.items, isCancelled)
-      : [];
-    nodes.push({ title: item.title, page, children });
-  }
-  return nodes;
-}
-
-async function buildOutline(
-  pdf: PDFDocumentProxy,
-  isCancelled: () => boolean,
-): Promise<OutlineNode[]> {
-  if (isCancelled()) return [];
-  const outline = await pdf.getOutline();
-  if (isCancelled() || !outline || outline.length === 0) return [];
-  return mapOutline(pdf, outline as RawOutlineItem[], isCancelled);
-}
-
-async function searchDocument(
-  pdf: PDFDocumentProxy,
-  rawQuery: string,
-  token: SearchToken,
-  onProgress: (searched: number) => void,
-): Promise<SearchHit[]> {
-  const query = rawQuery.trim().toLocaleLowerCase("es");
-  if (!query) return [];
-
-  const hits: SearchHit[] = [];
-  const batchSize = 6;
-
-  for (let start = 1; start <= pdf.numPages && hits.length < 120; start += batchSize) {
-    if (token.cancelled) break;
-    const pageNumbers = Array.from(
-      { length: Math.min(batchSize, pdf.numPages - start + 1) },
-      (_, index) => start + index,
-    );
-    const batch = await Promise.all(
-      pageNumbers.map(async (pageNumber) => {
-        const page = await pdf.getPage(pageNumber);
-        try {
-          const content = await page.getTextContent();
-          const text = content.items
-            .map((item) => ("str" in item ? item.str : ""))
-            .join(" ")
-            .replace(/\s+/g, " ")
-            .trim();
-          const lower = text.toLocaleLowerCase("es");
-          let index = lower.indexOf(query);
-          if (index < 0) return null;
-          let count = 0;
-          while (index >= 0) {
-            count += 1;
-            index = lower.indexOf(query, index + query.length);
-          }
-          const first = lower.indexOf(query);
-          return {
-            page: pageNumber,
-            snippet: text.slice(
-              Math.max(0, first - 55),
-              Math.min(text.length, first + query.length + 95),
-            ),
-            count,
-          } satisfies SearchHit;
-        } finally {
-          page.cleanup();
-        }
-      }),
-    );
-    for (const hit of batch) {
-      if (hit) hits.push(hit);
-      if (hits.length >= 120) break;
-    }
-    onProgress(Math.min(pdf.numPages, start + batchSize - 1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  return hits;
-}
-
-function isRenderingCancelledError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  return (error as { name?: unknown }).name === "RenderingCancelledException";
-}
-
-function PdfThumbnail({
-  pdfDocument,
-  pageNumber,
-  active,
-  scrollRootRef,
-  onSelect,
-}: {
-  pdfDocument: PDFDocumentProxy | null;
-  pageNumber: number;
-  active: boolean;
-  scrollRootRef: RefObject<HTMLDivElement | null>;
-  onSelect: (page: number) => void;
-}) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [rendered, setRendered] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-    setRendered(false);
-  }, [pageNumber, pdfDocument]);
-
-  useEffect(() => {
-    const element = buttonRef.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const latest = entries[entries.length - 1];
-        if (!latest) return;
-        setVisible(latest.isIntersecting);
-      },
-      { root: scrollRootRef.current, rootMargin: "360px 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [scrollRootRef]);
-
-  useEffect(() => {
-    if (!pdfDocument || !visible) {
-      setRendered(false);
-      return;
-    }
-    setFailed(false);
-    setRendered(false);
-    let cancelled = false;
-    let cleanedUp = false;
-    let task: RenderTask | null = null;
-    let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | null = null;
-    const mountedCanvas = canvasRef.current;
-
-    const cleanupPage = () => {
-      if (cleanedUp || !page) return;
-      cleanedUp = true;
-      try {
-        page.cleanup();
-      } catch {
-        /* La página o el documento ya fueron liberados. */
-      }
-    };
-
-    const render = async () => {
-      try {
-        const resolvedPage = await pdfDocument.getPage(pageNumber);
-        page = resolvedPage;
-        if (cancelled) return;
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: 112 / base.width });
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ratio = Math.min(2, window.devicePixelRatio || 1);
-        canvas.width = Math.floor(viewport.width * ratio);
-        canvas.height = Math.floor(viewport.height * ratio);
-        const context = canvas.getContext("2d");
-        if (!context) return;
-        context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        task = page.render({ canvasContext: context, viewport });
-        await task.promise;
-        if (!cancelled) {
-          setRendered(true);
-        }
-      } catch (caught) {
-        if (!cancelled && !isRenderingCancelledError(caught)) {
-          setFailed(true);
-        }
-      } finally {
-        cleanupPage();
-      }
-    };
-
-    void render();
-    return () => {
-      cancelled = true;
-      try {
-        task?.cancel();
-      } catch {
-        /* La tarea ya terminó o pdf.js la canceló. */
-      }
-      cleanupPage();
-      if (mountedCanvas) {
-        mountedCanvas.width = 0;
-        mountedCanvas.height = 0;
-      }
-    };
-  }, [pageNumber, pdfDocument, visible]);
-
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onClick={() => onSelect(pageNumber)}
-      aria-label={`Ir a la página ${pageNumber}`}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "pdf-reader-thumbnail min-w-0 rounded-lg border p-1.5 text-left transition-colors",
-        active
-          ? "border-[color:var(--reader-ring)] bg-[var(--reader-selection)]"
-          : "border-[color:var(--reader-border)] bg-[var(--reader-surface)] hover:border-[color:var(--reader-ring)] hover:bg-[var(--reader-surface)]",
-      )}
-    >
-      <span
-        className="relative block overflow-hidden rounded-lg bg-[var(--reader-surface)]"
-        style={{ aspectRatio: "1 / 1.414" }}
-      >
-        {visible ? (
-          <canvas
-            ref={canvasRef}
-            aria-hidden="true"
-            className={cn(
-              "block h-full w-full object-contain transition-opacity",
-              rendered && !failed ? "opacity-100" : "opacity-0",
-            )}
-          />
-        ) : null}
-        {failed || (visible && !rendered) ? (
-          <span className="absolute inset-0 flex items-center justify-center text-[10px] text-[color:var(--reader-muted)]">
-            {failed ? "—" : <Loader2 className="h-4 w-4 animate-spin" />}
-          </span>
-        ) : null}
-      </span>
-      <span className="mt-1 flex items-center justify-between gap-1 text-[9.5px]">
-        <span className="truncate text-[color:var(--reader-secondary)]">Página {pageNumber}</span>
-        {active ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--reader-ring)]" /> : null}
-      </span>
-    </button>
-  );
-}
-
-interface PdfPageProps {
-  pageNumber: number;
-  width?: number;
-  height?: number;
-  placeholderHeight: number;
-  keepMounted: boolean;
-  customTextRenderer: ((textItem: { str: string }) => string) | undefined;
-  register: (page: number, element: HTMLDivElement | null) => void;
-  highlights: ReaderHighlight[];
-  draft: ReaderHighlightRect | null;
-}
-
-function PdfPage({
-  pageNumber,
-  width,
-  height,
-  placeholderHeight,
-  keepMounted,
-  customTextRenderer,
-  register,
-  highlights,
-  draft,
-}: PdfPageProps) {
-  const shellRef = useRef<HTMLDivElement>(null);
-  const [inViewport, setInViewport] = useState(false);
-  const [measuredAspect, setMeasuredAspect] = useState<number | null>(null);
-
-  useEffect(() => {
-    register(pageNumber, shellRef.current);
-    return () => register(pageNumber, null);
-  }, [pageNumber, register]);
-
-  useEffect(() => {
-    const element = shellRef.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const latest = entries[entries.length - 1];
-        if (!latest) return;
-        setInViewport(latest.isIntersecting);
-      },
-      { rootMargin: "1000px 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  const handlePageLoadSuccess = useCallback(
-    (page: { originalWidth: number; originalHeight: number }) => {
-      if (page.originalWidth > 0 && page.originalHeight > 0) {
-        const ratio = page.originalHeight / page.originalWidth;
-        if (Number.isFinite(ratio) && ratio >= 0.25 && ratio <= 4) {
-          setMeasuredAspect(ratio);
-        }
-      }
-    },
-    [],
-  );
-
-  const shouldRender = inViewport || keepMounted;
-  const resolvedPlaceholderHeight =
-    height ??
-    (measuredAspect !== null
-      ? Math.round((width ?? 800) * measuredAspect)
-      : placeholderHeight);
-
-  const highlightLayer =
-    highlights.length > 0 || draft ? (
-      <div aria-hidden="true" className="pdf-highlight-layer">
-        {highlights.map((mark) =>
-          mark.rects.map((rect, index) => (
-            <span
-              key={`${mark.id}-${index}`}
-              className="pdf-highlight"
-              style={{
-                left: `${rect.x * 100}%`,
-                top: `${rect.y * 100}%`,
-                width: `${rect.w * 100}%`,
-                height: `${rect.h * 100}%`,
-              }}
-            />
-          )),
-        )}
-        {draft ? (
-          <span
-            className="pdf-highlight pdf-highlight-draft"
-            style={{
-              left: `${draft.x * 100}%`,
-              top: `${draft.y * 100}%`,
-              width: `${draft.w * 100}%`,
-              height: `${draft.h * 100}%`,
-            }}
-          />
-        ) : null}
-      </div>
-    ) : null;
-
-  return (
-    <div
-      ref={shellRef}
-      id={`pdf-page-${pageNumber}`}
-      data-page={pageNumber}
-      className="pdf-page-shell"
-      style={{ minHeight: resolvedPlaceholderHeight }}
-    >
-      {shouldRender ? (
-        height ? (
-          <Page
-            pageNumber={pageNumber}
-            height={height}
-            onLoadSuccess={handlePageLoadSuccess}
-            customTextRenderer={customTextRenderer}
-            className="pdf-page"
-          >
-            {highlightLayer}
-          </Page>
-        ) : (
-          <Page
-            pageNumber={pageNumber}
-            width={width ?? 800}
-            onLoadSuccess={handlePageLoadSuccess}
-            customTextRenderer={customTextRenderer}
-            className="pdf-page"
-          >
-            {highlightLayer}
-          </Page>
-        )
-      ) : (
-        <div
-          className="pdf-page-placeholder"
-          style={{ height: resolvedPlaceholderHeight }}
-        >
-          <span>Página {pageNumber}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function OutlineItems({
-  nodes,
-  depth = 0,
-  onGo,
-}: {
-  nodes: OutlineNode[];
-  depth?: number;
-  onGo: (page: number) => void;
-}) {
-  return (
-    <div>
-      {nodes.map((node, index) => (
-        <div key={`${depth}-${index}-${node.title}`}>
-          <button
-            type="button"
-            disabled={!node.page}
-            onClick={() => node.page && onGo(node.page)}
-            className="flex w-full items-baseline gap-2 rounded-lg py-1.5 pr-2 text-left text-[12px] text-[color:var(--reader-secondary)] transition hover:bg-[var(--reader-surface)] hover:text-[color:var(--reader-ink)] disabled:cursor-default disabled:opacity-50"
-            style={{ paddingLeft: `${10 + depth * 14}px` }}
-          >
-            <span className="min-w-0 flex-1 leading-4">{node.title}</span>
-            {node.page && (
-              <span className="shrink-0 text-[9px] tabular-nums text-[color:var(--reader-muted)]">
-                {node.page}
-              </span>
-            )}
-          </button>
-          {node.children.length > 0 && (
-            <OutlineItems nodes={node.children} depth={depth + 1} onGo={onGo} />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ReaderState({
-  children,
-  error = false,
-}: {
-  children: ReactNode;
-  error?: boolean;
-}) {
-  return (
-    <div className="pdf-reader pdf-reader-state flex min-h-dvh items-center justify-center p-5">
-      <div
-        className={cn(
-          "w-full max-w-md rounded-xl border p-6 text-center",
-          error
-            ? "border-rose-400/20 bg-rose-500/10"
-            : "border-[color:var(--reader-border)] bg-[var(--reader-surface)]",
-        )}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
 
 export default function BookReaderView() {
   const params = useParams();
@@ -2404,261 +1782,39 @@ export default function BookReaderView() {
             className="pdf-reader-sidebar-overlay"
             onClick={closeSidebar}
           />
-          <aside id="pdf-reader-sidebar" aria-label="Panel del documento" className="pdf-reader-sidebar">
-            <div className="flex items-center justify-between border-b border-[color:var(--reader-border)] px-3 py-2">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-[color:var(--reader-secondary)]" aria-hidden />
-                <span className="text-[13px] font-semibold">Documento</span>
-              </div>
-              <button
-                type="button"
-                ref={sidebarCloseRef}
-                onClick={closeSidebar}
-                className="pdf-reader-button"
-                aria-label="Cerrar barra lateral"
-                title="Cerrar barra lateral"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="pdf-reader-sidebar-tabs" role="group" aria-label="Secciones del documento">
-              {sidebarTabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setSidebarTab(tab.id)}
-                    aria-pressed={sidebarTab === tab.id}
-                    className="pdf-reader-button"
-                  >
-                    <Icon className="h-4 w-4" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div ref={sidebarScrollRef} className="pdf-reader-sidebar-content">
-              {sidebarTab === "outline" && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--reader-muted)]">
-                      Índice del documento
-                    </p>
-                    {outlineLoading && (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[color:var(--reader-secondary)]" />
-                    )}
-                  </div>
-                  {outline.length > 0 ? (
-                    <OutlineItems nodes={outline} onGo={goFromSidebar} />
-                  ) : (
-                    <p className="rounded-lg border border-dashed border-[color:var(--reader-border)] p-3 text-[11px] leading-5 text-[color:var(--reader-muted)]">
-                      Este PDF no incluye un índice navegable. Puedes usar el
-                      número de página de la barra superior.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {sidebarTab === "pages" && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--reader-muted)]">
-                      Páginas
-                    </p>
-                    <span className="text-[9px] tabular-nums text-[color:var(--reader-muted)]">
-                      {pdfDocument ? `${totalPages} páginas` : "Cargando…"}
-                    </span>
-                  </div>
-                  {pdfDocument ? (
-                    <div className="pdf-reader-thumbnails">
-                      {Array.from({ length: totalPages }, (_, index) => {
-                        const page = index + 1;
-                        return (
-                          <PdfThumbnail
-                            key={page}
-                            pdfDocument={pdfDocument}
-                            pageNumber={page}
-                            active={page === pageNumber}
-                            scrollRootRef={sidebarScrollRef}
-                            onSelect={goFromSidebar}
-                          />
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="flex items-center gap-2 rounded-lg border border-dashed border-[color:var(--reader-border)] p-3 text-[11px] text-[color:var(--reader-muted)]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Preparando las miniaturas del documento…
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {sidebarTab === "bookmarks" && (
-                <div>
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--reader-muted)]">
-                    Marcapáginas
-                  </p>
-                  {bookmarks.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-[color:var(--reader-border)] p-3 text-[11px] leading-5 text-[color:var(--reader-muted)]">
-                      Aún no has guardado ninguna página. Pulsa el icono de
-                      marcapáginas en la barra superior.
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
-                      {bookmarks.map((page) => (
-                        <div
-                          key={page}
-                          className="flex items-center gap-1 rounded-lg hover:bg-[var(--reader-surface)]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => goFromSidebar(page)}
-                            className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left text-[12px] text-[color:var(--reader-secondary)]"
-                          >
-                            <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-[color:var(--reader-secondary)]" />
-                            <span className="flex-1">Página {page}</span>
-                            <ChevronRight className="h-3.5 w-3.5 text-[color:var(--reader-muted)]" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = bookmarks.filter((item) => item !== page);
-                              setBookmarks(next);
-                              persist({ bookmarks: next });
-                            }}
-                            aria-label={`Quitar marca de la página ${page}`}
-                            className="mr-1 rounded-md p-1 text-[color:var(--reader-muted)] hover:bg-rose-500/15 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {sidebarTab === "notes" && (
-                <div className="flex h-full min-h-[320px] flex-col">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--reader-muted)]">
-                      Notas del libro
-                    </p>
-                    <span className="text-[9px] text-[color:var(--reader-muted)]">
-                      {metadataSaveError ? "Error al guardar" : "Autoguardado"}
-                    </span>
-                  </div>
-                  <textarea
-                    aria-label="Notas del libro"
-                    value={notes}
-                    onChange={(event) => {
-                      setNotes(event.target.value);
-                      persist({ notes: event.target.value });
-                    }}
-                    placeholder="Escribe aquí tus apuntes, citas o ideas sobre este PDF…"
-                    className="min-h-[220px] flex-1 resize-none rounded-lg border border-[color:var(--reader-border)] bg-[var(--reader-surface)] p-3 text-[12px] leading-5 text-[color:var(--reader-ink)] outline-none placeholder:text-[color:var(--reader-muted)] transition-colors focus:border-[color:var(--reader-ring)] focus:bg-[var(--reader-surface)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={exportNotes}
-                    className="mt-2 inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[var(--reader-hover)] px-3 text-[11px] font-semibold text-[color:var(--reader-secondary)] transition hover:bg-[var(--reader-hover)] hover:text-[color:var(--reader-ink)]"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Exportar notas a Markdown
-                  </button>
-                </div>
-              )}
-
-              {sidebarTab === "search" && (
-                <div>
-                  <form onSubmit={(event) => void runSearch(event)} className="space-y-2">
-                    <label className="relative block">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--reader-muted)]" />
-                      <input
-                        ref={searchFieldRef}
-                        value={searchInput}
-                        onChange={(event) => setSearchInput(event.target.value)}
-                        placeholder="Buscar en el PDF…"
-                        aria-label="Buscar texto en el PDF"
-                        className="h-9 w-full rounded-lg border border-[color:var(--reader-border)] bg-[var(--reader-surface)] pl-8 pr-2 text-[12px] text-[color:var(--reader-ink)] outline-none placeholder:text-[color:var(--reader-muted)] transition-colors focus:border-[color:var(--reader-ring)] focus:bg-[var(--reader-surface)]"
-                      />
-                    </label>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="submit"
-                        disabled={searching || !searchInput.trim()}
-                        className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[color:var(--reader-border)] bg-[var(--reader-hover)] px-2 text-[11px] font-semibold text-[color:var(--reader-ink)] transition-colors hover:bg-[var(--reader-hover)] disabled:opacity-40"
-                      >
-                        {searching ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Search className="h-3.5 w-3.5" />
-                        )}
-                        Buscar
-                      </button>
-                      {(searchQuery || searchResults.length > 0) && (
-                        <button
-                          type="button"
-                          onClick={clearSearch}
-                          className="h-8 rounded-lg bg-[var(--reader-hover)] px-2.5 text-[11px] text-[color:var(--reader-secondary)] hover:bg-[var(--reader-hover)]"
-                        >
-                          Limpiar
-                        </button>
-                      )}
-                    </div>
-                  </form>
-
-                  {searching && (
-                    <p className="mt-3 flex items-center gap-2 text-[10px] text-[color:var(--reader-muted)]">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      Buscando en {searchProgress} de {totalPages} páginas…
-                    </p>
-                  )}
-                  {!searching && searchDone && searchResults.length === 0 && (
-                    <p className="mt-3 rounded-lg border border-dashed border-[color:var(--reader-border)] p-3 text-[11px] leading-5 text-[color:var(--reader-muted)]">
-                      No se ha encontrado «{searchQuery}». Si el PDF es escaneado,
-                      no contiene una capa de texto seleccionable.
-                    </p>
-                  )}
-                  {searchResults.length > 0 && (
-                    <div className="mt-3 space-y-1.5">
-                      <p className="text-[10px] text-[color:var(--reader-muted)]">
-                        {searchResults.reduce((total, hit) => total + hit.count, 0)}{" "}
-                        coincidencias en {searchResults.length} páginas
-                      </p>
-                      {searchResults.map((hit) => (
-                        <button
-                          key={hit.page}
-                          type="button"
-                          onClick={() => goFromSidebar(hit.page)}
-                          className="w-full rounded-lg border border-[color:var(--reader-border)] bg-[var(--reader-surface)] p-2.5 text-left transition hover:border-[color:var(--reader-ring)] hover:bg-[var(--reader-surface)]"
-                        >
-                          <span className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-semibold text-[color:var(--reader-ink)]">
-                              Página {hit.page}
-                            </span>
-                            <span className="text-[9px] text-[color:var(--reader-muted)]">
-                              {hit.count} {hit.count === 1 ? "vez" : "veces"}
-                            </span>
-                          </span>
-                          <span className="mt-1 line-clamp-3 block text-[10.5px] leading-4 text-[color:var(--reader-muted)]">
-                            …{hit.snippet}…
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-[color:var(--reader-border)] px-3 py-2 text-[9px] text-[color:var(--reader-muted)]">
-              {book.pages} páginas · {Math.round(progress)}% leído
-            </div>
-          </aside>
+          <ReaderSidebar
+            book={book}
+            progress={progress}
+            pdfDocument={pdfDocument}
+            totalPages={totalPages}
+            pageNumber={pageNumber}
+            sidebarTab={sidebarTab}
+            setSidebarTab={setSidebarTab}
+            sidebarTabs={sidebarTabs}
+            sidebarCloseRef={sidebarCloseRef}
+            sidebarScrollRef={sidebarScrollRef}
+            closeSidebar={closeSidebar}
+            goFromSidebar={goFromSidebar}
+            outline={outline}
+            outlineLoading={outlineLoading}
+            bookmarks={bookmarks}
+            setBookmarks={setBookmarks}
+            persist={persist}
+            notes={notes}
+            setNotes={setNotes}
+            metadataSaveError={metadataSaveError}
+            exportNotes={exportNotes}
+            searchFieldRef={searchFieldRef}
+            searchInput={searchInput}
+            setSearchInput={setSearchInput}
+            searchQuery={searchQuery}
+            searching={searching}
+            searchDone={searchDone}
+            searchProgress={searchProgress}
+            searchResults={searchResults}
+            runSearch={runSearch}
+            clearSearch={clearSearch}
+          />
         </>
       )}
 

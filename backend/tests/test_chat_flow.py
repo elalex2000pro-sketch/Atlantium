@@ -508,3 +508,74 @@ def test_hidden_chat_survives_server_restart(tmp_path):
         hidden = restarted.get("/api/v1/chat/conversations?hidden=true", headers=alice).json()
         assert hidden[0]["id"] == chat_id
         assert hidden[0]["last_message"]["id"] == message.json()["id"]
+
+
+def test_list_conversations_avoids_n_plus_one_queries(client):
+    from sqlalchemy import event
+
+    alice, _, _ = account(client, "batchalice")
+    expected_unread: dict[str, int] = {}
+    expected_last_text: dict[str, str] = {}
+    expected_member_counts: dict[str, int] = {}
+
+    peers = [account(client, f"batchpeer{i}") for i in range(8)]
+    for i, (peer_headers, peer_profile, _) in enumerate(peers):
+        if i < 6:
+            cid = direct(client, alice, peer_profile["username"])
+            expected_member_counts[cid] = 2
+        else:
+            other_profile = peers[i - 2][1]
+            res = client.post(
+                "/api/v1/chat/conversations",
+                headers=alice,
+                json={
+                    "kind": "group",
+                    "title": f"Grupo {i}",
+                    "usernames": ["@" + peer_profile["username"], "@" + other_profile["username"]],
+                },
+            )
+            assert res.status_code == 201, res.text
+            cid = res.json()["id"]
+            expected_member_counts[cid] = 3
+
+        route = f"/api/v1/chat/conversations/{cid}"
+        if i % 2 == 1:
+            assert client.post(route + "/messages", headers=peer_headers, data={"content": f"u1-{i}"}).status_code == 201
+            assert client.post(route + "/messages", headers=peer_headers, data={"content": f"u2-{i}"}).status_code == 201
+            if i == 1:
+                assert client.post(route + "/read", headers=alice).status_code == 204
+                expected_unread[cid] = 0
+            else:
+                expected_unread[cid] = 2
+            expected_last_text[cid] = f"u2-{i}"
+        else:
+            assert client.post(route + "/messages", headers=alice, data={"content": f"mine-{i}"}).status_code == 201
+            expected_unread[cid] = 0
+            expected_last_text[cid] = f"mine-{i}"
+
+    sync_engine = realtime.AsyncSessionLocal.kw["bind"].sync_engine
+    select_statements: list[str] = []
+
+    def count_select(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            select_statements.append(statement)
+
+    event.listen(sync_engine, "before_cursor_execute", count_select)
+    try:
+        response = client.get("/api/v1/chat/conversations", headers=alice)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", count_select)
+
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert len(rows) == 8
+    for row in rows:
+        cid = row["id"]
+        assert len(row["members"]) == expected_member_counts[cid]
+        assert row["unread_count"] == expected_unread[cid]
+        assert row["last_message"] is not None
+        assert row["last_message"]["content"] == expected_last_text[cid]
+
+    # Antes eran 1 (auth) + 1 (list) + 4*N (34 para 8 chats); ahora <= 8 constantes.
+    assert len(select_statements) <= 8, f"Expected <= 8 SELECTs, got {len(select_statements)}"
+

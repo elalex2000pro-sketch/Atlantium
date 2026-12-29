@@ -421,18 +421,6 @@
       var(--material-dark-app-glass-strong-box-shadow);
   }
 
-  .app-glass-soft {
-    border: var(--material-glass-inset-border);
-    background-color: var(--material-app-glass-soft-background-color);
-    backdrop-filter: var(--material-app-glass-soft-backdrop-filter);
-    -webkit-backdrop-filter: var(--material-app-glass-soft-backdrop-filter);
-  }
-
-  .dark .app-glass-soft {
-    border-color: var(--material-dark-app-glass-soft-border-color);
-    background-color: var(--material-dark-glass-inset-background-color);
-  }
-
   /* El cristal se anima con transformaciones; fijamos la capa de texto para
      que Chrome no la rasterice borrosa durante el hover. */
   :is(.glass-card, .glass-strong, .app-glass, .app-glass-strong) {
@@ -732,28 +720,9 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
   background: var(--material-dark-wallpaper-layer-data-tone-dark-wallpaper-veil-background);
 }
 
-.wallpaper-swatch {
-  background-color: var(--material-wallpaper-swatch-background-color);
-  background-image:
-    var(--material-wallpaper-swatch-background-image);
-}
-
-.dark .wallpaper-swatch {
-  background-color: var(--material-dark-wallpaper-swatch-background-color);
-  background-image:
-    var(--material-dark-wallpaper-swatch-background-image);
-}
-
 .wallpaper-veil {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(180deg, hsl(214 18% 96% / 0.14), hsl(214 14% 90% / 0.04)),
-    hsl(var(--background) / 0.42);
-}
-
-.dark .wallpaper-veil {
-  background: var(--material-dark-wallpaper-veil-background);
 }
 
 

@@ -1,18 +1,19 @@
 # Pendientes de limpieza
 
-Se conservan los siguientes candidatos y sus dependencias; esta fase no decide su eliminación.
+Se conservan los siguientes candidatos y sus dependencias; esta fase no decide su eliminación (salvo los elementos retirados explícitamente en la limpieza del Bloque 1):
 
-| Candidato | Evidencia y motivo de duda |
+| Candidato | Estado / evidencia |
 |---|---|
-| `pdf-canvas-viewer.tsx` | Sin imports entrantes encontrados. El lector activo es `book-reader-view.tsx`, pero hay que comparar selección, zoom y render antes de descartar esta alternativa. |
-| `schedule-planner.tsx` | Sin imports entrantes encontrados. Las rutas actuales usan `planner-view.tsx`; falta confirmar si su presentación de `OptimizedPlan` se reserva para otro flujo. |
-| `office/document-editor.tsx` | Tiptap sin entradas activas encontradas. CKEditor es el motor actual, pero conservar la alternativa y sus extensiones hasta una decisión explícita. |
-| `ui/checkbox.tsx` | Sin consumidores encontrados. Puede ser una primitiva reservada del kit y requiere revisar accesibilidad/consistencia antes de retirarla. |
-| Dependencias asociadas y `@radix-ui/react-tabs` | Ausencia de import directo no demuestra que sobren; comprobar peers, configuración y usos futuros. No se desinstala ninguna. |
-| `.office-find-input` y `.office-find-button` en `writer-editor.css` | Solo aparecen en CSS en la búsqueda estática actual. Se conservan por posible uso en HTML persistido o generación de clases. |
-| Parámetro `title` de `exportDocx` | No se lee actualmente, pero se conserva la firma pública y sus llamadas. |
+| `pdf-canvas-viewer.tsx` | **Retirado (Bloque 1):** sin imports entrantes ni dinámicos. El lector activo es `book-reader-view.tsx`. |
+| `schedule-planner.tsx` | **Retirado (Bloque 1):** sin imports entrantes ni dinámicos. Las rutas actuales usan `planner-view.tsx`. |
+| `office/document-editor.tsx` | **Retirado (Bloque 1):** Tiptap sin entradas activas; CKEditor es el motor actual. |
+| `ui/checkbox.tsx` | **Retirado (Bloque 1):** sin consumidores en el repositorio. |
+| `@tiptap/*` (5 paquetes) y `@radix-ui/react-tabs` | **Retirados (Bloque 1):** sin uso directo ni dinámico tras eliminar `office/document-editor.tsx`. |
+| `date-fns` en `next.config.mjs` | **Retirado (Bloque 1):** figuraba en `optimizePackageImports` sin estar instalado. |
+| `.office-find-input` y `.office-find-button` en `writer-editor.css` | **Conservado:** solo aparecen en CSS en la búsqueda estática actual; se mantienen por posible uso en HTML persistido o generación de clases. |
+| Parámetro `title` de `exportDocx` | **Conservado:** no se lee actualmente, pero se mantiene la firma pública y sus llamadas. |
 
-No se eliminan estilos globales ni se reorganizan Dashboard, Clases, Chat o backend. El inventario amplio previo continúa en `docs/cleanup-plan.md`.
+El inventario amplio previo continúa en `docs/cleanup-plan.md`.
 
 ## Incidencia inicial fuera del refactor
 

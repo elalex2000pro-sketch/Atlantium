@@ -6,25 +6,45 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function client(fetch, token = 'test-token') {
-  const exports = {};
-  const source = fs.readFileSync(path.join(__dirname, '../src/lib/api.ts'), 'utf8');
-  const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  vm.runInNewContext(code, {
-    exports, fetch, Headers, FormData, AbortSignal, URLSearchParams,
+  const libDir = path.join(__dirname, '../src/lib');
+  const cache = new Map();
+  const globals = {
+    fetch, Headers, FormData, AbortSignal, URLSearchParams,
     window: {
       location: { protocol: 'http:', hostname: '127.0.0.1', port: '3000' },
       localStorage: { getItem: () => token },
     },
-    require(name) {
-      assert.ok(['@/lib/class-cache', '@/lib/filename', '@/lib/local-cache'].includes(name));
-      return new Proxy({}, { get: (_, key) => () => {
-        throw new Error('Unexpected dependency call: ' + name + '.' + String(key));
-      } });
-    },
-  });
-  return exports.chatApi;
+  };
+  const externalRequire = (name) => {
+    assert.ok(['@/lib/class-cache', '@/lib/filename', '@/lib/local-cache'].includes(name));
+    return new Proxy({}, { get: (_, key) => () => {
+      throw new Error('Unexpected dependency call: ' + name + '.' + String(key));
+    } });
+  };
+  function load(filePath) {
+    const resolved = filePath.endsWith('.ts') ? filePath : filePath + '.ts';
+    if (cache.has(resolved)) return cache.get(resolved).exports;
+    const mod = { exports: {} };
+    cache.set(resolved, mod);
+    const code = ts.transpileModule(fs.readFileSync(resolved, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    vm.runInNewContext(code, {
+      ...globals,
+      exports: mod.exports,
+      require(name) {
+        if (name.startsWith('./') || name.startsWith('../')) {
+          return load(path.resolve(path.dirname(resolved), name));
+        }
+        if (name.startsWith('@/lib/api/')) {
+          return load(path.join(libDir, name.slice('@/lib/'.length)));
+        }
+        return externalRequire(name);
+      },
+    });
+    return mod.exports;
+  }
+  return load(path.join(libDir, 'api.ts')).chatApi;
 }
 
 async function main() {

@@ -1,6 +1,6 @@
 {
   "name": "academic-autopilot-desktop",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "private": true,
   "description": "App de escritorio de Atlantium",
   "author": "Atlantium",
@@ -47,7 +47,10 @@
     ],
     "win": {
       "extraResources": [
-        { "from": "libreoffice/bridge.py", "to": "libreoffice/bridge.py" }
+        {
+          "from": "libreoffice/bridge.py",
+          "to": "libreoffice/bridge.py"
+        }
       ],
       "target": [
         {
