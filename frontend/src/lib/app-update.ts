@@ -84,11 +84,7 @@ interface WebVersionManifest {
   enabled?: boolean;
 }
 
-interface DesktopReleaseCandidate {
-  release: GithubRelease;
-  version: string;
-  asset: GithubAsset;
-}
+export type PublishedInstaller = Pick<AppUpdate, "version" | "downloadUrl" | "releaseUrl" | "sizeBytes">;
 
 function storageKey(prefix: string, channel: UpdateChannel): string {
   return `${prefix}:${channel}`;
@@ -312,7 +308,7 @@ async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
-function pickDesktopRelease(releases: GithubRelease[]): DesktopReleaseCandidate | null {
+function pickDesktopRelease(releases: GithubRelease[]): Omit<AppUpdate, "channel" | "currentVersion"> | null {
   if (!Array.isArray(releases)) return null;
   for (const release of releases) {
     if (!release || release.draft || release.prerelease) continue;
@@ -324,28 +320,58 @@ function pickDesktopRelease(releases: GithubRelease[]): DesktopReleaseCandidate 
 
     const assets = release.assets ?? [];
     if (!Array.isArray(assets)) continue;
-    const asset =
-      assets.find((item) => item?.name === DESKTOP_INSTALLER_NAME && validAssetUrl(item.browser_download_url)) ??
-      assets.find((item) => item?.name === LEGACY_DESKTOP_INSTALLER_NAME && validAssetUrl(item.browser_download_url));
-
-    if (!asset) continue;
+    const installer = (name: string) => assets.find((item) =>
+      item?.name === name && validAssetUrl(item.browser_download_url, name, tag));
+    const asset = installer(DESKTOP_INSTALLER_NAME) ?? installer(LEGACY_DESKTOP_INSTALLER_NAME);
+    if (!asset?.browser_download_url) continue;
 
     const version = normalizeVersion(tag);
     if (!version) continue;
 
-    return { release, version, asset };
+    return {
+      version,
+      notes: parseReleaseNotes(release.body),
+      publishedAt: release.published_at ?? null,
+      downloadUrl: asset.browser_download_url,
+      releaseUrl: `${GITHUB_RELEASES_URL}/tag/${encodeURIComponent(tag)}`,
+      sizeBytes: realSize(asset.size),
+      tag,
+    };
   }
   return null;
 }
 
-function validAssetUrl(value: unknown): boolean {
+function validAssetUrl(value: unknown, name: string, tag: string): boolean {
   if (typeof value !== "string") return false;
-  try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "github.com" && url.pathname.startsWith(`/${UPDATE_REPO}/releases/download/`); }
-  catch { return false; }
+  try {
+    const url = new URL(value);
+    return url.origin === "https://github.com" && !url.username && !url.password &&
+      !url.search && !url.hash &&
+      decodeURIComponent(url.pathname) === `/${UPDATE_REPO}/releases/download/${tag}/${name}`;
+  } catch {
+    return false;
+  }
 }
 
 function realSize(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+async function fetchDesktopRelease() {
+  const releases = await fetchJson<GithubRelease[]>(GITHUB_RELEASES_API, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  return pickDesktopRelease(releases);
+}
+
+/** La descarga inicial es independiente de la versión web y de los avisos de actualización. */
+export async function getPublishedInstaller(): Promise<PublishedInstaller | null> {
+  try {
+    return await fetchDesktopRelease();
+  } catch {
+    // Sin metadatos fiables, el diálogo ofrece la página oficial de versiones.
+    return null;
+  }
 }
 
 /**
@@ -358,10 +384,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
   const baseline = getEffectiveVersion(channel);
 
   if (channel === "desktop") {
-    const releases = await fetchJson<GithubRelease[]>(GITHUB_RELEASES_API, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    const candidate = pickDesktopRelease(releases);
+    const candidate = await fetchDesktopRelease();
 
     if (!candidate || compareVersions(candidate.version, baseline) <= 0) {
       return { channel, currentVersion, update: null };
@@ -370,17 +393,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
     return {
       channel,
       currentVersion,
-      update: {
-        channel,
-        version: candidate.version,
-        currentVersion,
-        notes: parseReleaseNotes(candidate.release.body),
-        publishedAt: candidate.release.published_at ?? null,
-        downloadUrl: candidate.asset.browser_download_url ?? DESKTOP_DOWNLOAD_URL,
-        releaseUrl: candidate.release.html_url ?? GITHUB_LATEST_RELEASE_URL,
-        sizeBytes: realSize(candidate.asset.size),
-        tag: candidate.release.tag_name ?? null,
-      },
+      update: { ...candidate, channel, currentVersion },
     };
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -19,9 +19,9 @@ import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { refreshLocalCopy } from "@/lib/local-copy";
 import {
-  DESKTOP_DOWNLOAD_URL,
+  getPublishedInstaller,
   GITHUB_LATEST_RELEASE_URL,
-  WEB_APP_VERSION,
+  type PublishedInstaller,
 } from "@/lib/app-update";
 import {
   clearSessionCache,
@@ -29,7 +29,7 @@ import {
   requestPersistentLocalStorage,
   type LocalCacheStats,
 } from "@/lib/local-cache";
-import { lockBodyScroll } from "@/lib/scroll-lock";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { cn } from "@/lib/utils";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -49,10 +49,6 @@ interface InstallAppButtonProps {
 }
 
 type DevicePlatform = "windows" | "mac" | "ios" | "android" | "other";
-
-const WINDOWS_INSTALLER_URL = DESKTOP_DOWNLOAD_URL;
-const DESKTOP_RELEASE_URL = GITHUB_LATEST_RELEASE_URL;
-const INSTALLER_SIZE = "107 MB";
 
 const EMPTY_STATS: LocalCacheStats = {
   entries: 0,
@@ -86,11 +82,15 @@ export function InstallAppButton({
   variant = "default",
 }: InstallAppButtonProps) {
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useDialogFocus({ open, dialog: dialogRef, onClose: () => setOpen(false), returnFocus: triggerRef });
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [webAppInstalled, setWebAppInstalled] = useState(false);
   const [platform, setPlatform] = useState<DevicePlatform>("other");
   const [isDesktopApp, setIsDesktopApp] = useState(false);
   const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
+  const [installer, setInstaller] = useState<PublishedInstaller | null>();
   const [savingCopy, setSavingCopy] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [stats, setStats] = useState<LocalCacheStats>(EMPTY_STATS);
@@ -154,16 +154,16 @@ export function InstallAppButton({
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    void getPublishedInstaller().then((release) => {
+      if (active) setInstaller(release);
+    });
+    return () => { active = false; };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     void refreshStats();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const releaseScrollLock = lockBodyScroll();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      releaseScrollLock();
-      window.removeEventListener("keydown", onKey);
-    };
   }, [open, refreshStats]);
 
   async function installWebApp() {
@@ -233,6 +233,19 @@ export function InstallAppButton({
   const isWindows = platform === "windows";
   const triggerLabel = label ?? (isDesktopApp ? "App de escritorio" : "Descargar app");
 
+  const installerUrl = installer?.downloadUrl ?? GITHUB_LATEST_RELEASE_URL;
+  const installerLabel = installer ? "Descargar instalador para Windows" : "Ver descargas en GitHub";
+  const installerLink = installer === undefined ? (
+    <p role="status" className="mt-3 text-xs text-muted-foreground">Consultando la versión publicada…</p>
+  ) : (
+    <Button asChild size={isWindows && !isDesktopApp ? "lg" : "sm"}
+      variant={isDesktopApp ? "secondary" : "default"} className="mt-3 w-full sm:w-auto">
+      <a href={installerUrl} target="_blank" rel="noreferrer">
+        <MonitorDown className="h-4 w-4" />
+        {installerLabel}
+      </a>
+    </Button>
+  );
   const installCard = isDesktopApp ? (
     <div>
       <p className="flex items-start gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
@@ -244,12 +257,7 @@ export function InstallAppButton({
         No necesitas instalar nada más. Las mejoras de la web se aplican automáticamente. Si quieres
         reparar o volver a instalar la app, descarga el instalador de nuevo.
       </p>
-      <Button variant="secondary" size="sm" className="mt-3" asChild>
-        <a href={WINDOWS_INSTALLER_URL}>
-          <MonitorDown className="h-4 w-4" />
-          Descargar instalador de Windows
-        </a>
-      </Button>
+      {installerLink}
     </div>
   ) : isWindows ? (
     <div>
@@ -260,37 +268,31 @@ export function InstallAppButton({
         Descarga el archivo, ábrelo y sigue los pasos. Tendrás Atlantium en su propia ventana,
         con acceso directo en el escritorio y sin abrir el navegador.
       </p>
-      <Button
-        asChild
-        size="lg"
-        className="mt-3 w-full sm:w-auto"
-      >
-        <a href={WINDOWS_INSTALLER_URL}>
-          <MonitorDown className="h-4 w-4" />
-          Descargar instalador para Windows
-        </a>
-      </Button>
+      {installerLink}
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-indigo-800/75 dark:text-indigo-200/75">
         <span>64 bits</span>
-        <span aria-hidden="true">·</span>
-        <span>{INSTALLER_SIZE}</span>
-        <span aria-hidden="true">·</span>
-        <span>Versión {WEB_APP_VERSION}</span>
-        <span aria-hidden="true">·</span>
-        <a
-          href={DESKTOP_RELEASE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-indigo-950 dark:hover:text-white"
-        >
-          Notas de la versión
-        </a>
+        {installer && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>Versión {installer.version}</span>
+            {installer.sizeBytes && <span>({formatBytes(installer.sizeBytes)})</span>}
+            <span aria-hidden="true">·</span>
+            <a
+              href={installer.releaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-indigo-950 dark:hover:text-white"
+            >
+              Notas de la versión
+            </a>
+          </>
+        )}
       </div>
       <div className="mt-3 flex gap-2 rounded-xl border border-amber-200/80 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100">
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          Windows puede avisar de que el editor es desconocido porque el instalador no está firmado.
-          Pulsa <strong>Más información → Ejecutar de todas formas</strong>.
+          El instalador no está firmado. Windows puede mostrar un aviso de editor desconocido.
+          Descárgalo solo desde la página oficial de Atlantium en GitHub.
         </span>
       </div>
     </div>
@@ -313,11 +315,13 @@ export function InstallAppButton({
               : "En Chrome o Edge: abre el menú y pulsa Instalar aplicación."}
       </p>
       <a
-        href={WINDOWS_INSTALLER_URL}
+        href={installerUrl}
+        target="_blank"
+        rel="noreferrer"
         className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 underline underline-offset-2 hover:text-indigo-950 dark:text-indigo-200 dark:hover:text-white"
       >
         <MonitorDown className="h-3.5 w-3.5" />
-        También puedes descargar el instalador para un PC con Windows
+        {installerLabel}
       </a>
     </div>
   );
@@ -328,6 +332,8 @@ export function InstallAppButton({
       onClick={() => setOpen(false)}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="install-app-title"
@@ -476,11 +482,15 @@ export function InstallAppButton({
   return (
     <>
       <Button
+        ref={triggerRef}
         type="button"
         variant={compact ? "ghost" : variant}
         size={compact ? "icon" : "default"}
         className={cn(!compact && "justify-start", className)}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setInstaller(undefined);
+          setOpen(true);
+        }}
         aria-label={triggerLabel}
         title={triggerLabel}
       >

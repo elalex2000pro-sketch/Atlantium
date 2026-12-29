@@ -3,9 +3,10 @@
 import { motion } from "framer-motion";
 import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BookOpen,
   Check,
@@ -30,9 +31,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { NotebookHistory } from "@/components/notebook-history";
+import { ViewLoading } from "@/components/view-loading";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { useAuth } from "@/components/auth-provider";
 import { api, ApiError, tokenStore } from "@/lib/api";
-import { NEW_NOTEBOOK_EVENT } from "@/lib/documents";
+import { replaceNotebookLocation } from "@/lib/documents";
 import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import {
   deleteNotebookDraft,
@@ -65,7 +68,7 @@ const TEMPLATES: { name: string; description: string; title: string; content: st
   },
   {
     name: "Método Cornell",
-    description: "Preguntas, notas y resumen en columnas.",
+    description: "Secciones para preguntas, notas y resumen.",
     title: "Apuntes Cornell",
     content:
       "# Tema\n\n## Preguntas clave\n- \n- \n\n## Notas\n\n\n## Resumen\n\n",
@@ -135,16 +138,31 @@ export default function NotebooksPage() {
   const { user } = useAuth();
   const token = useSyncExternalStore(tokenStore.subscribe, tokenStore.get, () => null);
   if (!user || sessionAccount(token) !== user.id) return null;
-  return <NotebookWorkspace key={user.id} user={user} />;
+  return (
+    <Suspense fallback={<ViewLoading label="Cargando cuadernos…" />}>
+      <NotebookWorkspace key={user.id} user={user} />
+    </Suspense>
+  );
 }
 
 function NotebookWorkspace({ user }: { user: User }) {
   const accountId = user.id;
   const router = useRouter();
   const pathname = usePathname();
+  const params = useSearchParams();
+  const lastNavigation = useRef<string | null>(null);
   const isEmbedded = pathname?.startsWith("/documents");
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const editorRef = useRef<HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const activeId = useRef<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  useEffect(() => {
+    activeId.current = selectedId;
+    return () => { activeId.current = null; };
+  }, [selectedId]);
   const [draft, setDraft] = useState<Draft>({ title: "", color: "#6366f1", content: "" });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -153,6 +171,17 @@ function NotebookWorkspace({ user }: { user: User }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const templatesRef = useRef<HTMLDivElement>(null);
+  const openTemplates = () => {
+    setTemplateError(null);
+    setShowTemplates(true);
+  };
+  useDialogFocus({
+    open: showTemplates,
+    dialog: templatesRef,
+    onClose: () => { if (!creating) setShowTemplates(false); },
+  });
   const [showTools, setShowTools] = useState(false);
   const [notebookQuery, setNotebookQuery] = useState("");
   const [notebookSort, setNotebookSort] = useState<"recent" | "title">("recent");
@@ -177,6 +206,14 @@ function NotebookWorkspace({ user }: { user: User }) {
   const [pickedBook, setPickedBook] = useState("");
   const [pickedDocument, setPickedDocument] = useState("");
   const [addingSource, setAddingSource] = useState(false);
+  const sourcePickerRef = useRef<HTMLDivElement>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  function closeSourcePicker() {
+    if (addingSource) return;
+    setShowSourcePicker(false);
+    if (params.get("addSource")) replaceNotebookLocation(selectedId);
+  }
+  useDialogFocus({ open: showSourcePicker, dialog: sourcePickerRef, onClose: closeSourcePicker });
   const [readyNotebookId, setReadyNotebookId] = useState<string | null>(null);
   const [restoreSync, setRestoreSync] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -188,13 +225,6 @@ function NotebookWorkspace({ user }: { user: User }) {
 
   const draftRef = useRef<Draft>(draft);
   draftRef.current = draft;
-
-  // Documentos puede pedir un apunte nuevo sin salir de la sección.
-  useEffect(() => {
-    const onNew = () => setShowTemplates(true);
-    window.addEventListener(NEW_NOTEBOOK_EVENT, onNew);
-    return () => window.removeEventListener(NEW_NOTEBOOK_EVENT, onNew);
-  }, []);
 
   const selected = useMemo(
     () => notebooks.find((notebook) => notebook.id === selectedId) ?? null,
@@ -250,27 +280,22 @@ function NotebookWorkspace({ user }: { user: User }) {
     };
   }, [colorOpen, moreOpen]);
 
-  const load = useCallback(async () => {
-    const data = (await api.notebooks()).filter((notebook) => notebook.user_id === accountId);
-    setNotebooks(data);
-    const sourceNotebook = new URLSearchParams(window.location.search).get("addSource");
-    if (sourceNotebook && data.some((item) => item.id === sourceNotebook)) {
-      setSelectedId(sourceNotebook);
-      setShowSourcePicker(true);
-      return;
-    }
-    if (data.length > 0) {
-      setSelectedId((current) => current ?? data[0].id);
-    }
-  }, [accountId]);
-
   useEffect(() => {
-    load().catch((error) => setNotice(errorMessage(error)));
+    let active = true;
+    setNotice(null);
+    api.notebooks().then((items) => {
+      if (!active) return;
+      setNotebooks(items.filter((item) => item.user_id === accountId));
+      setLoaded(true);
+    }).catch((error) => {
+      if (active) setNotice(errorMessage(error));
+    });
     api
       .classes()
-      .then(setClasses)
-      .catch(() => setClasses([]));
-  }, [load]);
+      .then(items => { if (active) setClasses(items); })
+      .catch(() => { if (active) setClasses([]); });
+    return () => { active = false; };
+  }, [accountId, loadAttempt]);
 
   // Recuperar el borrador antes de habilitar la edición del cuaderno.
   useEffect(() => {
@@ -346,6 +371,10 @@ function NotebookWorkspace({ user }: { user: User }) {
 
   useEffect(() => {
     if (!showSourcePicker) return;
+    let active = true;
+    setSourceError(null);
+    setSourceBooks([]);
+    setSourceFiles([]);
     setSourceBooksLoading(true);
     setSourceFilesLoading(true);
     setPickedBook("");
@@ -353,14 +382,15 @@ function NotebookWorkspace({ user }: { user: User }) {
     setSourceSearch("");
     api
       .books()
-      .then(setSourceBooks)
-      .catch((error) => setNotice(errorMessage(error)))
-      .finally(() => setSourceBooksLoading(false));
+      .then(items => { if (active) setSourceBooks(items); })
+      .catch(error => { if (active) setSourceError(errorMessage(error)); })
+      .finally(() => { if (active) setSourceBooksLoading(false); });
     api
       .files()
-      .then(setSourceFiles)
-      .catch((error) => setNotice(errorMessage(error)))
-      .finally(() => setSourceFilesLoading(false));
+      .then(items => { if (active) setSourceFiles(items); })
+      .catch(error => { if (active) setSourceError(errorMessage(error)); })
+      .finally(() => { if (active) setSourceFilesLoading(false); });
+    return () => { active = false; };
   }, [showSourcePicker]);
 
   const canManageSources = Boolean(selected && user && selected.user_id === user.id);
@@ -562,7 +592,7 @@ function NotebookWorkspace({ user }: { user: User }) {
     void save(pending, conflict);
   }
 
-  function selectNotebook(id: string) {
+  const selectNotebook = useCallback((id: string | null) => {
     if (id === selectedId) return;
     const pending = pendingRef.current;
     if (pending) {
@@ -570,13 +600,53 @@ function NotebookWorkspace({ user }: { user: User }) {
       if (dirty && !conflict) void save(pending);
     }
     setNotice(null);
+    setShowSourcePicker(false);
+    setMoreOpen(false);
+    setConfirmDelete(false);
     setReadyNotebookId(null);
     setSelectedId(id);
+  }, [selectedId, dirty, conflict, save]);
+
+  // Procesar cada navegación una vez. Un autoguardado también cambia la lista y no
+  // debe volver a seleccionar el primer apunte ni abrir de nuevo un diálogo.
+  useEffect(() => {
+    const navigation = params.toString();
+    if (!loaded || lastNavigation.current === navigation) return;
+    lastNavigation.current = navigation;
+    const source = params.get("addSource");
+    const requested = source ?? params.get("notebook");
+    if (!source && params.get("new") === "notebook") {
+      openTemplates();
+      replaceNotebookLocation(requested);
+      return;
+    }
+    if (requested !== null && !notebooks.some(item => item.id === requested)) {
+      selectNotebook(null);
+      setNotice("Este cuaderno no está disponible en tu cuenta. Elige otro de la lista.");
+      return;
+    }
+    selectNotebook(requested ?? notebooks[0]?.id ?? null);
+    if (source) setShowSourcePicker(true);
+  }, [loaded, notebooks, params, selectNotebook]);
+
+  // En móvil el editor queda debajo del listado. Desplazar solo ante una selección
+  // explícita y una vez recuperado el borrador, sin abrir el teclado en pantalla.
+  function revealEditor() {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      editorRef.current?.scrollIntoView({ block: "start" });
+    }
   }
+
+  const linkedId = params.get("notebook");
+  useEffect(() => {
+    if (!linkedId || linkedId !== readyNotebookId || showTemplates || showSourcePicker) return;
+    const frame = window.requestAnimationFrame(revealEditor);
+    return () => window.cancelAnimationFrame(frame);
+  }, [linkedId, readyNotebookId, showTemplates, showSourcePicker]);
 
   async function createNotebook(templateIndex = 0) {
     setCreating(true);
-    setNotice(null);
+    setTemplateError(null);
     const template = TEMPLATES[templateIndex] ?? TEMPLATES[0];
     try {
       const created = await api.createNotebook({
@@ -585,12 +655,12 @@ function NotebookWorkspace({ user }: { user: User }) {
         content: template.content,
       });
       setNotebooks((prev) => [created, ...prev]);
-      setReadyNotebookId(null);
-      setSelectedId(created.id);
+      selectNotebook(created.id);
+      replaceNotebookLocation(created.id);
       setLocalOnly(false);
       setShowTemplates(false);
     } catch (error) {
-      setNotice(errorMessage(error));
+      setTemplateError(errorMessage(error));
     } finally {
       setCreating(false);
     }
@@ -640,20 +710,29 @@ function NotebookWorkspace({ user }: { user: User }) {
   }
 
   async function removeNotebook() {
-    if (!selected) return;
-    if (!window.confirm(`¿Eliminar el cuaderno "${selected.title}"?`)) return;
+    if (!selected || !confirmDelete || deletingId || savingRef.current) return;
+    const id = selected.id;
+    setDeletingId(id);
+    setNotice(null);
     try {
-      await api.deleteNotebook(selected.id);
-      if (pendingRef.current?.notebookId === selected.id) pendingRef.current = null;
-      await deleteNotebookDraft(accountId, selected.id);
-      const rest = notebooks.filter((notebook) => notebook.id !== selected.id);
-      setNotebooks(rest);
+      await api.deleteNotebook(id);
+      if (pendingRef.current?.notebookId === id) pendingRef.current = null;
+      await deleteNotebookDraft(accountId, id);
+      setNotebooks((prev) => prev.filter((notebook) => notebook.id !== id));
+      // Si el usuario siguió trabajando, conservar el editor, la ruta y el borrador actuales.
+      if (activeId.current !== id || sessionAccount(tokenStore.get()) !== accountId) return;
+      const nextId = notebooks.find((notebook) => notebook.id !== id)?.id ?? null;
       setReadyNotebookId(null);
-      setSelectedId(rest[0]?.id ?? null);
+      setSelectedId(nextId);
+      replaceNotebookLocation(nextId);
       setDraft({ title: "", color: "#6366f1", content: "" });
       setLocalOnly(false);
+      setDirty(false);
+      setConflict(false);
     } catch (error) {
       setNotice(errorMessage(error));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -677,14 +756,15 @@ function NotebookWorkspace({ user }: { user: User }) {
   async function addSource() {
     if (!selected) return;
     if (sourceTab === "book" && !pickedBook) {
-      setNotice("Elige un libro de tu biblioteca.");
+      setSourceError("Elige un libro.");
       return;
     }
     if (sourceTab === "file" && !pickedDocument) {
-      setNotice("Elige un archivo ya subido.");
+      setSourceError("Elige un archivo ya subido.");
       return;
     }
     setAddingSource(true);
+    setSourceError(null);
     setNotice(null);
     try {
       const created = await api.addNotebookSource(
@@ -698,7 +778,7 @@ function NotebookWorkspace({ user }: { user: User }) {
       }
       setNotice(`"${created.title}" se añadió como fuente del cuaderno.`);
     } catch (error) {
-      setNotice(errorMessage(error));
+      setSourceError(errorMessage(error));
     } finally {
       setAddingSource(false);
     }
@@ -743,7 +823,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                 Cuadernos
               </h1>
               <p className="text-[11.5px] text-slate-500 dark:text-white/40">
-                Apuntes que se guardan solos. Sin ruido, solo tú y las ideas.
+                Los cambios se guardan automáticamente.
               </p>
             </div>
           </div>
@@ -754,7 +834,7 @@ function NotebookWorkspace({ user }: { user: User }) {
             <Button variant="ghost" size="sm" onClick={downloadExcel} disabled={notebooks.length === 0}>
               <FileSpreadsheet className="h-4 w-4" /> Excel
             </Button>
-            <Button size="sm" onClick={() => setShowTemplates(true)} disabled={creating}>
+            <Button size="sm" onClick={openTemplates} disabled={creating || !loaded}>
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               Nuevo cuaderno
             </Button>
@@ -774,12 +854,15 @@ function NotebookWorkspace({ user }: { user: User }) {
       )}
 
       {notice && (
-        <p className="rounded-xl bg-rose-500/10 px-3 py-2 text-[12px] text-rose-700 dark:text-rose-200">
+        <p role="status" className="rounded-xl bg-rose-500/10 px-3 py-2 text-[12px] text-rose-700 dark:text-rose-200">
           {notice}
         </p>
       )}
 
-      {notebooks.length === 0 ? (
+      {!loaded ? (
+        notice ? <Button variant="secondary" onClick={() => setLoadAttempt(value => value + 1)}>Volver a intentar</Button>
+          : <ViewLoading label="Cargando cuadernos…" />
+      ) : notebooks.length === 0 ? (
         <motion.div variants={pageItem} className="rounded-3xl bg-white/45 p-12 text-center backdrop-blur-xl dark:bg-white/[0.03]">
           <NotebookPen className="mx-auto h-10 w-10 text-indigo-400" />
           <h2 className="mt-3 text-lg font-semibold">Todavía no tienes cuadernos</h2>
@@ -789,7 +872,7 @@ function NotebookWorkspace({ user }: { user: User }) {
               : "Crea tu primer cuaderno para organizar apuntes, guardar resúmenes o preparar un examen."}
           </p>
           {!isEmbedded ? (
-            <Button className="mt-4" onClick={() => setShowTemplates(true)}>
+            <Button className="mt-4" onClick={openTemplates}>
               <Plus className="h-4 w-4" /> Crear mi primer cuaderno
             </Button>
           ) : null}
@@ -806,7 +889,7 @@ function NotebookWorkspace({ user }: { user: User }) {
               </p>
               <button
                 type="button"
-                onClick={() => setShowTemplates(true)}
+                onClick={openTemplates}
                 aria-label="Nuevo cuaderno"
                 title="Nuevo cuaderno"
                 className="flex h-6 w-6 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.09]"
@@ -839,16 +922,17 @@ function NotebookWorkspace({ user }: { user: User }) {
               />
             </div>
 
-            <div className="max-h-[65vh] space-y-0.5 overflow-y-auto pr-0.5">
+            <div className="max-h-[min(34dvh,18rem)] space-y-0.5 overflow-y-auto pr-0.5 lg:max-h-[65vh]">
               {filteredNotebooks.map((notebook) => (
                 <button
                   key={notebook.id}
                   type="button"
                   onClick={() => {
+                    if (linkedId === notebook.id && readyNotebookId === notebook.id) revealEditor();
                     selectNotebook(notebook.id);
-                    setMoreOpen(false);
-                    setConfirmDelete(false);
+                    replaceNotebookLocation(notebook.id);
                   }}
+                  aria-current={notebook.id === selectedId ? "true" : undefined}
                   className={cn(
                     "w-full rounded-[8px] px-2.5 py-2 text-left transition-colors",
                     notebook.id === selectedId
@@ -883,7 +967,7 @@ function NotebookWorkspace({ user }: { user: User }) {
             </div>
           </aside>
 
-          <section className="ws-surface min-w-0 p-4 sm:p-6">
+          <section ref={editorRef} className="ws-surface min-w-0 scroll-mt-20 p-4 sm:p-6">
             {selected ? (
               <div className="space-y-4">
                 <div className="space-y-2 border-b border-[var(--ws-border)] pb-3">
@@ -905,7 +989,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                         <div
                           role="menu"
                           aria-label="Colores del cuaderno"
-                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-2 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
+                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 grid grid-cols-4 items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-2 shadow-lg backdrop-blur-xl md:flex dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                         >
                           {COLORS.map((color) => (
                             <button
@@ -917,7 +1001,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                                 setColorOpen(false);
                               }}
                               className={cn(
-                                "h-5 w-5 rounded-full transition-transform hover:scale-110",
+                                "h-10 w-10 rounded-full transition-transform hover:scale-110 md:h-6 md:w-6",
                                 draft.color === color && "ring-2 ring-foreground/60 ring-offset-1 ring-offset-background",
                               )}
                               style={{ backgroundColor: color }}
@@ -928,8 +1012,9 @@ function NotebookWorkspace({ user }: { user: User }) {
                     </div>
 
                     <input
+                      aria-label="Título del cuaderno"
                       value={draft.title}
-                      readOnly={readyNotebookId !== selected.id}
+                      readOnly={readyNotebookId !== selected.id || deletingId === selected.id}
                       onChange={(event) => updateDraft({ title: event.target.value })}
                       className="min-w-0 flex-1 bg-transparent px-1 py-0.5 text-[22px] font-semibold tracking-[-0.025em] text-foreground outline-none placeholder:text-muted-foreground/50 sm:text-[24px]"
                       placeholder="Cuaderno sin título"
@@ -943,6 +1028,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                           setConfirmDelete(false);
                         }}
                         aria-label="Opciones del cuaderno"
+                        disabled={Boolean(deletingId)}
                         aria-expanded={moreOpen}
                         className="flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
                       >
@@ -956,11 +1042,12 @@ function NotebookWorkspace({ user }: { user: User }) {
                           {confirmDelete ? (
                             <div className="space-y-1.5 p-1.5">
                               <p className="text-[11.5px] text-muted-foreground">
-                                ¿Eliminar este cuaderno?
+                                ¿Eliminar «<span className="break-words">{draft.title || "Cuaderno sin título"}</span>» y sus apuntes? Esta acción no se puede deshacer.
                               </p>
                               <div className="flex gap-1.5">
                                 <button
                                   type="button"
+                                  disabled={saving}
                                   onClick={() => {
                                     setMoreOpen(false);
                                     setConfirmDelete(false);
@@ -975,7 +1062,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                                   onClick={() => setConfirmDelete(false)}
                                   className="rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-muted-foreground hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
                                 >
-                                  No
+                                  Cancelar
                                 </button>
                               </div>
                             </div>
@@ -1174,8 +1261,9 @@ function NotebookWorkspace({ user }: { user: User }) {
                 )}
 
                 <textarea
+                  aria-label="Contenido del cuaderno"
                   value={draft.content}
-                  readOnly={readyNotebookId !== selected.id}
+                  readOnly={readyNotebookId !== selected.id || deletingId === selected.id}
                   onChange={(event) => updateDraft({ content: event.target.value })}
                   placeholder={
                     "Escribe aquí tus apuntes...\n\n# Título de sección\n## Subtítulo\n- Idea o dato clave"
@@ -1232,28 +1320,33 @@ function NotebookWorkspace({ user }: { user: User }) {
         </motion.div>
       )}
 
-      {showSourcePicker && (
-        <motion.div variants={pageItem}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
-          onClick={() => setShowSourcePicker(false)}
+      {showSourcePicker && createPortal(
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+          onClick={closeSourcePicker}
         >
           <div
+            ref={sourcePickerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="notebook-source-title"
             className="animate-pop max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-300/40 bg-slate-100/85 p-6 shadow-[0_28px_80px_-36px_rgba(32,39,48,0.45)] backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/92 dark:shadow-[0_28px_80px_-36px_rgba(0,0,0,0.9)]"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-bold">
+                <h2 id="notebook-source-title" className="flex items-center gap-2 text-lg font-bold">
                   <BookOpen className="h-5 w-5 text-indigo-600" /> Añadir una fuente
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Elige un libro de tu Biblioteca o un archivo ya subido. No se copia nada: queda
-                  enlazado al cuaderno.
+                  Enlaza un libro o archivo guardado en el servidor sin duplicarlo.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowSourcePicker(false)}
+                disabled={addingSource}
+                onClick={closeSourcePicker}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:text-white/40 dark:hover:bg-white/10"
                 aria-label="Cerrar"
               >
@@ -1261,6 +1354,7 @@ function NotebookWorkspace({ user }: { user: User }) {
               </button>
             </div>
 
+            {sourceError && <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-200">{sourceError}</p>}
             <div className="mt-4 flex rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-white/[0.06]">
               <button
                 type="button"
@@ -1290,6 +1384,7 @@ function NotebookWorkspace({ user }: { user: User }) {
 
             <input
               value={sourceSearch}
+              aria-label={sourceTab === "book" ? "Buscar un libro" : "Buscar un archivo"}
               onChange={(event) => setSourceSearch(event.target.value)}
               placeholder={sourceTab === "book" ? "Buscar un libro..." : "Buscar un archivo..."}
               className="mt-3 w-full rounded-xl border border-slate-300/40 bg-slate-100/70 px-3 py-2 text-sm outline-none backdrop-blur-xl focus:border-indigo-400 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/80"
@@ -1305,9 +1400,9 @@ function NotebookWorkspace({ user }: { user: User }) {
                   <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-sm text-muted-foreground dark:border-white/10">
                     {sourceBooks.length === 0 ? (
                       <>
-                        Todavía no tienes libros.{" "}
-                        <Link href="/library" className="font-semibold text-indigo-600 underline">
-                          Sube uno en la Biblioteca
+                        Los PDF de la Biblioteca se guardan en este dispositivo. Para enlazar un PDF,{" "}
+                        <Link href="/files" className="font-semibold text-indigo-600 underline">
+                          súbelo a Archivos
                         </Link>
                         .
                       </>
@@ -1412,7 +1507,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                   : "Puedes adjuntar cualquier archivo que ya esté en Archivos."}
               </p>
               <div className="flex gap-2">
-                <Button variant="ghost" onClick={() => setShowSourcePicker(false)}>
+                <Button variant="ghost" disabled={addingSource} onClick={closeSourcePicker}>
                   Cancelar
                 </Button>
                 <Button
@@ -1432,21 +1527,27 @@ function NotebookWorkspace({ user }: { user: User }) {
               </div>
             </div>
           </div>
-        </motion.div>
+        </div>,
+        document.body,
       )}
 
-      {showTemplates && (
-        <motion.div variants={pageItem}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
-          onClick={() => setShowTemplates(false)}
+      {showTemplates && createPortal(
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+          onClick={() => { if (!creating) setShowTemplates(false); }}
         >
           <div
+            ref={templatesRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="notebook-template-title"
             className="animate-pop max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-300/40 bg-slate-100/85 p-6 shadow-[0_28px_80px_-36px_rgba(32,39,48,0.45)] backdrop-blur-3xl dark:border-white/10 dark:bg-[#0b0f18]/92 dark:shadow-[0_28px_80px_-36px_rgba(0,0,0,0.9)]"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-bold">
+                <h2 id="notebook-template-title" className="flex items-center gap-2 text-lg font-bold">
                   <LayoutTemplate className="h-5 w-5 text-indigo-600" /> Elige una plantilla
                 </h2>
                 <p className="text-sm text-muted-foreground">
@@ -1455,6 +1556,7 @@ function NotebookWorkspace({ user }: { user: User }) {
               </div>
               <button
                 type="button"
+                disabled={creating}
                 onClick={() => setShowTemplates(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:text-white/40 dark:hover:bg-white/10"
                 aria-label="Cerrar"
@@ -1462,7 +1564,8 @@ function NotebookWorkspace({ user }: { user: User }) {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {templateError && <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-200">{templateError}</p>}
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
               {TEMPLATES.map((template, index) => (
                 <button
                   key={template.name}
@@ -1489,7 +1592,8 @@ function NotebookWorkspace({ user }: { user: User }) {
               ))}
             </div>
           </div>
-        </motion.div>
+        </div>,
+        document.body,
       )}
     </motion.div>
   );

@@ -38,7 +38,7 @@ export function ViewToggle({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]",
+        "inline-flex shrink-0 items-stretch rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]",
         className,
       )}
     >
@@ -54,7 +54,7 @@ export function ViewToggle({
             title={option.label}
             onClick={() => onChange(option.value)}
             className={cn(
-              "relative inline-flex h-[26px] items-center justify-center gap-1.5 rounded-[5px] text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+              "relative inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[5px] text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:min-h-[26px]",
               showLabels ? "px-2.5" : "w-7",
               active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}

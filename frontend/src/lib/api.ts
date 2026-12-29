@@ -68,6 +68,7 @@ import {
 
 const TOKEN_KEY = "autopilot_token";
 const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
+export const STUDY_DATA_CHANGED = "atlantium:study-data-changed";
 
 // Resuelve la base de la API en tiempo de ejecucion:
 // - Desplegada (Vercel, Render, Caddy...): MISMO origen (rutas relativas). El
@@ -274,6 +275,11 @@ async function request<T>(
     );
   }
 
+  // Invalidar el índice del buscador tras una escritura confirmada, incluidas las bajas 204.
+  if (response.ok && method !== "GET" && typeof window !== "undefined" &&
+      /^\/api\/v1\/(tasks|courses|notebooks)(\/|$)/.test(path) && path !== "/api/v1/tasks/overdue-prompts") {
+    window.dispatchEvent(new Event(STUDY_DATA_CHANGED));
+  }
   if (response.status === 204 && !requireLocalCopy) return undefined as T;
 
   const text = await response.text();
@@ -697,7 +703,7 @@ export const api = {
     downloadAuthenticated(
       "/api/v1/exports/account.json",
       "atlantium-mis-datos.json",
-      "No se pudo exportar la copia completa en JSON",
+      "No se pudieron exportar los datos de estudio en JSON",
     ),
   exportTasksExcel: () =>
     downloadAuthenticated(

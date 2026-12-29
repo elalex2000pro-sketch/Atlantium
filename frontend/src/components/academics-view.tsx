@@ -5,6 +5,7 @@ import { GradeClassificationFields, type GradeClassification } from "@/component
 
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -909,6 +910,20 @@ export function AcademicsView() {
     lastTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
     setSelectedCourseId(courseId);
   }, []);
+
+  const params = useSearchParams();
+  useEffect(() => {
+    const id = params.get("course");
+    if (!id || loading || !currentUserId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("course");
+    window.history.replaceState(null, "", url);
+    if (courses.some(course => course.id === id)) {
+      openCourseModal(id);
+    } else {
+      setNotice({ tone: "error", text: "Esta asignatura ya no está disponible en tu cuenta." });
+    }
+  }, [courses, currentUserId, loading, openCourseModal, params]);
 
   const openNewCourseModal = useCallback((trigger?: HTMLElement | null) => {
     newCourseTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);

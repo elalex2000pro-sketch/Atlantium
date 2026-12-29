@@ -66,6 +66,11 @@ export class LibrarySessionChangedError extends Error {
  * datos de otras cuentas de forma automática.
  */
 export const LIBRARY_DB_NAME = "academic-autopilot-library-v2";
+export const LIBRARY_CATALOG_CHANGED = "atlantium:library-catalog-changed";
+
+function notifyCatalogChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(LIBRARY_CATALOG_CHANGED));
+}
 const booksStore = localforage.createInstance({
   name: LIBRARY_DB_NAME,
   storeName: "library_books",
@@ -255,6 +260,7 @@ export async function importPdf(
       await booksStore.removeItem(storageKey).catch(() => undefined);
       throw error;
     }
+    notifyCatalogChanged();
     return book;
   } finally {
     if (pdf) {
@@ -319,6 +325,7 @@ export async function restoreBookFromBackup(
     throw error;
   }
 
+  notifyCatalogChanged();
   return normalizedBook;
 }
 
@@ -625,6 +632,7 @@ export async function deleteBook(
   if (!ownerId || !id || !isWriteAllowed(options)) return;
   const storageKey = scopedLibraryKey(ownerId, id);
   await Promise.all([booksStore.removeItem(storageKey), filesStore.removeItem(storageKey)]);
+  notifyCatalogChanged();
 }
 
 /**

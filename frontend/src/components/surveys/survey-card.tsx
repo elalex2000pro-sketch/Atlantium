@@ -171,6 +171,7 @@ export function SurveyCard({ survey, onCompleted, compact = false }: SurveyCardP
                 </label>
                 {isOtherSelected ? (
                   <textarea
+                    aria-label="Otra respuesta"
                     value={otherText}
                     onChange={(event) => setOtherText(event.target.value)}
                     maxLength={400}
@@ -220,6 +221,7 @@ export function SurveyCard({ survey, onCompleted, compact = false }: SurveyCardP
                 <button
                   type="button"
                   onClick={() => void handleVote(prop.id)}
+                  aria-label={`Votar por ${prop.text}`}
                   aria-pressed={prop.voted_by_me}
                   className={cn(
                     "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[12px] font-medium transition-colors",
@@ -251,6 +253,7 @@ export function SurveyCard({ survey, onCompleted, compact = false }: SurveyCardP
             <div className="flex gap-2">
               <input
                 type="text"
+                aria-label="Nueva propuesta"
                 value={proposalText}
                 onChange={(event) => setProposalText(event.target.value)}
                 maxLength={300}
