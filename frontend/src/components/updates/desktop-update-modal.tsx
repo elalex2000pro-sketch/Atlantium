@@ -539,7 +539,7 @@ export function DesktopUpdateModal() {
         aria-labelledby="desktop-update-modal-title"
         aria-describedby="desktop-update-modal-description"
         tabIndex={-1}
-        className="animate-update-in relative max-h-[calc(100dvh-2rem)] w-full max-w-[490px] overflow-y-auto rounded-[30px] border border-slate-300/40 bg-gradient-to-br from-[#eef1f5]/94 via-[#e8ecf1]/90 to-[#dfe5ec]/86 p-6 text-foreground shadow-[0_0_0_0.5px_rgba(32,39,48,0.08),0_28px_90px_-30px_rgba(32,39,48,0.38),inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-3xl focus:outline-none dark:border-white/[0.12] dark:from-[#20222b]/95 dark:via-[#14161e]/92 dark:to-[#090b10]/90 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.08),0_28px_90px_-24px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)] sm:max-h-[calc(100dvh-3rem)] sm:p-7"
+        className="animate-update-in relative max-h-[calc(100dvh-2rem)] w-full max-w-[490px] overflow-y-auto rounded-[30px] border border-slate-300/40 bg-gradient-to-br from-[#eef1f5]/94 via-[#e8ecf1]/90 to-[#dfe5ec]/86 p-6 text-foreground shadow-[0_0_0_0.5px_rgba(32,39,48,0.08),0_28px_90px_-30px_rgba(32,39,48,0.38),inset_0_1px_0_rgba(255,255,255,0.75)] focus:outline-none dark:border-white/[0.12] dark:from-[#20222b]/95 dark:via-[#14161e]/92 dark:to-[#090b10]/90 dark:shadow-[0_0_0_0.5px_rgba(255,255,255,0.08),0_28px_90px_-24px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)] sm:max-h-[calc(100dvh-3rem)] sm:p-7"
       >
         <div className="pointer-events-none absolute -top-20 left-1/2 h-48 w-64 -translate-x-1/2 rounded-full bg-primary/20 blur-3xl dark:bg-primary/25" />
 

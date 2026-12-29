@@ -98,7 +98,7 @@ export function NewCourseModal({
               transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
               onSubmit={createCourse}
               onClick={(event) => event.stopPropagation()}
-              className="w-full max-w-lg border p-5 backdrop-blur-2xl"
+              className="w-full max-w-lg border p-5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -336,7 +336,7 @@ export function CourseDetailModal({
                   : undefined
               }
               transition={{ duration: modalDuration, ease: [0.22, 1, 0.36, 1] }}
-              className="my-4 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border backdrop-blur-2xl"
+              className="my-4 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border"
               onClick={(event) => event.stopPropagation()}
             >
               {/* Cabecera del modal */}
