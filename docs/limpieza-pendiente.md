@@ -17,7 +17,7 @@ El inventario amplio previo continúa en `docs/cleanup-plan.md`.
 
 ## Incidencia inicial fuera del refactor
 
-`frontend/tests/office-e2e.cjs:53` falla antes y después de esta fase al esperar «Sin conexión». La inspección inicial mostró «Conflicto de versión» (409) tras su secuencia de restauración/recarga/importación, antes de bloquear peticiones. Ni el test ni `use-office-storage.ts` se modifican para ocultarlo. Requiere una tarea funcional de diagnóstico de concurrencia independiente; no se cambia el comportamiento en esta limpieza.
+La incidencia histórica de `frontend/tests/office-e2e.cjs:53` («Conflicto de versión» 409 al esperar «Sin conexión» tras restauración/recarga/importación) ya fue diagnosticada y corregida anteriormente: ver `docs/office-409-verificacion.md` y la revisión de guardado/reapertura del PR `#213` (`0b20eca`). Se mantiene únicamente como referencia histórica; en `main` `office-e2e.cjs` exige 0 respuestas 409 no deliberadas.
 
 ## Integración musical retirada
 
