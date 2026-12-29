@@ -309,14 +309,20 @@ export async function flushOfflineOutbox(accountId?: string | null): Promise<{
         break;
       }
 
-      if (result.retryable || result.status === 0 || [502, 503, 504].includes(result.status)) {
+      if (
+        result.retryable ||
+        result.status === 0 ||
+        result.status === 408 ||
+        result.status === 429 ||
+        result.status >= 500
+      ) {
         item.attempts += 1;
         await saveMutation(item);
         lastError = result.errorMessage || "Sin conexión estable; reintentaremos al reconectar.";
         break;
       }
 
-      // Error definitivo del servidor (400/404/409/422): descartamos esta
+      // Error definitivo del servidor (400/403/404/409/422): descartamos esta
       // mutación concreta para no bloquear el resto de la cola y avisamos.
       await deleteMutationById(owner, item.id);
       lastError = result.errorMessage || `Un cambio local no pudo sincronizarse (error ${result.status}).`;
@@ -326,15 +332,16 @@ export async function flushOfflineOutbox(accountId?: string | null): Promise<{
       lastSyncedAt = new Date().toISOString();
       onSyncedFn?.(owner, Array.from(syncedKinds));
     }
-  } finally {
-    isFlushing = false;
+
     const remainingItems = await listOutboxMutations(owner);
-    emitOutboxState(owner);
     return {
       synced,
       remaining: remainingItems.length,
       error: lastError,
     };
+  } finally {
+    isFlushing = false;
+    emitOutboxState(owner);
   }
 }
 

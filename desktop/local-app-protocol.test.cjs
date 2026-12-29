@@ -160,3 +160,19 @@ test("registerLocalAppProtocol devuelve false si no existe app-web y true cuando
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("resolveLocalBundleFile soporta IDs con punto en rutas dinámicas sin exponer assets inexistentes", () => {
+  const root = createTempBundle();
+  try {
+    assert.equal(
+      resolveLocalBundleFile(root, "/classes/2024.1"),
+      path.join(root, "classes", "__shell__", "index.html"),
+    );
+    assert.equal(
+      resolveLocalBundleFile(root, "/classes/missing.png"),
+      null,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

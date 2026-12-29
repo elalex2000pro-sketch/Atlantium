@@ -61,7 +61,7 @@ import {
 import { normalizeDocumentFilename, normalizeFilename } from "@/lib/filename";
 import { deleteCachedApiResponse } from "@/lib/local-cache";
 import { createTempOfflineId } from "@/lib/offline-outbox";
-import { updateQueryCache } from "@/lib/query-cache";
+import { readQuerySync, updateQueryCache } from "@/lib/query-cache";
 import {
   downloadAuthenticated,
   mutateOfflineCapable,
@@ -200,7 +200,7 @@ export const api = {
       body,
       targetId: id,
       buildOptimistic: (accountId) => {
-        const existing = updateQueryCache<Course[]>("/api/v1/courses", (c) => c, accountId)?.find((c) => c.id === id);
+        const existing = readQuerySync<Course[]>("/api/v1/courses", accountId)?.find((c) => c.id === id);
         return {
           id,
           source: existing?.source ?? "manual",
@@ -299,7 +299,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<Grade[]>("/api/v1/grades", (c) => c, accountId)?.find((g) => g.id === id);
+        const existing = readQuerySync<Grade[]>("/api/v1/grades", accountId)?.find((g) => g.id === id);
         const score = body.score !== undefined ? body.score : (existing?.score ?? null);
         const maxScore = body.max_score ?? existing?.max_score ?? 10;
         const percentage = typeof score === "number" && maxScore > 0 ? (score / maxScore) * 100 : null;
@@ -383,7 +383,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<ImportantDate[]>("/api/v1/important-dates", (c) => c, accountId)?.find((d) => d.id === id);
+        const existing = readQuerySync<ImportantDate[]>("/api/v1/important-dates", accountId)?.find((d) => d.id === id);
         return {
           id,
           title: body.title ?? existing?.title ?? "",
@@ -487,7 +487,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<Task[]>("/api/v1/tasks", (c) => c, accountId)?.find((t) => t.id === id);
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
         return {
           ...(existing ?? {
             id,
@@ -526,7 +526,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<Task[]>("/api/v1/tasks", (c) => c, accountId)?.find((t) => t.id === id);
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
         return {
           ...(existing ?? {
             id,
@@ -569,7 +569,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<Task[]>("/api/v1/tasks", (c) => c, accountId)?.find((t) => t.id === id);
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
         return {
           ...(existing ?? {
             id,
@@ -682,7 +682,7 @@ export const api = {
       targetId: id,
       buildOptimistic: (accountId) => {
         const nowIso = new Date().toISOString();
-        const existing = updateQueryCache<Task[]>("/api/v1/tasks", (c) => c, accountId)?.find((t) => t.id === id);
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
         return {
           id,
           user_id: existing?.user_id ?? accountId,
@@ -695,7 +695,7 @@ export const api = {
           estimated_minutes: body.estimated_minutes ?? existing?.estimated_minutes ?? 30,
           priority: body.priority ?? existing?.priority ?? "short_task",
           status: body.status ?? existing?.status ?? "pending",
-          delivery_status: existing?.delivery_status,
+          delivery_status: existing?.delivery_status ?? "none",
           target_start_at: existing?.target_start_at ?? null,
           target_end_at: existing?.target_end_at ?? null,
           parent_task_id: existing?.parent_task_id ?? null,

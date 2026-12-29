@@ -98,3 +98,22 @@ test("query-cache: deduplica peticiones GET concurrentes para el mismo usuario y
   assert.equal(calls, 2);
   assert.deepEqual(d, { count: 2 });
 });
+
+test("query-cache: trata null cacheado en L1 como hit sin volver a leer L2", async () => {
+  const { mod, l2Store } = loadQueryCache();
+  mod.configureQueryCacheSession({
+    getAccountId: () => "user-a",
+    isAccountCurrent: (id) => id === "user-a",
+  });
+
+  mod.writeQueryCache("/api/v1/empty", null, "user-a", { persist: false });
+  // Si hydrateQuery releyera L2, devolvería el valor centinela distinto de null.
+  l2Store.set("user-a::/api/v1/empty", {
+    accountId: "user-a",
+    data: { sentinel: true },
+    savedAt: new Date().toISOString(),
+  });
+
+  const hydrated = await mod.hydrateQuery("/api/v1/empty", "user-a");
+  assert.equal(hydrated, null);
+});

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { Loader2, PanelRight, Search } from "lucide-react";
 
@@ -87,41 +87,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!hasCompletedOnboarding()) setShowOnboarding(true);
   }, [loading, user, isPublic]);
 
-  // Precarga escalonada en reposo de las rutas más frecuentes para que cambiar
-  // entre Inicio, Planificador, Académico, Biblioteca y Enfoque sea inmediato.
+  // Precarga escalonada en reposo de las rutas más frecuentes (una sola vez por sesión)
+  // para que cambiar entre Inicio, Planificador, Académico, Biblioteca y Enfoque sea inmediato
+  // sin cancelar peticiones RSC durante navegaciones rápidas o recargas.
+  const corePrefetchedRef = useRef(false);
   useEffect(() => {
-    if (loading || !user || isPublic) return;
+    if (loading || !user || isPublic || corePrefetchedRef.current) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    if (connection?.saveData || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g") {
+      return;
+    }
     const coreRoutes = ["/", "/planner", "/academics", "/library", "/focus"].filter(
       (route) => route !== pathname,
     );
     let cancelled = false;
+    let idleId: number | ReturnType<typeof setTimeout> | null = null;
     const timers: number[] = [];
+    const cancelAll = () => {
+      cancelled = true;
+      if (idleId !== null) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(idleId as number);
+        } else {
+          globalThis.clearTimeout(idleId as ReturnType<typeof setTimeout>);
+        }
+        idleId = null;
+      }
+      timers.forEach((id) => globalThis.clearTimeout(id));
+      timers.length = 0;
+    };
     const run = () => {
+      if (cancelled || document.visibilityState !== "visible" || navigator.onLine === false) return;
+      corePrefetchedRef.current = true;
       coreRoutes.forEach((route, index) => {
         const id = window.setTimeout(() => {
-          if (cancelled || navigator.onLine === false) return;
+          if (cancelled || document.visibilityState !== "visible" || navigator.onLine === false) return;
           try {
             router.prefetch(route);
           } catch {
             // Ignora errores transitorios de precarga.
           }
-        }, index * 220);
+        }, index * 250);
         timers.push(id);
       });
     };
-    const idleId =
-      typeof window.requestIdleCallback === "function"
-        ? window.requestIdleCallback(run, { timeout: 2000 })
-        : globalThis.setTimeout(run, 600);
+    const startTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      idleId =
+        typeof window.requestIdleCallback === "function"
+          ? window.requestIdleCallback(run, { timeout: 2500 })
+          : globalThis.setTimeout(run, 600);
+    }, 1500);
+    timers.push(startTimer);
+    window.addEventListener("pagehide", cancelAll);
     return () => {
-      cancelled = true;
-      if (typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId as number);
-      } else {
-        globalThis.clearTimeout(idleId as ReturnType<typeof setTimeout>);
-      }
-      timers.forEach((id) => globalThis.clearTimeout(id));
+      window.removeEventListener("pagehide", cancelAll);
+      cancelAll();
     };
   }, [loading, user, isPublic, pathname, router]);
 

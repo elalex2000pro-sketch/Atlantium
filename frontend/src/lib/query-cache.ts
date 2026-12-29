@@ -125,7 +125,7 @@ export function updateQueryCache<T>(
   const next = updater(current);
   if (next === null) {
     accountBucket(owner)?.delete(path);
-    void deleteCachedApiResponse(path);
+    void deleteCachedApiResponse(path, owner);
     notify(path);
     return null;
   }
@@ -143,15 +143,15 @@ export async function hydrateQuery<T>(
 ): Promise<T | null> {
   const owner = accountId ?? activeAccountResolver();
   if (!owner || !sessionValidator(owner)) return null;
-  const inMemory = readQuerySync<T>(path, owner);
-  if (inMemory !== null) return inMemory;
+  const bucket = accountBucket(owner);
+  if (bucket?.has(path)) return bucket.get(path)!.data as T;
 
   const cached = await readCachedApiResponse<T>(path, owner);
   if (!cached || !sessionValidator(owner)) return null;
 
   // Si mientras esperábamos a IndexedDB ya llegó un valor más fresco a L1, lo conservamos.
-  const latest = readQuerySync<T>(path, owner);
-  if (latest !== null) return latest;
+  const latestBucket = accountBucket(owner);
+  if (latestBucket?.has(path)) return latestBucket.get(path)!.data as T;
 
   const savedAt = Date.parse(cached.savedAt);
   writeQueryCache(path, cached.data, owner, {
@@ -207,7 +207,7 @@ export function invalidateQueryPrefix(
     }
   }
   if (options.drop) {
-    void deleteCachedApiResponsesByPrefix(prefix);
+    void deleteCachedApiResponsesByPrefix(prefix, owner);
   }
 }
 

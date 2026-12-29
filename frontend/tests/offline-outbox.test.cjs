@@ -122,3 +122,48 @@ test("offline-outbox: pausa ante error 401 o de red sin perder cambios pendiente
   assert.equal(res.remaining, 1);
   assert.match(res.error || "", /Inicia sesión/);
 });
+
+test("offline-outbox: conserva cambios ante errores 500 y 429 para reintentar", async () => {
+  for (const status of [500, 429, 408]) {
+    const outbox = loadOutbox();
+    outbox.configureOfflineOutbox({
+      getAccountId: () => `acc-retry-${status}`,
+      executor: async () => ({ ok: false, status, retryable: false, errorMessage: `HTTP ${status}` }),
+    });
+
+    await outbox.enqueueOfflineMutation({
+      accountId: `acc-retry-${status}`,
+      kind: "task",
+      method: "POST",
+      path: "/api/v1/tasks",
+      body: JSON.stringify({ title: `Reintento ${status}` }),
+    });
+
+    const res = await outbox.flushOfflineOutbox(`acc-retry-${status}`);
+    assert.equal(res.synced, 0);
+    assert.equal(res.remaining, 1);
+    const items = await outbox.listOutboxMutations(`acc-retry-${status}`);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].attempts, 1);
+  }
+});
+
+test("offline-outbox: propaga errores inesperados lanzados durante flush", async () => {
+  const outbox = loadOutbox();
+  outbox.configureOfflineOutbox({
+    getAccountId: () => "acc-throw",
+    executor: async () => {
+      throw new Error("fallo inesperado");
+    },
+  });
+
+  await outbox.enqueueOfflineMutation({
+    accountId: "acc-throw",
+    kind: "task",
+    method: "POST",
+    path: "/api/v1/tasks",
+    body: JSON.stringify({ title: "Error" }),
+  });
+
+  await assert.rejects(() => outbox.flushOfflineOutbox("acc-throw"), /fallo inesperado/);
+});

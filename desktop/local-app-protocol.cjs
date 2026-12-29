@@ -118,7 +118,7 @@ function resolveLocalBundleFile(bundleRoot, rawPathname) {
         existingFileWithinRoot(rootRealPath, path.join(section, "__shell__", "index.txt")) ||
         existingFileWithinRoot(rootRealPath, path.join(section, "__shell__.txt"));
       if (rscCandidate) return rscCandidate;
-    } else if (!path.extname(last)) {
+    } else if (!MIME_TYPES[path.extname(last).toLowerCase()]) {
       const shellCandidate =
         existingFileWithinRoot(rootRealPath, path.join(section, "__shell__", "index.html")) ||
         existingFileWithinRoot(rootRealPath, path.join(section, "__shell__.html"));
@@ -210,15 +210,23 @@ function createLocalHttpsHandler({
     };
 
     if (request.method === "HEAD") {
-      const stat = fs.statSync(filePath);
-      return new Response(null, {
-        status: 200,
-        headers: { ...headers, "Content-Length": String(stat.size) },
-      });
+      try {
+        const stat = fs.statSync(filePath);
+        return new Response(null, {
+          status: 200,
+          headers: { ...headers, "Content-Length": String(stat.size) },
+        });
+      } catch {
+        return new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      }
     }
 
-    const body = await fs.promises.readFile(filePath);
-    return new Response(body, { status: 200, headers });
+    try {
+      const body = await fs.promises.readFile(filePath);
+      return new Response(body, { status: 200, headers });
+    } catch {
+      return new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
   };
 }
 
