@@ -201,6 +201,7 @@ export function MobileNavigationBar({
                 <Link
                   key={href}
                   href={href}
+                  prefetch={false}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMoreOpen(false)}
                   className={cn(
@@ -251,6 +252,7 @@ export function MobileNavigationBar({
                 <Link
                   key={href}
                   href={href}
+                  prefetch={false}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMoreOpen(false)}
                   className="group relative flex h-12 min-w-11 flex-1 touch-manipulation select-none flex-col items-center justify-center gap-0.5 rounded-[18px] px-0.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring"

@@ -87,6 +87,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!hasCompletedOnboarding()) setShowOnboarding(true);
   }, [loading, user, isPublic]);
 
+  // Precarga escalonada en reposo de las rutas más frecuentes para que cambiar
+  // entre Inicio, Planificador, Académico, Biblioteca y Enfoque sea inmediato.
+  useEffect(() => {
+    if (loading || !user || isPublic) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const coreRoutes = ["/", "/planner", "/academics", "/library", "/focus"].filter(
+      (route) => route !== pathname,
+    );
+    let cancelled = false;
+    const timers: number[] = [];
+    const run = () => {
+      coreRoutes.forEach((route, index) => {
+        const id = window.setTimeout(() => {
+          if (cancelled || navigator.onLine === false) return;
+          try {
+            router.prefetch(route);
+          } catch {
+            // Ignora errores transitorios de precarga.
+          }
+        }, index * 220);
+        timers.push(id);
+      });
+    };
+    const idleId =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(run, { timeout: 2000 })
+        : globalThis.setTimeout(run, 600);
+    return () => {
+      cancelled = true;
+      if (typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId as number);
+      } else {
+        globalThis.clearTimeout(idleId as ReturnType<typeof setTimeout>);
+      }
+      timers.forEach((id) => globalThis.clearTimeout(id));
+    };
+  }, [loading, user, isPublic, pathname, router]);
+
   const finishOnboarding = useCallback(() => {
     markOnboardingCompleted();
     setShowOnboarding(false);
