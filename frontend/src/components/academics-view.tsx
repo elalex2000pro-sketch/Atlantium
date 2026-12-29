@@ -465,15 +465,19 @@ export function AcademicsView() {
   const wasExamDialogOpenRef = useRef(false);
 
   const { user } = useAuth();
-  const initialCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
-  const initialGrades = readQuerySync<Grade[]>("/api/v1/grades", user?.id);
-  const initialSummary = readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id);
-  const hasWarmCache = Boolean(initialCourses || initialGrades || initialSummary);
-
-  const [courses, setCourses] = useState<Course[]>(() => initialCourses ?? []);
-  const [grades, setGrades] = useState<Grade[]>(() => initialGrades ?? []);
-  const [summary, setSummary] = useState<GradeSummary | null>(() => initialSummary);
-  const [loading, setLoading] = useState(() => !hasWarmCache);
+  const [courses, setCourses] = useState<Course[]>(() => readQuerySync<Course[]>("/api/v1/courses", user?.id) ?? []);
+  const [grades, setGrades] = useState<Grade[]>(() => readQuerySync<Grade[]>("/api/v1/grades", user?.id) ?? []);
+  const [summary, setSummary] = useState<GradeSummary | null>(() =>
+    readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id),
+  );
+  const [loading, setLoading] = useState(
+    () =>
+      !(
+        readQuerySync<Course[]>("/api/v1/courses", user?.id) ||
+        readQuerySync<Grade[]>("/api/v1/grades", user?.id) ||
+        readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id)
+      ),
+  );
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<CourseStatusFilter>("all");

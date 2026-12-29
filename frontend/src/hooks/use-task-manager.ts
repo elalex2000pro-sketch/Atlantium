@@ -73,11 +73,10 @@ export function useTaskManager({
   clockIntervalMs = 60_000,
 }: UseTaskManagerOptions = {}): TaskManager {
   const { user } = useAuth();
-  const initialCached = readQuerySync<Task[]>(TASKS_PATH, user?.id);
-  const [rawTasks, setRawTasks] = useState<Task[]>(() => initialCached ?? []);
+  const [rawTasks, setRawTasks] = useState<Task[]>(() => readQuerySync<Task[]>(TASKS_PATH, user?.id) ?? []);
   const [exclusions, setExclusions] = useState<TaskExclusions>(() => getTaskExclusions());
   const [now, setNow] = useState(() => Date.now());
-  const [loading, setLoading] = useState(() => !initialCached);
+  const [loading, setLoading] = useState(() => !readQuerySync<Task[]>(TASKS_PATH, user?.id));
   const [error, setError] = useState<string | null>(null);
 
   const syncExclusions = useCallback(() => {
@@ -95,7 +94,15 @@ export function useTaskManager({
   }, [syncExclusions]);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      setRawTasks([]);
+      setLoading(false);
+      return;
+    }
+    const cachedSync = readQuerySync<Task[]>(TASKS_PATH, user.id);
+    setRawTasks(cachedSync ?? []);
+    if (cachedSync) setLoading(false);
+
     let cancelled = false;
     void hydrateQuery<Task[]>(TASKS_PATH, user.id).then((cached) => {
       if (cancelled || !cached) return;

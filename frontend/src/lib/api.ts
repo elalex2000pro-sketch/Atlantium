@@ -439,9 +439,12 @@ if (typeof configureOfflineOutbox === "function") {
   });
 }
 
-function isRetryableNetworkFailure(error: unknown): boolean {
+function isOfflineTransportFailure(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
   if (error instanceof ApiError) {
-    return error.status === 0 || [502, 503, 504].includes(error.status);
+    return error.status === 0;
   }
   return false;
 }
@@ -466,7 +469,7 @@ async function mutateOfflineCapable<T>(config: {
         ...(serializedBody !== undefined ? { body: serializedBody } : {}),
       });
     } catch (error) {
-      if (!accountId || !isRetryableNetworkFailure(error)) {
+      if (!accountId || !isOfflineTransportFailure(error)) {
         throw error;
       }
     }

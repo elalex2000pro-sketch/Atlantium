@@ -169,22 +169,28 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersContainerRef = useRef<HTMLDivElement>(null);
 
-  const initialCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
-  const initialGrades = readQuerySync<Grade[]>("/api/v1/grades", user?.id);
-  const initialDates = readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id);
-  const initialEntries = user?.id ? loadTimetableCache(user.id) : null;
-  const hasWarmCache = Boolean(initialCourses || initialGrades || initialDates || initialEntries);
-
-  const [courses, setCourses] = useState<Course[]>(() => initialCourses ?? []);
-  const [entries, setEntries] = useState<TimetableEntry[]>(() =>
-    initialEntries && initialCourses
-      ? hydrateTimetableCourses(initialEntries, initialCourses)
-      : (initialEntries ?? []),
-  );
+  const [courses, setCourses] = useState<Course[]>(() => readQuerySync<Course[]>("/api/v1/courses", user?.id) ?? []);
+  const [entries, setEntries] = useState<TimetableEntry[]>(() => {
+    const cachedEntries = user?.id ? loadTimetableCache(user.id) : null;
+    const cachedCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
+    return cachedEntries && cachedCourses
+      ? hydrateTimetableCourses(cachedEntries, cachedCourses)
+      : (cachedEntries ?? []);
+  });
   const [events, setEvents] = useState<EnrichedClassEvent[]>([]);
-  const [grades, setGrades] = useState<Grade[]>(() => initialGrades ?? []);
-  const [importantDates, setImportantDates] = useState<ImportantDate[]>(() => initialDates ?? []);
-  const [loading, setLoading] = useState(() => !hasWarmCache);
+  const [grades, setGrades] = useState<Grade[]>(() => readQuerySync<Grade[]>("/api/v1/grades", user?.id) ?? []);
+  const [importantDates, setImportantDates] = useState<ImportantDate[]>(
+    () => readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id) ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () =>
+      !(
+        readQuerySync<Course[]>("/api/v1/courses", user?.id) ||
+        readQuerySync<Grade[]>("/api/v1/grades", user?.id) ||
+        readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id) ||
+        (user?.id ? loadTimetableCache(user.id) : null)
+      ),
+  );
   const [notice, setNotice] = useState<Notice | null>(null);
   const [examDialog, setExamDialog] = useState<{
     mode: ExamDialogMode;

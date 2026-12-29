@@ -13,13 +13,11 @@ const AGENDA_PATH = "/api/v1/schedule/today";
 /** El GET del plan escribe las ventanas que leerá la agenda. Una notificación
  * durante el cálculo pide otra pasada, nunca dos escrituras en paralelo. */
 export function useDashboardPlan(onReady: () => void) {
-  const initialPlan = readQuerySync<OptimizedPlan>(PLAN_PATH);
-  const initialAgenda = readQuerySync<DailyAgenda>(AGENDA_PATH);
-  const [plan, setPlan] = useState<OptimizedPlan | null>(() => initialPlan);
-  const [agenda, setAgenda] = useState<DailyAgenda | null>(() => initialAgenda);
-  const [loading, setLoading] = useState(() => !initialPlan && !initialAgenda);
+  const [plan, setPlan] = useState<OptimizedPlan | null>(() => readQuerySync<OptimizedPlan>(PLAN_PATH));
+  const [agenda, setAgenda] = useState<DailyAgenda | null>(() => readQuerySync<DailyAgenda>(AGENDA_PATH));
+  const [loading, setLoading] = useState(() => !plan && !agenda);
   const [outdated, setOutdated] = useState(false);
-  const hasCachedDataRef = useRef(Boolean(initialPlan || initialAgenda));
+  const hasCachedDataRef = useRef(Boolean(plan || agenda));
   const inFlight = useRef<Promise<boolean> | null>(null);
   const pending = useRef(false);
   const mounted = useRef(false);
