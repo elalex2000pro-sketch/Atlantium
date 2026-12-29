@@ -103,3 +103,13 @@ const desktopBridge = {
 contextBridge.exposeInMainWorld("atlantiumDesktop", desktopBridge);
 // Alias heredado para versiones web/scripts que consultan autopilotDesktop.
 contextBridge.exposeInMainWorld("autopilotDesktop", desktopBridge);
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    try {
+      ipcRenderer.send("network:online");
+    } catch {
+      // El preload no bloquea si el canal aún no está listo.
+    }
+  });
+}

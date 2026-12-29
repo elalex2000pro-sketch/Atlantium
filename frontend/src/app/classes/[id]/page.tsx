@@ -1,15 +1,9 @@
-"use client";
+import { ClassDetailPageClient } from "./client";
 
-import { lazy, Suspense } from "react";
-
-import { ViewLoading } from "@/components/view-loading";
-
-const ClassDetailView = lazy(() => import("@/components/class-detail-view"));
+export function generateStaticParams() {
+  return [{ id: "__shell__" }];
+}
 
 export default function ClassDetailPage() {
-  return (
-    <Suspense fallback={<ViewLoading label="Cargando la clase…" />}>
-      <ClassDetailView />
-    </Suspense>
-  );
+  return <ClassDetailPageClient />;
 }

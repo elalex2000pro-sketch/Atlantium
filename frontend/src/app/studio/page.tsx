@@ -1,12 +1,16 @@
-import { redirect } from "next/navigation";
+"use client";
 
-export default function StudioRedirect({
-  searchParams,
-}: {
-  searchParams?: { mode?: string | string[] };
-}) {
-  const mode = searchParams?.mode;
-  redirect(mode === "audio" || (Array.isArray(mode) && mode[0] === "audio")
-    ? "/notebooks"
-    : "/files#materiales-anteriores");
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+
+export default function StudioRedirect() {
+  const router = useRouter();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode");
+    router.replace(mode === "audio" ? "/notebooks" : "/files#materiales-anteriores");
+  }, [router]);
+
+  return null;
 }
