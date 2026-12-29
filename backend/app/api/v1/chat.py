@@ -227,67 +227,117 @@ async def _resolve_users(
     return [user for user in found.values() if user.id != exclude_id]
 
 
+async def _conversations_read_batch(
+    db: DbSession, conversations: list[ChatConversation], viewer_id: uuid.UUID
+) -> list[ChatConversationRead]:
+    """Serializa conversaciones en un numero constante de consultas (evita N+1)."""
+    if not conversations:
+        return []
+
+    conv_ids = [conversation.id for conversation in conversations]
+
+    # 1. Miembros de todas las conversaciones solicitadas.
+    members_rows = (
+        await db.execute(select(ChatMember).where(ChatMember.conversation_id.in_(conv_ids)))
+    ).scalars()
+    members_by_conv: dict[uuid.UUID, list[ChatMember]] = {cid: [] for cid in conv_ids}
+    all_user_ids: set[uuid.UUID] = set()
+    for member in members_rows:
+        members_by_conv.setdefault(member.conversation_id, []).append(member)
+        all_user_ids.add(member.user_id)
+
+    # 2. Usuarios implicados en una sola consulta.
+    users: dict[uuid.UUID, User] = {}
+    if all_user_ids:
+        users = {
+            user.id: user
+            for user in (await db.execute(select(User).where(User.id.in_(all_user_ids)))).scalars()
+        }
+
+    # 3. Ultimo mensaje por conversacion mediante funcion ventana (SQLite y PostgreSQL).
+    ranked_messages = (
+        select(
+            ChatMessage.id.label("msg_id"),
+            func.row_number()
+            .over(
+                partition_by=ChatMessage.conversation_id,
+                order_by=(ChatMessage.created_at.desc(), ChatMessage.id.desc()),
+            )
+            .label("rn"),
+        )
+        .where(ChatMessage.conversation_id.in_(conv_ids))
+        .subquery()
+    )
+    last_messages_rows = (
+        await db.execute(
+            select(ChatMessage)
+            .join(ranked_messages, ChatMessage.id == ranked_messages.c.msg_id)
+            .where(ranked_messages.c.rn == 1)
+        )
+    ).scalars()
+    last_message_by_conv = {msg.conversation_id: msg for msg in last_messages_rows}
+
+    # 4. No leidos agrupados por conversacion segun last_read_at del viewer.
+    viewer_member = aliased(ChatMember)
+    unread_rows = (
+        await db.execute(
+            select(ChatMessage.conversation_id, func.count(ChatMessage.id))
+            .join(
+                viewer_member,
+                (viewer_member.conversation_id == ChatMessage.conversation_id)
+                & (viewer_member.user_id == viewer_id),
+            )
+            .where(
+                ChatMessage.conversation_id.in_(conv_ids),
+                ChatMessage.sender_id != viewer_id,
+                or_(
+                    viewer_member.last_read_at.is_(None),
+                    ChatMessage.created_at > viewer_member.last_read_at,
+                ),
+            )
+            .group_by(ChatMessage.conversation_id)
+        )
+    ).all()
+    unread_by_conv = {cid: int(total or 0) for cid, total in unread_rows}
+
+    results: list[ChatConversationRead] = []
+    for conversation in conversations:
+        conv_members = members_by_conv.get(conversation.id, [])
+        conv_member_user_ids = {member.user_id for member in conv_members}
+        last_message = last_message_by_conv.get(conversation.id)
+        results.append(
+            ChatConversationRead(
+                id=conversation.id,
+                kind=conversation.kind,
+                title=conversation.title,
+                members=[
+                    ChatMemberRead(
+                        user=_user_read(users[member.user_id]),
+                        role=member.role,
+                    )
+                    for member in conv_members
+                    if member.user_id in users
+                ],
+                last_message=(
+                    _message_read(last_message, users[last_message.sender_id])
+                    if (
+                        last_message is not None
+                        and last_message.sender_id in conv_member_user_ids
+                        and last_message.sender_id in users
+                    )
+                    else None
+                ),
+                unread_count=unread_by_conv.get(conversation.id, 0),
+                updated_at=conversation.updated_at,
+            )
+        )
+    return results
+
+
 async def _conversation_read(
     db: DbSession, conversation: ChatConversation, viewer_id: uuid.UUID
 ) -> ChatConversationRead:
-    members = list(
-        (
-            await db.execute(
-                select(ChatMember).where(ChatMember.conversation_id == conversation.id)
-            )
-        ).scalars()
-    )
-    user_ids = {member.user_id for member in members}
-    users = {
-        user.id: user
-        for user in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars()
-    }
-
-    last_message = (
-        await db.execute(
-            select(ChatMessage)
-            .where(ChatMessage.conversation_id == conversation.id)
-            .order_by(ChatMessage.created_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-
-    my_membership = next((m for m in members if m.user_id == viewer_id), None)
-    since = (
-        my_membership.last_read_at
-        if my_membership and my_membership.last_read_at
-        else datetime(1970, 1, 1, tzinfo=UTC)
-    )
-    unread = (
-        await db.execute(
-            select(func.count(ChatMessage.id)).where(
-                ChatMessage.conversation_id == conversation.id,
-                ChatMessage.sender_id != viewer_id,
-                ChatMessage.created_at > since,
-            )
-        )
-    ).scalar_one()
-
-    return ChatConversationRead(
-        id=conversation.id,
-        kind=conversation.kind,
-        title=conversation.title,
-        members=[
-            ChatMemberRead(
-                user=_user_read(users[member.user_id]),
-                role=member.role,
-            )
-            for member in members
-            if member.user_id in users
-        ],
-        last_message=(
-            _message_read(last_message, users[last_message.sender_id])
-            if last_message and last_message.sender_id in users
-            else None
-        ),
-        unread_count=int(unread or 0),
-        updated_at=conversation.updated_at,
-    )
+    return (await _conversations_read_batch(db, [conversation], viewer_id))[0]
 
 
 async def _restore_direct_members(
@@ -371,10 +421,7 @@ async def list_conversations(
         extra = await db.scalar(statement.where(ChatConversation.id == include))
         if extra is not None:
             conversations.append(extra)
-    return [
-        await _conversation_read(db, conversation, current_user.id)
-        for conversation in conversations
-    ]
+    return await _conversations_read_batch(db, conversations, current_user.id)
 
 
 @router.get("/conversations/{conversation_id}", response_model=ChatConversationRead)
