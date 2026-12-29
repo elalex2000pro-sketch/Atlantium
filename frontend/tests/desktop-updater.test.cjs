@@ -31,6 +31,46 @@ async function checkMetadata(payload,desktop=false,currentVersion='1.3.46',reque
   return (await client.checkForUpdates()).update;
 }
 const asset={name:'Academic-Autopilot-Setup.exe',size:12345,browser_download_url:'https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/download/v1.4.0/Academic-Autopilot-Setup.exe'};
+test('la instalación utiliza los datos de la versión pública incluso si la web va por delante', async () => {
+  const { getPublishedInstaller } = loadTs('src/lib/app-update.ts', () => require('../package.json'), {
+    Headers, AbortController, URL, setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, json: async () => releases }),
+  });
+  const compatible = { tag_name: 'v1.4.0', assets: [asset] };
+  const releases = [
+    { tag_name: 'v1.9.0', draft: true, assets: [asset] },
+    { tag_name: 'v1.8.0', prerelease: true, assets: [asset] },
+    compatible,
+  ];
+  const legacy = await getPublishedInstaller();
+  assert.equal(legacy.version, '1.4.0');
+  assert.equal(legacy.sizeBytes, asset.size);
+  assert.equal(legacy.downloadUrl, asset.browser_download_url);
+  assert.equal(legacy.releaseUrl, versions.GITHUB_RELEASES_URL + '/tag/v1.4.0');
+  const current = {
+    name: 'Atlantium-Setup.exe',
+    browser_download_url: asset.browser_download_url.replace(asset.name, 'Atlantium-Setup.exe'),
+  };
+  compatible.assets.push(current);
+  const preferred = await getPublishedInstaller();
+  assert.equal(preferred.downloadUrl, current.browser_download_url);
+  assert.equal(preferred.sizeBytes, null);
+});
+test('no ofrece una descarga directa sin un instalador publicado y fiable', async () => {
+  for (const fetch of [
+    async () => { throw new Error('sin conexión'); },
+    async () => ({ ok: false, status: 403 }),
+    async () => ({ ok: true, json: async () => [{ tag_name: 'v1.4.0', assets: [] }] }),
+    async () => ({ ok: true, json: async () => [{ tag_name: 'v1.4.0', assets: [
+      { ...asset, browser_download_url: 'https://example.com/Atlantium-Setup.exe' },
+    ] }] }),
+  ]) {
+    const client = loadTs('src/lib/app-update.ts', () => require('../package.json'), {
+      Headers, AbortController, URL, setTimeout, clearTimeout, fetch,
+    });
+    assert.equal(await client.getPublishedInstaller(), null);
+  }
+});
 const publishedManifest=require('./fixtures/version-1.4.0.json');
 test('el manifiesto publicado ofrece 1.4.0 a 1.3.46 con sus datos definitivos',async()=>{
   const update=await checkMetadata(publishedManifest);
@@ -65,6 +105,19 @@ test('no inventa instaladores si faltan metadatos o la URL no es válida',async(
   for(const assets of [undefined,null,[],[{name:asset.name}],[{...asset,browser_download_url:'http://github.com/file'}],[{...asset,name:'otro.exe'}]])assert.equal(await checkMetadata([{tag_name:'v1.4.0',assets}],true),null);
   for(const manifest of [null,{}, {version:42}])assert.equal(await checkMetadata(manifest),null);
 });
+test('el nombre y la versión de la descarga deben coincidir con la publicación', async () => {
+  for (const url of [
+    asset.browser_download_url.replace('v1.4.0', 'v1.3.8'),
+    asset.browser_download_url.replace(asset.name, 'otro.exe'),
+    asset.browser_download_url + '?alternativa',
+    asset.browser_download_url.replace('github.com', 'user@github.com'),
+    asset.browser_download_url.replace('Atlantium-Releases', 'Otro'),
+  ]) {
+    assert.equal(await checkMetadata([{
+      tag_name: 'v1.4.0', assets: [{ ...asset, browser_download_url: url }],
+    }], true), null);
+  }
+});
 test('el tamaño es real o desconocido, nunca simulado',async()=>{
   assert.equal((await checkMetadata([{tag_name:'v1.4.0',assets:[asset]}],true)).sizeBytes,12345);
   for(const size of [undefined,null,-1,0,Infinity,1.5]){
@@ -75,7 +128,12 @@ test('el tamaño es real o desconocido, nunca simulado',async()=>{
 test('notas opcionales ausentes no impiden una actualización válida',async()=>{
   assert.equal((await checkMetadata({version:'1.4.0'})).notes.length,0);
   assert.equal((await checkMetadata([{tag_name:'v1.4.0',assets:[asset]}],true)).version,'1.4.0');
-  assert.equal((await checkMetadata([{tag_name:'desktop-v1.4.0',assets:[asset]}],true)).version,'1.4.0');
+  for (const tag of ['desktop-v1.4.0', 'desktop/v1.4.0']) {
+    const url = asset.browser_download_url.replace('v1.4.0', encodeURIComponent(tag));
+    const update = await checkMetadata([{tag_name:tag,assets:[{...asset,browser_download_url:url}]}],true);
+    assert.equal(update.version, '1.4.0');
+    assert.equal(update.downloadUrl, url);
+  }
 });
 const { getDesktopUpdateStatus } = loadTs('src/lib/desktop-updater.ts', id => {
   assert.equal(id, '@/lib/app-update');
@@ -132,7 +190,8 @@ test('el manifiesto web actual respeta el estado del lanzamiento y la version in
   assert.equal(manifest.releaseUrl,`https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v${manifest.version}`);
   const installButton=fs.readFileSync(path.join(__dirname,'../src/components/install-app-button.tsx'),'utf8');
   assert.doesNotMatch(installButton,/academic-autopilot2\.0/);
-  assert.match(installButton,/DESKTOP_DOWNLOAD_URL/);
+  assert.match(installButton,/getPublishedInstaller/);
+  assert.doesNotMatch(installButton,/DESKTOP_DOWNLOAD_URL|107 MB|WEB_APP_VERSION/);
   assert.match(installButton,/GITHUB_LATEST_RELEASE_URL/);
   if(manifest.enabled===false){
     assert.equal(await checkMetadata(manifest,false,'0.0.0'),null);

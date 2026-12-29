@@ -477,6 +477,38 @@ async function verifyClassesRedesign(browser, { WEB, API, request, output } = {}
     }
 
     await assertNoHorizontalOverflow(ownerPage, 'class-people-detailed-1920');
+
+    // #201: la expulsión revoca el acceso en la otra pestaña y renueva la invitación.
+    const expel = ownerPage.getByRole('button', { name: 'Expulsar', exact: true });
+    ownerPage.once('dialog', dialog => dialog.dismiss());
+    await expel.click();
+    assert.equal((await request(classPath, owner.token)).code, createdClassCode);
+    ownerPage.once('dialog', dialog => dialog.accept());
+    await Promise.all([
+      memberPage.waitForURL(WEB + '/classes'),
+      expel.click(),
+    ]);
+    await expel.waitFor({ state: 'hidden' });
+    const refreshed = await request(classPath, owner.token);
+    assert.notEqual(refreshed.code, createdClassCode);
+    assert.ok(!refreshed.members.some(m => m.user_id === member.user.id));
+    const denied = await fetch(apiBase + '/api/v1' + classPath, {
+      headers: { Authorization: 'Bearer ' + member.token },
+    });
+    assert.equal(denied.status, 403);
+    await memberPage.getByRole('button', { name: 'Unirse con código' }).first().click();
+    const code = memberPage.getByLabel('Código del aula');
+    const join = memberPage.getByRole('button', { name: 'Unirme al aula', exact: true });
+    await code.fill(createdClassCode);
+    await join.click();
+    await memberPage.getByRole('alert').filter({ hasText: /c[oó]digo de clase no v[aá]lido/i }).waitFor();
+    await code.fill(refreshed.code);
+    await Promise.all([memberPage.waitForURL(WEB + classPath), join.click()]);
+    await memberPage.getByRole('tab', { name: 'Miembros', exact: true }).click();
+    await memberPage.getByText('Sin permisos adicionales').waitFor();
+    await expel.waitFor();
+    assert.equal((await request(classPath, member.token)).my_role, 'member');
+    console.log('PASS #201: cancelación, expulsión en vivo, código anterior rechazado y reingreso sin privilegios');
   } finally {
     await ownerCtx.close();
     await memberCtx.close();

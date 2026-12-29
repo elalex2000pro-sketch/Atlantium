@@ -1,6 +1,6 @@
 // Ejecutar con la API SQLite aislada de smoke y Next local en los puertos 8000/3000.
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright-core");
+const { launchBrowser } = require('./browser-options.cjs');
 
 async function main() {
   const api = "http://127.0.0.1:8000";
@@ -24,7 +24,7 @@ async function main() {
   const reader = await account("Lector");
   const group = await request("/classes", author.token, { name: "Biblioteca compartida" });
   await request("/classes/join", reader.token, { code: group.code });
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const browser = await launchBrowser({ executablePath: process.env.CHROMIUM_PATH, defaultChannel: 'chromium' });
   try {
     async function resources(account) {
       const context = await browser.newContext({ serviceWorkers: "block" });
@@ -34,7 +34,7 @@ async function main() {
         localStorage.setItem("autopilot_user", JSON.stringify(user));
         localStorage.setItem("hasCompletedOnboarding_v1", "true");
       }, account);
-      await page.goto("http://127.0.0.1:3000/classes/" + group.id);
+      await page.goto("http://localhost:3000/classes/" + group.id);
       await page.getByRole("tab", { name: "Materiales", exact: true }).click();
       return page;
     }
@@ -72,7 +72,7 @@ async function main() {
     await open.click();
     await modal.locator("canvas").waitFor();
     const otherTab = await page.context().newPage();
-    await otherTab.goto("http://127.0.0.1:3000/login");
+    await otherTab.goto("http://localhost:3000/login");
     await otherTab.evaluate(token => localStorage.setItem("autopilot_token", token), author.token);
     await modal.locator("canvas").waitFor({ state: "detached" });
     assert.equal(downloads, 0);

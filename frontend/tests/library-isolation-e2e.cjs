@@ -349,15 +349,16 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
       viewport: { width: 1440, height: 900 },
       reducedMotion: 'no-preference',
       serviceWorkers: 'block',
+      // Se prueba la salida con un diálogo abierto. El alta y los tres accesos
+      // anteriores ya usan la interfaz. No reinyectar la sesión al salir.
+      storageState: { cookies: [], origins: [{ origin: new URL(WEB).origin, localStorage: [
+        { name: 'autopilot_token', value: accA.token },
+        { name: 'autopilot_user', value: JSON.stringify(accA.user) },
+        { name: 'hasCompletedOnboarding_v1', value: 'true' },
+      ] }] },
     });
     const animPage = await animContext.newPage();
     try {
-      await animPage.goto(WEB + '/login', { waitUntil: 'networkidle' });
-      await animPage.locator('input[type=email]').fill(accA.email);
-      await animPage.locator('input[type=password]').fill(password);
-      await animPage.getByRole('button', { name: 'Entrar', exact: true }).click();
-      await animPage.waitForURL(WEB + '/', { timeout: 30000 });
-      await animPage.evaluate(() => localStorage.setItem('hasCompletedOnboarding_v1', 'true'));
       await animPage.goto(WEB + '/library', { waitUntil: 'domcontentloaded' });
       await animPage.locator('[data-library-view]').waitFor({ timeout: 30000 });
       await animPage.locator('input[type=file]').setInputFiles({
