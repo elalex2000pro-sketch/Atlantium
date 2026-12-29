@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readStorageString, removeStorageKey, writeStorageString } from "@/lib/safe-storage";
 import {
   ArrowLeft,
   BookCopy,
@@ -171,13 +172,8 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         api.flashcardStats(),
       ]);
       setNotebooks(notebookList);
-      let remembered: string | null = null;
-      try {
-        remembered = window.localStorage.getItem(lastNotebookKey)
-          ?? window.localStorage.getItem(LAST_NOTEBOOK_KEY);
-      } catch {
-        /* Las preferencias son opcionales. */
-      }
+      const remembered =
+        readStorageString(lastNotebookKey) ?? readStorageString(LAST_NOTEBOOK_KEY);
       const fromUrl = new URLSearchParams(window.location.search).get("notebook");
       setSelectedId((current) =>
         [current, fromUrl, remembered].find((id) => id && notebookList.some((item) => item.id === id))
@@ -212,15 +208,11 @@ function AccountReview({ ownerId }: { ownerId: string }) {
 
   useEffect(() => {
     if (!selectedId) return;
-    try {
-      window.localStorage.setItem(lastNotebookKey, selectedId);
-      // Solo retirar la clave antigua si el cuaderno pertenece a esta cuenta.
-      const previous = window.localStorage.getItem(LAST_NOTEBOOK_KEY);
-      if (previous && notebooks.some((item) => item.id === previous)) {
-        window.localStorage.removeItem(LAST_NOTEBOOK_KEY);
-      }
-    } catch {
-      /* El almacenamiento puede estar bloqueado. */
+    writeStorageString(lastNotebookKey, selectedId);
+    // Solo retirar la clave antigua si el cuaderno pertenece a esta cuenta.
+    const previous = readStorageString(LAST_NOTEBOOK_KEY);
+    if (previous && notebooks.some((item) => item.id === previous)) {
+      removeStorageKey(LAST_NOTEBOOK_KEY);
     }
   }, [lastNotebookKey, notebooks, selectedId]);
 

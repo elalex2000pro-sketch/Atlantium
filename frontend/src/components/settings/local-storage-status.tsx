@@ -564,7 +564,7 @@ export function LocalStorageStatus() {
                 aria-live="polite"
                 data-library-backup-feedback
                 className={cn(
-                  "flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] leading-4 backdrop-blur-md",
+                  "flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] leading-4",
                   visibleBackupFeedback.tone === "success"
                     ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     : visibleBackupFeedback.tone === "error"
@@ -608,7 +608,7 @@ export function LocalStorageStatus() {
                 {categoryItems.map((item) => (
                   <li
                     key={item.key}
-                    className="rounded-lg border border-slate-300/50 bg-white/55 px-2.5 py-1 text-[11.5px] font-medium text-slate-700 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.04] dark:text-white/75"
+                    className="rounded-lg border border-slate-300/50 bg-white/55 px-2.5 py-1 text-[11.5px] font-medium text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/75"
                   >
                     {item.label}
                   </li>
@@ -664,7 +664,7 @@ export function LocalStorageStatus() {
                 aria-labelledby="legacy-purge-confirm-title"
                 aria-describedby="legacy-purge-confirm-desc"
                 data-legacy-purge-confirm
-                className="space-y-2.5 rounded-xl border border-rose-300/60 bg-rose-50/75 p-3 backdrop-blur-md dark:border-rose-400/25 dark:bg-rose-500/10"
+                className="space-y-2.5 rounded-xl border border-rose-300/60 bg-rose-50/75 p-3 dark:border-rose-400/25 dark:bg-rose-500/10"
               >
                 <div className="flex items-start gap-2">
                   <AlertTriangle
@@ -752,7 +752,7 @@ export function LocalStorageStatus() {
           aria-live="polite"
           data-legacy-recovery-feedback
           className={cn(
-            "flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] leading-5 backdrop-blur-md",
+            "flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] leading-5",
             visibleFeedback.tone === "success"
               ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
               : visibleFeedback.tone === "error"

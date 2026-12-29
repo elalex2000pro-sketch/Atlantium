@@ -905,7 +905,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                         <div
                           role="menu"
                           aria-label="Colores del cuaderno"
-                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-2 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
+                          className="ws-surface absolute left-0 top-full z-30 mt-1.5 flex items-center gap-1.5 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-2 shadow-lg dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                         >
                           {COLORS.map((color) => (
                             <button
@@ -951,7 +951,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                       {moreOpen ? (
                         <div
                           role="menu"
-                          className="ws-surface absolute right-0 top-full z-30 mt-1 w-48 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
+                          className="ws-surface absolute right-0 top-full z-30 mt-1 w-48 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                         >
                           {confirmDelete ? (
                             <div className="space-y-1.5 p-1.5">
@@ -1292,7 +1292,7 @@ function NotebookWorkspace({ user }: { user: User }) {
               value={sourceSearch}
               onChange={(event) => setSourceSearch(event.target.value)}
               placeholder={sourceTab === "book" ? "Buscar un libro..." : "Buscar un archivo..."}
-              className="mt-3 w-full rounded-xl border border-slate-300/40 bg-slate-100/70 px-3 py-2 text-sm outline-none backdrop-blur-xl focus:border-indigo-400 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/80"
+              className="mt-3 w-full rounded-xl border border-slate-300/40 bg-slate-100/70 px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/80"
             />
 
             <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
@@ -1469,7 +1469,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                   type="button"
                   disabled={creating}
                   onClick={() => void createNotebook(index)}
-                  className="group rounded-2xl border border-slate-300/40 bg-slate-100/50 p-4 text-left backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-slate-100/75 hover:shadow-md disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-blue-500/40 dark:hover:bg-white/[0.07]"
+                  className="group rounded-2xl border border-slate-300/40 bg-slate-100/50 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-slate-100/75 hover:shadow-md disabled:opacity-60 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-blue-500/40 dark:hover:bg-white/[0.07]"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-slate-800 dark:text-white/85">{template.name}</span>

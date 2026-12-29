@@ -2,18 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  FileText,
-  Filter,
-  GraduationCap,
-  PanelRight,
-  RefreshCw,
-  RotateCcw,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { ExamDialog, type ExamDialogMode } from "@/components/exam-dialog";
@@ -27,12 +16,12 @@ import {
   type QuickEventType,
 } from "@/components/planner/planner-quick-event-form";
 import { PlannerTimetableTools } from "@/components/planner/planner-timetable-tools";
+import { PlannerCalendarToolbar } from "@/components/planner/planner-calendar-toolbar";
+import { PlannerWeekSummary } from "@/components/planner/planner-week-summary";
 import { PlannerWeekView } from "@/components/planner/planner-week-view";
 import { usePreferences } from "@/components/preferences-provider";
 import { useRealtime } from "@/components/realtime-provider";
 import { TaskDialog } from "@/components/task-dialog";
-import { Button } from "@/components/ui/button";
-import { SelectMenu } from "@/components/ui/select-menu";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { ApiError, api } from "@/lib/api";
 import {
@@ -73,23 +62,11 @@ import {
   type PlannerDetailItem,
   type PlannerFilters,
   type PlannerSection,
-  type PlannerSourceFilter,
   type PlannerViewMode,
 } from "@/lib/planner";
 import type { Course, Grade, ImportantDate, Task, TaskPriority, TimetableEntry } from "@/lib/types";
-import { cn, formatDurationEs, formatMonthYearEs } from "@/lib/utils";
+import { cn, formatMonthYearEs } from "@/lib/utils";
 
-const VIEW_MODES: { id: PlannerViewMode; label: string }[] = [
-  { id: "month", label: "Mes" },
-  { id: "week", label: "Semana" },
-  { id: "day", label: "Día" },
-];
-
-const SOURCE_OPTIONS: { id: PlannerSourceFilter; label: string }[] = [
-  { id: "all", label: "Todos" },
-  { id: "personal", label: "Personal" },
-  { id: "classes", label: "Aulas" },
-];
 
 export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: boolean }) {
   const { user } = useAuth();
@@ -1498,292 +1475,38 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
           >
             <div className="min-w-0 space-y-4">
               <section id="planner-calendar" className="min-w-0 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
-                    <div className="inline-flex items-center divide-x divide-[var(--ws-border)] overflow-hidden rounded-[7px] border border-[var(--ws-border)]">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        data-touch-compact=""
-                        className="h-8 w-8 rounded-none border-0 bg-transparent text-[#787774] hover:bg-black/[0.04] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:bg-white/[0.06] dark:hover:text-[#eeeeec]"
-                        onClick={() => changePeriod(-1)}
-                        aria-label="Periodo anterior"
-                      >
-                        <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        data-touch-compact=""
-                        onClick={goToday}
-                        className="h-8 rounded-none border-0 bg-transparent px-3 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]"
-                      >
-                        Hoy
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        data-touch-compact=""
-                        className="h-8 w-8 rounded-none border-0 bg-transparent text-[#787774] hover:bg-black/[0.04] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:bg-white/[0.06] dark:hover:text-[#eeeeec]"
-                        onClick={() => changePeriod(1)}
-                        aria-label="Periodo siguiente"
-                      >
-                        <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-                      </Button>
-                    </div>
-                    <div className="order-2 w-full min-w-0 sm:order-none sm:w-auto">
-                      <h2 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#1f1f1d] dark:text-[#eeeeec] sm:text-[20px]">
-                        {viewMode === "month"
-                          ? monthLabel
-                          : viewMode === "week"
-                            ? weekLabel
-                            : longDate(selectedDay)}
-                      </h2>
-                      {density === "detailed" && (
-                        <p className="mt-0.5 text-[12px] tabular-nums text-[#787774] dark:text-[#8f8e8a]">
-                          {viewMode === "month"
-                            ? `${monthExamCount} ${monthExamCount === 1 ? "examen" : "exámenes"} · ${monthPending} ${monthPending === 1 ? "tarea" : "tareas"} · ${monthImportantCount} ${monthImportantCount === 1 ? "otro hito" : "otros hitos"}`
-                            : viewMode === "week"
-                              ? `${filters.hideWeekends ? "Lunes a viernes" : "Lunes a domingo"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`
-                              : `${selectedClasses.length} clase${selectedClasses.length === 1 ? "" : "s"} · ${selectedExams.length} ${selectedExams.length === 1 ? "examen" : "exámenes"} · ${selectedTasks.length} tarea${selectedTasks.length === 1 ? "" : "s"} · ${monthPending} ${monthPending === 1 ? "tarea pendiente" : "tareas pendientes"} en ${monthLabel}`}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="relative flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                    <div
-                      role="group"
-                      aria-label="Vista del calendario"
-                      className="inline-flex rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
-                    >
-                      {VIEW_MODES.map((mode) => {
-                        const pressed = viewMode === mode.id;
-                        return (
-                          <button
-                            key={mode.id}
-                            type="button"
-                            data-touch-compact=""
-                            onClick={() => changeViewMode(mode.id)}
-                            aria-pressed={pressed}
-                            className={cn(
-                              "relative rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors",
-                              pressed
-                                ? "text-[#1f1f1d] dark:text-[#eeeeec]"
-                                : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
-                            )}
-                          >
-                            {pressed ? (
-                              <motion.span
-                                layoutId="planner-view-tab"
-                                transition={
-                                  allowNavMotion
-                                    ? { type: "spring", stiffness: 460, damping: 36, duration: navDuration }
-                                    : { duration: 0 }
-                                }
-                                className="absolute inset-0 rounded-[5px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28]"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            <span className="relative z-10">{mode.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div ref={filtersContainerRef} className="sm:relative">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-touch-compact=""
-                        onClick={() => setFiltersOpen((open) => !open)}
-                        aria-expanded={filtersOpen}
-                        aria-controls="planner-filters-popover"
-                        className={cn(
-                          "h-8 rounded-[7px] border-[var(--ws-border)] bg-transparent px-2.5 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]",
-                          activeFilterCount > 0 && "bg-black/[0.05] dark:bg-white/[0.08]",
-                        )}
-                      >
-                        <Filter className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
-                        <span>Filtros</span>
-                        {activeFilterCount > 0 && (
-                          <span className="rounded-[5px] bg-[#1f1f1d] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-[#fcfbfa] dark:bg-[#eeeeec] dark:text-[#1f1f1d]">
-                            {activeFilterCount}
-                          </span>
-                        )}
-                      </Button>
-
-                      <AnimatePresence>
-                        {filtersOpen ? (
-                          <motion.div
-                            id="planner-filters-popover"
-                            role="region"
-                            aria-label="Filtros del planificador"
-                            initial={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : false}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
-                            transition={{ duration: allowPanelMotion ? panelDuration * 0.75 : 0 }}
-                            className="ws-surface absolute inset-x-0 top-full z-40 mt-2 bg-white/95 p-3.5 shadow-lg sm:inset-x-auto sm:right-0 sm:w-72 dark:bg-[#202020]/95"
-                          >
-                            <div className="space-y-3">
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="planner-filter-course"
-                                  className="text-[11.5px] font-medium text-[#787774] dark:text-[#8f8e8a]"
-                                >
-                                  Asignatura
-                                </label>
-                                <SelectMenu
-                                  id="planner-filter-course"
-                                  value={filters.courseId}
-                                  onValueChange={(value) =>
-                                    setFilters((curr) => ({ ...curr, courseId: value }))
-                                  }
-                                  options={courseFilterOptions}
-                                  placeholder="Todas las asignaturas"
-                                  className="w-full"
-                                  ariaLabel="Filtrar por asignatura"
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <span className="text-[11.5px] font-medium text-[#787774] dark:text-[#8f8e8a]">
-                                  Origen de eventos
-                                </span>
-                                <div
-                                  role="group"
-                                  aria-label="Origen de eventos"
-                                  className="grid grid-cols-3 gap-0.5 rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]"
-                                >
-                                  {SOURCE_OPTIONS.map((option) => (
-                                    <button
-                                      key={option.id}
-                                      type="button"
-                                      data-touch-compact=""
-                                      aria-pressed={filters.source === option.id}
-                                      onClick={() =>
-                                        setFilters((curr) => ({ ...curr, source: option.id }))
-                                      }
-                                      className={cn(
-                                        "rounded-[5px] px-2 py-1 text-[11.5px] font-medium transition-colors",
-                                        filters.source === option.id
-                                          ? "bg-white text-[#1f1f1d] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#2a2a28] dark:text-[#eeeeec]"
-                                          : "text-[#787774] hover:text-[#1f1f1d] dark:text-[#8f8e8a] dark:hover:text-[#eeeeec]",
-                                      )}
-                                    >
-                                      {option.label}
-                                    </button>
-                                  ))}
-                                </div>
-                                {filters.source !== "all" && (
-                                  <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
-                                    {filters.source === "personal"
-                                      ? "Solo elementos propios (sin eventos de Aulas)."
-                                      : "Solo eventos procedentes de Aulas."}
-                                  </p>
-                                )}
-                              </div>
-
-                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-1 py-1 text-[12px] text-[#1f1f1d] dark:text-[#eeeeec]">
-                                <span>Ocultar fines de semana</span>
-                                <input
-                                  type="checkbox"
-                                  checked={filters.hideWeekends}
-                                  onChange={(e) =>
-                                    setFilters((curr) => ({
-                                      ...curr,
-                                      hideWeekends: e.target.checked,
-                                    }))
-                                  }
-                                  className="h-4 w-4 rounded accent-primary"
-                                />
-                              </label>
-
-                              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[7px] px-1 py-1 text-[12px] text-[#1f1f1d] dark:text-[#eeeeec]">
-                                <span>Mostrar clases del horario</span>
-                                <input
-                                  type="checkbox"
-                                  checked={filters.showClasses}
-                                  onChange={(e) =>
-                                    setFilters((curr) => ({
-                                      ...curr,
-                                      showClasses: e.target.checked,
-                                    }))
-                                  }
-                                  className="h-4 w-4 rounded accent-primary"
-                                />
-                              </label>
-
-                              <div className="border-t border-[var(--ws-border)] pt-2.5">
-                                <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">
-                                  Leyenda de categorías
-                                </p>
-                                <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-[#dc2626]" aria-hidden />
-                                    Exámenes
-                                  </span>
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
-                                    Tareas
-                                  </span>
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-sky-500" aria-hidden />
-                                    Aulas
-                                  </span>
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden />
-                                    Otros hitos
-                                  </span>
-                                </div>
-                              </div>
-
-                              {activeFilterCount > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  data-touch-compact=""
-                                  onClick={() => setFilters(DEFAULT_PLANNER_FILTERS)}
-                                  className="h-7 w-full justify-center rounded-[7px] text-[11.5px]"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  Limpiar filtros
-                                </Button>
-                              )}
-                            </div>
-                          </motion.div>
-                        ) : null}
-                      </AnimatePresence>
-                    </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      data-touch-compact=""
-                      ref={agendaTriggerRef}
-                      onClick={agendaOpen ? closeAgenda : () => setAgendaOpen(true)}
-                      aria-label="Agenda"
-                      aria-expanded={agendaOpen}
-                      aria-pressed={agendaOpen}
-                      aria-controls="planner-agenda-drawer"
-                      className={cn(
-                        "h-8 rounded-[7px] border-[var(--ws-border)] bg-transparent px-2.5 text-[12px] font-medium text-[#1f1f1d] hover:bg-black/[0.04] dark:text-[#eeeeec] dark:hover:bg-white/[0.06]",
-                        agendaOpen && "bg-black/[0.06] dark:bg-white/[0.1]",
-                      )}
-                    >
-                      <PanelRight className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
-                      <span>Agenda</span>
-                      {selectedDayItemCount > 0 ? (
-                        <span aria-hidden className="rounded-[5px] bg-black/[0.06] px-1.5 py-0.2 text-[10.5px] font-medium tabular-nums text-foreground dark:bg-white/[0.1]">
-                          {selectedDayItemCount}
-                        </span>
-                      ) : null}
-                    </Button>
-                  </div>
-                </div>
+                <PlannerCalendarToolbar
+                  viewMode={viewMode}
+                  changeViewMode={changeViewMode}
+                  changePeriod={changePeriod}
+                  goToday={goToday}
+                  monthLabel={monthLabel}
+                  weekLabel={weekLabel}
+                  selectedDay={selectedDay}
+                  density={density}
+                  monthExamCount={monthExamCount}
+                  monthPending={monthPending}
+                  monthImportantCount={monthImportantCount}
+                  selectedClassesCount={selectedClasses.length}
+                  selectedExamsCount={selectedExams.length}
+                  selectedTasksCount={selectedTasks.length}
+                  filters={filters}
+                  setFilters={setFilters}
+                  filtersOpen={filtersOpen}
+                  setFiltersOpen={setFiltersOpen}
+                  filtersContainerRef={filtersContainerRef}
+                  courseFilterOptions={courseFilterOptions}
+                  activeFilterCount={activeFilterCount}
+                  agendaOpen={agendaOpen}
+                  setAgendaOpen={setAgendaOpen}
+                  closeAgenda={closeAgenda}
+                  agendaTriggerRef={agendaTriggerRef}
+                  selectedDayItemCount={selectedDayItemCount}
+                  allowNavMotion={allowNavMotion}
+                  navDuration={navDuration}
+                  allowPanelMotion={allowPanelMotion}
+                  panelDuration={panelDuration}
+                />
 
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
@@ -1884,72 +1607,14 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
               </section>
 
               {viewMode !== "month" ? (
-                <section
-                  data-planner-summary
-                  className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--ws-border)] pt-4"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <CalendarDays className="h-4 w-4 shrink-0 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
-                    <div>
-                      <p className="text-[13px] font-medium text-[#1f1f1d] dark:text-[#eeeeec]">
-                        Resumen de la semana
-                      </p>
-                      {density === "detailed" && (
-                        <p className="text-[11.5px] text-[#787774] dark:text-[#8f8e8a]">{weekLabel}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-5 sm:gap-7">
-                    <div className="flex items-center gap-2">
-                      <GraduationCap className="h-3.5 w-3.5 text-[#c94a3f] dark:text-[#f06e63]" strokeWidth={1.75} />
-                      <div>
-                        <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">Exámenes</p>
-                        <p className="text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
-                          {weekExamCount}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <FileText className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
-                      <div>
-                        <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">Tareas</p>
-                        <p className="text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
-                          {weekTasks.length}
-                        </p>
-                      </div>
-                    </div>
-
-                    {weekOtherEventsCount > 0 && (
-                      <div className="flex items-center gap-2">
-                        <CalendarDays className="h-3.5 w-3.5 text-[#b57c16] dark:text-[#e6ad42]" strokeWidth={1.75} />
-                        <div>
-                          <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
-                            Otros hitos
-                          </p>
-                          <p className="text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
-                            {weekOtherEventsCount}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {weekEstimatedMinutes > 0 && (
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-3.5 w-3.5 text-[#787774] dark:text-[#8f8e8a]" strokeWidth={1.75} />
-                        <div>
-                          <p className="text-[11px] text-[#787774] dark:text-[#8f8e8a]">
-                            Tiempo estimado
-                          </p>
-                          <p className="text-[14px] font-semibold tabular-nums text-[#1f1f1d] dark:text-[#eeeeec]">
-                            {formatDurationEs(weekEstimatedMinutes)}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </section>
+                <PlannerWeekSummary
+                  density={density}
+                  weekLabel={weekLabel}
+                  weekExamCount={weekExamCount}
+                  weekTasksCount={weekTasks.length}
+                  weekOtherEventsCount={weekOtherEventsCount}
+                  weekEstimatedMinutes={weekEstimatedMinutes}
+                />
               ) : null}
             </div>
 
