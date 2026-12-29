@@ -1,6 +1,6 @@
 /* Search and account-local visibility with the real Chat API and WebSocket. */
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 
 const api = process.env.CHAT_TEST_API || 'http://127.0.0.1:8000';
 const web = process.env.CHAT_TEST_WEB || 'http://localhost:3000';
@@ -46,10 +46,7 @@ async function main() {
   for (let i = 1; i <= 51; i++) await send('Mensaje reciente ' + i);
 
   const executablePath = process.env.CHAT_TEST_CHROMIUM;
-  const browser = await chromium.launch({
-    headless: true,
-    ...(executablePath ? { executablePath } : { channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' }),
-  });
+  const browser = await launchBrowser({ executablePath, defaultChannel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   const errors = [];
   async function session(viewport) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });

@@ -6,6 +6,7 @@ import {
 import { ApiError, extractErrorCode, extractErrorMessage } from "./errors";
 
 const TOKEN_KEY = "autopilot_token";
+export const STUDY_DATA_CHANGED = "atlantium:study-data-changed";
 const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
 
 // Resuelve la base de la API en tiempo de ejecucion:
@@ -200,6 +201,11 @@ export async function request<T>(
     );
   }
 
+  // Invalidar el índice del buscador tras una escritura confirmada, incluidas las bajas 204.
+  if (response.ok && method !== "GET" && typeof window !== "undefined" &&
+      /^\/api\/v1\/(tasks|courses|notebooks)(\/|$)/.test(path) && path !== "/api/v1/tasks/overdue-prompts") {
+    window.dispatchEvent(new Event(STUDY_DATA_CHANGED));
+  }
   if (response.status === 204 && !requireLocalCopy) return undefined as T;
 
   const text = await response.text();

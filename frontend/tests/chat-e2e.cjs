@@ -2,7 +2,7 @@
  * Start backend/tests/chat_test_server.py and the frontend before running.
  * Uses installed Chrome; creates only temporary test accounts and files.
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -37,7 +37,7 @@ async function main() {
   const bob = await account('Lucía · Prueba', 'lucia_');
   const output = process.env.CHAT_TEST_OUTPUT || await fs.mkdtemp(path.join(os.tmpdir(), 'autopilot-chat-browser-'));
   await fs.mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome', headless: true });
+  const browser = await launchBrowser({ defaultChannel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   const errors = [];
   async function session(account, route) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block', acceptDownloads: true });

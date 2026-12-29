@@ -702,15 +702,15 @@ export default function DashboardPage() {
                         >
                           <form
                             onSubmit={(event) => void savePendingGrade(event, exam)}
-                            className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+                            className="flex flex-wrap items-center justify-between gap-2.5"
                           >
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-[1_1_15rem]">
                               <div className="flex min-w-0 items-center gap-2">
                                 <span
                                   className="h-2 w-2 shrink-0 rounded-full"
                                   style={{ backgroundColor: color }}
                                 />
-                                <p className="truncate text-[13.5px] font-medium text-foreground">
+                                <p className="min-w-0 text-[13.5px] font-medium text-foreground [overflow-wrap:anywhere]">
                                   {exam.title}
                                 </p>
                                 <button
@@ -899,7 +899,7 @@ export default function DashboardPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px] text-muted-foreground">
                   <span>{hasLocalBooks ? "Abre un PDF en Biblioteca o crea un cuaderno." : "Aún no tienes lecturas ni cuadernos recientes."}</span>
                   <Link
-                    href={hasLocalBooks ? "/library" : "/documents"}
+                    href={hasLocalBooks ? "/library" : "/documents?new=notebook"}
                     className="inline-flex items-center gap-1 font-medium text-foreground/85 hover:text-primary"
                   >
                     {hasLocalBooks ? "Ir a Biblioteca" : "Crear cuaderno"}

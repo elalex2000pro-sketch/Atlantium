@@ -1,4 +1,4 @@
-const { chromium } = require("playwright-core");
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -54,7 +54,7 @@ async function main() {
     start_at: tomorrow,
     is_exam: true,
   });
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const errors = [];
   async function pageFor(u) {
     const c = await browser.newContext({
@@ -83,12 +83,14 @@ async function main() {
       .locator("aside")
       .getByText("Examen: Redes próximo", { exact: true })
       .waitFor();
+    await p.getByRole("button", { name: /Comparte un aviso con el aula/ }).click();
     await p
-      .getByLabel("Compartir algo con tu clase")
+      .getByLabel("Compartir con el aula")
       .fill("Publicación del compañero");
     await p.getByRole("button", { name: "Publicar", exact: true }).click();
     await q.getByText("Publicación del compañero", { exact: true }).waitFor();
-    await q.getByLabel("Compartir algo con tu clase").fill("Publicación nueva");
+    await q.getByRole("button", { name: /Comparte un aviso con el aula/ }).click();
+    await q.getByLabel("Compartir con el aula").fill("Publicación nueva");
     await q.getByRole("button", { name: "Publicar", exact: true }).click();
     await p.getByText("Publicación nueva", { exact: true }).waitFor();
     const post = q
@@ -125,7 +127,7 @@ async function main() {
       assert.ok(await panel.isVisible());
     }
     await p.getByRole("tab", { name: "Miembros", exact: true }).click();
-    await p.getByText("Administrador/a", { exact: true }).waitFor();
+    await p.getByText("Propietario · Control total", { exact: true }).waitFor();
     await p.setViewportSize({ width: 390, height: 844 });
     for (const [name, id] of [
       ["Novedades", "news"],
@@ -137,7 +139,7 @@ async function main() {
       await p.getByRole("tab", { name, exact: true }).click();
       await p.locator('[data-class-tab="' + id + '"]').waitFor();
     }
-    const output = await fs.mkdtemp(path.join(os.tmpdir(), "class-tabs-"));
+    const output = process.env.SMOKE_OUTPUT || await fs.mkdtemp(path.join(os.tmpdir(), "class-tabs-"));
     await p.screenshot({
       path: path.join(output, "tabs-mobile.png"),
       fullPage: true,
@@ -163,7 +165,7 @@ async function main() {
           "replies realtime and after reload",
           "five nonblank tabs desktop/mobile",
           "active tab never collapses",
-          "administrator label",
+          "owner label",
         ],
         output,
       }),

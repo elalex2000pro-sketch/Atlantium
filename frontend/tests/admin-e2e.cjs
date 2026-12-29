@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { launchBrowser, webDirectory } = require('./browser-options.cjs');
 
 const API = process.env.SMOKE_API || 'http://127.0.0.1:8000';
 const WEB = process.env.SMOKE_WEB || 'http://localhost:3000';
@@ -124,7 +124,7 @@ async function main() {
 
     const apiServer = start(
       python,
-      ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port],
+      ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '127.0.0.1', '--port', new URL(API).port],
       path.join(ROOT, 'backend'),
       {
         AUTOPILOT_TEST_DIR: path.join(output, 'database'),
@@ -146,8 +146,8 @@ async function main() {
     const mode = process.env.SMOKE_WEB_MODE || 'start';
     const webServer = start(
       process.execPath,
-      [require.resolve('next/dist/bin/next'), mode, '-p', new URL(WEB).port],
-      FRONTEND,
+      [require.resolve('next/dist/bin/next'), mode, '-H', '127.0.0.1', '-p', new URL(WEB).port],
+      webDirectory,
       { NEXT_PUBLIC_API_URL: API, NEXT_TELEMETRY_DISABLED: '1' },
     );
     await until(
@@ -163,6 +163,7 @@ async function main() {
       120000,
     );
 
+    assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test');
     const adminReg = await apiJson('/auth/register', null, 'POST', {
       email: ADMIN_EMAIL,
       password: PASSWORD,
@@ -184,8 +185,7 @@ async function main() {
     const stuUser = (await apiJson('/auth/me', stuToken)).json;
     assert.equal(stuUser.is_admin, false);
 
-    const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-    browser = await chromium.launch({ headless: true, ...(channel === 'chromium' ? {} : { channel }) });
+    browser = await launchBrowser();
 
     // 1. Alumno no ve Admin y recibe pantalla restringida en /admin.
     {
@@ -215,6 +215,8 @@ async function main() {
       await page.getByRole('link', { name: 'Admin', exact: true }).click();
       await page.getByRole('heading', { name: 'Administración de Atlantium' }).waitFor({ state: 'visible' });
       await page.getByText('Estado de servicios').waitFor({ state: 'visible' });
+      await page.getByText('Funcionamiento normal.').waitFor();
+      await page.getByText(/Verificación en dos pasos (opcional|obligatoria)/).waitFor();
       await assertNoOverflow(page, 'admin overview 1440');
       await maybeShot(page, 'admin-overview-desktop.png');
 
@@ -231,10 +233,62 @@ async function main() {
         await sleep(250);
         await assertNoOverflow(page, `admin tab ${tabName} 1440`);
         if (tabName === 'Usuarios') {
-          await page.getByText(STUDENT_EMAIL).waitFor({ state: 'visible' });
-          await page.getByText(STUDENT_EMAIL).click();
-          await page.getByText('Notas internas (solo admins)').waitFor({ state: 'visible' });
+          const studentRow = page.getByRole('button', { name: /Lucía Alumna.*student-e2e/ });
+          const adminRow = page.getByRole('button', { name: /Alejandro Admin.*admin-e2e/ });
+          const filters = page.getByRole('searchbox', { name: 'Buscar cuentas' });
+          await filters.fill('sin-coincidencias-qa');
+          await page.getByText('No hay cuentas que coincidan.').waitFor();
+          await filters.clear();
+          await page.getByRole('button', { name: 'Administradores', exact: true }).click();
+          await adminRow.waitFor();
+          assert.equal(await studentRow.count(), 0);
+          await page.getByRole('button', { name: 'Todos', exact: true }).click();
+          await studentRow.press('Enter');
+          const notes = page.getByRole('textbox', { name: 'Notas internas (solo administradores)' });
+          await notes.waitFor();
           await maybeShot(page, 'admin-users-desktop.png');
+          const confirmDeletion = page.getByPlaceholder('Escribe ELIMINAR');
+          const reason = page.getByPlaceholder('Motivo obligatorio…');
+          const suspension = page.getByPlaceholder('Motivo de suspensión…');
+          await reason.fill('Solo se prueba el cambio de selección');
+          await confirmDeletion.fill('ELIMINAR');
+          await suspension.fill('Motivo de la primera cuenta');
+          await adminRow.click();
+          await page.getByRole('heading', { name: 'Alejandro Admin', exact: true }).waitFor();
+          assert.equal(await confirmDeletion.inputValue(), '', 'La confirmación pertenece solo a la cuenta anterior');
+          assert.equal(await reason.inputValue(), '');
+          assert.equal(await suspension.inputValue(), '');
+          // La respuesta más lenta nunca debe reemplazar la ficha elegida en último lugar.
+          // En :3000 el cliente usa el host del navegador (localhost o 127.0.0.1).
+          const detailUrl = '**/api/v1/admin/users/' + stuUser.id;
+          let finish;
+          const hold = new Promise(resolve => { finish = resolve; });
+          await page.route(detailUrl, async route => {
+            const response = await route.fetch();
+            await hold;
+            await route.fulfill({ response });
+          }, { times: 1 });
+          const pending = page.waitForRequest(detailUrl);
+          await studentRow.click();
+          await pending;
+          assert.equal(await notes.count(), 0, 'No se permiten acciones sobre la cuenta anterior mientras carga');
+          await adminRow.press('Enter');
+          const heading = page.getByRole('heading', { name: 'Alejandro Admin', exact: true });
+          await heading.waitFor();
+          const late = page.waitForResponse(detailUrl);
+          finish();
+          await (await late).finished();
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          assert.ok(await heading.isVisible());
+          await studentRow.click();
+          await notes.fill('Prueba de persistencia');
+          await page.getByRole('button', { name: 'Guardar notas' }).click();
+          await page.getByText('Notas guardadas.').waitFor();
+          await page.waitForFunction(() => document.getElementById('admin-account-notes')?.value === 'Prueba de persistencia');
+          assert.equal((await apiJson('/admin/users/' + stuUser.id, adminToken)).json.admin_notes, 'Prueba de persistencia');
+          await page.getByRole('button', { name: 'Verificar cuenta' }).click();
+          await page.getByRole('button', { name: 'Quitar verificación' }).click();
+          await page.getByRole('button', { name: 'Verificar cuenta' }).waitFor();
         }
       }
       assert.equal(errors.length, 0, 'Errores en consola admin desktop: ' + errors.join(' | '));
@@ -336,6 +390,31 @@ async function main() {
       // Comprobar comunicado en la campana de notificaciones.
       await page.getByRole('button', { name: /Notificaciones/ }).first().click();
       await page.getByText('Novedades de diciembre').waitFor({ state: 'visible', timeout: 15000 });
+      await page.goto(WEB + '/surveys');
+      await page.getByText(/Tu voto ha quedado registrado/).waitFor();
+      const suggestion = 'Repasar palabras pendientes';
+      await page.getByLabel('Nueva propuesta').fill(suggestion);
+      const [created] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/proposals') && r.request().method() === 'POST'),
+        page.getByRole('button', { name: 'Proponer', exact: true }).click(),
+      ]);
+      assert.equal(created.status(), 201);
+      const proposal = await created.json();
+      assert.equal(proposal.status, 'pending');
+      await page.getByText(/Propuesta enviada/).waitFor();
+      const vote = page.getByRole('button', { name: 'Votar por ' + suggestion });
+      assert.equal(await vote.count(), 0);
+      const approval = await apiJson('/admin/surveys/proposals/' + proposal.id, adminToken, 'PATCH', { status: 'approved' });
+      assert.ok(approval.ok);
+      await page.reload();
+      await vote.click();
+      await page.locator('button[aria-pressed="true"]').filter({ hasText: /^1$/ }).waitFor();
+      await page.reload();
+      assert.equal(await vote.getAttribute('aria-pressed'), 'true');
+      await vote.click();
+      await page.locator('button[aria-pressed="false"]').filter({ hasText: /^0$/ }).waitFor();
+      await assertNoOverflow(page, 'encuestas y votaciones');
+      console.log('PASS Encuestas: propuesta, moderación, voto persistente y retirada');
       await ctx.close();
 
       const results = await apiJson(`/admin/surveys/${survey.json.id}/results`, adminToken);
@@ -353,12 +432,26 @@ async function main() {
         platform: 'web',
       });
       assert.equal(rep.status, 201, rep.text);
-      const upd = await apiJson(`/admin/reports/${rep.json.id}`, adminToken, 'PATCH', {
-        status: 'resolved',
-        priority: 'high',
-        resolution_message: 'Solucionado en la revisión de prueba.',
-      });
-      assert.equal(upd.status, 200, upd.text);
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+      await seedSession(ctx, adminToken, adminUser, 'light');
+      const page = await ctx.newPage();
+      await page.goto(WEB + '/admin');
+      await page.getByRole('tab', { name: 'Reportes', exact: true }).click();
+      await page.getByRole('searchbox', { name: 'Buscar reportes' }).fill('triaje');
+      await page.getByLabel('Filtrar por estado').selectOption('open');
+      await page.getByLabel('Filtrar por categoría').selectOption('bug');
+      await page.getByLabel('Filtrar por prioridad').selectOption('normal');
+      await page.getByRole('button', { name: /En E2E reportamos/ }).press('Enter');
+      await page.getByRole('combobox', { name: 'Estado', exact: true }).selectOption('resolved');
+      await page.getByRole('combobox', { name: 'Prioridad', exact: true }).selectOption('high');
+      await page.getByRole('textbox', { name: /Respuesta visible al alumno/ }).fill('Solucionado en la revisión de prueba.');
+      const [upd] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/admin/reports/' + rep.json.id) && r.request().method() === 'PATCH'),
+        page.getByRole('button', { name: 'Guardar triaje' }).click(),
+      ]);
+      assert.equal(upd.status(), 200);
+      await page.getByText('Reporte actualizado y aviso enviado a la campana del alumno.').waitFor();
+      await ctx.close();
       const notif = await apiJson('/platform/notifications', stuToken);
       assert.ok(notif.json.announcements.some((a) => a.body.includes('Solucionado en la revisión de prueba.')));
       console.log('PASS 5: Triaje ATL-095 notifica resolución al alumno');

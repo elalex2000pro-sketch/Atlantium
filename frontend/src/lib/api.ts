@@ -1,5 +1,6 @@
 // Cliente HTTP tipado para la API de Atlantium (barrel de re-exportación).
 export {
+  STUDY_DATA_CHANGED,
   apiBase,
   apiRequest,
   realtimeUrl,

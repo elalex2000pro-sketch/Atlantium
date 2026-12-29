@@ -1,5 +1,5 @@
 // Owned production web server + isolated API. No production accounts.
-const {chromium}=require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
 const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
 (async()=>{
@@ -13,7 +13,7 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
     const response=await fetch(API+'/timetable',{method:'POST',headers,body:JSON.stringify({day_of_week:day,start_time:'08:00',end_time:'09:00',title:'Asignatura '+day})});
     assert.ok(response.ok);entries.push(await response.json());
   }
-  const browser=await chromium.launch({channel:'chrome',headless:true}),results=[];
+  const browser=await launchBrowser(),results=[];
   try{
     for(const width of (process.env.TIMETABLE_WIDTHS?JSON.parse(process.env.TIMETABLE_WIDTHS):[1440,390,600,768,1024]))for(const route of ['/schedule','/planner','/calendar']){
       const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block'});
@@ -25,8 +25,8 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
       const key=width+'-'+route.slice(1);
       try{
         await page.goto(WEB+route,{waitUntil:'networkidle'});
-        const toggle=page.getByRole('button',{name:/Horario semanal Gestionar clases/});
-        if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+        const toggle=page.locator('#planner-tab-timetable');
+        if(await toggle.getAttribute('aria-selected')!=='true')await toggle.click();
         const region=page.getByRole('region',{name:'Horario semanal',exact:true});await region.waitFor();await region.scrollIntoViewIfNeeded();await page.evaluate(()=>document.fonts.ready);
         let shot=await region.screenshot({animations:'disabled'});
         for(let i=0;i<20;i++){await page.waitForTimeout(150);const next=await region.screenshot({animations:'disabled'});if(shot.equals(next))break;shot=next;}
@@ -36,12 +36,15 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
         await fs.writeFile(path.join(output,stage,key+'.json'),JSON.stringify(metrics));
         assert.ok(metrics.right<=width+1,'El horario debe caber dentro de la página');assert.ok(metrics.page<=width+1,'La página no debe ensancharse');
         if(width<=600)assert.ok(metrics.scroll>metrics.client,'Debe existir desbordamiento DENTRO del horario');
+        const current=await(await fetch(API+'/timetable',{headers})).json();
         for(const day of [3,4,5,6]){
-          const button=page.getByRole('button',{name:new RegExp('^Editar Asignatura '+day+' de')});
+          const previous=current.find(e=>e.day_of_week===day);
+          const button=region.getByRole('button',{name:new RegExp('^Editar '+previous.title+' de')});
           const rect=await button.boundingBox();await region.evaluate((e,x)=>{e.scrollLeft+=x-e.getBoundingClientRect().left-e.clientWidth/2;},rect.x);
           if(width<=600&&day===6)assert.ok(await region.evaluate(e=>e.scrollLeft>0),'Debe desplazarse hasta el último día');
-          await button.click({timeout:4000});await page.locator('#planner-class-title').fill('Editado '+day);
+          await button.click({timeout:4000});await page.locator('#planner-class-title').fill(key+' día '+day);
           await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();
+          await region.getByText(key+' día '+day,{exact:true}).waitFor();
         }
         if(width===390){
           await region.scrollIntoViewIfNeeded();await region.evaluate(e=>{e.scrollLeft=e.scrollWidth;});
@@ -49,8 +52,9 @@ const API='http://127.0.0.1:8000/api/v1',WEB='http://localhost:3000';
           await page.screenshot({path:path.join(output,stage,key+'-last-days-page.png'),animations:'disabled'});
         }
         await page.reload({waitUntil:'networkidle'});
-        const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('customTimetable')));
-        for(const day of [3,4,5,6])assert.ok(saved.some(e=>e.day_of_week===day&&e.title==='Editado '+day));
+        const saved=await(await fetch(API+'/timetable',{headers})).json();
+        for(const day of [3,4,5,6])assert.ok(saved.some(e=>e.day_of_week===day&&e.title===key+' día '+day));
+        assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('customTimetable'))),entries);
         assert.deepEqual(errors,[]);results.push({key,status:'passed',metrics});console.log('PASS '+key);
       }catch(error){results.push({key,status:'failed',reason:error.message});console.log('FAIL '+key+': '+error.message.split('\n')[0]);}
       finally{await context.close();}

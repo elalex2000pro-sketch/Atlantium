@@ -69,19 +69,25 @@ async function verifySessionPrivacy(browser, { WEB, request }) {
     await context.close();
   }
 
-  const coldContext = await browser.newContext({ serviceWorkers: 'block' });
+  // Sembrar antes de montar la aplicación. Si /login se hidrata después de inyectar
+  // el token puede cachear un perfil válido justo antes de simular la caída de red.
+  const coldContext = await browser.newContext({
+    serviceWorkers: 'block',
+    storageState: { cookies: [], origins: [{
+      origin: new URL(WEB).origin,
+      localStorage: [
+        { name: 'hasCompletedOnboarding_v1', value: 'true' },
+        { name: 'autopilot_token', value: a.token },
+        { name: 'autopilot_user', value: JSON.stringify(b.user) },
+      ],
+    }] },
+  });
   try {
     const page = await coldContext.newPage();
     const profilePath = '**/api/v1/auth/me';
     const retry = page.getByRole('button', { name: 'Reintentar' });
     const account = page.locator('[data-privacy-notice]');
     const storedToken = () => page.evaluate(() => localStorage.getItem('autopilot_token'));
-    await page.goto(WEB + '/login');
-    await page.evaluate(({ token, otherUser }) => {
-      localStorage.setItem('hasCompletedOnboarding_v1', 'true');
-      localStorage.setItem('autopilot_token', token);
-      localStorage.setItem('autopilot_user', JSON.stringify(otherUser));
-    }, { token: a.token, otherUser: b.user });
     await page.route(profilePath, route => route.abort('internetdisconnected'));
     await page.goto(WEB + '/settings?tab=account');
     await retry.waitFor();

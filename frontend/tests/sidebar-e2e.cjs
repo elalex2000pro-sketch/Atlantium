@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const API = process.env.SMOKE_API || 'http://127.0.0.1:8000', WEB = process.env.SMOKE_WEB || 'http://localhost:3000';
 const baseline = process.argv.includes('--baseline');
 const output = process.env.REDESIGN_OUTPUT;
@@ -38,7 +38,7 @@ async function main() {
   const { access_token: token } = await auth.json();
   const user = await (await fetch(API + '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + token } })).json();
   await fs.mkdir(output, { recursive: true });
-  const browser = await chromium.launch({ channel: process.env.SMOKE_BROWSER_CHANNEL || 'chrome', headless: true });
+  const browser = await launchBrowser();
   let currentCase;
   try {
     for (const width of [390, 768, 1280]) for (const theme of ['light', 'dark']) {

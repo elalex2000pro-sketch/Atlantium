@@ -1,6 +1,6 @@
 // Ejecutar con la API aislada y Next locales en marcha.
 const assert = require("node:assert/strict");
-const { chromium } = require("playwright-core");
+const { launchBrowser } = require('./browser-options.cjs');
 
 async function main() {
   const api = "http://127.0.0.1:8000";
@@ -21,7 +21,7 @@ async function main() {
   })).access_token;
   const user = await request("/auth/me");
   await request("/tasks", { title: "Anterior" });
-  const browser = await chromium.launch();
+  const browser = await launchBrowser({ defaultChannel: 'chromium' });
   try {
     const page = await browser.newPage({ serviceWorkers: "block" });
     const alerts = [];

@@ -1,7 +1,7 @@
 /* Materiales históricos y recuperación contra la API SQLite aislada.
  * Se ejecuta contra servidores aislados (chat_test_server + Next.js dev/start).
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser, webDirectory } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
@@ -76,7 +76,7 @@ async function main() {
     (process.platform === 'win32' ? path.join(ROOT, '.venv311', 'Scripts', 'python.exe') : 'python3');
   const apiServer = start(
     python,
-    ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port],
+    ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '127.0.0.1', '--port', new URL(API).port],
     path.join(ROOT, 'backend'),
     { AUTOPILOT_TEST_DIR: path.join(output, 'database'), DEBUG: 'false' },
   );
@@ -87,19 +87,15 @@ async function main() {
 
   start(
     process.execPath,
-    [require.resolve('next/dist/bin/next'), 'dev', '-p', new URL(WEB).port],
-    FRONTEND,
+    [require.resolve('next/dist/bin/next'), process.env.SMOKE_WEB_MODE === 'start' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', new URL(WEB).port],
+    webDirectory,
     { NEXT_PUBLIC_API_URL: API, NEXT_TELEMETRY_DISABLED: '1' },
   );
   await until(async () => {
     try { return (await fetch(WEB + '/login')).ok; } catch { return false; }
   }, 'web startup', 180000);
 
-  const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  const browser = await chromium.launch({
-    headless: true,
-    ...(channel === 'chromium' ? {} : { channel }),
-  });
+  const browser = await launchBrowser();
 
   try {
     assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test');

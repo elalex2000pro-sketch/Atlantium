@@ -3,7 +3,7 @@
  * descarga, progreso real, corte de red + reintento, bloqueo ante cambios sin guardar
  * en Cuadernos y LibreOffice, y conservación de sesión, preferencias y PDF local.
  */
-const { chromium } = require("playwright-core");
+const { launchBrowser, webDirectory } = require("./browser-options.cjs");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs/promises");
@@ -124,8 +124,8 @@ async function main() {
     const mode = process.env.SMOKE_WEB_MODE === "start" ? "start" : "dev";
     const webServer = start(
       process.execPath,
-      [require.resolve("next/dist/bin/next"), mode, "-p", new URL(WEB).port],
-      FRONTEND,
+      [require.resolve("next/dist/bin/next"), mode, "-H", "127.0.0.1", "-p", new URL(WEB).port],
+      webDirectory,
       { NEXT_PUBLIC_API_URL: API, NEXT_TELEMETRY_DISABLED: "1" },
     );
 
@@ -160,11 +160,7 @@ async function main() {
       content: "Contenido inicial sincronizado",
     });
 
-    const channel = process.env.SMOKE_BROWSER_CHANNEL || "chromium";
-    const browser = await chromium.launch({
-      headless: true,
-      ...(channel === "chromium" ? {} : { channel }),
-    });
+    const browser = await launchBrowser({ defaultChannel: "chromium" });
 
     try {
       const context = await browser.newContext({
