@@ -1,16 +1,11 @@
 {
-  "version": "1.9.0",
-  "publishedAt": "2026-12-28T03:36:50Z",
-  "sizeBytes": 112816805,
+  "version": "1.9.1",
   "notes": [
-    "Panel de administración integrado con verificación en dos pasos, avisos de mantenimiento, comunicados y seguimiento de reportes.",
-    "Encuestas emergentes opcionales al entrar con opción de omitir y propuestas votables, además de sugerencias discretas con pausa configurable.",
-    "Vista de compañeros trabajando en cada tarea de Aulas y renovación visual de colores, navegación y paneles.",
-    "Las notificaciones del sistema ya no se solicitan automáticamente al abrir la app.",
-    "Mejoras de estabilidad y fiabilidad en el proceso de actualización y en el manejo de preferencias predeterminadas.",
-    "En Windows, si vienes de la versión 1.8.0, la app ofrece actualización directa con un reinicio sin necesidad de ejecutar el instalador manualmente. El instalador de Windows sigue sin firma (puede mostrar SmartScreen en instalaciones nuevas).",
+    "Renovación completa de la identidad visual con el nuevo icono oficial de Atlantium (F2.2 · Zafiro Glow) en la app de escritorio (Windows y macOS), barra lateral, login, PWA y favicon.",
+    "Actualización de los recursos vectoriales y PNG/ICO en todos los tamaños (incluidos iconos adaptables y de Apple Touch) para mantener nitidez en cualquier pantalla.",
+    "En Windows, el instalador sigue sin firma (puede mostrar SmartScreen en instalaciones nuevas).",
     "En macOS la app sigue sin firma ni notarización de Apple, por lo que deberás descargar el archivo .dmg desde el enlace mostrado si el sistema impide el reemplazo automático."
   ],
-  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.0",
-  "enabled": true
+  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.1",
+  "enabled": false
 }

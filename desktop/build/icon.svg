@@ -1,24 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a2a33"/>
-      <stop offset="1" stop-color="#141418"/>
+    <linearGradient id="bg" x1="18" y1="8" x2="112" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#143279"/>
+      <stop offset="48%" stop-color="#0B1B46"/>
+      <stop offset="100%" stop-color="#050D24"/>
     </linearGradient>
-    <linearGradient id="mark" x1="96" y1="400" x2="416" y2="112" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4F86FF"/>
-      <stop offset="0.55" stop-color="#7B8CFF"/>
-      <stop offset="1" stop-color="#B57BFF"/>
+    <linearGradient id="bevel" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.35"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.58">
-      <stop stop-color="#7B8CFF" stop-opacity="0.20"/>
-      <stop offset="1" stop-color="#7B8CFF" stop-opacity="0"/>
+    <radialGradient id="glowC" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.42"/>
+      <stop offset="48%" stop-color="#1D5EFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0A1638" stop-opacity="0"/>
     </radialGradient>
+    <radialGradient id="glowCy" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#22D3EE" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pTop" x1="-29" y1="-29" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.48"/>
+      <stop offset="52%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="pMid" x1="-29" y1="-29" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#1E40AF" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="pBot" x1="-29" y1="-29" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#1D4ED8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="-29" y1="-29" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="45%" stop-color="#7DD3FC" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#E0F2FE" stop-opacity="0.55"/>
+    </linearGradient>
+    <mask id="maskA">
+      <rect x="-40" y="-40" width="80" height="80" fill="white"/>
+      <path d="M -22 10.5 L 24 -9.5 L 24 -4.2 L -22 15.8 Z" fill="black"/>
+    </mask>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
-  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="8"/>
-  <g fill="none" stroke="url(#mark)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M96 400L256 112L416 400"/>
-    <path d="M184 360L256 232L328 360"/>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <rect width="128" height="128" rx="30" fill="url(#glowC)"/>
+  <rect x="1" y="1" width="126" height="126" rx="29" fill="none" stroke="url(#bevel)" stroke-width="1.5"/>
+  <ellipse cx="64" cy="70" rx="34" ry="18" fill="url(#glowCy)" opacity="0.65"/>
+  <g transform="translate(64 81)">
+    <g transform="translate(0 3.6) scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="rgba(14,116,144,0.36)"/></g>
+    <g transform="scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="url(#pBot)" stroke="url(#rim)" stroke-width="1.65" stroke-opacity="0.72"/></g>
+  </g>
+  <ellipse cx="64" cy="63" rx="28" ry="13" fill="url(#glowCy)" opacity="0.72"/>
+  <g transform="translate(64 63)">
+    <g transform="translate(0 3.6) scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="rgba(56,189,248,0.34)"/></g>
+    <g transform="scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="url(#pMid)" stroke="url(#rim)" stroke-width="1.65" stroke-opacity="0.86"/></g>
+  </g>
+  <g transform="translate(64 45)">
+    <g transform="translate(0 3.6) scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="rgba(125,211,252,0.32)"/></g>
+    <g transform="scale(1 0.56) rotate(45)"><rect x="-29" y="-29" width="58" height="58" rx="11.5" fill="url(#pTop)" stroke="url(#rim)" stroke-width="1.65" stroke-opacity="0.98"/></g>
+  </g>
+  <g transform="translate(64 45.2) scale(1 0.6) rotate(-5)">
+    <g mask="url(#maskA)">
+      <path d="M -18 18 L -3.5 -19 L 4.6 -19 L 19 18 L 10.2 18 L 7 9.4 L -6.4 9.4 L -9.6 18 Z M -3.9 2.2 L 4.5 2.2 L 0.4 -10 Z" fill="#FFFFFF" fill-rule="evenodd"/>
+    </g>
   </g>
 </svg>
