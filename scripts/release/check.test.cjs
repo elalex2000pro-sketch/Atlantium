@@ -34,7 +34,7 @@ test('todas las raíces de versión deben coincidir y los estados candidato y pu
 });
 test('CI y ambos Vercel del mismo commit son obligatorios',()=>{
   const run={id:1,head_sha:'abc',head_branch:'main',event:'push',status:'completed',conclusion:'success'};
-  const statuses=['Vercel – academic-autopilot2-0','Vercel – atlantium'].map(context=>({id:1,context,state:'success'}));
+  const statuses=['Vercel – atlantium-web','Vercel – atlantium'].map(context=>({id:1,context,state:'success'}));
   checkRemote([run],statuses,'abc');
   for(const conclusion of ['failure',null,'cancelled'])assert.throws(()=>checkRemote([{...run,conclusion}],statuses,'abc'));
   for(const state of ['pending','failure','error'])assert.throws(()=>checkRemote([run],[{...statuses[0],state},statuses[1]],'abc'));
@@ -42,9 +42,9 @@ test('CI y ambos Vercel del mismo commit son obligatorios',()=>{
   assert.throws(()=>checkRemote([run,{...run,id:2,conclusion:'failure'}],statuses,'abc'));
 });
 
-test('la puerta exige academic-autopilot2-0 y atlantium e identifica cuál falta',()=>{
+test('la puerta exige atlantium-web y atlantium e identifica cuál falta',()=>{
   const run={id:1,head_sha:'abc',head_branch:'main',event:'push',status:'completed',conclusion:'success'};
-  const contexts=['Vercel – academic-autopilot2-0','Vercel – atlantium'];
+  const contexts=['Vercel – atlantium-web','Vercel – atlantium'];
   const statuses=contexts.map(context=>({id:1,context,state:'success'}));
   assert.doesNotThrow(()=>checkRemote([run],statuses,'abc'));
   for(const context of contexts){
