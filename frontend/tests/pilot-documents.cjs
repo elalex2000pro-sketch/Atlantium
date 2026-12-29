@@ -154,6 +154,9 @@ async function deletion({ page, WEB, request, account, check }) {
     assert.equal(await editor.inputValue(), 'Edición durante el borrado');
     assert.equal(new URL(page.url()).searchParams.get('notebook'), second.id);
     assert.ok(!(await request('/notebooks', account.token)).some(item => item.id === first.id));
+    // No forzar la salida mientras el editor aún avisa de cambios sin guardar.
+    await page.getByText(/^Guardado a las /).waitFor();
+    assert.equal((await request('/notebooks/' + second.id, account.token)).content, 'Edición durante el borrado');
     await page.reload();
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Contenido del cuaderno"]')?.value === 'Edición durante el borrado');
   });
