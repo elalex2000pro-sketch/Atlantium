@@ -142,6 +142,7 @@ async function deletion({ page, WEB, request, account, check }) {
     const pending = page.waitForRequest(r => r.url().endsWith('/notebooks/' + first.id) && r.method() === 'DELETE');
     await menu.getByRole('button', { name: 'Eliminar', exact: true }).click();
     const editor = page.getByLabel('Contenido del cuaderno');
+    const saved = page.waitForResponse(r => r.url().endsWith('/notebooks/' + second.id) && r.request().method() === 'PATCH');
     try {
       await pending;
       await page.getByText(second.title, { exact: true }).first().click();
@@ -155,7 +156,7 @@ async function deletion({ page, WEB, request, account, check }) {
     assert.equal(new URL(page.url()).searchParams.get('notebook'), second.id);
     assert.ok(!(await request('/notebooks', account.token)).some(item => item.id === first.id));
     // No forzar la salida mientras el editor aún avisa de cambios sin guardar.
-    await page.getByText(/^Guardado a las /).waitFor();
+    assert.ok((await saved).ok());
     assert.equal((await request('/notebooks/' + second.id, account.token)).content, 'Edición durante el borrado');
     await page.reload();
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Contenido del cuaderno"]')?.value === 'Edición durante el borrado');
