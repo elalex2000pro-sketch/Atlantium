@@ -41,6 +41,7 @@ import {
   notifyGradeChange,
 } from "@/lib/grade-events";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
+import { readStorageJson, readStorageString, writeStorageJson, writeStorageString } from "@/lib/safe-storage";
 import type { Course, Grade, GradeSummary, TimetableEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -272,39 +273,23 @@ export function AcademicsView() {
   // El orden y la forma de ordenar se guardan solo en este dispositivo: no
   // forman parte de los datos academicos del backend.
   useEffect(() => {
-    try {
-      const storedSort = window.localStorage.getItem(COURSE_SORT_STORAGE_KEY);
-      if (isCourseSortMode(storedSort)) setSortMode(storedSort);
-      const storedOrder = window.localStorage.getItem(COURSE_ORDER_STORAGE_KEY);
-      if (storedOrder) {
-        const parsed: unknown = JSON.parse(storedOrder);
-        if (Array.isArray(parsed)) {
-          setManualOrder(parsed.filter((id): id is string => typeof id === "string"));
-        }
-      }
-    } catch {
-      // localStorage puede estar bloqueado por el navegador.
-    } finally {
-      setSortReady(true);
+    const storedSort = readStorageString(COURSE_SORT_STORAGE_KEY);
+    if (isCourseSortMode(storedSort)) setSortMode(storedSort);
+    const parsed = readStorageJson<unknown>(COURSE_ORDER_STORAGE_KEY, null);
+    if (Array.isArray(parsed)) {
+      setManualOrder(parsed.filter((id): id is string => typeof id === "string"));
     }
+    setSortReady(true);
   }, []);
 
   useEffect(() => {
     if (!sortReady) return;
-    try {
-      window.localStorage.setItem(COURSE_SORT_STORAGE_KEY, sortMode);
-    } catch {
-      // Sin persistencia: la vista sigue funcionando en memoria.
-    }
+    writeStorageString(COURSE_SORT_STORAGE_KEY, sortMode);
   }, [sortMode, sortReady]);
 
   useEffect(() => {
     if (!sortReady) return;
-    try {
-      window.localStorage.setItem(COURSE_ORDER_STORAGE_KEY, JSON.stringify(manualOrder));
-    } catch {
-      // Sin persistencia: la vista sigue funcionando en memoria.
-    }
+    writeStorageJson(COURSE_ORDER_STORAGE_KEY, manualOrder);
   }, [manualOrder, sortReady]);
 
   useEffect(() => {

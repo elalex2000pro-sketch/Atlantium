@@ -1,21 +1,18 @@
+import { readStorageString, removeStorageKey, writeStorageString } from "@/lib/safe-storage";
+
 /** Clave y eventos del fondo de pantalla guardado en el navegador. */
 export const WALLPAPER_STORAGE_KEY = "academic-autopilot-wallpaper";
 export const WALLPAPER_EVENT = "autopilot-wallpaper-change";
 
 /** Devuelve la imagen guardada como data URL, o null si no hay ninguna. */
 export function readWallpaper(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const value = window.localStorage.getItem(WALLPAPER_STORAGE_KEY);
-    return value && value.startsWith("data:image/") ? value : null;
-  } catch {
-    return null;
-  }
+  const value = readStorageString(WALLPAPER_STORAGE_KEY);
+  return value && value.startsWith("data:image/") ? value : null;
 }
 
 export function removeWallpaper() {
   try {
-    window.localStorage.removeItem(WALLPAPER_STORAGE_KEY);
+    removeStorageKey(WALLPAPER_STORAGE_KEY);
   } finally {
     window.dispatchEvent(new Event(WALLPAPER_EVENT));
   }
@@ -90,12 +87,8 @@ export async function importWallpaper(file: File): Promise<string> {
 
   for (const attempt of IMPORT_ATTEMPTS) {
     const dataUrl = await compressWallpaper(file, attempt);
-    try {
-      window.localStorage.setItem(WALLPAPER_STORAGE_KEY, dataUrl);
-    } catch {
-      continue;
-    }
-    if (window.localStorage.getItem(WALLPAPER_STORAGE_KEY) !== dataUrl) continue;
+    if (!writeStorageString(WALLPAPER_STORAGE_KEY, dataUrl)) continue;
+    if (readStorageString(WALLPAPER_STORAGE_KEY) !== dataUrl) continue;
     window.dispatchEvent(new Event(WALLPAPER_EVENT));
     return dataUrl;
   }

@@ -5,20 +5,29 @@ const test = require("node:test");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-const { outputText } = ts.transpileModule(
-  fs.readFileSync(path.join(__dirname, "../src/lib/api.ts"), "utf8"),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } },
-);
+const libDir = path.join(__dirname, "../src/lib");
+const transpiledCache = new Map();
+function transpileFile(filePath) {
+  const resolved = filePath.endsWith(".ts") ? filePath : filePath + ".ts";
+  if (!transpiledCache.has(resolved)) {
+    transpiledCache.set(
+      resolved,
+      ts.transpileModule(fs.readFileSync(resolved, "utf8"), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+    );
+  }
+  return { resolved, code: transpiledCache.get(resolved) };
+}
 
 function setup(reply) {
   const events = [];
-  const exports = {};
   const anchor = { click: () => events.push("click"), remove: () => events.push("remove") };
   const document = { createElement: () => anchor, body: { appendChild() {} } };
   const window = { document, location: { port: "" }, localStorage: { getItem: () => "test" } };
-  vm.runInNewContext(outputText, {
-    exports, window, document,
-    require: () => ({ normalizeFilename: name => name.normalize("NFC") }),
+  const loaded = new Map();
+  const globals = {
+    window, document,
     fetch: async (url, init) => {
       assert.equal(url, "/api/v1/files/id/download");
       assert.equal(init.headers.Authorization, "Bearer test");
@@ -29,7 +38,28 @@ function setup(reply) {
       revokeObjectURL: url => events.push(url),
     },
     setTimeout: fn => queueMicrotask(fn),
-  });
+  };
+  function load(filePath) {
+    const { resolved, code } = transpileFile(filePath);
+    if (loaded.has(resolved)) return loaded.get(resolved).exports;
+    const mod = { exports: {} };
+    loaded.set(resolved, mod);
+    vm.runInNewContext(code, {
+      ...globals,
+      exports: mod.exports,
+      require(name) {
+        if (name.startsWith("./") || name.startsWith("../")) {
+          return load(path.resolve(path.dirname(resolved), name));
+        }
+        if (name.startsWith("@/lib/api/")) {
+          return load(path.join(libDir, name.slice("@/lib/".length)));
+        }
+        return { normalizeFilename: value => value.normalize("NFC") };
+      },
+    });
+    return mod.exports;
+  }
+  const exports = load(path.join(libDir, "api.ts"));
   return { download: () => exports.api.downloadFile("id", "gui\u0301a.pdf"), events, anchor };
 }
 

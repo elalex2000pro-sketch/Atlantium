@@ -2,6 +2,13 @@
 // paneles y su propia clave de localStorage, de modo que mover una tarjeta en
 // el inicio no toca el diseño de Documentos o del Planificador.
 import { useCallback, useSyncExternalStore } from "react";
+import {
+  readStorageJson,
+  readStorageString,
+  removeStorageKey,
+  writeStorageJson,
+  writeStorageString,
+} from "@/lib/safe-storage";
 
 export interface PanelRect {
   x: number;
@@ -113,47 +120,32 @@ function mergePanels(
 }
 
 function readSectionPanels(section: LayoutSection): Record<string, PanelRect> {
-  if (typeof window === "undefined") return defaultsFor(section);
-  try {
-    const raw = window.localStorage.getItem(sectionStorageKey(section));
-    if (raw) return mergePanels(section, JSON.parse(raw));
-    // Migración: el diseño antiguo era único y solo afectaba al inicio.
-    if (section === "dashboard") {
-      const legacy = window.localStorage.getItem(LEGACY_KEY);
-      if (legacy) {
-        const parsed = JSON.parse(legacy) as { panels?: unknown } | null;
-        return mergePanels(section, parsed?.panels);
-      }
-    }
-    return defaultsFor(section);
-  } catch {
-    return defaultsFor(section);
+  const saved = readStorageJson<unknown>(sectionStorageKey(section), undefined);
+  if (saved !== undefined) return mergePanels(section, saved);
+  // Migración: el diseño antiguo era único y solo afectaba al inicio.
+  if (section === "dashboard") {
+    const legacy = readStorageJson<{ panels?: unknown } | null>(LEGACY_KEY, null);
+    if (legacy) return mergePanels(section, legacy.panels);
   }
+  return defaultsFor(section);
 }
 
 function readSidebar(): SidebarLayout {
-  if (typeof window === "undefined") return { ...DEFAULT_SIDEBAR };
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SidebarLayout> | null;
-      return {
-        side: parsed?.side === "right" ? "right" : "left",
-        collapsed: Boolean(parsed?.collapsed),
-      };
-    }
-    const legacy = window.localStorage.getItem(LEGACY_KEY);
-    if (legacy) {
-      const parsed = JSON.parse(legacy) as { sidebar?: Partial<SidebarLayout> } | null;
-      return {
-        side: parsed?.sidebar?.side === "right" ? "right" : "left",
-        collapsed: Boolean(parsed?.sidebar?.collapsed),
-      };
-    }
-    return { ...DEFAULT_SIDEBAR };
-  } catch {
-    return { ...DEFAULT_SIDEBAR };
+  const parsed = readStorageJson<Partial<SidebarLayout> | null>(SIDEBAR_KEY, null);
+  if (parsed) {
+    return {
+      side: parsed.side === "right" ? "right" : "left",
+      collapsed: Boolean(parsed.collapsed),
+    };
   }
+  const legacy = readStorageJson<{ sidebar?: Partial<SidebarLayout> } | null>(LEGACY_KEY, null);
+  if (legacy) {
+    return {
+      side: legacy.sidebar?.side === "right" ? "right" : "left",
+      collapsed: Boolean(legacy.sidebar?.collapsed),
+    };
+  }
+  return { ...DEFAULT_SIDEBAR };
 }
 
 const cache = new Map<LayoutSection, Record<string, PanelRect>>();
@@ -181,25 +173,13 @@ function emitLayout(): void {
 
 function persistPanels(section: LayoutSection, panels: Record<string, PanelRect>): void {
   cache.set(section, panels);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(sectionStorageKey(section), JSON.stringify(panels));
-    } catch {
-      // Sin almacenamiento el diseño no sobrevive, pero la sesión sigue igual.
-    }
-  }
+  writeStorageJson(sectionStorageKey(section), panels);
   emitLayout();
 }
 
 function persistSidebar(sidebar: SidebarLayout): void {
   sidebarSnapshot = sidebar;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(SIDEBAR_KEY, JSON.stringify(sidebar));
-    } catch {
-      // Igual que arriba: solo se pierde la persistencia.
-    }
-  }
+  writeStorageJson(SIDEBAR_KEY, sidebar);
   emitLayout();
 }
 
@@ -223,13 +203,7 @@ export function setSidebarLayout(patch: Partial<SidebarLayout>): void {
 
 /** Restablece una sección concreta a su diseño de fábrica. */
 export function resetLayout(section: LayoutSection): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.removeItem(sectionStorageKey(section));
-    } catch {
-      // Sin almacenamiento no hay nada que borrar.
-    }
-  }
+  removeStorageKey(sectionStorageKey(section));
   cache.delete(section);
   emitLayout();
 }
@@ -309,12 +283,7 @@ const CONTEXT_PANEL_KEY = "layout_context_panel";
 let contextPanelSnapshot: boolean | null = null;
 
 function readContextPanelOpen(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(CONTEXT_PANEL_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStorageString(CONTEXT_PANEL_KEY) === "1";
 }
 
 function getContextPanelOpen(): boolean {
@@ -324,13 +293,7 @@ function getContextPanelOpen(): boolean {
 
 export function setContextPanelOpen(open: boolean): void {
   contextPanelSnapshot = open;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(CONTEXT_PANEL_KEY, open ? "1" : "0");
-    } catch {
-      // Sin almacenamiento solo se pierde la persistencia.
-    }
-  }
+  writeStorageString(CONTEXT_PANEL_KEY, open ? "1" : "0");
   emitLayout();
 }
 
