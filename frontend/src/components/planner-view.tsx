@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { ApiError, api } from "@/lib/api";
+import { readQuerySync } from "@/lib/query-cache";
 import {
   TIMETABLE_CACHE_EVENT,
   buildOfficialTimetableInputs,
@@ -168,12 +169,22 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersContainerRef = useRef<HTMLDivElement>(null);
 
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [entries, setEntries] = useState<TimetableEntry[]>([]);
+  const initialCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
+  const initialGrades = readQuerySync<Grade[]>("/api/v1/grades", user?.id);
+  const initialDates = readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id);
+  const initialEntries = user?.id ? loadTimetableCache(user.id) : null;
+  const hasWarmCache = Boolean(initialCourses || initialGrades || initialDates || initialEntries);
+
+  const [courses, setCourses] = useState<Course[]>(() => initialCourses ?? []);
+  const [entries, setEntries] = useState<TimetableEntry[]>(() =>
+    initialEntries && initialCourses
+      ? hydrateTimetableCourses(initialEntries, initialCourses)
+      : (initialEntries ?? []),
+  );
   const [events, setEvents] = useState<EnrichedClassEvent[]>([]);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [importantDates, setImportantDates] = useState<ImportantDate[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [grades, setGrades] = useState<Grade[]>(() => initialGrades ?? []);
+  const [importantDates, setImportantDates] = useState<ImportantDate[]>(() => initialDates ?? []);
+  const [loading, setLoading] = useState(() => !hasWarmCache);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [examDialog, setExamDialog] = useState<{
     mode: ExamDialogMode;
@@ -330,7 +341,12 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
         return;
       }
 
-      if (!silent) setLoading(true);
+      const hasLocalData = Boolean(
+        readQuerySync<Course[]>("/api/v1/courses", requestUserId) ||
+        readQuerySync<Grade[]>("/api/v1/grades", requestUserId) ||
+        loadTimetableCache(requestUserId),
+      );
+      if (!silent && !hasLocalData) setLoading(true);
       try {
         const timetablePromise = api
           .timetable()

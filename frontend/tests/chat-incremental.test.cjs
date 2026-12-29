@@ -18,7 +18,13 @@ function client(fetch, token = 'test-token') {
       localStorage: { getItem: () => token },
     },
     require(name) {
-      assert.ok(['@/lib/class-cache', '@/lib/filename', '@/lib/local-cache'].includes(name));
+      assert.ok(['@/lib/class-cache', '@/lib/filename', '@/lib/local-cache', '@/lib/query-cache', '@/lib/offline-outbox'].includes(name));
+      if (name === '@/lib/query-cache' || name === '@/lib/offline-outbox') {
+        return {
+          configureQueryCacheSession() {},
+          configureOfflineOutbox() {},
+        };
+      }
       return new Proxy({}, { get: (_, key) => () => {
         throw new Error('Unexpected dependency call: ' + name + '.' + String(key));
       } });

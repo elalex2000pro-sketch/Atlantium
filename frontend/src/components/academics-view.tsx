@@ -41,6 +41,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { readQuerySync } from "@/lib/query-cache";
 import {
   TIMETABLE_CACHE_EVENT,
   hydrateTimetableCourses,
@@ -463,10 +464,16 @@ export function AcademicsView() {
   const modalCloseRef = useRef<HTMLButtonElement | null>(null);
   const wasExamDialogOpenRef = useRef(false);
 
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [summary, setSummary] = useState<GradeSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const initialCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
+  const initialGrades = readQuerySync<Grade[]>("/api/v1/grades", user?.id);
+  const initialSummary = readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id);
+  const hasWarmCache = Boolean(initialCourses || initialGrades || initialSummary);
+
+  const [courses, setCourses] = useState<Course[]>(() => initialCourses ?? []);
+  const [grades, setGrades] = useState<Grade[]>(() => initialGrades ?? []);
+  const [summary, setSummary] = useState<GradeSummary | null>(() => initialSummary);
+  const [loading, setLoading] = useState(() => !hasWarmCache);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<CourseStatusFilter>("all");
@@ -505,7 +512,6 @@ export function AcademicsView() {
   const [gradeFormOpen, setGradeFormOpen] = useState<boolean | null>(null);
   const [gradeError, setGradeError] = useState<string | null>(null);
 
-  const { user } = useAuth();
   const currentUserId = user?.id ?? null;
   const activeUserIdRef = useRef<string | null>(currentUserId);
   activeUserIdRef.current = currentUserId;
@@ -525,8 +531,12 @@ export function AcademicsView() {
       return;
     }
 
+    const hasLocalData = Boolean(
+      readQuerySync<Course[]>("/api/v1/courses", requestUserId) ||
+      readQuerySync<Grade[]>("/api/v1/grades", requestUserId),
+    );
     if (!silent) {
-      setLoading(true);
+      if (!hasLocalData) setLoading(true);
       setNotice(null);
     }
     try {

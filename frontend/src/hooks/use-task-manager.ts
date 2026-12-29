@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "@/components/auth-provider";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, OFFLINE_SYNCED_EVENT, api } from "@/lib/api";
 import { awardTaskXp } from "@/lib/gamification";
+import {
+  hydrateQuery,
+  readQuerySync,
+  subscribeQueryCache,
+  updateQueryCache,
+} from "@/lib/query-cache";
 import {
   TASK_EXCLUSIONS_EVENT,
   applyTaskExclusions,
@@ -17,6 +23,8 @@ import {
 } from "@/lib/task-store";
 import type { Task } from "@/lib/types";
 import { TASK_REMINDER_EVENT } from "@/lib/task-snooze";
+
+const TASKS_PATH = "/api/v1/tasks";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -54,6 +62,7 @@ export interface TaskManager {
  * Gestor unico del estado de tareas en el cliente.
  *
  * - Descarga la lista no archivada del backend.
+ * - Hidrata en 0 ms desde caché L1/L2 (stale-while-revalidate).
  * - Aplica las exclusiones persistentes de localStorage.
  * - Separa activas, vencidas y completadas.
  * - Actualiza la UI de forma optimista y revierte si la API falla.
@@ -64,10 +73,11 @@ export function useTaskManager({
   clockIntervalMs = 60_000,
 }: UseTaskManagerOptions = {}): TaskManager {
   const { user } = useAuth();
-  const [rawTasks, setRawTasks] = useState<Task[]>([]);
+  const initialCached = readQuerySync<Task[]>(TASKS_PATH, user?.id);
+  const [rawTasks, setRawTasks] = useState<Task[]>(() => initialCached ?? []);
   const [exclusions, setExclusions] = useState<TaskExclusions>(() => getTaskExclusions());
   const [now, setNow] = useState(() => Date.now());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   const syncExclusions = useCallback(() => {
@@ -85,12 +95,35 @@ export function useTaskManager({
   }, [syncExclusions]);
 
   useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void hydrateQuery<Task[]>(TASKS_PATH, user.id).then((cached) => {
+      if (cancelled || !cached) return;
+      setRawTasks((current) => (current.length > 0 ? current : cached));
+      setLoading(false);
+    });
+    const unsubscribe = subscribeQueryCache((path) => {
+      if (path !== TASKS_PATH && path !== "*") return;
+      const latest = readQuerySync<Task[]>(TASKS_PATH, user.id);
+      if (latest) {
+        setRawTasks(latest);
+        setLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), clockIntervalMs);
     return () => clearInterval(timer);
   }, [clockIntervalMs]);
 
   const refresh = useCallback(async (options: { silent?: boolean } = {}) => {
-    if (!options.silent) setLoading(true);
+    const hasLocal = Boolean(readQuerySync<Task[]>(TASKS_PATH, user?.id));
+    if (!options.silent && !hasLocal) setLoading(true);
     setError(null);
     try {
       const fetched = await api.tasks();
@@ -107,7 +140,7 @@ export function useTaskManager({
     } finally {
       setLoading(false);
     }
-  }, [syncExclusions]);
+  }, [syncExclusions, user?.id]);
 
   useEffect(() => {
     if (!autoLoad) return;
@@ -117,7 +150,11 @@ export function useTaskManager({
   useEffect(() => {
     const changed = () => { void refresh({ silent: true }).catch(() => undefined); };
     window.addEventListener(TASK_REMINDER_EVENT, changed);
-    return () => window.removeEventListener(TASK_REMINDER_EVENT, changed);
+    window.addEventListener(OFFLINE_SYNCED_EVENT, changed);
+    return () => {
+      window.removeEventListener(TASK_REMINDER_EVENT, changed);
+      window.removeEventListener(OFFLINE_SYNCED_EVENT, changed);
+    };
   }, [refresh]);
 
   const tasks = useMemo(
@@ -135,19 +172,37 @@ export function useTaskManager({
     if (!user?.id || saved.user_id !== user.id) return;
     // El aviso en tiempo real puede haber traído ya una versión más reciente.
     setRawTasks((current) => current.some((task) => task.id === saved.id) ? current : [...current, saved]);
+    updateQueryCache<Task[]>(
+      TASKS_PATH,
+      (current) => {
+        const list = current ?? [];
+        return list.some((task) => task.id === saved.id) ? list : [...list, saved];
+      },
+      user.id,
+    );
   }, [user?.id]);
 
   const declareDelivery = useCallback(async (id: string, body: { note?: string; url?: string }) => {
     const saved = await api.declareTaskDelivery(id, body);
     setRawTasks((current) => current.map((task) => task.id === id ? saved : task));
-  }, []);
+    updateQueryCache<Task[]>(
+      TASKS_PATH,
+      (current) => (current ? current.map((task) => task.id === id ? saved : task) : current),
+      user?.id,
+    );
+  }, [user?.id]);
 
   const undoDelivery = useCallback(async (id: string) => {
     const saved = await api.undoTaskDelivery(id);
     if (saved.status !== "completed") restoreTaskExclusion("completed", id);
     setExclusions(getTaskExclusions());
     setRawTasks((current) => current.map((task) => task.id === id ? saved : task));
-  }, []);
+    updateQueryCache<Task[]>(
+      TASKS_PATH,
+      (current) => (current ? current.map((task) => task.id === id ? saved : task) : current),
+      user?.id,
+    );
+  }, [user?.id]);
 
   const completeTask = useCallback(async (id: string) => {
     const alreadyCompleted = getTaskExclusions().completedTaskIds.includes(id);
@@ -157,6 +212,11 @@ export function useTaskManager({
     try {
       const saved = await api.completeTask(id);
       setRawTasks((current) => current.map((task) => task.id === id ? saved : task));
+      updateQueryCache<Task[]>(
+        TASKS_PATH,
+        (current) => (current ? current.map((task) => task.id === id ? saved : task) : current),
+        user?.id,
+      );
       if (!alreadyCompleted && user) awardTaskXp(user.id, id);
     } catch (cause) {
       if (!alreadyCompleted) {
@@ -173,6 +233,11 @@ export function useTaskManager({
     setExclusions(getTaskExclusions());
     try {
       await api.deleteTask(id);
+      updateQueryCache<Task[]>(
+        TASKS_PATH,
+        (current) => (current ? current.filter((task) => task.id !== id) : current),
+        user?.id,
+      );
     } catch (cause) {
       if (!alreadyDeleted) {
         restoreTaskExclusion("deleted", id);
@@ -180,7 +245,7 @@ export function useTaskManager({
       }
       throw cause;
     }
-  }, []);
+  }, [user?.id]);
 
   return {
     tasks,

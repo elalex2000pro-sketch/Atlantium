@@ -24,6 +24,7 @@ import { useRealtime } from "@/components/realtime-provider";
 import { useDashboardPlan } from "@/hooks/use-dashboard-plan";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { api } from "@/lib/api";
+import { readQuerySync } from "@/lib/query-cache";
 import type { ContinueReadingBook } from "@/lib/local-library";
 import { examDateKey, formatExamDate } from "@/lib/exams";
 import {
@@ -44,6 +45,7 @@ import type {
   GradeSummary,
   ImportantDate,
   Notebook,
+  ScheduleBlock,
 } from "@/lib/types";
 import { AgendaTimeline } from "@/components/dashboard/agenda-timeline";
 import { DashboardFocusTimer } from "@/components/dashboard/dashboard-focus-timer";
@@ -84,23 +86,41 @@ export default function DashboardPage() {
     navigationMotion,
     animationSpeed,
   } = usePreferences();
-  const [available, setAvailable] = useState<boolean | null>(null);
-  const [dates, setDates] = useState<ImportantDate[] | null>(null);
+  const cachedBlocks = readQuerySync<ScheduleBlock[]>("/api/v1/schedule/blocks", user?.id);
+  const cachedDates = readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id);
+  const cachedGrades = readQuerySync<Grade[]>("/api/v1/grades", user?.id);
+  const cachedCourses = readQuerySync<Course[]>("/api/v1/courses", user?.id);
+  const cachedGradeSummary = readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id);
+  const cachedFocusStats = readQuerySync<FocusStats>("/api/v1/focus/stats", user?.id);
+  const cachedNotebooks = readQuerySync<Notebook[]>("/api/v1/notebooks", user?.id);
+
+  const [available, setAvailable] = useState<boolean | null>(() =>
+    cachedBlocks ? cachedBlocks.some((block) => block.is_active) : null,
+  );
+  const [dates, setDates] = useState<ImportantDate[] | null>(() => cachedDates);
   const [datesFailed, setDatesFailed] = useState(false);
-  const [gradesState, setGradesState] = useState<"loading" | "ready" | "failed">("loading");
+  const [gradesState, setGradesState] = useState<"loading" | "ready" | "failed">(() =>
+    cachedGrades ? "ready" : "loading",
+  );
   const gradesRequest = useRef(0);
   const datesRequest = useRef(0);
-  const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
+  const [focusStats, setFocusStats] = useState<FocusStats | null>(() => cachedFocusStats);
   // Continuar leyendo sale de la biblioteca local (IndexedDB), no de /books.
   const [continueState, setContinueState] = useState<{
     accountId: string | null;
     book: ContinueReadingBook | null;
     hasBooks: boolean;
   }>({ accountId: null, book: null, hasBooks: false });
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [recentNotebooks, setRecentNotebooks] = useState<Notebook[]>([]);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(null);
+  const [courses, setCourses] = useState<Course[]>(() => cachedCourses ?? []);
+  const [recentNotebooks, setRecentNotebooks] = useState<Notebook[]>(() =>
+    cachedNotebooks
+      ? [...cachedNotebooks]
+          .sort((a, b) => Date.parse(b.updated_at || b.created_at || "0") - Date.parse(a.updated_at || a.created_at || "0"))
+          .slice(0, 3)
+      : [],
+  );
+  const [grades, setGrades] = useState<Grade[]>(() => cachedGrades ?? []);
+  const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(() => cachedGradeSummary);
   const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
   const [gradeErrors, setGradeErrors] = useState<Record<string, string>>({});
   const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
