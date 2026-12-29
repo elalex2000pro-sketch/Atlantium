@@ -148,4 +148,4 @@ function report(dir) {
 }
 
 if (require.main === module) report(process.argv[2]);
-module.exports = { summarize, report, routeName, routeCoverage };
+module.exports = { summarize, report, routeName, routeCoverage, readChecks };

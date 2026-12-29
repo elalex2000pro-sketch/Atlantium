@@ -34,6 +34,11 @@ async function calculator({ page, WEB, request, account, check, shot, options })
     assert.equal(await result(), '-2.5');
     await bounds(dialog);
     await shot('calculadora-' + size);
+    await press('C', '1', '−', '3', 'Calcular resultado', 'x²', 'Calcular resultado');
+    assert.equal(await result(), '4');
+    const digits = [...'1234567890123'];
+    await press('C', ...digits, 'Calcular resultado', '−', ...digits, 'Calcular resultado');
+    assert.equal(await result(), '0');
   });
   await check(title + 'división por cero, recuperación y teclado', async () => {
     await press('C', '9', '÷', '0', 'Calcular resultado');

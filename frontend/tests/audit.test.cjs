@@ -76,3 +76,18 @@ test('el informe descarta rutas ajenas, identificadores, consultas y fragmentos'
   assert.equal(routeName('/documents?notebook=otro', routes), '/documents');
   assert.equal(routeName('/otra', routes), null);
 });
+
+test('un fallo tras navegar desde about:blank invalida el resultado de la ruta de destino', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'audit-route-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'pilot', 'pilot'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pilot', 'pilot', 'checks.json'), JSON.stringify([
+    { label: 'Abrir', start: '/documents', end: '/documents', status: 'superada' },
+    { label: 'Calculadora', start: 'blank', end: '/documents', status: 'fallida' },
+  ]));
+  const routes = ['/documents'];
+  const checks = require('./audit/report.cjs').readChecks(dir, routes, { pilot: 'fallida' });
+  assert.equal(routeCoverage(routes, [], checks)[0].status, 'fallida');
+});

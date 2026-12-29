@@ -57,6 +57,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [index, setIndex] = useState<{ owner: string; items: CommandItem[] } | null>(null);
+  const [revision, setRevision] = useState(0);
   const lookup = useRef<{ owner: string; expires: number } | null>(null);
   useDialogFocus({
     open: open && mounted,
@@ -67,7 +68,10 @@ export function CommandPalette({
 
   useEffect(() => {
     setMounted(true);
-    const invalidate = () => { lookup.current = null; };
+    const invalidate = () => {
+      lookup.current = null;
+      setRevision(value => value + 1);
+    };
     window.addEventListener(STUDY_DATA_CHANGED, invalidate);
     window.addEventListener(LIBRARY_CATALOG_CHANGED, invalidate);
     window.addEventListener("online", invalidate);
@@ -185,7 +189,7 @@ export function CommandPalette({
         }
       });
     }
-  }, [open, navigate, user?.id]);
+  }, [open, navigate, user?.id, revision]);
 
   const staticItems = useMemo<CommandItem[]>(
     () => [

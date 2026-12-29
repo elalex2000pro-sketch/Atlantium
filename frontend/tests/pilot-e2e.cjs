@@ -347,6 +347,7 @@ async function verifyPilot(browser, { WEB, request, output, matrix = false }) {
         console.log('PASS ' + label);
       } catch (error) {
         entry.status = 'fallida';
+        entry.end = new URL(page.url()).pathname;
         entry.evidence = 'failure-' + report.length + '.png';
         await shot('failure-' + report.length).catch(() => {});
         throw error;

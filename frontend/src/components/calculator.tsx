@@ -101,7 +101,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
     setExpression((current) => {
       if (result === null) return current + text;
       // Tras «=», un operador continúa con la respuesta y un número inicia otro cálculo.
-      return (/^[+*/^%\-]/.test(text) ? result : "") + text;
+      return (/^[+*/^%\-]/.test(text) ? "Ans" : "") + text;
     });
   }, [result]);
 
