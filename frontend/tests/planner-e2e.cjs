@@ -3,7 +3,7 @@
  * --no-start uses explicitly started isolated servers; API health must match.
  * SMOKE_WEB_MODE=start needs a prior build with NEXT_PUBLIC_API_URL=the test API.
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
@@ -129,10 +129,7 @@ async function main() {
   }
   assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test', 'Never run against production');
 
-  browser = await chromium.launch({
-    headless: true,
-    channel: process.env.SMOKE_BROWSER_CHANNEL === 'chromium' ? undefined : 'chrome',
-  });
+  browser = await launchBrowser();
 
   const reports = [];
   const shotsDir = process.env.SMOKE_OUTPUT ? path.join(output, 'planner-2-2b') : null;
@@ -454,7 +451,8 @@ async function main() {
         assert.equal(await calendarSection.locator('[data-week-day]').count(), 7);
 
         // 2. Filtrar por asignatura: oculta evento de aula y tarea de otra asignatura en calendario y agenda.
-        await popover.locator('#planner-filter-course').selectOption(course.id);
+        await popover.locator('#planner-filter-course').click();
+        await page.getByRole('option', { name: course.name, exact: true }).click();
         await calendarSection.getByText('Examen de prueba', { exact: true }).waitFor();
         assert.equal(await calendarSection.getByText('Tarea de Sistemas', { exact: true }).count(), 0);
         assert.equal(await agendaDrawer.getByText('Tarea de Sistemas', { exact: true }).count(), 0);
@@ -518,7 +516,7 @@ async function main() {
         const summary = page.locator('[data-planner-summary]');
         await summary.getByText('Resumen de la semana', { exact: true }).waitFor();
         await summary.getByText('Exámenes', { exact: true }).waitFor();
-        await summary.getByText('Entregas', { exact: true }).waitFor();
+        await summary.getByText('Tareas', { exact: true }).waitFor();
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
           `No horizontal scroll at ${viewport.width}px`,
@@ -580,7 +578,7 @@ async function main() {
       await check('P6 celdas contiguas en Mes y P4 tarea en su fecha nueva', async () => {
         await go('/planner');
         await viewGroup.getByRole('button', { name: 'Mes', exact: true }).click();
-        await calendarSection.getByText(/^1 examen · \d+ tareas? · 1 fecha importante$/).waitFor();
+        await calendarSection.getByRole('button', { name: /: 1 examen, \d+ tareas?, [1-9]\d* otros? hitos?$/ }).first().waitFor();
         if (tomorrowDate.getMonth() !== day.getMonth()) {
           await calendarSection.getByLabel('Periodo siguiente', { exact: true }).click();
         }

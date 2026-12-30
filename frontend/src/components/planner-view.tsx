@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { RefreshCw } from "lucide-react";
 
@@ -195,18 +196,27 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   const [taskTime, setTaskTime] = useState("23:59");
   const [addingTask, setAddingTask] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const params = useSearchParams();
 
   useEffect(() => {
     if (loading || !user) return;
     const url = new URL(window.location.href);
-    const id = url.searchParams.get("task");
-    if (!id) return;
+    const id = params.get("task");
+    const create = params.get("new") === "task";
+    if (!id && !create) return;
     url.searchParams.delete("task");
-    window.history.replaceState(window.history.state, "", url);
+    if (create) url.searchParams.delete("new");
+    window.history.replaceState(null, "", url);
+    if (!id) {
+      setEditingTask(null);
+      setCreatingTask(true);
+      return;
+    }
     const task = tasks.find((item) => item.id === id && item.user_id === user.id);
     if (task) setEditingTask(task);
     else setNotice({ tone: "error", text: "La tarea ya no está disponible en el planificador." });
-  }, [loading, tasks, user]);
+  }, [loading, tasks, user, params]);
 
   const [classCourseId, setClassCourseId] = useState("");
   const [classTitle, setClassTitle] = useState("");
@@ -1806,11 +1816,15 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
       />
 
       <TaskDialog
-        open={Boolean(editingTask)}
+        open={creatingTask || Boolean(editingTask)}
         task={editingTask}
         courses={courses}
-        onClose={() => setEditingTask(null)}
+        onClose={() => {
+          setCreatingTask(false);
+          setEditingTask(null);
+        }}
         onSaved={(_saved, message) => {
+          setCreatingTask(false);
           setEditingTask(null);
           setNotice({ tone: "success", text: message });
           void load(true);

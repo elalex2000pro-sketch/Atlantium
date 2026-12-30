@@ -68,9 +68,9 @@ export function DashboardHero({
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+        className="flex flex-wrap items-end justify-between gap-3"
       >
-        <div className="min-w-0">
+        <div className="min-w-0 flex-[1_1_18rem]">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
             <span className="font-medium">{dateLabel}</span>
             {urgentCount > 0 ? (
@@ -107,7 +107,7 @@ export function DashboardHero({
           </h1>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -131,7 +131,7 @@ export function DashboardHero({
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[7px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground md:h-8 dark:hover:bg-white/[0.06]"
           >
             Abrir planificador
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />

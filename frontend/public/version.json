@@ -1,11 +1,15 @@
 {
-  "version": "1.9.1",
+  "version": "1.9.2",
   "notes": [
-    "Renovación completa de la identidad visual con el nuevo icono oficial de Atlantium (F2.2 · Zafiro Glow) en la app de escritorio (Windows y macOS), barra lateral, login, PWA y favicon.",
-    "Actualización de los recursos vectoriales y PNG/ICO en todos los tamaños (incluidos iconos adaptables y de Apple Touch) para mantener nitidez en cualquier pantalla.",
-    "En Windows, el instalador sigue sin firma (puede mostrar SmartScreen en instalaciones nuevas).",
-    "En macOS la app sigue sin firma ni notarización de Apple, por lo que deberás descargar el archivo .dmg desde el enlace mostrado si el sistema impide el reemplazo automático."
+    "Atlantium estrena icono en el escritorio y en la web.",
+    "Puedes crear un cuaderno desde Inicio y abrir tus apuntes directamente desde el buscador.",
+    "Inicio y las herramientas de Documentos se adaptan mejor a pantallas pequeñas.",
+    "El buscador actualiza los resultados al guardar y la calculadora conserva la precisión al encadenar operaciones.",
+    "La exportación explica qué datos incluye y qué materiales debes guardar aparte.",
+    "Se han corregido fallos al cambiar de alumno en Administración y al recuperar borradores.",
+    "Guarda tu trabajo antes de reiniciar. Windows puede mostrar un aviso de SmartScreen porque el instalador no está firmado.",
+    "En macOS la aplicación sigue sin firma ni notarización de Apple. Si la actualización automática falla, descarga el instalador desde la página de la versión."
   ],
-  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.1",
+  "releaseUrl": "https://github.com/elalex2000pro-sketch/Atlantium-Releases/releases/tag/v1.9.2",
   "enabled": false
 }

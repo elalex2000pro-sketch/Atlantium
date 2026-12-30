@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import {
   CalcError,
   evaluateExpression,
@@ -36,16 +35,18 @@ interface CalculatorPanelProps {
 }
 
 const KEY_BASE =
-  "flex h-10 items-center justify-center rounded-xl border border-white/45 bg-white/55 text-[13px] font-medium text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] transition-colors hover:bg-white/85 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.07] dark:text-white/85 dark:hover:bg-white/[0.13]";
+  "flex h-10 max-md:h-11 items-center justify-center rounded-xl border border-white/45 bg-white/55 text-[13px] font-medium text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] transition-colors hover:bg-white/85 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.07] dark:text-white/85 dark:hover:bg-white/[0.13]";
 const KEY_OPERATOR =
-  "flex h-10 items-center justify-center rounded-xl border border-[#0066FF]/25 bg-[#0066FF]/10 text-[14px] font-semibold text-[#0052cc] transition-colors hover:bg-[#0066FF]/18 active:scale-[0.97] dark:border-[#8ab9ff]/25 dark:bg-[#8ab9ff]/12 dark:text-[#b8d4ff] dark:hover:bg-[#8ab9ff]/20";
+  "flex h-10 max-md:h-11 items-center justify-center rounded-xl border border-[#0066FF]/25 bg-[#0066FF]/10 text-[14px] font-semibold text-[#0052cc] transition-colors hover:bg-[#0066FF]/18 active:scale-[0.97] dark:border-[#8ab9ff]/25 dark:bg-[#8ab9ff]/12 dark:text-[#b8d4ff] dark:hover:bg-[#8ab9ff]/20";
 const KEY_SCIENTIFIC =
-  "flex h-9 items-center justify-center rounded-xl border border-white/45 bg-white/40 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white/75 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.05] dark:text-white/65 dark:hover:bg-white/[0.11]";
+  "flex h-9 max-md:h-11 items-center justify-center rounded-xl border border-white/45 bg-white/40 text-[11.5px] font-medium text-slate-600 transition-colors hover:bg-white/75 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.05] dark:text-white/65 dark:hover:bg-white/[0.11]";
 
 function isEditable(element: Element | null): element is HTMLElement {
   if (!element) return false;
-  if (element instanceof HTMLInputElement) return element.type !== "checkbox";
-  if (element instanceof HTMLTextAreaElement) return true;
+  if (element instanceof HTMLInputElement) {
+    return ["text", "search"].includes(element.type) && !element.readOnly && !element.disabled;
+  }
+  if (element instanceof HTMLTextAreaElement) return !element.readOnly && !element.disabled;
   return element instanceof HTMLElement && element.isContentEditable;
 }
 
@@ -95,17 +96,24 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
 
   const append = useCallback((text: string) => {
     setError(null);
+    setCopied(false);
     setResult(null);
-    setExpression((current) => current + text);
-  }, []);
+    setExpression((current) => {
+      if (result === null) return current + text;
+      // Tras «=», un operador continúa con la respuesta y un número inicia otro cálculo.
+      return (/^[+*/^%\-]/.test(text) ? "Ans" : "") + text;
+    });
+  }, [result]);
 
   const clear = useCallback(() => {
+    setCopied(false);
     setExpression("");
     setResult(null);
     setError(null);
   }, []);
 
   const backspace = useCallback(() => {
+    setCopied(false);
     setError(null);
     setResult(null);
     setExpression((current) => current.slice(0, -1));
@@ -127,7 +135,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
       );
     } catch (evaluateError) {
       setError(
-        evaluateError instanceof CalcError ? evaluateError.message : "Expresion no valida",
+        evaluateError instanceof CalcError ? evaluateError.message : "Expresión no válida",
       );
       setResult(null);
     }
@@ -135,6 +143,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
 
   const toggleSign = useCallback(() => {
     setError(null);
+    setCopied(false);
     setResult(null);
     setExpression((current) => {
       if (!current) return "-";
@@ -146,21 +155,31 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
 
   const copyResult = useCallback(async () => {
     const value = shown || "0";
+    setCopied(false);
+    setError(null);
     try {
       await navigator.clipboard.writeText(value);
     } catch {
+      const previousFocus = document.activeElement;
       const area = document.createElement("textarea");
       area.value = value;
+      area.readOnly = true;
       area.style.position = "fixed";
       area.style.opacity = "0";
       document.body.appendChild(area);
       area.select();
       try {
-        document.execCommand("copy");
+        if (!document.execCommand("copy")) {
+          setError("No se pudo copiar");
+          return;
+        }
       } catch {
         setError("No se pudo copiar");
+        return;
+      } finally {
+        area.remove();
+        if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
       }
-      document.body.removeChild(area);
     }
     setCopied(true);
     if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -169,7 +188,11 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
 
   const insertResult = useCallback(() => {
     const target = editableRef.current;
-    if (!target) return;
+    if (!target?.isConnected || !isEditable(target) || !target.getClientRects().length) {
+      setEditableTarget(null);
+      setError("Elige dónde insertar el resultado");
+      return;
+    }
     const value = shown || "0";
     target.focus();
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -179,14 +202,18 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
       target.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    document.execCommand("insertText", false, value);
+    if (!document.execCommand("insertText", false, value)) {
+      setError("No se pudo insertar el resultado");
+    }
   }, [shown]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as Element | null;
-      if (isEditable(target)) return;
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
+          isEditable(target) || target?.closest('input, textarea, select, [aria-modal="true"]')) return;
+      if (event.key === "Enter" && target?.closest("button, a[href], summary")) return;
       if (event.key === "Escape") {
         onClose();
         return;
@@ -201,8 +228,8 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
         backspace();
         return;
       }
-      if (/^[0-9.]$/.test(event.key)) {
-        append(event.key);
+      if (/^[0-9.,]$/.test(event.key)) {
+        append(event.key === "," ? "." : event.key);
         return;
       }
       if (["+", "-", "*", "/", "^", "%", "(", ")"].includes(event.key)) {
@@ -231,9 +258,9 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 16, scale: 0.97 }}
           transition={{ type: "spring", stiffness: 320, damping: 32 }}
-          className="fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] right-4 z-[90] flex w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-white/50 bg-white/70 shadow-[0_30px_80px_-32px_rgba(15,23,42,0.55)] backdrop-blur-3xl md:bottom-6 md:right-6 dark:border-white/12 dark:bg-[#0b0f18]/80"
+          className="fixed bottom-[calc(var(--mobile-nav-offset,0px)+1rem)] right-4 z-[90] flex max-h-[calc(100dvh-var(--mobile-nav-offset,0px)-2rem)] w-[min(360px,calc(100vw-2rem))] flex-col overflow-y-auto overscroll-contain md:max-h-[calc(100dvh-3rem)] rounded-3xl border border-white/50 bg-white/70 shadow-[0_30px_80px_-32px_rgba(15,23,42,0.55)] backdrop-blur-3xl md:bottom-6 md:right-6 dark:border-white/12 dark:bg-[#0b0f18]/80"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-white/40 px-3 py-2.5 dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3 py-2.5 dark:border-white/10">
             <span className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-800 dark:text-white/85">
               <CalculatorIcon className="h-3.5 w-3.5" /> Calculadora
             </span>
@@ -251,7 +278,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
                 type="button"
                 onClick={() => setScientific((current) => !current)}
                 aria-pressed={scientific}
-                title="Funciones cientificas"
+                title="Funciones científicas"
                 className={cn(
                   "h-7 rounded-lg px-2 text-[10px] font-semibold transition-colors",
                   scientific
@@ -277,14 +304,14 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
               <p className="h-4 truncate text-[10.5px] text-slate-500 dark:text-white/40">
                 {topLine || "\u00a0"}
               </p>
-              <p className="truncate text-[26px] font-semibold leading-8 tracking-[-0.02em] text-slate-900 dark:text-white/90">
+              <output aria-label="Resultado" className="block truncate text-[26px] font-semibold leading-8 tracking-[-0.02em] text-slate-900 dark:text-white/90">
                 {shown || "0"}
-              </p>
-              <p className="h-4 truncate text-[10px] text-destructive">{error ?? "\u00a0"}</p>
+              </output>
+              <p role="alert" className="min-h-4 text-[11px] text-destructive">{error ?? "\u00a0"}</p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-1 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1 px-3 py-2">
             <button
               type="button"
               onClick={() => setShowHistory((current) => !current)}
@@ -300,6 +327,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
               <button
                 type="button"
                 onClick={() => void copyResult()}
+                disabled={Boolean(expression && !shown)}
                 className="flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10.5px] font-medium text-slate-600 transition-colors hover:bg-white/70 dark:text-white/60 dark:hover:bg-white/10"
               >
                 {copied ? (
@@ -313,6 +341,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
                 <button
                   type="button"
                   onClick={insertResult}
+                  disabled={Boolean(expression && !shown)}
                   className="flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10.5px] font-medium text-slate-600 transition-colors hover:bg-white/70 dark:text-white/60 dark:hover:bg-white/10"
                 >
                   <ArrowDownToLine className="h-3 w-3" /> Insertar
@@ -321,7 +350,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
             </div>
           </div>
 
-          <div className="max-h-[132px] overflow-y-auto px-3 pb-2">
+          <div className="max-h-[132px] shrink-0 overflow-y-auto px-3 pb-2">
             {showHistory ? (
               history.length === 0 ? (
                 <p className="pb-1 text-[10.5px] text-slate-500 dark:text-white/35">
@@ -472,7 +501,7 @@ export function CalculatorPanel({ open, onClose }: CalculatorPanelProps) {
                 type="button"
                 onClick={equals}
                 aria-label="Calcular resultado"
-                className="flex h-10 items-center justify-center rounded-xl bg-[#1b1b1f] text-[15px] font-semibold text-white shadow-[0_10px_22px_-14px_rgba(0,0,0,0.9)] transition-transform hover:bg-[#2a2a31] active:scale-[0.97] dark:bg-[#e9e4f6] dark:text-[#1d1d1f] dark:hover:bg-white"
+                className="flex h-10 max-md:h-11 items-center justify-center rounded-xl bg-[#1b1b1f] text-[15px] font-semibold text-white shadow-[0_10px_22px_-14px_rgba(0,0,0,0.9)] transition-transform hover:bg-[#2a2a31] active:scale-[0.97] dark:bg-[#e9e4f6] dark:text-[#1d1d1f] dark:hover:bg-white"
               >
                 =
               </button>

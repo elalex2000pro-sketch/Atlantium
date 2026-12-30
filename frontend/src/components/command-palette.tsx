@@ -20,8 +20,9 @@ import {
 
 import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
-import { api } from "@/lib/api";
-import { listBooks } from "@/lib/local-library";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
+import { api, STUDY_DATA_CHANGED } from "@/lib/api";
+import { LIBRARY_CATALOG_CHANGED, listBooks } from "@/lib/local-library";
 import { ALL_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -51,15 +52,40 @@ export function CommandPalette({
   const { cycleTheme } = useTheme();
   const prefersReducedMotion = useReducedMotion();
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const [mounted, setMounted] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [dynamicItems, setDynamicItems] = useState<CommandItem[]>([]);
-  const loadedUserRef = useRef<string | null>(null);
+  const [index, setIndex] = useState<{ owner: string; items: CommandItem[] } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const lookup = useRef<{ owner: string; expires: number } | null>(null);
+  useDialogFocus({
+    open: open && mounted,
+    dialog: dialogRef,
+    initialFocus: inputRef,
+    onClose: () => onOpenChange(false),
+  });
 
   useEffect(() => {
     setMounted(true);
+    const invalidate = () => {
+      lookup.current = null;
+      setRevision(value => value + 1);
+    };
+    window.addEventListener(STUDY_DATA_CHANGED, invalidate);
+    window.addEventListener(LIBRARY_CATALOG_CHANGED, invalidate);
+    window.addEventListener("online", invalidate);
+    return () => {
+      window.removeEventListener(STUDY_DATA_CHANGED, invalidate);
+      window.removeEventListener(LIBRARY_CATALOG_CHANGED, invalidate);
+      window.removeEventListener("online", invalidate);
+    };
   }, []);
+
+  useEffect(() => {
+    lookup.current = null;
+    setIndex(null);
+  }, [user?.id]);
 
   // Atajo global Ctrl+K / Cmd+K (respetando editores enriquecidos donde Ctrl+K inserta enlaces).
   useEffect(() => {
@@ -68,6 +94,7 @@ export function CommandPalette({
         const target = event.target as HTMLElement | null;
         if (
           target?.isContentEditable ||
+          (!open && target?.closest('[aria-modal="true"]')) ||
           target?.closest?.(".ck-content, .ProseMirror, [data-editor-shortcut='link']")
         ) {
           return;
@@ -95,35 +122,35 @@ export function CommandPalette({
       setActiveIndex(0);
       return;
     }
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
-    const userId = user?.id ? String(user.id) : null;
-    if (loadedUserRef.current !== userId) {
-      loadedUserRef.current = userId;
-      setDynamicItems([]);
+    const userId = user?.id;
+    if (!userId) return;
+    if (lookup.current?.owner !== userId || lookup.current.expires <= Date.now()) {
+      // Limitar las consultas repetidas y renovar también cambios hechos en otra pestaña.
+      const request = { owner: userId, expires: Date.now() + 60_000 };
+      lookup.current = request;
+      setIndex(null);
       void Promise.allSettled([
         api.courses(),
         api.tasks(),
         api.notebooks(),
-        userId ? listBooks(userId) : Promise.resolve([]),
+        listBooks(userId),
       ]).then(([coursesRes, tasksRes, notebooksRes, booksRes]) => {
-        if (loadedUserRef.current !== userId) return;
+        if (lookup.current !== request) return;
         const next: CommandItem[] = [];
         if (coursesRes.status === "fulfilled") {
-          for (const course of coursesRes.value.slice(0, 12)) {
+          for (const course of coursesRes.value) {
             next.push({
               id: `course-${course.id}`,
               group: "Asignaturas",
               label: course.name,
               meta: course.teacher ?? undefined,
               icon: GraduationCap,
-              onSelect: () => navigate("/academics"),
+              onSelect: () => navigate(`/academics?course=${course.id}`),
             });
           }
         }
         if (tasksRes.status === "fulfilled") {
-          for (const task of tasksRes.value
-            .filter((t) => t.status !== "completed" && t.status !== "archived")
-            .slice(0, 12)) {
+          for (const task of tasksRes.value.filter(t => t.status !== "completed" && t.status !== "archived")) {
             next.push({
               id: `task-${task.id}`,
               group: "Tareas",
@@ -134,7 +161,8 @@ export function CommandPalette({
           }
         }
         if (notebooksRes.status === "fulfilled") {
-          for (const nb of notebooksRes.value.slice(0, 12)) {
+          for (const nb of notebooksRes.value) {
+            if (nb.user_id !== userId) continue;
             next.push({
               id: `nb-${nb.id}`,
               group: "Cuadernos",
@@ -145,7 +173,7 @@ export function CommandPalette({
           }
         }
         if (booksRes.status === "fulfilled") {
-          for (const book of booksRes.value.slice(0, 10)) {
+          for (const book of booksRes.value) {
             next.push({
               id: `book-${book.id}`,
               group: "Biblioteca",
@@ -155,11 +183,13 @@ export function CommandPalette({
             });
           }
         }
-        setDynamicItems(next);
+        setIndex({ owner: userId, items: next });
+        if ([coursesRes, tasksRes, notebooksRes, booksRes].some(result => result.status === "rejected")) {
+          lookup.current = null;
+        }
       });
     }
-    return () => window.cancelAnimationFrame(frame);
-  }, [open, navigate, user?.id]);
+  }, [open, navigate, user?.id, revision]);
 
   const staticItems = useMemo<CommandItem[]>(
     () => [
@@ -186,12 +216,12 @@ export function CommandPalette({
         label: "Nueva tarea",
         keywords: "crear añadir planificador",
         icon: CalendarPlus,
-        onSelect: () => navigate("/planner"),
+        onSelect: () => navigate("/planner?new=task"),
       },
       {
         id: "act-focus",
         group: "Acciones rápidas",
-        label: "Iniciar sesión de enfoque",
+        label: "Abrir el temporizador de enfoque",
         keywords: "pomodoro temporizador",
         icon: Target,
         onSelect: () => navigate("/focus"),
@@ -221,7 +251,7 @@ export function CommandPalette({
 
   const filtered = useMemo(() => {
     const q = normalize(query);
-    const pool = q ? [...staticItems, ...dynamicItems] : staticItems;
+    const pool = q && index && index.owner === user?.id ? [...staticItems, ...index.items] : staticItems;
     if (!q) return pool.slice(0, 14);
     return pool
       .filter((item) => {
@@ -229,7 +259,7 @@ export function CommandPalette({
         return hay.includes(q);
       })
       .slice(0, 18);
-  }, [query, staticItems, dynamicItems]);
+  }, [query, staticItems, index, user?.id]);
 
   useEffect(() => {
     if (activeIndex >= filtered.length) setActiveIndex(0);
@@ -238,10 +268,8 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onOpenChange(false);
-      } else if (event.key === "ArrowDown") {
+      if (event.isComposing || event.target !== inputRef.current) return;
+      if (event.key === "ArrowDown") {
         event.preventDefault();
         setActiveIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
       } else if (event.key === "ArrowUp") {
@@ -254,7 +282,11 @@ export function CommandPalette({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, filtered, activeIndex, onOpenChange]);
+  }, [open, filtered, activeIndex]);
+
+  useEffect(() => {
+    if (open) dialogRef.current?.querySelector("[data-active-result]")?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, Array<{ item: CommandItem; flatIndex: number }>>();
@@ -281,6 +313,8 @@ export function CommandPalette({
           className="fixed inset-0 z-[95] flex items-start justify-center bg-black/35 px-4 pt-[14vh] backdrop-blur-[2px] dark:bg-black/55"
         >
           <motion.section
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Buscador rápido"
@@ -295,6 +329,7 @@ export function CommandPalette({
               <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
               <input
                 ref={inputRef}
+                aria-label="Buscar en Atlantium"
                 type="text"
                 value={query}
                 onChange={(event) => {
@@ -326,6 +361,7 @@ export function CommandPalette({
                       return (
                         <button
                           key={item.id}
+                          data-active-result={active ? "" : undefined}
                           type="button"
                           onMouseEnter={() => setActiveIndex(flatIndex)}
                           onClick={item.onSelect}

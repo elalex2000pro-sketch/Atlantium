@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Loader2, RefreshCw, Save, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,13 @@ const PRIORITY_LABELS: Record<ReportPriority, string> = {
   critical: "Crítica",
 };
 
+const CATEGORY_LABELS: Record<string, string> = {
+  bug: "Fallo", suggestion: "Sugerencia", other: "Otro",
+};
+const SYNC_LABELS: Record<string, string> = {
+  pending: "En cola", pending_config: "Sin configurar", synced: "Sincronizado", failed: "Error de sincronización",
+};
+
 const STATUS_STYLES: Record<string, string> = {
   open: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
   in_review: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
@@ -49,6 +56,7 @@ export function AdminReportsTab() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
   const [busy, setBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +70,7 @@ export function AdminReportsTab() {
   const [draftResolution, setDraftResolution] = useState("");
 
   const load = useCallback(async () => {
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -74,13 +83,15 @@ export function AdminReportsTab() {
         }),
         adminApi.sheetsStatus().catch(() => null),
       ]);
+      if (request !== requestId.current) return;
       setItems(reportsRes.items);
       setCounts(reportsRes.counts);
       if (sheetsRes) setSheets(sheetsRes);
     } catch (err) {
+      if (request !== requestId.current) return;
       setError(err instanceof Error ? err.message : "No se pudieron cargar los reportes.");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, [statusFilter, categoryFilter, priorityFilter, search]);
 
@@ -181,8 +192,8 @@ export function AdminReportsTab() {
             </p>
             <p className="text-[12px] text-muted-foreground">
               {sheets
-                ? `En cola: ${sheets.counts.pending} · Sin config: ${sheets.counts.pending_config} · Sincronizados: ${sheets.counts.synced} · Fallidos: ${sheets.counts.failed}`
-                : "Reutiliza ATL-095 con idempotencia por ID y datos pseudonimizados (sin IA)."}
+                ? `En cola ${sheets.counts.pending} · Sin configurar ${sheets.counts.pending_config} · Sincronizados ${sheets.counts.synced} · Fallidos ${sheets.counts.failed}`
+                : "No se pudo consultar el estado de sincronización."}
             </p>
           </div>
         </div>
@@ -203,6 +214,7 @@ export function AdminReportsTab() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
+            aria-label="Buscar reportes"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por mensaje, ruta o correo…"
@@ -261,9 +273,8 @@ export function AdminReportsTab() {
               {items.map((rep) => (
                 <li
                   key={rep.id}
-                  onClick={() => selectReport(rep)}
                   className={cn(
-                    "cursor-pointer space-y-1.5 px-4 py-3 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]",
+                    "relative space-y-1.5 px-4 py-3 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]",
                     selectedId === rep.id && "bg-primary/[0.07]",
                   )}
                 >
@@ -278,16 +289,24 @@ export function AdminReportsTab() {
                         {STATUS_LABELS[rep.status] ?? rep.status}
                       </span>
                       <span className="rounded-full border border-[var(--ws-border)] px-2 py-0.5 text-[11px] text-muted-foreground">
-                        {rep.category} · {PRIORITY_LABELS[rep.priority] ?? rep.priority}
+                        {CATEGORY_LABELS[rep.category] ?? rep.category} · {PRIORITY_LABELS[rep.priority] ?? rep.priority}
                       </span>
                     </div>
                     <span className="text-[11px] text-muted-foreground">
-                      {rep.route || "/"} · {rep.platform} {rep.app_version || ""}
+                      {rep.route || "/"} · {rep.platform === "desktop" ? "Escritorio" : "Web"} {rep.app_version || ""}
                     </span>
                   </div>
-                  <p className="line-clamp-2 text-[13px] text-foreground">{rep.message}</p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={selectedId === rep.id}
+                    onClick={() => selectReport(rep)}
+                    className="line-clamp-2 w-full text-left text-[13px] text-foreground after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    {rep.message}
+                  </button>
                   <p className="text-[11.5px] text-muted-foreground">
-                    {rep.user_email} · Sheets: {rep.sheet_sync_status}
+                    {rep.user_email} · Sheets · {SYNC_LABELS[rep.sheet_sync_status] ?? rep.sheet_sync_status}
                   </p>
                 </li>
               ))}

@@ -148,11 +148,7 @@ jobs:
         working-directory: frontend
       - run: node scripts/release/check.cjs
       - run: node --test scripts/release/check.test.cjs
-      - run: node --test tests/desktop-updater.test.cjs
-        working-directory: frontend
-      - run: node --test tests/pwa.test.cjs
-        working-directory: frontend
-      - run: node tests/storage-usage.test.cjs
+      - run: npm run test:unit
         working-directory: frontend
       - run: npm run typecheck
         working-directory: frontend
@@ -160,11 +156,17 @@ jobs:
         working-directory: frontend
       - run: npm exec --no -- playwright-core install --with-deps chromium
         working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
       - run: node tests/studio-recovery-e2e.cjs
         working-directory: frontend
       - run: node tests/storage-usage-e2e.cjs
         working-directory: frontend
-      - run: npm run build
+      - run: npm run test:pilot
+        working-directory: frontend
+        env:
+          SMOKE_OUTPUT: ${{ runner.temp }}/academic-pilot
+      - run: node tests/admin-e2e.cjs
         working-directory: frontend
       - run: npm run test:smoke
         working-directory: frontend
@@ -174,5 +176,10 @@ jobs:
         if: failure()
         with:
           name: smoke-diagnostics
-          path: ${{ runner.temp }}/academic-smoke
+          path: |
+            ${{ runner.temp }}/academic-smoke/**/*.png
+            ${{ runner.temp }}/academic-smoke/*.json
+            ${{ runner.temp }}/academic-pilot/pilot/*.png
+            ${{ runner.temp }}/academic-pilot/pilot/*.json
+            !${{ runner.temp }}/academic-smoke/pwa-profile-*/**
           if-no-files-found: ignore

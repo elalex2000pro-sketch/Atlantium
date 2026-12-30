@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { WEB_APP_VERSION } from "@/lib/app-update";
-import { lockBodyScroll } from "@/lib/scroll-lock";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { cn } from "@/lib/utils";
 
 type FeedbackCategory = "bug" | "suggestion" | "other";
@@ -39,17 +39,19 @@ export function BugReportButton({
   open: controlledOpen,
   onOpenChange,
   hideTrigger = false,
+  returnFocus,
 }: {
   className?: string;
   compact?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  returnFocus?: RefObject<HTMLElement>;
 }) {
   const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const autoCloseTimerRef = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
@@ -96,13 +98,28 @@ export function BugReportButton({
     setOpen(false);
   }, [submitting, clearAutoCloseTimer, setOpen]);
 
-  const handleOpen = useCallback(() => {
+  useDialogFocus({
+    open: open && mounted,
+    dialog: dialogRef,
+    onClose: handleClose,
+    initialFocus: textareaRef,
+    returnFocus: returnFocus ?? triggerRef,
+  });
+
+  useEffect(() => {
+    if (!open) {
+      wasOpenRef.current = false;
+      setSubmitted(false);
+      setError(null);
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     clearAutoCloseTimer();
     setError(null);
     setSubmitted(false);
     setPlatform(detectPlatform());
     setRoute((pathname || "/").slice(0, 200));
-    setOpen(true);
 
     // Intenta leer /version.json para reflejar la versión publicada más reciente.
     void fetch("/version.json", { cache: "no-store" })
@@ -115,40 +132,7 @@ export function BugReportButton({
       .catch(() => {
         // Fallback seguro a WEB_APP_VERSION ya inicializado.
       });
-  }, [clearAutoCloseTimer, pathname, setOpen]);
-
-  useEffect(() => {
-    if (!open) {
-      if (wasOpenRef.current) {
-        wasOpenRef.current = false;
-        triggerRef.current?.focus({ preventScroll: true });
-      }
-      return;
-    }
-
-    setPlatform(detectPlatform());
-    setRoute((pathname || "/").slice(0, 200));
-    wasOpenRef.current = true;
-    const releaseScroll = lockBodyScroll();
-    const frame = window.requestAnimationFrame(() => {
-      textareaRef.current?.focus({ preventScroll: true });
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (submitting) return;
-        event.preventDefault();
-        handleClose();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onKeyDown);
-      releaseScroll();
-    };
-  }, [open, submitting, handleClose]);
+  }, [open, pathname, clearAutoCloseTimer]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -206,7 +190,7 @@ export function BugReportButton({
           type="button"
           variant="ghost"
           size="icon"
-          onClick={handleOpen}
+          onClick={() => setOpen(true)}
           aria-label="Reportar un fallo"
           aria-haspopup="dialog"
           aria-expanded={open}
@@ -235,6 +219,8 @@ export function BugReportButton({
                   className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/35 p-3 pb-[calc(var(--mobile-nav-offset)+0.75rem)] backdrop-blur-sm sm:p-4 sm:pb-4"
                 >
                   <motion.section
+                    ref={dialogRef}
+                    tabIndex={-1}
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="bug-report-modal-title"
@@ -266,7 +252,6 @@ export function BugReportButton({
                         </div>
                       </div>
                       <Button
-                        ref={closeButtonRef}
                         type="button"
                         variant="ghost"
                         size="icon"

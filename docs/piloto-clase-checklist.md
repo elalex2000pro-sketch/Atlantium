@@ -1,6 +1,8 @@
 # Checklist de preparación del piloto de clase (`ATL-056`)
 
-Fecha: 25/12/2026  
+Ver también la [auditoría del piloto](auditoria-piloto.md).
+
+Fecha: 29/12/2026
 Alcance: piloto controlado de **~20 compañeros** (registro libre, sin códigos ni correo institucional obligatorio).
 
 ## 1. Puertas técnicas obligatorias antes de invitar alumnos
@@ -12,7 +14,7 @@ Alcance: piloto controlado de **~20 compañeros** (registro libre, sin códigos 
 - [ ] `ATL-044` — Validar descarga de PDF grandes (> 50–200 MB) y consumo de RAM en Render alojado.
 - [ ] `ATL-049` — Completar checklist manual de copias cifradas/restauración (`#209`) y migraciones `0028`/`0029` en producción.
 - [ ] `ATL-136` — Validar recuperación de borradores de Cuadernos en uso real.
-- [ ] `#201` — Probar permisos, expulsión y reingreso en Aulas con **2 cuentas de prueba autorizadas** en entorno aislado.
+- [x] `#201` — Verificados permisos, expulsión y reingreso en Aulas con **2 cuentas de prueba autorizadas** en entorno aislado.
 
 ### Producto y canal de feedback
 - [x] `ATL-095` — Botón discreto de reporte de fallos (`POST /api/v1/feedback`, fusionado).
@@ -23,7 +25,7 @@ Alcance: piloto controlado de **~20 compañeros** (registro libre, sin códigos 
 - [x] `ATL-004` — PR `#221` fusionado (compañeros trabajando en cada tarea).
 
 ### Calidad visual, móvil y escritorio
-- [ ] Confirmar revisión visual tras PR `#219` (auditoría visual completa, tokens grafito y navegación) y `#215`/`#216` (Ajustes).
+- [ ] Confirmar revisión visual tras PR `#219` (auditoría visual completa, tokens grafito y navegación), `#215`/`#216` (Ajustes) y `#236` (limpieza y refactorización bloques 1–4).
 - [ ] Validar `#212` (Agenda/exportación móvil) y `#213` (Academic Office) en Safari y un móvil físico.
 - [ ] `ATL-038` / `#211` — Validar actualización directa (`1.8.0 → 1.9.0`) y reinstalación NSIS en Windows real (ver `docs/checklist-actualizacion-escritorio.md`).
 
@@ -31,7 +33,9 @@ Alcance: piloto controlado de **~20 compañeros** (registro libre, sin códigos 
 - [x] PR `#220` fusionado (`ATL-057`, `ATL-059`).
 - [x] PR `#224` fusionado (`ATL-037`, instalador `Atlantium-Setup.exe` + copia compatible).
 - [x] PR `#225` fusionado (`ATL-140`, evaluación técnica y de licencia de PdfCraft) y PR `#226` (checklists).
-- [ ] Release candidato **`1.9.0`** (en preparación en `feat/release-1.9.0`): validar borrador en `Atlantium-Releases` y aprobar publicación final para que los alumnos instalen/actualicen directamente a la build con nombre **Atlantium** y `#211`–`#227`.
+- [x] PR `#231` (estilos/SW), `#232` (manifiesto `v1.9.0`), `#233` (icono F2.2 · Zafiro Glow y preparación `v1.9.1`), `#234` (web oficial en `website/`) y `#236` (optimización y limpieza integral) fusionados en `main`.
+- [x] Release **`v1.9.0`** publicado como `Latest` en `Atlantium-Releases` (`2026-12-28T03:36:50Z`).
+- [ ] Release **`v1.9.1`** (nuevo icono F2.2): preparado en `frontend/public/version.json` con `"enabled": false`; pendiente de compilar/publicar en `Atlantium-Releases` si se desea activar el aviso.
 
 ## 2. Operación durante las 2–4 semanas de piloto
 

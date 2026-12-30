@@ -55,7 +55,7 @@ const RESULTS: SettingsResult[] = [
   { tab: "account", id: "setting-sync", label: "Sincronización", keywords: "sincronizar ahora Moodle Classroom" },
   { tab: "account", id: "setting-data-center", label: "Centro de datos", keywords: "mis datos nube inventario cuota respaldo json" },
   { tab: "account", id: "setting-local-storage", label: "Almacenamiento local", keywords: "uso datos copia dispositivo navegador" },
-  { tab: "account", id: "setting-export", label: "Exportar tu información", keywords: "datos excel xlsx json copia completa tareas cuadernos" },
+  { tab: "account", id: "setting-export", label: "Exportar tu información", keywords: "datos de estudio excel xlsx json copia archivos tareas cuadernos" },
   { tab: "account", id: "setting-recovery", label: "Recuperación de contraseña", keywords: "pregunta seguridad respuesta" },
   { tab: "account", id: "setting-verification", label: "Verificar correo institucional", keywords: "verificación institucional correo educativo tick azul" },
   { tab: "desktop", id: "setting-install", label: "Instalador y actualizaciones", keywords: "descargar instalador versión buscar actualizaciones escritorio Windows PWA" },

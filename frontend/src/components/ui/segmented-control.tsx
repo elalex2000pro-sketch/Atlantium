@@ -65,8 +65,7 @@ export function SegmentedControl<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]",
-        size === "sm" ? "h-8" : "h-9",
+        "inline-flex shrink-0 items-stretch rounded-[7px] border border-[var(--ws-border)] bg-black/[0.03] p-0.5 dark:bg-white/[0.04]",
         className,
       )}
     >
@@ -84,8 +83,8 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              "relative inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-45",
-              size === "sm" ? "px-2.5 text-[12px]" : "px-3 text-[12.5px]",
+              "relative inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-45",
+              size === "sm" ? "px-2.5 text-[12px] md:min-h-[26px]" : "px-3 text-[12.5px] md:min-h-[30px]",
               active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >

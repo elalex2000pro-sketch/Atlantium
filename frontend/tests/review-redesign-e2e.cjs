@@ -586,7 +586,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       // La selección explícita de Biología debe prevalecer sobre Historia en primer lugar.
       await page.route('**/api/v1/notebooks', async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
-        const response = await route.fetch();
+        const response = await route.fetch({ maxRetries: 2 });
         const notebooks = await response.json();
         notebooks.sort((a, b) => Number(b.id === historyNotebook.id) - Number(a.id === historyNotebook.id));
         await route.fulfill({ response, json: notebooks });
@@ -847,6 +847,7 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
       assert.deepEqual(retiredRequests, []);
       assert.deepEqual(errors, [], `Page errors on 1920: ${errors.join('; ')}`);
     } finally {
+      await Promise.all(context.pages().map(p => p.unrouteAll({ behavior: 'wait' })));
       await context.close();
     }
   }

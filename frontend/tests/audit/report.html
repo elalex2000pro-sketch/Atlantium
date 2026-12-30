@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditoría del piloto · Atlantium</title>
+<style>
+  :root{font:15px/1.5 system-ui,sans-serif;color:#20242a;background:#fafafa;--muted:#595e66;--line:#dde1e6;--surface:#fff;--blue:#065abd}
+  *{box-sizing:border-box}body{max-width:1160px;margin:0 auto;padding:24px}header{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px}header span{color:var(--muted)}
+  h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.04em;margin:28px 0 0}p{color:var(--muted);max-width:88ch;margin:6px 0 18px}h2{font-size:20px;margin-top:30px}
+  .summary{display:flex;flex-wrap:wrap;gap:16px 38px;border-block:1px solid var(--line);padding:16px 0;color:var(--muted)}
+  .summary b{display:block;color:var(--blue);font-size:26px;font-variant-numeric:tabular-nums}
+  input,select{font:inherit;border:1px solid var(--line);padding:9px 10px;border-radius:8px;color:inherit;background:var(--surface);min-width:0}input{flex:1 1 270px}select{max-width:100%}
+  .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}label{display:flex;align-items:center;gap:5px}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:3px}summary{cursor:pointer;font-weight:600}details{margin:18px 0}
+  .scroll{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{position:sticky;top:0;background:var(--surface);z-index:1}code{font-size:12px;overflow-wrap:anywhere}td:first-child{min-width:136px}td:nth-child(2){min-width:180px}td:nth-child(3){min-width:180px}
+  small{display:block;color:var(--muted);font-size:12px}strong{font-variant-numeric:tabular-nums}
+  [data-state="Activado"],[data-state="superada"]{color:#107548}[data-state="fallida"]{color:#b52131}[data-state="Visible sin activar"]{color:#995502}
+  #count{margin-left:auto;color:var(--muted)}footer{margin-top:16px;color:var(--muted);font-size:13px}
+  #runs ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px 24px;font-size:14px}
+  #runs li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding-bottom:6px}
+  #runs b{font-size:12px}#navigation button{border:0;background:transparent;color:var(--blue);font:inherit;text-decoration:underline;cursor:pointer;padding:4px 0}
+  details>p,.scroll{margin-top:10px}.scroll table{font-variant-numeric:tabular-nums}#rows td:nth-child(2){overflow-wrap:anywhere}
+  .scroll td small+small{margin-top:3px}#navigation td:nth-child(3){min-width:100px}
+  @media(max-width:600px){body{padding:16px}.summary{display:grid;grid-template-columns:1fr 1fr}.filters>*{width:100%}}
+  @media(prefers-color-scheme:dark){:root{color:#ededee;background:#141518;--surface:#1c1e22;--muted:#b0b6bf;--line:#373b42;--blue:#8ebeff}
+    [data-state="Activado"],[data-state="superada"]{color:#76dbac}[data-state="fallida"]{color:#ff979a}[data-state="Visible sin activar"]{color:#ffc585}}
+</style>
+<header><svg width="26" height="24" viewBox="0 0 28 24" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" aria-hidden="true"><path d="M2 22 14 2 26 22M8 22l6-10 6 10"/></svg><b>Atlantium</b><span>Control de calidad del piloto</span></header>
+<main>
+<h1>Auditoría de la interfaz</h1>
+<p id="intro"></p>
+<div class="summary" id="metrics"></div>
+<details open><summary id="status">Pruebas de extremo a extremo</summary><div id="runs"></div></details>
+<details><summary id="navTitle">Rutas comprobadas</summary>
+<p>Selecciona una ruta para filtrar los controles. Las redirecciones se comprueban en la ruta de entrada y sus controles aparecen en el destino.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Rutas"><table><thead><tr><th>Ruta</th><th>Resultado del recorrido</th><th>Pruebas superadas</th><th>Controles activados / observados</th><th>Recorridos</th></tr></thead><tbody id="navigation"></tbody></table></div></details>
+<details><summary id="details">Comprobaciones detalladas</summary><div class="scroll" tabindex="0" role="region" aria-label="Comprobaciones"><table><thead><tr><th>Resultado</th><th>Comprobación</th><th>Recorrido</th></tr></thead><tbody id="checks"></tbody></table></div></details>
+<h2>Inventario de controles</h2>
+<p>«Superada» en esta tabla se refiere a la interacción técnica. Solo las comprobaciones detalladas y las pruebas de cada recorrido verifican efectos concretos, como conservar un apunte tras recargarlo. Una definición puede generar varios botones y aparecer en distintas pantallas.</p>
+<div class="filters">
+<input id="search" type="search" aria-label="Buscar control o archivo" placeholder="Buscar control o archivo">
+<select id="state" aria-label="Estado"><option value="">Todos los estados</option></select>
+<select id="outcome" aria-label="Resultado técnico"><option value="">Todos los resultados</option></select>
+<select id="route" aria-label="Ruta observada"><option value="">Todas las rutas</option></select>
+<strong id="count" aria-live="polite"></strong>
+</div>
+<p><small>Al elegir una ruta se muestra la actividad observada allí. Los controles sin observar solo aparecen en la vista global.</small></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Detalle de controles">
+<table><thead><tr><th>Interacción</th><th>Control</th><th>Origen en frontend/src</th><th>Evidencia</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+</main>
+<footer>Pruebas con datos sintéticos. El inventario cubre elementos JSX de Atlantium. Los controles internos de editores externos, ventanas nativas y gestos requieren comprobaciones específicas.</footer>
+<script id="data" type="application/json">/*AUDIT_DATA*/</script>
+<script>
+  const data = JSON.parse(document.getElementById('data').textContent);
+  const el = id => document.getElementById(id);
+  const put = (parent, tag, value) => {
+    const item = document.createElement(tag);
+    if (value != null) item.textContent = value;
+    parent.append(item);
+    return item;
+  };
+  const names = data.labels;
+  el('intro').textContent = data.routes.length+' rutas en el proyecto y '+data.rows.length+' definiciones de controles. Entorno local aislado.';
+  for (const [label, count] of Object.entries(data.counts)) {
+    const metric = put(el('metrics'),'div');
+    put(metric,'b',count);
+    metric.append(label);
+    el('state').add(new Option(label,label));
+  }
+  for (const route of data.routes.sort()) el('route').add(new Option(route,route));
+  for (const [result,n] of Object.entries(data.totals)) el('outcome').add(new Option(result+' · '+n,result));
+  const passed = Object.values(data.results).filter(v => v==='superada').length;
+  el('status').append(' · '+passed+' de '+Object.keys(data.results).length+' superadas');
+  const list = put(el('runs'),'ul');
+  for (const [key, result] of Object.entries(data.results)) {
+    const item = put(list,'li', names[key] || key);
+    put(item,'b',result).dataset.state = result;
+  }
+  const progress = items => items.filter(item => item.status==='superada').length+' de '+items.length;
+  el('navTitle').append(' · '+progress(data.navigation));
+  for (const {route,status,passed,observed,activated,series} of data.navigation) {
+    const row = put(el('navigation'),'tr');
+    const button = put(put(row,'td'),'button',route);
+    button.addEventListener('click', () => {
+      el('route').value=route;
+      for (const key of ['search','state','outcome']) el(key).value='';
+      draw();
+      el('route').focus();
+      el('search').scrollIntoView({block:'center'});
+    });
+    put(row,'td',status).dataset.state = status;
+    put(row,'td',passed);
+    put(row,'td',activated+' / '+observed);
+    put(row,'td',series.map(s => names[s] || s).join(' · '));
+  }
+  el('details').append(' · '+progress(data.checks)+' superadas');
+  for (const {label, status, suite} of data.checks) {
+    const row = put(el('checks'),'tr');
+    put(row,'td',status).dataset.state = status;
+    put(row,'td',label);
+    put(row,'td',names[suite] || suite);
+  }
+  const normalize = value => value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  function draw(){
+    const body = document.createDocumentFragment();
+    const search = normalize(el('search').value.trim());
+    const route = el('route').value;
+    for (const row of data.rows) {
+      if (search && !normalize([row.label,row.type,row.file,row.line,'#'+row.id].join(' ')).includes(search)) continue;
+      const current = route ? row.byRoute[route] : row;
+      if (!current || (el('outcome').value && current.status!==el('outcome').value)) continue;
+      if (el('state').value && current.state!==el('state').value) continue;
+      const evidence = Object.entries(row.evidence).filter(([key]) => !route || key.endsWith(' · '+route));
+      const level = Math.max(0,...evidence.map(([,n])=>n));
+      const tr = put(body,'tr');
+      const outcome = put(tr,'td');
+      put(outcome,'b',current.status).dataset.state = current.status;
+      put(outcome,'small',current.state);
+      const ctl = put(tr,'td',row.label || 'Etiqueta dinámica');
+      put(ctl,'small',row.type+' · #'+row.id);
+      put(put(tr,'td'),'code',row.file+':'+row.line+':'+row.column);
+      const cell = put(tr,'td',current.reason);
+      for (const [key,n] of evidence) if (n===level) {
+        const [suite,where] = key.split(' · ');
+        put(cell,'small',(names[suite] || suite)+' · '+where);
+      }
+      for (const attempt of row.attempts) if (!route || route===attempt.route) {
+        put(cell,'small',attempt.route+' · '+attempt.reason);
+      }
+    }
+    el('count').textContent = body.childElementCount+' controles';
+    el('rows').replaceChildren(body);
+  }
+  for (const key of ['search','state','outcome','route']) el(key).addEventListener('input',draw);
+  draw();
+</script>
+</html>

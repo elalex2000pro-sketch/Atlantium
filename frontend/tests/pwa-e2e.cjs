@@ -7,14 +7,14 @@ const http = require('node:http');
 async function verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture }) {
   const reports = [];
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
     const profile = await fs.mkdtemp(path.join(output, `pwa-profile-${viewport.width}-`));
     const context = await browser.browserType().launchPersistentContext(profile, {
       headless: true, viewport, serviceWorkers: 'allow', permissions: ['notifications'],
       // Explicit chromium selects the full browser's new headless mode;
       // headless-shell denies notifications even after granting permissions.
-      channel,
+      ...require('./browser-options.cjs').browserOptions({ persistent: true }),
     });
+    await browser.attachContext?.(context);
     await context.addInitScript(({ token, user }) => {
       localStorage.setItem('autopilot_token', token);
       localStorage.setItem('autopilot_user', JSON.stringify(user));

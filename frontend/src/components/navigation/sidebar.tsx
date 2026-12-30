@@ -451,7 +451,7 @@ export function Sidebar({
             )}
           </button>
 
-          <BugReportButton hideTrigger open={bugOpen} onOpenChange={setBugOpen} />
+          <BugReportButton hideTrigger open={bugOpen} onOpenChange={setBugOpen} returnFocus={profileTriggerRef} />
         </div>
       </LayoutGroup>
     </aside>

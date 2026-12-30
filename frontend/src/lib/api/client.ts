@@ -21,6 +21,7 @@ import {
 import { ApiError, extractErrorCode, extractErrorMessage } from "./errors";
 
 const TOKEN_KEY = "autopilot_token";
+export const STUDY_DATA_CHANGED = "atlantium:study-data-changed";
 const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
 export const OFFLINE_SYNCED_EVENT = "atlantium:offline-synced";
 
@@ -241,6 +242,12 @@ export async function request<T>(
         0,
         "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
       );
+    }
+
+    // Invalidar el índice del buscador tras una escritura confirmada, incluidas las bajas 204.
+    if (response.ok && method !== "GET" && typeof window !== "undefined" &&
+        /^\/api\/v1\/(tasks|courses|notebooks)(\/|$)/.test(path) && path !== "/api/v1/tasks/overdue-prompts") {
+      window.dispatchEvent(new Event(STUDY_DATA_CHANGED));
     }
 
     if (response.status === 204 && !requireLocalCopy) {

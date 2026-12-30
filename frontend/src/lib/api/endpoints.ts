@@ -845,7 +845,7 @@ export const api = {
     downloadAuthenticated(
       "/api/v1/exports/account.json",
       "atlantium-mis-datos.json",
-      "No se pudo exportar la copia completa en JSON",
+      "No se pudo exportar los datos de estudio en JSON",
     ),
   exportTasksExcel: () =>
     downloadAuthenticated(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BadgeCheck, Loader2, LogOut, Search, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -21,7 +21,7 @@ const FILTERS = [
   { id: "inactive_30d", label: "Inactivos 30d" },
   { id: "suspended", label: "Suspendidos" },
   { id: "verified", label: "Verificados" },
-  { id: "admins", label: "Admins" },
+  { id: "admins", label: "Administradores" },
 ];
 
 export function AdminUsersTab() {
@@ -32,6 +32,8 @@ export function AdminUsersTab() {
   const [filterBy, setFilterBy] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +50,7 @@ export function AdminUsersTab() {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
 
   const loadList = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
     setError(null);
     try {
@@ -55,12 +58,16 @@ export function AdminUsersTab() {
         adminApi.users({ search: search || undefined, filter_by: filterBy }),
         adminApi.groups().catch(() => [] as UserGroupAdmin[]),
       ]);
+      if (request !== listRequest.current) return;
       setUsers(list);
       setGroups(groupRows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar las cuentas.");
+      if (request === listRequest.current) {
+        setUsers([]);
+        setError(err instanceof Error ? err.message : "No se pudieron cargar las cuentas.");
+      }
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [search, filterBy]);
 
@@ -69,12 +76,20 @@ export function AdminUsersTab() {
   }, [loadList]);
 
   const loadDetail = useCallback(
-    async (id: string) => {
+    async (id: string, refresh = false) => {
+      const request = ++detailRequest.current;
       setSelectedId(id);
+      setDetail(null);
       setError(null);
-      setNotice(null);
+      if (!refresh) setNotice(null);
+      // Ni el motivo ni la confirmación de una acción se reutilizan para otra cuenta.
+      setDeleteReason("");
+      setDeleteConfirm("");
+      setSuspendReason("");
+      setPermReason("");
       try {
         const data = await adminApi.userDetail(id);
+        if (request !== detailRequest.current) return;
         setDetail(data);
         setNotesDraft(data.admin_notes ?? "");
         setPermDraft(data.admin_permissions ?? []);
@@ -84,23 +99,23 @@ export function AdminUsersTab() {
           .map((g) => g.id);
         setSelectedGroups(memberGroupIds);
       } catch (err) {
+        if (request !== detailRequest.current) return;
+        setSelectedId(null);
         setError(err instanceof Error ? err.message : "No se pudo cargar el detalle.");
       }
     },
     [groups],
   );
 
-  async function runAction(label: string, fn: () => Promise<unknown>, reloadAfter = true) {
+  async function runAction(label: string, fn: () => Promise<unknown>, refreshDetail = true) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await fn();
       setNotice(label);
-      if (reloadAfter) {
-        await loadList();
-        if (selectedId) await loadDetail(selectedId);
-      }
+      await loadList();
+      if (refreshDetail && selectedId) await loadDetail(selectedId, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al ejecutar la acción.");
     } finally {
@@ -126,6 +141,7 @@ export function AdminUsersTab() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
+            aria-label="Buscar cuentas"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por correo, nombre o @usuario…"
@@ -138,6 +154,7 @@ export function AdminUsersTab() {
               key={f.id}
               type="button"
               onClick={() => setFilterBy(f.id)}
+              aria-pressed={filterBy === f.id}
               className={cn(
                 "rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors",
                 filterBy === f.id
@@ -173,19 +190,26 @@ export function AdminUsersTab() {
                 {users.map((u) => (
                   <tr
                     key={u.id}
-                    onClick={() => void loadDetail(u.id)}
                     className={cn(
-                      "cursor-pointer transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]",
+                      "relative transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]",
                       selectedId === u.id && "bg-primary/[0.07]",
                     )}
                   >
                     <td className="px-4 py-2.5">
-                      <p className="flex items-center gap-1 font-medium text-foreground">
-                        <span className="truncate">{u.full_name || u.email.split("@")[0]}</span>
-                        {u.is_verified ? <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-sky-500" /> : null}
-                        {u.is_superadmin ? <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" /> : null}
-                      </p>
-                      <p className="truncate text-[11.5px] text-muted-foreground">{u.email}</p>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={selectedId === u.id}
+                        onClick={() => void loadDetail(u.id)}
+                        className="block w-full text-left after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <span className="flex items-center gap-1 font-medium text-foreground">
+                          <span className="truncate">{u.full_name || u.email.split("@")[0]}</span>
+                          {u.is_verified ? <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-sky-500" /> : null}
+                          {u.is_superadmin ? <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" /> : null}
+                        </span>
+                        <span className="block truncate text-[11.5px] text-muted-foreground">{u.email}</span>
+                      </button>
                     </td>
                     <td className="px-3 py-2.5">
                       <span
@@ -215,7 +239,7 @@ export function AdminUsersTab() {
         <aside className="ws-surface space-y-4 rounded-2xl border border-[var(--ws-border)] p-4">
           {!detail ? (
             <p className="py-8 text-center text-[13px] text-muted-foreground">
-              Selecciona una cuenta para gestionar su estado, permisos y actividad operativa.
+              {selectedId ? "Cargando cuenta…" : "Elige una cuenta para ver su actividad y gestionar sus permisos."}
             </p>
           ) : (
             <>
@@ -232,13 +256,13 @@ export function AdminUsersTab() {
                   variant="outline"
                   disabled={busy}
                   onClick={() =>
-                    void runAction("Tick azul actualizado.", () =>
+                    void runAction("Verificación actualizada.", () =>
                       adminApi.setVerification(detail.id, !detail.is_verified, "Cambio manual admin"),
                     )
                   }
                 >
                   <BadgeCheck className="mr-1.5 h-3.5 w-3.5" />
-                  {detail.is_verified ? "Quitar tick" : "Dar tick azul"}
+                  {detail.is_verified ? "Quitar verificación" : "Verificar cuenta"}
                 </Button>
                 <Button
                   size="sm"
@@ -299,10 +323,11 @@ export function AdminUsersTab() {
               ) : null}
 
               <div className="space-y-2 border-t border-[var(--ws-border)] pt-3">
-                <label className="block text-[12px] font-medium text-muted-foreground">
-                  Notas internas (solo admins)
+                <label htmlFor="admin-account-notes" className="block text-[12px] font-medium text-muted-foreground">
+                  Notas internas (solo administradores)
                 </label>
                 <textarea
+                  id="admin-account-notes"
                   rows={2}
                   value={notesDraft}
                   onChange={(e) => setNotesDraft(e.target.value)}
@@ -475,7 +500,7 @@ export function AdminUsersTab() {
                           setDeleteConfirm("");
                           setDeleteReason("");
                         },
-                        true,
+                        false,
                       )
                     }
                   >

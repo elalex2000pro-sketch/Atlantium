@@ -1,6 +1,6 @@
 // Pruebas E2E de AUD-04 fase C: sincronización por cuenta y entre dispositivos del horario.
 // Requiere API aislada (`chat_test_server.py` en :8000) y frontend local en :3000.
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -136,8 +136,7 @@ async function startIsolatedServers() {
 (async () => {
   const noStart = process.argv.includes('--no-start');
   const servers = noStart ? null : await startIsolatedServers();
-  const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  const browser = await chromium.launch({ channel, headless: true });
+  const browser = await launchBrowser();
 
   try {
     const health = await (await fetch(`${API_ORIGIN}/health`)).json();

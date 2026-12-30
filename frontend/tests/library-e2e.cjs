@@ -290,14 +290,10 @@ async function verifyLibrary(browser, { WEB, request, output } = {}) {
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('[data-library-view][data-density="essential"]').waitFor({ timeout: 30000 });
-      assert.ok(
-        await page.getByRole('button', { name: /Mover Manual previo de Redes/i }).isVisible(),
-        'Move action must stay available in Essential density',
-      );
-      assert.ok(
-        await page.getByRole('button', { name: /Eliminar Manual previo de Redes/i }).isVisible(),
-        'Delete action must stay available in Essential density',
-      );
+      // IndexedDB restaura los libros después de que se monte la vista con su densidad.
+      for (const name of [/Mover Manual previo de Redes/i, /Eliminar Manual previo de Redes/i]) {
+        await page.getByRole('button', { name }).waitFor({ state: 'visible', timeout: 15000 });
+      }
       await assertNoHorizontalOverflow(page, '1920 dark essential');
 
       // Restore Detailed density + Light theme for interaction checks.
