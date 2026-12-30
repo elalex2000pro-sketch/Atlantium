@@ -11,6 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import CurrentUser, DbSession
 from app.models.office import OfficeDocument, OfficeDocumentVersion
 
+from app.models.workspace import visible
+from app.api.v1.workspace import trash
+
 router = APIRouter(prefix="/office/documents", tags=["office"])
 MAX_BYTES = 5 * 1024 * 1024
 
@@ -45,7 +48,7 @@ def validate_size(data):
         raise HTTPException(413, "El documento supera el límite de 5 MB")
 
 async def owned(db, user, ident, lock=False):
-    stmt = select(OfficeDocument).where(OfficeDocument.id == ident, OfficeDocument.user_id == user.id)
+    stmt = select(OfficeDocument).where(visible(OfficeDocument, "office"), OfficeDocument.id == ident, OfficeDocument.user_id == user.id)
     doc = await db.scalar(stmt.with_for_update() if lock else stmt)
     if not doc:
         raise HTTPException(404, "Documento no encontrado")
@@ -59,7 +62,7 @@ async def checkpoint(db, doc):
 
 @router.get("")
 async def listing(db: DbSession, user: CurrentUser, q: str = "", order: Literal["updated", "created", "title"] = "updated"):
-    stmt = select(OfficeDocument).where(OfficeDocument.user_id == user.id)
+    stmt = select(OfficeDocument).where(visible(OfficeDocument, "office"), OfficeDocument.user_id == user.id)
     if q:
         stmt = stmt.where(OfficeDocument.title.icontains(q, autoescape=True))
     sort = {"updated": OfficeDocument.updated_at.desc(), "created": OfficeDocument.created_at.desc(), "title": OfficeDocument.title.asc()}[order]
@@ -70,7 +73,7 @@ async def listing(db: DbSession, user: CurrentUser, q: str = "", order: Literal[
 async def create(body: Create, db: DbSession, user: CurrentUser):
     data = body.model_dump(); validate_size(data)
     if body.import_key:
-        existing = await db.scalar(select(OfficeDocument).where(OfficeDocument.user_id == user.id, OfficeDocument.import_key == body.import_key))
+        existing = await db.scalar(select(OfficeDocument).where(visible(OfficeDocument, "office"), OfficeDocument.user_id == user.id, OfficeDocument.import_key == body.import_key))
         if existing:
             return output(existing)
     doc = OfficeDocument(user_id=user.id, **data)
@@ -81,7 +84,7 @@ async def create(body: Create, db: DbSession, user: CurrentUser):
         await db.rollback()
         if not body.import_key:
             raise
-        doc = await db.scalar(select(OfficeDocument).where(OfficeDocument.user_id == user.id, OfficeDocument.import_key == body.import_key))
+        doc = await db.scalar(select(OfficeDocument).where(visible(OfficeDocument, "office"), OfficeDocument.user_id == user.id, OfficeDocument.import_key == body.import_key))
         if not doc:
             raise
     await db.refresh(doc)
@@ -116,9 +119,8 @@ async def duplicate(ident: uuid.UUID, db: DbSession, user: CurrentUser):
 
 @router.delete("/{ident}", status_code=204)
 async def remove(ident: uuid.UUID, db: DbSession, user: CurrentUser):
-    await owned(db, user, ident)
-    await db.execute(delete(OfficeDocumentVersion).where(OfficeDocumentVersion.document_id == ident))
-    await db.execute(delete(OfficeDocument).where(OfficeDocument.id == ident, OfficeDocument.user_id == user.id))
+    doc = await owned(db, user, ident, lock=True)
+    await trash(db, doc, "office")
     await db.commit()
 
 @router.get("/{ident}/versions")
@@ -129,7 +131,7 @@ async def versions(ident: uuid.UUID, db: DbSession, user: CurrentUser):
 
 @router.post("/{ident}/checkpoint")
 async def save_checkpoint(ident: uuid.UUID, body: Revision, db: DbSession, user: CurrentUser):
-    doc = await db.scalar(select(OfficeDocument).where(OfficeDocument.id == ident, OfficeDocument.user_id == user.id).with_for_update())
+    doc = await db.scalar(select(OfficeDocument).where(visible(OfficeDocument, "office"), OfficeDocument.id == ident, OfficeDocument.user_id == user.id).with_for_update())
     if not doc:
         raise HTTPException(404, "Documento no encontrado")
     if doc.revision != body.revision:

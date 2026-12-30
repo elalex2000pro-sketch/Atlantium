@@ -27,6 +27,9 @@ from app.schemas.notebook import (
 )
 from app.services import notebook_sources
 
+from app.models.workspace import visible
+from app.api.v1.workspace import trash
+
 router = APIRouter(prefix="/notebooks", tags=["notebooks"])
 
 
@@ -115,7 +118,7 @@ def _docx_response(doc: DocxDocument, filename: str) -> Response:
 async def list_notebooks(current_user: CurrentUser, db: DbSession) -> list[Notebook]:
     result = await db.execute(
         select(Notebook)
-        .where(Notebook.user_id == current_user.id)
+        .where(Notebook.user_id == current_user.id, visible(Notebook, "note"))
         .order_by(Notebook.updated_at.desc())
     )
     return list(result.scalars().all())
@@ -355,7 +358,10 @@ async def delete_notebook(
     notebook_id: uuid.UUID, current_user: CurrentUser, db: DbSession
 ) -> None:
     notebook = await _get_owned(notebook_id, current_user.id, db)
-    await db.delete(notebook)
+    if notebook.shared_class_id is None:
+        await trash(db, notebook, "note")
+    else:
+        await db.delete(notebook)
     await db.commit()
 
 
@@ -397,7 +403,7 @@ async def export_notebook_word(
 
 
 async def _get_owned(notebook_id: uuid.UUID, user_id: uuid.UUID, db: DbSession) -> Notebook:
-    notebook = await db.get(Notebook, notebook_id)
+    notebook = await db.scalar(select(Notebook).where(Notebook.id == notebook_id, visible(Notebook, "note")))
     if notebook is None or notebook.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Cuaderno no encontrado"
@@ -413,7 +419,7 @@ async def _get_accessible(
     write: bool = False,
 ) -> Notebook:
     """Cuaderno propio o compartido con una clase a la que pertenece el usuario."""
-    notebook = await db.get(Notebook, notebook_id)
+    notebook = await db.scalar(select(Notebook).where(Notebook.id == notebook_id, visible(Notebook, "note")))
     if notebook is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Cuaderno no encontrado"

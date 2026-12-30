@@ -27,6 +27,7 @@ from app.api.v1 import (
     uploads,
 )
 from app.api.v1 import classwork
+from app.api.v1 import workspace
 from app.api.v1.admin import admin_router
 from app.services.feature_flags import enforce_platform_access
 
@@ -64,3 +65,4 @@ __all__ = ["api_router"]
 
 from app.api.v1 import office
 api_router.include_router(office.router)
+api_router.include_router(workspace.router)

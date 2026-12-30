@@ -218,6 +218,11 @@ async def enforce_platform_access(
     if feature_key is None:
         return
 
+    await enforce_feature_access(connection, db, feature_key)
+
+
+async def enforce_feature_access(connection: HTTPConnection, db: AsyncSession, feature_key: str) -> None:
+    """También aplica las restricciones a vistas que agregan varios módulos."""
     # Carga rápida: si no hay ningún flag ni bloqueo de emergencia, salir enseguida.
     flags = list(
         (
