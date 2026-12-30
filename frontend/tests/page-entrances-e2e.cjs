@@ -26,6 +26,7 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
           path: route?.dataset.pageTransition,
           task: event.target.matches('#tasks-panel [role="article"]'),
           wholePage: route === event.target,
+          duration: getComputedStyle(event.target).animationDuration,
           delay: getComputedStyle(event.target).animationDelay,
           from: getComputedStyle(event.target).getPropertyValue('--entry-from'),
         });
@@ -54,8 +55,9 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
       await check(path);
       if (path === '/') {
         await page.waitForFunction(() => window.entries.filter(entry => entry.task).length >= 3);
-        const delays = await page.evaluate(() => window.entries.filter(entry => entry.task).map(entry => entry.delay));
-        assert.equal(new Set(delays).size, 3);
+        const tasks = await page.evaluate(() => window.entries.filter(entry => entry.task));
+        assert.ok(tasks.every(entry => entry.duration === '0.35s'));
+        assert.deepEqual(tasks.map(entry => entry.delay), ['0.56s', '0.672s', '0.784s']);
         await page.locator('[data-entry="enabled"]').waitFor({ state: 'detached' });
       }
     }
