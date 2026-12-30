@@ -555,12 +555,18 @@
   --material-panel-resize-border-radius: 9px;
   --material-glass-card-backdrop-filter-137: blur(calc(24px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(125%);
   --material-app-glass-soft-backdrop-filter-138: blur(calc(18px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
-  --material-wallpaper-swatch-background-color-139: #fbfbfa;
-  --material-wallpaper-swatch-background-image-140: linear-gradient(180deg, #fbfbfa 0%, #f8f7f4 100%);
-  --material-dark-wallpaper-swatch-background-color-141: #191919;
-  --material-dark-wallpaper-swatch-background-image-142: linear-gradient(180deg, #191919 0%, #171717 100%);
-  --material-wallpaper-veil-background: linear-gradient(180deg, rgb(251 251 250 / 0.28), rgb(248 247 244 / 0.14));
-  --material-dark-wallpaper-veil-background-144: rgb(25 25 25 / 0.44);
+  --material-wallpaper-swatch-background-color-139: #eef3fb;
+  --material-wallpaper-swatch-background-image-140: radial-gradient(65% 55% at 8% 0%, rgb(147 197 253 / 0.42) 0%, transparent 62%),
+    radial-gradient(55% 50% at 95% 12%, rgb(196 181 253 / 0.34) 0%, transparent 60%),
+    radial-gradient(60% 55% at 50% 100%, rgb(167 243 208 / 0.24) 0%, transparent 62%),
+    linear-gradient(180deg, #f3f6fc 0%, #eef2f9 100%);
+  --material-dark-wallpaper-swatch-background-color-141: #0b0f1a;
+  --material-dark-wallpaper-swatch-background-image-142: radial-gradient(65% 55% at 10% 0%, rgb(37 99 235 / 0.22) 0%, transparent 62%),
+    radial-gradient(55% 50% at 92% 10%, rgb(124 58 237 / 0.18) 0%, transparent 60%),
+    radial-gradient(55% 50% at 55% 100%, rgb(14 165 233 / 0.12) 0%, transparent 64%),
+    linear-gradient(180deg, #0d1220 0%, #090d16 100%);
+  --material-wallpaper-veil-background: linear-gradient(180deg, rgb(243 246 252 / 0.22), rgb(238 242 249 / 0.1));
+  --material-dark-wallpaper-veil-background-144: rgb(11 15 26 / 0.38);
   --material-html-data-glass-pure-glass-card-backdrop-filter: blur(calc(48px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(160%);
   --material-html-data-glass-pure-app-glass-soft-backdrop-filter: blur(calc(32px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(150%);
   --material-html-data-glass-pure-app-shell-header-class-backdrop-blur--background-color: rgb(251 251 250 / 0.56);

@@ -248,11 +248,13 @@ export function AgendaTimeline({
                   return (
                     <div
                       key={`today-${item.task_id}`}
+                      style={{
+                        backgroundColor: `color-mix(in srgb, ${color} ${current ? "14%" : "9%"}, transparent)`,
+                        borderColor: `color-mix(in srgb, ${color} ${current ? "36%" : "22%"}, transparent)`,
+                      }}
                       className={cn(
-                        "group relative flex items-start gap-2.5 rounded-[8px] border px-2.5 py-2 transition-colors",
-                        current
-                          ? "border-primary/25 bg-primary/[0.055] dark:border-primary/35 dark:bg-primary/[0.1]"
-                          : "border-black/[0.05] bg-black/[0.018] hover:border-black/[0.09] hover:bg-black/[0.035] dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-white/[0.11] dark:hover:bg-white/[0.045]",
+                        "group relative flex items-start gap-2.5 rounded-[10px] border px-2.5 py-2 transition-colors",
+                        current && "shadow-[0_4px_14px_-8px_rgba(37,99,235,0.35)]",
                       )}
                     >
                       <div className="w-[44px] shrink-0 pt-0.5 text-right font-mono tabular-nums">
@@ -273,7 +275,7 @@ export function AgendaTimeline({
 
                       <div className="relative flex w-2 shrink-0 justify-center self-stretch">
                         <span
-                          className="my-0.5 w-[3px] rounded-full"
+                          className="my-0.5 w-[3.5px] rounded-full"
                           style={{ backgroundColor: color }}
                         />
                       </div>

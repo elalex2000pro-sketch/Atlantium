@@ -63,7 +63,7 @@ export function DashboardHero({
   return (
     <motion.div
       variants={variants}
-      className="border-b border-[var(--ws-border)] pb-4"
+      className="rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/[0.09] via-white/90 to-purple-500/[0.06] px-4 py-3.5 shadow-[0_6px_24px_-14px_rgba(37,99,235,0.22)] backdrop-blur-xl dark:border-primary/25 dark:from-primary/[0.18] dark:via-[#141a2b]/90 dark:to-purple-500/[0.12] sm:px-5 sm:py-4"
     >
       <header
         data-dashboard-hero
@@ -71,32 +71,26 @@ export function DashboardHero({
         className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
       >
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-            <span className="font-medium">{dateLabel}</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted-foreground">
+            <span className="font-medium text-foreground/80">{dateLabel}</span>
             {urgentCount > 0 ? (
-              <>
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-rose-600 dark:text-rose-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                  {urgentCount} urgente{urgentCount === 1 ? "" : "s"}
-                </span>
-              </>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/[0.12] px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700 ring-1 ring-rose-500/20 dark:text-rose-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                {urgentCount} urgente{urgentCount === 1 ? "" : "s"}
+              </span>
             ) : null}
             {isDetailed && nextExamDays !== null && nextExamDays >= 0 ? (
-              <span className="hidden items-center gap-x-2 sm:inline-flex">
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="font-medium tabular-nums text-foreground/75">
-                  {nextExamDays === 0
-                    ? "Examen hoy"
-                    : nextExamDays === 1
-                      ? "Examen mañana"
-                      : `Examen en ${nextExamDays} días`}
-                </span>
+              <span className="hidden items-center gap-1.5 rounded-full bg-primary/[0.11] px-2 py-0.5 text-[11px] font-medium tabular-nums text-primary ring-1 ring-primary/20 sm:inline-flex">
+                {nextExamDays === 0
+                  ? "Examen hoy"
+                  : nextExamDays === 1
+                    ? "Examen mañana"
+                    : `Examen en ${nextExamDays} días`}
               </span>
             ) : null}
           </div>
 
-          <h1 className="mt-1 text-[26px] leading-[1.15] tracking-[-0.025em] [overflow-wrap:anywhere] sm:text-[28px]">
+          <h1 className="mt-1.5 text-[26px] leading-[1.15] tracking-[-0.025em] [overflow-wrap:anywhere] sm:text-[28px]">
             <span className="font-normal text-muted-foreground">{greeting}</span>
             {isDetailed ? (
               <>
@@ -113,9 +107,9 @@ export function DashboardHero({
             size="sm"
             onClick={onCreate}
             aria-haspopup="dialog"
-            className="h-8 rounded-[8px] px-3 text-[12.5px] shadow-[0_1px_2px_rgba(15,23,42,0.12)]"
+            className="h-8 rounded-[9px] px-3.5 text-[12.5px] shadow-[0_4px_14px_-4px_rgba(37,99,235,0.55)]"
           >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+            <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
             Nueva tarea
           </Button>
           <Button
@@ -124,23 +118,23 @@ export function DashboardHero({
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="h-8 rounded-[8px] border border-[var(--ws-border)] px-3 text-[12.5px]"
+            className="h-8 rounded-[9px] border border-primary/15 bg-white/80 px-3 text-[12.5px] hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[9px] px-2 text-[12.5px] font-medium text-primary transition-colors hover:bg-primary/[0.08]"
           >
             Abrir planificador
-            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.9} />
           </Link>
         </div>
       </header>
 
-      {/* Resumen diario abierto tipo Notion/Linear: cifras tabulares claras y micro-anillo de progreso */}
-      <div className={`mt-3 flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
+      {/* Resumen diario con anillo de progreso y cifras tabulares vivas */}
+      <div className={`mt-3.5 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-primary/10 pt-3 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           {totalMinutes > 0 && (
             <div className="flex items-baseline gap-1.5">
