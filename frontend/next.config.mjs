@@ -3,9 +3,12 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "https://academic-autopilot-api.onrender.com"
 ).replace(/\/+$/, "");
 
+const DESKTOP_EXPORT = process.env.ATLANTIUM_DESKTOP_EXPORT === "1";
+
 const nextConfig = {
   reactStrictMode: true,
-  output: "standalone",
+  output: DESKTOP_EXPORT ? "export" : "standalone",
+  ...(DESKTOP_EXPORT ? { trailingSlash: true, images: { unoptimized: true } } : {}),
   compress: true,
   poweredByHeader: false,
   experimental: {
@@ -15,16 +18,17 @@ const nextConfig = {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   },
   // La web y la API comparten SIEMPRE el mismo origen: el servidor de Next
-  // (Vercel/Render) reenvia /api/* al backend real. Asi el navegador nunca
-  // hace peticiones entre dominios: sin CORS y sin fallos de conexion como
-  // "No se pudo contactar con el servidor".
-  // En el despliegue con Caddy, Caddy mismo enruta /api al backend y esta
-  // regla no se usa.
-  async rewrites() {
-    return [
-      { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
-    ];
-  },
+  // (Vercel/Render) reenvia /api/* al backend real. En el bundle estatico de
+  // Electron el proceso principal intercepta /api/* con net.fetch.
+  ...(DESKTOP_EXPORT
+    ? {}
+    : {
+        async rewrites() {
+          return [
+            { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
+          ];
+        },
+      }),
   // Code splitting manual para las dependencias que no deben entrar en el
   // bundle inicial. Next ya divide por ruta; estos grupos separan ademas los
   // vendors pesados en chunks con nombre propio para que se cacheen mejor.

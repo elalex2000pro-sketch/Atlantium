@@ -11,6 +11,7 @@ const {
   Tray,
   ipcMain,
   nativeTheme,
+  net,
   session,
   shell,
 } = require("electron");
@@ -72,6 +73,12 @@ try {
 // DirectComposition puede pintar Chromium por encima del HWND aunque este reciba la entrada.
 const { readEnabled, registerSurface, isLocalSender } = require("./libreoffice/surface.cjs");
 const { attachContextMenu, resolveSpellCheckerLanguages } = require("./context-menu.cjs");
+const { registerLocalAppProtocol, hasLocalWebBundle } = require("./local-app-protocol.cjs");
+const LOCAL_WEB_BUNDLE_ROOT = app.isPackaged
+  ? path.join(process.resourcesPath, "app-web")
+  : path.join(__dirname, "app-web");
+const USE_LOCAL_WEB_BUNDLE = !process.env.AUTOPILOT_APP_URL && hasLocalWebBundle(LOCAL_WEB_BUNDLE_ROOT);
+let localWebBundleActive = false;
 const LOCAL_OFFICE_PANEL = !NATIVE_OFFICE && process.platform === "win32" && typeof WebContentsView === "function";
 let officeEnabled = LOCAL_OFFICE_PANEL && readEnabled(app.getPath("userData"));
 if (NATIVE_OFFICE || officeEnabled) app.commandLine.appendSwitch("disable-direct-composition");
@@ -1290,6 +1297,20 @@ function scheduleUpdateChecks() {
   setTimeout(check, UPDATE_START_DELAY_MS);
   updateCheckTimer = setInterval(check, UPDATE_CHECK_INTERVAL_MS);
   if (typeof updateCheckTimer.unref === "function") updateCheckTimer.unref();
+
+  let reconnectCheckTimer = null;
+  ipcMain.on("network:online", (event) => {
+    if (!isTrustedRenderer(event)) return;
+    const needsCheck =
+      !updateHasChecked ||
+      (updateState.status === "error" && updateState.errorStage === "check");
+    if (!needsCheck) return;
+    if (reconnectCheckTimer) clearTimeout(reconnectCheckTimer);
+    reconnectCheckTimer = setTimeout(() => {
+      reconnectCheckTimer = null;
+      check();
+    }, 2500);
+  });
 }
 
 async function verifyAllWindowsSafeToRestart() {
@@ -1542,6 +1563,19 @@ function registerUpdaterControls() {
 }
 
 function configureSession(appSession) {
+  if (USE_LOCAL_WEB_BUNDLE && !localWebBundleActive) {
+    localWebBundleActive = registerLocalAppProtocol({
+      appSession,
+      bundleRoot: LOCAL_WEB_BUNDLE_ROOT,
+      bundledOrigins: TRUSTED_ORIGINS,
+      apiBaseUrl: process.env.AUTOPILOT_API_URL || process.env.NEXT_PUBLIC_API_URL,
+      netFetch: net.fetch.bind(net),
+    });
+    if (localWebBundleActive && typeof appSession.clearStorageData === "function") {
+      // Evita que un Service Worker heredado intercepte sobre el bundle local en disco.
+      void appSession.clearStorageData({ storages: ["serviceworkers"] }).catch(() => {});
+    }
+  }
   try {
     if (
       typeof appSession.setSpellCheckerLanguages === "function" &&
