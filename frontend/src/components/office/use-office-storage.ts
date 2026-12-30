@@ -1,4 +1,5 @@
 "use client";
+import {useSaveStatus} from "@/hooks/use-save-status";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerDesktopRestartGuard } from "@/lib/desktop-updater";
 import { OfficeData, OfficeDocument, OfficeError, officeDraftKey, officeRequest } from "@/lib/office-storage";
@@ -211,5 +212,6 @@ export function useOfficeStorage(data: OfficeData, load: (doc: OfficeData) => vo
     savePhase === "error" ? "Error de guardado" :
     active && serialized === baseline.current ? "Guardado" :
     "Cambios pendientes";
+  useSaveStatus("Office",active ? status : "",()=>save(true));
   return { active, status, error, save, open, copy, fresh, install };
 }

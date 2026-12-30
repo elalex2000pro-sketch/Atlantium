@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { openSection } from "@/lib/workspace";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -863,13 +864,7 @@ export default function DashboardPage() {
                 <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
                   Recientes
                 </h2>
-                <Link
-                  href="/documents"
-                  className="inline-flex items-center gap-0.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  Ver todo
-                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
-                </Link>
+                <button onClick={()=>openSection("Recientes")} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Ver todo <ChevronRight className="h-4 w-4"/></button>
               </div>
 
               {continueBook || recentNotebooks.length > 0 ? (

@@ -560,3 +560,27 @@
     transition: none;
   }
 }
+
+.study-notebook {
+  position: fixed;
+  inset: 0 0 0 auto;
+  overflow: auto;
+  z-index: 80;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  border-inline: 1px solid var(--ws-border);
+  overscroll-behavior: contain;
+}
+.study-notebook.study-left {left:0; right:auto}
+.study-toggle {display:none}
+.study-compact [data-study-switch] {display:none}
+@media(min-width:900px){
+  .study-split { margin-right:var(--study-width) }
+  .study-split.study-reversed { margin-right:0; margin-left:var(--study-width) }
+}
+@media(max-width:899px){
+  .study-notebook {width:100% !important}
+  .study-notebook.study-reading {inset:auto 0 0 auto;width:auto !important}
+  .study-toggle {display:block}
+  .study-desktop,.study-reading button:not(.study-toggle) {display:none}
+}

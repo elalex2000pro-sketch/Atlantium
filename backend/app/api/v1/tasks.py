@@ -27,6 +27,9 @@ from app.schemas.task import (
 from app.services.planner_service import replan_user, reserve_plan_write
 from app.services.realtime import notify
 
+from app.models.workspace import WorkspaceEntry, visible
+from app.api.v1.workspace import trash
+
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 REMINDER_ZONE = ZoneInfo("Europe/Madrid")
@@ -161,7 +164,7 @@ async def declare_delivery(
     task_id: uuid.UUID, payload: TaskDeliveryDeclare, current_user: CurrentUser, db: DbSession
 ) -> Task:
     """Declaracion del alumno: no envia archivos ni escribe en la plataforma."""
-    task = await _get_owned_task(db, current_user.id, task_id)
+    task = await _get_owned_task(db, current_user.id, task_id, include_archived=True)
     if task.delivery_status == DeliveryStatus.confirmed:
         raise HTTPException(status_code=409, detail="La entrega esta confirmada por la plataforma y no se puede modificar.")
     if task.status == TaskStatus.archived:
@@ -193,13 +196,18 @@ async def declare_delivery(
 
 @router.delete("/{task_id}/delivery", response_model=TaskRead)
 async def undo_delivery(task_id: uuid.UUID, current_user: CurrentUser, db: DbSession) -> Task:
-    task = await _get_owned_task(db, current_user.id, task_id)
+    task = await _get_owned_task(db, current_user.id, task_id, include_archived=True)
     if task.delivery_status == DeliveryStatus.confirmed:
         raise HTTPException(status_code=409, detail="La entrega esta confirmada por la plataforma y no se puede deshacer.")
     if task.delivery_status == DeliveryStatus.declared:
         # Archivar sigue siendo una decision independiente del usuario.
         if task.status != TaskStatus.archived:
             task.status = task.delivery_previous_status or TaskStatus.pending
+        else:
+            entry = await db.get(WorkspaceEntry, (current_user.id, "task", task_id))
+            if entry is not None and entry.deleted:
+                previous = task.delivery_previous_status or TaskStatus.pending
+                entry.previous = {**entry.previous, str(task_id): previous.value}
         task.delivery_status = DeliveryStatus.none
         task.delivered_at = None
         task.delivery_note = None
@@ -271,18 +279,7 @@ async def delete_task(task_id: uuid.UUID, current_user: CurrentUser, db: DbSessi
     volveria a aparecer. `archived` es un borrado logico persistente.
     """
     task = await _get_owned_task(db, current_user.id, task_id)
-    task.status = TaskStatus.archived
-
-    # Las subtareas del planificador dejan de tener sentido sin su tarea padre.
-    result = await db.execute(
-        select(Task).where(
-            Task.parent_task_id == task.id,
-            Task.status.in_([TaskStatus.pending, TaskStatus.in_progress]),
-        )
-    )
-    for subtask in result.scalars().all():
-        subtask.status = TaskStatus.archived
-
+    await trash(db, task, "task")
     await db.commit()
     notify(current_user.id, "tasks", {"action": "deleted", "id": str(task_id)})
 
@@ -290,10 +287,13 @@ async def delete_task(task_id: uuid.UUID, current_user: CurrentUser, db: DbSessi
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
-async def _get_owned_task(db: DbSession, user_id: uuid.UUID, task_id: uuid.UUID) -> Task:
-    result = await db.execute(
-        select(Task).where(Task.id == task_id, Task.user_id == user_id).with_for_update()
-    )
+async def _get_owned_task(
+    db: DbSession, user_id: uuid.UUID, task_id: uuid.UUID, *, include_archived: bool = False
+) -> Task:
+    query = select(Task).where(Task.id == task_id, Task.user_id == user_id)
+    if not include_archived:
+        query = query.where(visible(Task, "task"))
+    result = await db.execute(query.with_for_update())
     task = result.scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarea no encontrada")

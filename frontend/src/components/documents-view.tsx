@@ -1,5 +1,7 @@
 "use client";
 
+import {useWorkspaceView} from "@/hooks/use-workspace-view";
+import {useAuth as useWorkspaceAuth} from "./auth-provider";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -70,8 +72,12 @@ export function DocumentsView() {
     animationSpeed,
   } = usePreferences();
 
+  const {user:workspaceUser}=useWorkspaceAuth();
   const [kind, setKind] = useState<DocumentKind>("notes");
   const params = useSearchParams();
+  useWorkspaceView(workspaceUser?.id,"documents",{kind},saved=>{
+    if(["notes","formal","canvas"].includes(saved.kind))setKind(saved.kind);
+  });
   const [chooserOpen, setChooserOpen] = useState(false);
   const [canvasRequested, setCanvasRequested] = useState(false);
   const canvasPending = useRef(false);
@@ -86,6 +92,20 @@ export function DocumentsView() {
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const isDetailed = density === "detailed";
+
+  const intent=useRef("");
+  useEffect(()=>{
+    const next=params.get("new");
+    if(params.get("board"))setKind("canvas");
+    if(!next){intent.current="";return}
+    if(intent.current===next || !["document","sheet","board"].includes(next))return;
+    intent.current=next;
+    const url=new URL(location.href);
+    url.searchParams.delete("new");
+    window.history.replaceState(null,"",url);
+    if(next==="board"){setKind("canvas");canvasPending.current=true;setCanvasRequested(true)}
+    else {setKind("formal");formalPending.current=next==="sheet"?"sheet":"document";setFormalRequested(true)}
+  },[params]);
 
   // Ctrl+K también puede enlazar a un cuaderno desde Office o Pizarras.
   useEffect(() => {

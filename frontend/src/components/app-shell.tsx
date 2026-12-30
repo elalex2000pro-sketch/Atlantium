@@ -1,5 +1,6 @@
 "use client";
 
+import WorkspaceController, { WorkspaceButtons } from "./workspace/controller";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -192,6 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <NotificationCenter>
         <SystemNotifications />
         <OverdueTaskPrompt key={`overdue:${user.id}`} />
+        <Suspense fallback={null}><WorkspaceController key={user.id} owner={user.id}/></Suspense>
         <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
         <div
           className={cn(
@@ -235,6 +237,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                 </Link>
                 <div className="app-no-drag flex shrink-0 items-center gap-0.5">
+                <WorkspaceButtons />
                   <Suspense fallback={<span className="block h-8 w-8" />}>
                     <InstallAppButton compact />
                   </Suspense>
@@ -272,6 +275,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               <div className="app-no-drag flex shrink-0 items-center gap-1">
+                <WorkspaceButtons />
                 {supportsContextPanel ? (
                   <button
                     type="button"

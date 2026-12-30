@@ -40,7 +40,13 @@ class _FakeDeleteSession:
         self.subtasks = subtasks
         self.committed = False
 
-    async def execute(self, statement: object) -> _FakeResult:
+    async def get(self, model, key):
+        return None
+
+    def add(self, entry):
+        self.entry = entry
+
+    async def scalars(self, statement: object) -> _FakeResult:
         return _FakeResult(self.subtasks)
 
     async def commit(self) -> None:
@@ -172,6 +178,7 @@ async def test_delete_endpoint_archives_task_and_subtasks(
     subtask = SimpleNamespace(id=uuid4(), status=TaskStatus.pending)
     db = _FakeDeleteSession([subtask])
     user = SimpleNamespace(id=uuid4())
+    task.user_id = user.id
 
     async def fake_get_owned_task(*args: object, **kwargs: object) -> SimpleNamespace:
         return task
@@ -183,6 +190,7 @@ async def test_delete_endpoint_archives_task_and_subtasks(
 
     assert task.status == TaskStatus.archived
     assert subtask.status == TaskStatus.archived
+    assert db.entry.previous == {str(task.id): "pending", str(subtask.id): "pending"}
     assert db.committed is True
 
 

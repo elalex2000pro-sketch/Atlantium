@@ -1,5 +1,6 @@
 """Exporta todos los modelos para que Alembic los descubra via metadata."""
 from app.db.base import Base
+from app.models.workspace import WorkspaceEntry
 from app.models.ai_output import AiOutput
 from app.models.assistant_message import AssistantMessage
 from app.models.assistant_operation import AssistantOperation
@@ -126,3 +127,4 @@ __all__.extend(
         "UserGroupMember",
     ]
 )
+__all__.append("WorkspaceEntry")

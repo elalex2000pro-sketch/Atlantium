@@ -1,4 +1,7 @@
 "use client";
+import {useWorkspaceRefresh} from "@/hooks/use-workspace-view";
+import { announceUndo } from "@/lib/workspace";
+import { apiRequest } from "@/lib/api";
 
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -110,6 +113,7 @@ export default function FilesPage() {
     [],
   );
 
+  useWorkspaceRefresh(()=>{void load();void refreshUsage()});
   const load = useCallback(async () => {
     const [cs, fs] = await Promise.all([api.courses(), api.files()]);
     setCourses(cs);
@@ -202,7 +206,9 @@ export default function FilesPage() {
   const remove = useCallback(
     async (file: DocumentFile) => {
       try {
-        await api.deleteFile(file.id);
+        if (!archiveUserId) return;
+        await apiRequest("/api/v1/workspace/file/" + file.id, {method:"POST",body:JSON.stringify({action:"trash"})});
+        announceUndo(archiveUserId,[{kind:"file",id:file.id}]);
         await load();
       } catch (e) {
         setError(errorMessage(e));
@@ -210,7 +216,7 @@ export default function FilesPage() {
         void refreshUsage();
       }
     },
-    [load, refreshUsage],
+    [load, refreshUsage, archiveUserId],
   );
 
   const download = useCallback(async (file: DocumentFile) => {
@@ -409,7 +415,7 @@ const FileRow = memo(function FileRow({
 }) {
   const filename = normalizeFilename(file.filename);
   return (
-    <div className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm">
+    <div data-material={file.class_id?undefined:"file:"+file.id} className="flex items-center justify-between rounded-md border border-border/60 px-3 py-2 text-sm">
       <div className="min-w-0">
         <span className="flex min-w-0 items-center gap-2">
           <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />

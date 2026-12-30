@@ -1,5 +1,8 @@
 "use client";
+import {useWorkspaceRefresh} from "@/hooks/use-workspace-view";
+import { localTrash,changeLocal } from "@/lib/workspace";
 
+import {useSearchParams} from "next/navigation";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, Loader2, Network, Plus, Trash2, X } from "lucide-react";
@@ -9,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   CanvasSessionChangedError,
   createCanvasBoard,
-  deleteCanvasBoard,
+
   hasLegacyCanvasData,
   listCanvasBoards,
   loadCanvasBoard,
@@ -147,6 +150,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
       });
       if (activeAccountIdRef.current !== ownerId) return;
       setActive({ ownerId, board });
+      try{changeLocal(ownerId,"board",board.id,{opened:new Date().toISOString()})}catch{}
       setLoadedOwnerId(ownerId);
       setError(null);
       await loadForAccount(ownerId);
@@ -182,6 +186,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
       }
       setError(null);
       setActive({ ownerId, board });
+      try{changeLocal(ownerId,"board",board.id,{opened:new Date().toISOString()})}catch{}
     } catch {
       if (activeAccountIdRef.current !== ownerId) return;
       setLoadedOwnerId(ownerId);
@@ -192,12 +197,10 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
   async function removeBoard(id: string) {
     const ownerId = activeAccountIdRef.current;
     if (!ownerId) return;
-    if (!window.confirm("¿Eliminar esta pizarra? No se puede deshacer.")) return;
+    if (!window.confirm("¿Mover esta pizarra a la papelera durante 30 días?")) return;
     if (activeAccountIdRef.current !== ownerId) return;
     try {
-      await deleteCanvasBoard(ownerId, id, {
-        isCurrentAccount: () => activeAccountIdRef.current === ownerId,
-      });
+      localTrash(ownerId, "board", id);
       if (activeAccountIdRef.current !== ownerId) return;
       setActive((current) =>
         current && current.ownerId === ownerId && current.board.id === id ? null : current,
@@ -214,6 +217,18 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
 
   // Derivación síncrona por accountId: impide mostrar pizarras o el editor de la
   // cuenta anterior incluso en el primer render previo a useEffect.
+  useWorkspaceRefresh(()=>{if(accountId)void loadForAccount(accountId)});
+  const linkedBoard=useSearchParams().get("board");
+  const opened=useRef("");
+  const openRef=useRef(openBoard);
+  openRef.current=openBoard;
+  useEffect(()=>{
+    if(!linkedBoard){opened.current="";return}
+    if(accountId && accountId===loadedOwnerId && opened.current!==linkedBoard){
+      opened.current=linkedBoard;
+      void openRef.current(linkedBoard);
+    }
+  },[accountId,loadedOwnerId,linkedBoard]);
   const isAccountSynced = Boolean(accountId) && loadedOwnerId === accountId;
   const visibleBoards = isAccountSynced ? boards : [];
   const visibleActive = accountId && active?.ownerId === accountId ? active.board : null;
@@ -228,6 +243,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
         accountId={accountId}
         board={visibleActive}
         onBack={() => {
+          const url=new URL(location.href);url.searchParams.delete("board");window.history.replaceState(null,"",url);
           setActive(null);
           if (activeAccountIdRef.current === accountId) {
             void loadForAccount(accountId);
@@ -339,6 +355,7 @@ export function CanvasView({ consumeCreateRequest }: { consumeCreateRequest?: ()
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visibleBoards.map((board) => (
             <div
+              data-material={"board:"+board.id}
               key={board.id}
               className={cn(
                 "glass-card group flex flex-col rounded-[24px] p-4 transition-transform hover:-translate-y-0.5",

@@ -1,5 +1,6 @@
 "use client";
 
+import { preferences } from "./workspace";
 import localforage from "localforage";
 import type { Edge, Node } from "@xyflow/react";
 
@@ -276,11 +277,12 @@ async function deleteBoardAtomically(ownerId: string, id: string): Promise<void>
 }
 
 export async function listCanvasBoards(
-  accountId: string | null | undefined,
+  accountId: string | null | undefined, includeTrash = false,
 ): Promise<CanvasBoardMeta[]> {
   const ownerId = normalizeAccountId(accountId);
   if (!ownerId) return [];
-  return readIndex(ownerId);
+  const entries = preferences(ownerId).materials;
+  return (await readIndex(ownerId)).filter(board => includeTrash || !entries?.["board:" + board.id]?.deleted);
 }
 
 export async function createCanvasBoard(
@@ -305,7 +307,7 @@ export async function loadCanvasBoard(
   id: string,
 ): Promise<CanvasBoard | null> {
   const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !id) return null;
+  if (!ownerId || !id || preferences(ownerId).materials?.["board:" + id]?.deleted) return null;
   const board = await store.getItem<StoredCanvasBoard>(scopedCanvasBoardKey(ownerId, id));
   if (!board || typeof board.id !== "string") return null;
   if (board.accountId && board.accountId !== ownerId) return null;

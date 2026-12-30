@@ -37,7 +37,7 @@ export function OfficeDocumentCard({
   const Icon = isSheet ? FileSpreadsheet : FileText;
 
   return (
-    <article
+    <article data-material={"office:"+doc.id}
       className={cn(
         "glass-card group flex min-w-0 rounded-xl border border-black/[0.07] bg-white/70 text-sm transition-colors hover:border-black/[0.14] dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:border-white/[0.16]",
         viewMode === "grid"

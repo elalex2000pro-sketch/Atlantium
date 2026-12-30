@@ -1,5 +1,6 @@
 "use client";
 
+import {useWorkspaceRefresh,useWorkspaceView} from "@/hooks/use-workspace-view";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -46,7 +47,7 @@ import {
 } from "@/lib/library-categories";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import {
-  deleteBook,
+
   formatBytes,
   hasLegacyLibraryData,
   importPdf,
@@ -57,7 +58,8 @@ import {
   type ImportStage,
   type LocalBook,
 } from "@/lib/local-library";
-import { deleteHighlights, hasLegacyHighlights } from "@/lib/reader-highlights";
+import { localTrash } from "@/lib/workspace";
+import { hasLegacyHighlights } from "@/lib/reader-highlights";
 import { cn } from "@/lib/utils";
 
 function errorMessage(error: unknown): string {
@@ -216,6 +218,12 @@ export default function LibraryView() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const accountId = user?.id ? String(user.id) : null;
+  useWorkspaceRefresh(()=>void load(accountId));
+  useWorkspaceView(accountId,"library",{filter,category,sortMode},saved=>{
+    setCategory(saved.category||"all");
+    setFilter(saved.filter||"all");
+    setSortMode(saved.sortMode||"recent");
+  });
   const activeAccountIdRef = useRef<string | null>(accountId);
   activeAccountIdRef.current = accountId;
 
@@ -444,9 +452,9 @@ export default function LibraryView() {
     const isCurrentAccount = () => activeAccountIdRef.current === targetAccountId;
     setDeleting(true);
     try {
-      await deleteBook(targetAccountId, bookId, { isCurrentAccount });
+      localTrash(targetAccountId, "pdf", bookId);
       if (!isCurrentAccount()) return;
-      deleteHighlights(targetAccountId, bookId);
+      window.dispatchEvent(new Event("atlantium:library-catalog-changed"));
       setBooksState((current) =>
         current.accountId === targetAccountId
           ? { ...current, items: current.items.filter((book) => book.id !== bookId) }
@@ -1263,7 +1271,7 @@ export default function LibraryView() {
                 </button>
               </div>
               <p id="delete-local-book-description" className="mt-2 text-sm text-muted-foreground">
-                El archivo, la portada, las notas y los marcadores se borrarán de este dispositivo.
+                El PDF y sus anotaciones se conservarán 30 días en la papelera de este dispositivo.
               </p>
               <div className="mt-4 flex items-center gap-3 border-y border-foreground/10 py-3">
                 <span className={cn(coverFrameClass, "w-10")}>

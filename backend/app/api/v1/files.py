@@ -24,6 +24,8 @@ from app.schemas.file import DocumentRead, StorageModuleUsage, StorageUsageRead
 from app.services import class_service, object_lifecycle, quota_service, storage_service, upload_service
 from app.services.realtime import notify
 
+from app.models.workspace import visible
+
 router = APIRouter(prefix="/files", tags=["files"])
 
 @router.get("", response_model=list[DocumentRead])
@@ -44,7 +46,7 @@ async def list_files(
         )
         if course_id is not None:
             stmt = stmt.where(Document.course_id == course_id)
-    stmt = stmt.order_by(Document.created_at.desc())
+    stmt = stmt.where(visible(Document, "file")).order_by(Document.created_at.desc())
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -214,7 +216,7 @@ async def _get_readable_document(
     db: DbSession, user_id: uuid.UUID, document_id: uuid.UUID
 ) -> Document:
     """Devuelve el documento si es del usuario o si es miembro de su clase."""
-    result = await db.execute(select(Document).where(Document.id == document_id))
+    result = await db.execute(select(Document).where(Document.id == document_id, visible(Document, "file")))
     document = result.scalar_one_or_none()
     if document is not None:
         if document.class_id is None and document.user_id == user_id:

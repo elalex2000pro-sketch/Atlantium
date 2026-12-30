@@ -1,5 +1,6 @@
 "use client";
 
+import {useSaveStatus} from "@/hooks/use-save-status";
 import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import {
@@ -240,6 +241,11 @@ export function CanvasWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useSaveStatus("Pizarra", status==="error"?"Error de guardado":status==="saving"?"Guardando":"En este dispositivo",()=>{
+    if(!hasPendingChangesRef.current&&status!=="error")return;
+    clearSaveTimer();
+    void persist(nameRef.current,nodesRef.current,edgesRef.current,++saveSeqRef.current);
+  });
   const statusRef = useRef(status);
   statusRef.current = status;
   const persistRef = useRef(persist);

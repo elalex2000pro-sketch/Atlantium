@@ -1,5 +1,6 @@
 "use client";
 
+import {useWorkspaceView} from "@/hooks/use-workspace-view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -144,6 +145,10 @@ export function PlannerView({ defaultOpenTools = false }: { defaultOpenTools?: b
   }
 
   const [filters, setFilters] = useState<PlannerFilters>(DEFAULT_PLANNER_FILTERS);
+  useWorkspaceView(user?.id,defaultOpenTools?"schedule":"planner",{filters,activeSection},saved=>{
+    setFilters({...DEFAULT_PLANNER_FILTERS,...saved.filters});
+    if(saved.activeSection)setActiveSection(saved.activeSection);
+  });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersContainerRef = useRef<HTMLDivElement>(null);
 

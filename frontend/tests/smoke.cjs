@@ -125,6 +125,7 @@ async function main() {
     await require('./first-session-e2e.cjs').verifyFirstSession(browser, { WEB });
     console.log('PASS Primer uso: alta, privacidad, recorrido, preferencias y recuperación');
   }
+  if (process.argv.includes('--workspace-only')) return require('./workspace-e2e.cjs').verifyWorkspace(browser,{WEB,request,pdfFixture,output});
   if (process.argv.includes('--first-session-only')) return firstSession();
   if (process.argv.includes('--pilot-only') || process.argv.includes('--regressions-only')) {
     return require('./pilot-e2e.cjs').verifyPilot(browser, {

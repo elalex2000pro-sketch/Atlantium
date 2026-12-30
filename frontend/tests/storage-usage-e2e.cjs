@@ -153,7 +153,27 @@ async function run() {
     ]);
     assert.equal(download.suggestedFilename(), 'apuntes-prueba.txt');
     assert.deepEqual(await fs.readFile(await download.path()), await fs.readFile(tmpFile));
-    await page.getByRole('button', { name: 'Borrar apuntes-prueba.txt', exact: true }).click();
+    // La papelera oculta el archivo, pero conserva sus bytes hasta la purga.
+    const remove = page.getByRole('button', { name: 'Borrar apuntes-prueba.txt', exact: true });
+    const refreshedUsage = page.waitForResponse(
+      response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/v1/files/usage',
+    );
+    await remove.click();
+    await remove.waitFor({ state: 'detached' });
+    assert.equal((await (await refreshedUsage).json()).used_bytes, 12 * 1024);
+    await page.getByText('12.0 KB de 200.0 MB').waitFor({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Mis materiales y favoritos' }).click();
+    const panel = page.getByRole('dialog', { name: 'Mi espacio' });
+    await panel.getByRole('button', { name: 'Papelera', exact: true }).click();
+    const trashed = panel.getByLabel('Seleccionar apuntes-prueba.txt', { exact: true });
+    await trashed.check();
+    assert.equal(await remove.count(), 0, 'El archivo retirado no debe volver a la lista activa');
+    page.once('dialog', dialog => dialog.accept());
+    await panel.getByRole('button', { name: 'Eliminar definitivamente' }).click();
+    await panel.getByRole('status').filter({ hasText: '1 elemento procesado' }).waitFor();
+    await trashed.waitFor({ state: 'detached' });
+    await panel.getByRole('button', { name: 'Papelera', disabled: false }).waitFor();
+    await panel.getByRole('button', { name: 'Cerrar panel' }).click();
     await page.getByText('0 B de 200.0 MB').waitFor({ timeout: 15000 });
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     await page.close();
