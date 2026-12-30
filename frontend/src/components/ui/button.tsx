@@ -4,21 +4,16 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
-/**
- * Controles de 28–32 px con radio de 6 px, como los botones nativos de macOS.
- * El relleno azul lleva un brillo interior de un píxel para dar volumen.
- */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-[13px] font-medium leading-none transition-[background-color,box-shadow,filter] duration-150 ease-mac focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-45 max-md:min-h-11 max-md:min-w-11 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[13px] font-medium leading-none transition-[background-color,box-shadow,filter] duration-150 ease-mac focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-45 max-md:min-h-11 max-md:min-w-11 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85",
+        default: "action-primary",
         destructive:
           "bg-destructive text-destructive-foreground shadow-button hover:brightness-[1.07] active:brightness-[0.95]",
         outline:
-          "border border-slate-300/40 bg-slate-100/70 text-slate-700 shadow-[shadow:var(--paint-155)] backdrop-blur-3xl hover:bg-slate-100/85 active:bg-slate-200/60 dark:border-white/10 dark:bg-white/[0.06] dark:text-white/80 dark:hover:bg-white/[0.1]",
+          "bg-foreground/[0.055] text-foreground hover:bg-foreground/[0.09] active:bg-foreground/[0.12]",
         secondary:
           "border border-border bg-secondary text-secondary-foreground hover:bg-secondary/70 active:bg-secondary/50",
         ghost: "text-foreground hover:bg-foreground/[0.055] active:bg-foreground/[0.09]",
@@ -26,9 +21,9 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-9 px-4",
-        sm: "h-8 rounded-lg px-3 text-xs",
+        sm: "h-8 px-3 text-xs",
         lg: "h-10 px-5 text-sm",
-        icon: "h-8 w-8 rounded-xl",
+        icon: "h-8 w-8",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

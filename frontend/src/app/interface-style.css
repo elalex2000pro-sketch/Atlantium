@@ -4,6 +4,7 @@
   --interface-coast: var(--interface-light-coast);
   --interface-forest: var(--interface-light-forest);
   --interface-dusk: var(--interface-light-dusk);
+  --interface-aurora: radial-gradient(ellipse at 96% 78%, #ffe1cc, transparent 50%), linear-gradient(130deg, #a4d5ff, #c9c6fb 65%, #e8e4ff);
 }
 
 :root.dark {
@@ -12,6 +13,7 @@
   --interface-coast: var(--interface-dark-coast);
   --interface-forest: var(--interface-dark-forest);
   --interface-dusk: var(--interface-dark-dusk);
+  --interface-aurora: radial-gradient(ellipse at 92% 78%, #573a4c, transparent 53%), linear-gradient(130deg, #10243d, #292545 65%, #232943);
 }
 
 /* Incluye utilidades, estilos de rutas y diálogos montados en body. */
@@ -40,6 +42,10 @@ html[data-interface-style="wallpaper"][data-wallpaper-preset="forest"] {
 
 html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] {
   --interface-wallpaper: var(--interface-dusk);
+}
+
+html[data-interface-style="wallpaper"][data-wallpaper-preset="aurora"] {
+  --interface-wallpaper: var(--interface-aurora);
 }
 
 html[data-interface-style]:not([data-interface-style="glass"]) .app-shell {

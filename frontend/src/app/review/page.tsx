@@ -259,10 +259,11 @@ function AccountReview({ ownerId }: { ownerId: string }) {
                   menuClassName="min-w-[15rem]"
                 />
               </div>
-              <div className="max-w-full overflow-x-auto">
+              <div className="max-w-full overflow-x-auto max-sm:w-full">
                 <SegmentedControl
                   ariaLabel="Modos de estudio"
                   layoutId="review-mode-tabs"
+                  className="max-sm:grid max-sm:grid-cols-2 max-sm:[&_button]:whitespace-normal"
                   size="sm"
                   value="workspace"
                   onChange={(next) => {
@@ -347,10 +348,11 @@ function AccountReview({ ownerId }: { ownerId: string }) {
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Volver al cuaderno
             </Button>
-            <div className="max-w-full overflow-x-auto">
+            <div className="max-w-full overflow-x-auto max-sm:w-full">
               <SegmentedControl
                 ariaLabel="Secciones de repaso"
                 layoutId="review-mode-tabs"
+                className="max-sm:grid max-sm:grid-cols-2 max-sm:[&_button]:whitespace-normal"
                 size="sm"
                 value={tab ?? "workspace"}
                 onChange={(next) => {

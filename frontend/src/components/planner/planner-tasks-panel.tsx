@@ -151,7 +151,7 @@ export function PlannerTasksPanel({
             <button
               type="submit"
               disabled={!taskTitle.trim() || addingTask}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#333330] active:scale-[0.98] disabled:opacity-50 dark:bg-[#eeeeec] dark:text-[#191919] dark:hover:bg-white"
+              className="inline-flex h-8 items-center gap-1.5 action-primary px-3 text-[12px] font-medium transition-colors active:scale-[0.98] disabled:opacity-50"
             >
               {addingTask ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

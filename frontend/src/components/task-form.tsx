@@ -19,7 +19,7 @@ export interface TaskDialogProps {
 }
 
 const field =
-  "inset-field block h-11 min-w-0 w-full rounded-[9px] border border-foreground/15 bg-background/80 px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50 sm:h-10 sm:text-sm";
+  "inset-field block h-11 min-w-0 w-full rounded-[10px] border border-foreground/15 bg-foreground/[0.025] px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50 sm:h-10 sm:text-sm";
 const label = "mb-1.5 block text-[13px] font-medium text-foreground";
 
 function localTime(date: Date) {
@@ -127,11 +127,11 @@ export function TaskForm({ task, courses, onClose, onSaved }: TaskDialogProps) {
         event.preventDefault();
         if (!submitted.current) onClose();
       }}
-      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[500px] overflow-hidden rounded-[18px] p-0 text-foreground shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm"
+      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[500px] overflow-hidden rounded-[16px] p-0 text-foreground shadow-xl backdrop:bg-slate-950/25 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[calc(100dvh-26px)] flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5 sm:px-6 sm:py-4">
-          <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+          <span className="flex items-center justify-center text-muted-foreground">
             {task ? <Pencil size={18} /> : <ListChecks size={20} />}
           </span>
           <h2 id="task-dialog-title" className="flex-1 text-[18px] font-semibold tracking-tight">
@@ -168,7 +168,7 @@ export function TaskForm({ task, courses, onClose, onSaved }: TaskDialogProps) {
                     type="button"
                     aria-pressed={date === preset.day}
                     className={cn(
-                      "min-h-10 rounded-[8px] px-2.5 text-[13px] font-medium sm:min-h-8",
+                      "min-h-11 rounded-full px-2.5 text-[13px] font-medium sm:min-h-8",
                       date === preset.day ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-foreground/5",
                     )}
                     onClick={() => setDate(preset.day)}

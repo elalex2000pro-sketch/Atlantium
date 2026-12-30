@@ -184,7 +184,7 @@ export default function ClassesPage() {
             <Button
               type="button"
               size="sm"
-              className="h-8 rounded-[7px] bg-primary text-primary-foreground hover:bg-primary/90 aria-expanded:ring-2 aria-expanded:ring-ring/30"
+              className="h-8 action-primary aria-expanded:ring-2 aria-expanded:ring-ring/30"
               aria-expanded={showCreate}
               aria-controls="create-class-form"
               disabled={creating}

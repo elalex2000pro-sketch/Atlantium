@@ -177,7 +177,7 @@ function TaskListComponent({
             : "rounded-[8px] hover:bg-black/[0.025] dark:hover:bg-white/[0.03]",
         )}
       >
-        <div className="flex items-center gap-2.5 px-2 py-2.5">
+        <div className="flex items-center gap-2.5 px-2 py-3">
           <button
             type="button"
             aria-label={

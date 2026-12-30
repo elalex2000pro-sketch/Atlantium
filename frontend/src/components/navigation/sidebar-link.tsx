@@ -79,7 +79,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
             <motion.span
               aria-hidden="true"
               layoutId="sidebar-active"
-              className="absolute inset-0 rounded-[9px] bg-primary/[0.11] shadow-[0_2px_10px_-3px_hsl(var(--primary)/0.28)] ring-1 ring-primary/20 dark:bg-primary/[0.18] dark:ring-primary/35"
+              className="absolute inset-0 rounded-[9px] bg-primary/[0.11] dark:bg-primary/[0.18]"
               transition={
                 reduced
                   ? { duration: 0 }
@@ -130,7 +130,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
             "relative z-10 h-[var(--sidebar-icon-size)] w-[var(--sidebar-icon-size)] shrink-0 transition-colors",
             active ? "text-primary" : "text-muted-foreground",
           )}
-          strokeWidth={active ? 2 : 1.7}
+          strokeWidth={2.25}
         />
         {!collapsed && <span className={cn("relative z-10 truncate", active && "text-primary")}>{label}</span>}
       </Link>

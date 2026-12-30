@@ -112,7 +112,7 @@ async function verifySettings(browser, { WEB, request, output }) {
       const PERF_LABELS = { auto: 'Automático', balanced: 'Equilibrado', efficiency: 'Ahorro', quality: 'Calidad' };
       const MOTION_LABELS = { reduced: 'Reducidas', standard: 'Estándar', ultra: 'Intensas' };
       const TYPOGRAPHY_LABELS = { default: 'Predeterminada', system: 'Sistema', serif: 'Georgia', freesans: 'FreeSans' };
-      const WALLPAPER_LABELS = { coast: 'Costa', forest: 'Bosque', dusk: 'Atardecer' };
+      const WALLPAPER_LABELS = { coast: 'Costa', forest: 'Bosque', dusk: 'Atardecer', aurora: 'Aurora' };
       async function pickOption(combobox, optionLabel) {
         await combobox.click();
         await page.getByRole('listbox').getByRole('option', { name: optionLabel, exact: true }).click();
@@ -272,6 +272,11 @@ async function verifySettings(browser, { WEB, request, output }) {
       await page.locator('html.dark[data-interface-style="solid"]').waitFor();
       await findSetting('fondo de pantalla', 'setting-interface');
       await uiStyle('Fondo').click();
+      await findSetting('fondo de pantalla', 'setting-wallpaper');
+      await pickOption(panel.getByRole('combobox', { name: 'Fondo de pantalla' }), WALLPAPER_LABELS.aurora);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('html.dark[data-interface-style="wallpaper"][data-wallpaper-preset="aurora"]').waitFor();
+      assert.match(await page.locator('html').evaluate(el => getComputedStyle(el).backgroundImage), /radial-gradient/);
       await findSetting('fondo de pantalla', 'setting-wallpaper');
       await pickOption(panel.getByRole('combobox', { name: 'Fondo de pantalla' }), WALLPAPER_LABELS.forest);
       await page.reload({ waitUntil: 'domcontentloaded' });

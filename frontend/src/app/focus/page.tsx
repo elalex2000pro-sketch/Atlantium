@@ -604,7 +604,7 @@ export default function FocusPage() {
         type="button"
         onClick={toggle}
         disabled={controlsDisabled}
-        className="h-11 min-w-36 rounded-[8px] bg-primary px-6 text-[14px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85"
+        className="h-11 min-w-36 action-primary px-6 text-[14px] font-medium"
       >
         {finishing ? (
           <Loader2 className={cn("h-4 w-4", allowPanelMotion && "animate-spin")} />

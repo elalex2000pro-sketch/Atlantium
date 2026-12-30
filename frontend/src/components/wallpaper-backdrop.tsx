@@ -38,7 +38,7 @@ function detectTone(src: string): Promise<Tone> {
 
 /**
  * Capa fija detrás de toda la interfaz. Si hay una imagen guardada se
- * muestra difuminada; si no, se usa el degradado ambiental por defecto.
+ * muestra difuminada; si no, se usa el fondo neutro del tema.
  */
 export function WallpaperBackdrop() {
   const [image, setImage] = useState<string | null>(null);

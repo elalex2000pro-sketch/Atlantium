@@ -121,7 +121,7 @@ export function UpcomingDates({
           const bandBadge = item.day === today ? "HOY" : item.day === tomorrow ? "MAÑANA" : `${day.getDate()} ${day.toLocaleDateString("es-ES", { month: "short" }).replace(".", "").toUpperCase()}`;
           return (
             <li key={item.id} className={cn("ws-surface min-w-0 overflow-hidden", !expanded && index > 0 && "hidden sm:block")}>
-              <div className="flex items-center justify-between border-b border-[var(--ws-border)] bg-black/[0.025] px-3.5 py-1.5 dark:bg-white/[0.035]">
+              <div className="flex items-center justify-between border-b border-[var(--ws-border)] px-3.5 py-1.5">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium tracking-wide text-muted-foreground">
                   <span className={cn("h-1.5 w-1.5 rounded-full", item.exam ? "bg-primary" : "bg-amber-500")} />
                   {bandLabel}

@@ -65,9 +65,8 @@ export function DashboardHero({
       variants={variants}
       className="ws-surface overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-primary/[0.06] px-4 py-2 dark:bg-primary/[0.11]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
           <span className="font-medium text-foreground/85">{dateLabel}</span>
           {urgentCount > 0 ? (
             <span className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-rose-700 dark:text-rose-300">
@@ -94,7 +93,7 @@ export function DashboardHero({
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-4"
+        className="flex flex-col gap-3 px-4 pb-4 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5"
       >
         <div className="min-w-0 sm:flex-[1_1_18rem]">
           <h1 className="text-[22px] leading-[1.2] tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] sm:text-[24px]">
@@ -114,7 +113,7 @@ export function DashboardHero({
             size="sm"
             onClick={onCreate}
             aria-haspopup="dialog"
-            className="h-8 rounded-[8px] px-3 text-[12.5px]"
+            className="h-8 rounded-full px-3 text-[12.5px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
             Nueva tarea
@@ -125,7 +124,7 @@ export function DashboardHero({
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="h-8 rounded-[8px] border border-[var(--ws-border)] px-3 text-[12.5px]"
+            className="h-8 rounded-full px-3 text-[12.5px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
@@ -133,7 +132,7 @@ export function DashboardHero({
           <Link
             href="/planner"
             aria-label="Abrir planificador"
-            className="inline-flex h-11 md:h-8 touch-manipulation items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
+            className="inline-flex h-11 md:h-8 touch-manipulation items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
           >
             Planificador
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />

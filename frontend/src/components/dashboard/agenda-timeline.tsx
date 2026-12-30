@@ -141,9 +141,8 @@ export function AgendaTimeline({
         embedded ? "overflow-hidden" : "ws-surface overflow-hidden",
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-black/[0.025] px-4 py-2.5 dark:bg-white/[0.035]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
           <h3 className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
             {resolvedHeading}
           </h3>

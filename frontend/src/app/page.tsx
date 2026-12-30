@@ -804,7 +804,7 @@ export default function DashboardPage() {
                               <button
                                 type="submit"
                                 disabled={saving || savingGradeId !== null}
-                                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#333330] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 dark:bg-[#eeeeec] dark:text-[#191919] dark:hover:bg-white"
+                                className="inline-flex h-8 shrink-0 items-center gap-1.5 action-primary px-3 text-[12px] font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
                               >
                                 {saving ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -859,9 +859,8 @@ export default function DashboardPage() {
 
             {/* Recientes reales: última lectura PDF y cuadernos editados recientemente */}
             <section className="ws-surface overflow-hidden" aria-label="Recientes">
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-black/[0.025] px-4 py-2.5 dark:bg-white/[0.035]">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] px-4 py-2.5">
                 <h2 className="flex items-center gap-2 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
-                  <span className="h-2 w-2 rounded-full bg-indigo-500" aria-hidden="true" />
                   Recientes
                 </h2>
                 <Link

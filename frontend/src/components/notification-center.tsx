@@ -726,7 +726,7 @@ function NotificationPanel({
           <Link
             href="/planner"
             onClick={onClose}
-            className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-[12px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            className="flex h-9 items-center justify-center gap-1.5 action-primary text-[12px] font-medium transition-colors"
           >
             Abrir planificador
             <ArrowRight className="h-3.5 w-3.5" />

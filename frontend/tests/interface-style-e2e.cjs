@@ -24,6 +24,10 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
 
     await openSettings();
     await question.waitFor();
+    for (const selector of ['html', '.wallpaper-default', '.app-shell']) {
+      assert.equal(await page.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage), 'none',
+        `Fondo liso inicial en ${selector}`);
+    }
     await question.getByText('Te sugerimos Sólido', { exact: false }).waitFor();
     assert.equal(await question.getByRole('button', { name: 'Cristal' }).getAttribute('aria-pressed'), 'true');
     await question.getByRole('button', { name: 'Omitir' }).click();

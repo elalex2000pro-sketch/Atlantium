@@ -1,6 +1,6 @@
 /* --------------------------------------------------------------------------
    Dashboard V18
-   Material compartido de cristal, acentos índigo/cian y fondo ambiental.
+   Superficies de lectura y navegación translúcida.
    Se carga después de globals.css para unificar todas las tarjetas de la app.
    -------------------------------------------------------------------------- */
 :root {
@@ -46,6 +46,10 @@
     background-color 0.3s ease;
 }
 
+html[data-interface-style="glass"] .sidebar-panel {
+  background: color-mix(in srgb, var(--interface-surface) 68%, transparent);
+}
+
 .app-glass-soft {
   border: 1px solid var(--v18-soft-border);
   background: var(--v18-soft-bg);
@@ -53,18 +57,7 @@
   -webkit-backdrop-filter: var(--material-app-glass-soft-backdrop-filter-138);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .glass-card:hover,
-  .glass-strong:hover,
-  .app-glass:hover,
-  .app-glass-strong:hover {
-    border-color: var(--v18-card-border-hover);
-    box-shadow: var(--v18-card-hover-shadow);
-    will-change: transform;
-  }
-}
-
-/* Lienzo claro de la referencia: gris cálido con lavanda y rosa muy suaves. */
+/* El fondo predeterminado es liso. Las fotos y los temas son opcionales. */
 .wallpaper-swatch {
   background-color: var(--material-wallpaper-swatch-background-color-139);
   background-image:

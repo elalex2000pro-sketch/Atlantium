@@ -315,7 +315,7 @@ export function LocalSendView() {
                 "h-8",
                 state?.enabled
                   ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90",
+                  : "action-primary",
               )}
             >
               <Radio className="h-3.5 w-3.5" aria-hidden="true" />
@@ -429,7 +429,7 @@ export function LocalSendView() {
                   onClick={() => void handleRespondIncoming(req.sessionId, true)}
                   className={cn(
                     CONTROL_BTN,
-                    "bg-primary text-primary-foreground hover:bg-primary/90",
+                    "action-primary",
                   )}
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />
@@ -575,7 +575,7 @@ export function LocalSendView() {
                     onClick={() => void handleSendToPeer(peer)}
                     className={cn(
                       CONTROL_BTN,
-                      "shrink-0 bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:bg-primary/90",
+                      "shrink-0 action-primary px-3 py-1.5 text-xs",
                     )}
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />

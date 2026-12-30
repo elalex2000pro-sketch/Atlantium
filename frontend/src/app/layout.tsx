@@ -72,7 +72,7 @@ const INTERFACE_SCRIPT = `(function(){try{
   if(typeof p.animationSpeed==="number"&&p.animationSpeed>=50&&p.animationSpeed<=150)r.style.setProperty("--user-motion-scale",String(100/(Math.round(p.animationSpeed/25)*25)));
   if(typeof p.crystalIntensity==="number"&&p.crystalIntensity>=0&&p.crystalIntensity<=100)r.style.setProperty("--user-crystal-scale",String(Math.round(p.crystalIntensity/5)*.05));
   r.dataset.interfaceStyle=s==="solid"||s==="wallpaper"?s:"glass";
-  r.dataset.wallpaperPreset=w==="forest"||w==="dusk"?w:"coast";
+  r.dataset.wallpaperPreset=w==="forest"||w==="dusk"||w==="aurora"?w:"coast";
   r.dataset.glass=r.dataset.interfaceStyle==="glass"&&p.glassStyle==="pure"?"pure":"standard";
 }catch(e){}})();`;
 

@@ -384,9 +384,11 @@
 .settings-sample-wallpaper[data-preset="coast"] { background: var(--interface-coast); }
 .settings-sample-wallpaper[data-preset="forest"] { background: var(--interface-forest); }
 .settings-sample-wallpaper[data-preset="dusk"] { background: var(--interface-dusk); }
+.settings-sample-wallpaper[data-preset="aurora"] { background: var(--interface-aurora); }
 
 html[data-interface-style="wallpaper"][data-wallpaper-preset="coast"] .settings-sample-wallpaper[data-preset="coast"],
 html[data-interface-style="wallpaper"][data-wallpaper-preset="forest"] .settings-sample-wallpaper[data-preset="forest"],
+html[data-interface-style="wallpaper"][data-wallpaper-preset="aurora"] .settings-sample-wallpaper[data-preset="aurora"],
 html[data-interface-style="wallpaper"][data-wallpaper-preset="dusk"] .settings-sample-wallpaper[data-preset="dusk"] {
   opacity: 1;
 }

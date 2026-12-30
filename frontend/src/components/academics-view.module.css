@@ -15,7 +15,7 @@
 }
 
 /* Scope shared form controls and the exam dialog to the academic workspace. */
-.academics :is(button:not(.card, [role="switch"]), input, select) {
+.academics :is(button:not(.card, .primary, [role="switch"], [type="submit"]), input, select) {
   border-radius: var(--ws-radius-control);
 }
 
@@ -47,13 +47,14 @@
 }
 
 .academics :is(.primary, [role="dialog"] button[type="submit"]) {
-  background-color: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  border-radius: 9999px;
+  background-color: var(--action-fill);
+  color: var(--action-ink);
   box-shadow: none;
 }
 
 .academics :is(.primary, [role="dialog"] button[type="submit"]):hover:not(:disabled) {
-  background-color: hsl(var(--primary) / 0.88);
+  background-color: var(--action-hover);
 }
 
 .academics .secondary {
