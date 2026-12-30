@@ -301,11 +301,13 @@ export default function Panel({
     }
     if (op === "move") setFolder("");
     setMessage(
-      done.length +
-        " completados" +
-        (failed.length
-          ? ". Fallaron " + failed.length + " y siguen seleccionados. " + reason
-          : ""),
+      [
+        done.length === 1 ? "1 elemento procesado." : done.length + " elementos procesados.",
+        failed.length === 1
+          ? "Falló 1 elemento y sigue seleccionado."
+          : failed.length ? "Fallaron " + failed.length + " y siguen seleccionados." : "",
+        reason,
+      ].filter(Boolean).join(" "),
     );
     select(failed);
     setPreview(null);

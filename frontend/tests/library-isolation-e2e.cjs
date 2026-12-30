@@ -304,6 +304,22 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     await page.getByText('Apuntes Cuenta A').first().waitFor({ timeout: 15000 });
     assert.equal(await page.getByText('Manual Cuenta B').count(), 0, 'Cuenta A no ve libro de B');
 
+    assert.equal(await page.getByText('Borrador Temporal A').count(), 0, 'El PDF retirado sigue oculto tras iniciar sesión');
+    const beforePurge = await readV2KeysForAccount(page, accA.user.id);
+    assert.ok(beforePurge.bookKeys.some(key => key.endsWith('::' + tempAId)), 'Se puede recuperar mientras esté en papelera');
+    await page.getByRole('button', { name: 'Mis materiales y favoritos' }).click();
+    const panel = page.getByRole('dialog', { name: 'Mi espacio' });
+    await panel.getByRole('button', { name: 'Papelera' }).click();
+    const trashed = panel.getByLabel('Seleccionar Borrador Temporal A', { exact: true });
+    await trashed.check();
+    page.once('dialog', dialog => dialog.accept());
+    await panel.getByRole('button', { name: 'Eliminar definitivamente' }).click();
+    await trashed.waitFor({ state: 'detached' });
+    await panel.getByRole('status').filter({ hasText: /1 elemento procesado/ }).waitFor();
+    await panel.getByRole('button', { name: 'Papelera', disabled: false }).waitFor();
+    await panel.getByRole('button', { name: 'Cerrar panel' }).click();
+    await panel.waitFor({ state: 'hidden' });
+
     await openReader(bookAId);
     await page.waitForFunction(() => document.querySelector('input[aria-label="Ir a la página"]')?.value === '3', null, { timeout: 30000 });
     await page.locator('[data-reader-tool="notes"]').click();
@@ -315,6 +331,7 @@ async function verifyLibraryIsolation(browser, { WEB, request }) {
     const v2A = await readV2KeysForAccount(page, accA.user.id);
     assert.equal(v2A.bookKeys.length, 1, 'Cuenta A conserva exactamente su libro (el eliminado sigue borrado)');
     assert.ok(Array.isArray(v2A.highlights[bookAId]) && v2A.highlights[bookAId].length >= 1, 'Cuenta A conserva sus subrayados');
+    assert.ok(!v2A.fileKeys.some(key => key.endsWith('::' + tempAId)), 'La purga también retira el archivo');
     assert.equal(v2A.highlights[tempAId], undefined, 'Los subrayados del libro eliminado no quedan huérfanos');
 
     // 5. Conservación íntegra de registros antiguos sin propietario.

@@ -357,6 +357,27 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     await page.waitForFunction(() => !document.body.innerText.includes('Pizarra temporal A'));
     await page.getByText('Pizarra privada A').waitFor();
 
+    async function purgeBoard(name, expectFailure = false) {
+      await page.getByRole('button', { name: 'Mis materiales y favoritos' }).click();
+      const panel = page.getByRole('dialog', { name: 'Mi espacio' });
+      await panel.getByRole('button', { name: 'Papelera' }).click();
+      const check = panel.getByLabel('Seleccionar ' + name, { exact: true });
+      await check.check();
+      page.once('dialog', dialog => dialog.accept());
+      await panel.getByRole('button', { name: 'Eliminar definitivamente' }).click();
+      if (expectFailure) {
+        await panel.getByRole('status').filter({ hasText: /Falló 1 elemento/ }).waitFor();
+        await check.waitFor();
+        await panel.getByRole('button', { name: 'Restaurar', exact: true }).click();
+      }
+      await check.waitFor({ state: 'detached' });
+      await panel.getByRole('status').filter({ hasText: /1 elemento procesado/ }).waitFor();
+      await panel.getByRole('button', { name: 'Papelera', disabled: false }).waitFor();
+      await panel.getByRole('button', { name: 'Cerrar panel' }).click();
+      await panel.waitFor({ state: 'hidden' });
+      if (expectFailure) await page.getByText(name, { exact: true }).waitFor();
+    }
+    await purgeBoard('Pizarra temporal A');
     const dataABeforeAutosave = await readV2CanvasForAccount(page, accA.user.id);
     assert.equal(dataABeforeAutosave.index.length, 1);
     const boardIdA = dataABeforeAutosave.index[0].id;
@@ -525,7 +546,7 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     await installIndexWriteFailure();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Eliminar Pizarra B con fallo IDB', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: /No se pudo eliminar la pizarra/ }).waitFor();
+    await purgeBoard('Pizarra B con fallo IDB', true);
     await restoreIndexWriteFailure();
     const afterFailedDeleteB = await readV2CanvasForAccount(page, accB.user.id);
     assert.equal(afterFailedDeleteB.index.length, 1, 'Failed delete must keep index entry');
@@ -561,7 +582,7 @@ async function verifyCanvasIsolation(browser, { WEB, request }) {
     await page.getByRole('alert').filter({ hasText: /No se pudo crear la pizarra/ }).waitFor();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Eliminar Pizarra B con fallo IDB', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: /No se pudo eliminar la pizarra/ }).waitFor();
+    await purgeBoard('Pizarra B con fallo IDB', true);
     // La lectura sigue funcionando aunque las escrituras atómicas no estén disponibles.
     await page.getByRole('button', { name: 'Abrir pizarra', exact: true }).click();
     await nameInput.waitFor();
