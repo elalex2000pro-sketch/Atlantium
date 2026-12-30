@@ -745,22 +745,64 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
   }
 }
 
-/* Esperar al contenido de las vistas diferidas evita animar solo el esqueleto.
-   Sin fill-mode persistente para no cambiar el anclaje de los controles fijos. */
+/* La ruta permanece quieta. Cada bloque conserva su hueco durante la espera. */
 @keyframes route-entry {
-  from { opacity: 0.32; transform: var(--entry-from); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: var(--entry-from); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-animations="reduced"]) [data-entry="enabled"]:not(:has([data-view-loading])) {
-    transform-origin: var(--entry-origin);
-    animation: route-entry var(--entry-duration) cubic-bezier(.22, .76, .25, 1);
-  }
+    --entry-gap: calc(var(--entry-duration) * .32);
 
-  [data-entry="enabled"][data-animation-level="ultra"] {
-    animation-duration: calc(var(--entry-duration) * 1.2) !important;
-    animation-timing-function: cubic-bezier(.2, .92, .32, 1.09) !important;
+    /* Las vistas sencillas comparten una estructura de cabecera y secciones.
+       Las vistas con columnas usan grupos independientes. */
+    &:not([data-page-transition="/"], [data-page-transition="/login"], [data-page-transition="/office"]) > :first-child > :is(header, nav, section, aside, div, p):not(.fixed, [role="dialog"], [hidden]),
+    &[data-page-transition="/office"] > div > section > *,
+    &[data-page-transition="/admin"] > div > :only-child > *,
+    & [data-access-panel] > *,
+    & [data-access-cover],
+    & > div > header > :nth-child(2),
+    & .dashboard-intro > *,
+    & [data-dashboard-hero] > :last-child,
+    & [data-dashboard-columns] > :first-child > :not(.dashboard-intro),
+    & .dashboard-tools > *,
+    & .dashboard-recent,
+    & #tasks-panel [role="article"],
+    & [data-planner-week-grid] > *,
+    & [data-course-grid] > *,
+    & .settings-stack > *,
+    & .chat-sidebar > *,
+    & [data-page-panels] > *,
+    & .pdf-reader > :is(header, .pdf-reader-workspace) {
+      --entry-index: 6;
+      transform-origin: var(--entry-origin);
+      animation: route-entry var(--entry-duration) cubic-bezier(.22, .76, .25, 1) backwards;
+      animation-delay: calc(min(10, var(--entry-offset, 0) + var(--entry-index)) * var(--entry-gap));
+
+      &:first-child { --entry-index: 0; }
+      &:nth-child(2) { --entry-index: 1; }
+      &:nth-child(3) { --entry-index: 2; }
+      &:nth-child(4) { --entry-index: 3; }
+      &:nth-child(5) { --entry-index: 4; }
+      &:nth-child(6) { --entry-index: 5; }
+      &:focus-within { animation: none; }
+    }
+
+    & > div > header ~ *,
+    & .dashboard-tools,
+    & .chat-thread,
+    & .settings-stack { --entry-offset: 1; }
+    & [data-page-panels] { --entry-offset: 3; }
+
+    & [data-dashboard-hero] > :last-child,
+    & [data-dashboard-columns] > :first-child > :not(.dashboard-intro),
+    & [data-planner-week-grid] { --entry-offset: 2; }
+
+    & [data-course-grid] { --entry-offset: 4; }
+    & #tasks-panel { --entry-offset: 5; }
+    & .dashboard-recent { --entry-offset: 7; }
+
+    &[data-animation-level="ultra"] { --entry-gap: calc(var(--entry-duration) * .38); }
   }
 }
 

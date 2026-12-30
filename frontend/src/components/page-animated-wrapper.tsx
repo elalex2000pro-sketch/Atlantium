@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { motion, type Variants } from "framer-motion";
 import type { ReactNode } from "react";
 
@@ -74,16 +74,53 @@ export function PageAnimatedWrapper({
     performanceProfile,
   );
   const entry = entranceFor(dataPageTransition ?? "");
+  const root = useRef<HTMLDivElement>(null);
+  const duration = entry ? animationDuration(entry.ms, animationSpeed) : 0;
+
+  // Next puede conservar el template al abrir un detalle desde la lista.
+  const [finished, setFinished] = useState(false);
+  useLayoutEffect(() => setFinished(false), [dataPageTransition]);
+
+  // El primer bloque marca el inicio incluso si la vista se carga bajo demanda.
+  // Al terminar, filtrar, editar o añadir filas no repite la entrada de la ruta.
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node || reduced || !duration) return;
+    let timer: number | undefined;
+    // Si la respuesta tarda más que la cabecera, reservar una secuencia
+    // completa para las filas que sustituyen al indicador de carga.
+    const pending = new MutationObserver(scheduleEnd);
+    function scheduleEnd() {
+      if (node?.querySelector("[data-entry-pending]")) {
+        pending.observe(node, { childList: true, subtree: true });
+        return;
+      }
+      pending.disconnect();
+      timer = window.setTimeout(() => setFinished(true), duration * 5);
+    }
+    function start(event: AnimationEvent) {
+      if (event.animationName !== "route-entry" || timer !== undefined) return;
+      scheduleEnd();
+    }
+    node.addEventListener("animationstart", start);
+    return () => {
+      pending.disconnect();
+      node.removeEventListener("animationstart", start);
+      window.clearTimeout(timer);
+    };
+  }, [dataPageTransition, duration, reduced]);
+
   const style = entry && !reduced ? {
     "--entry-from": entry.from,
     "--entry-origin": entry.origin,
-    "--entry-duration": `${animationDuration(entry.ms, animationSpeed)}ms`,
+    "--entry-duration": `${duration}ms`,
   } as CSSProperties : undefined;
 
   return (
     <motion.div
+      ref={root}
       style={style}
-      data-entry={style ? "enabled" : undefined}
+      data-entry={style && !finished ? "enabled" : undefined}
       initial={reduced ? false : "hidden"}
       animate="visible"
       exit="exit"

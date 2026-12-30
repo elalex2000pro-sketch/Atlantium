@@ -5,6 +5,9 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
     email: `entrances-${Date.now()}@example.com`, password: 'EntranceTest123', full_name: 'Prueba de navegación',
   });
   const user = await request('/auth/me', token);
+  for (const title of ['Primera tarea', 'Segunda tarea', 'Tercera tarea']) {
+    await request('/tasks', token, 'POST', { title, priority: 'short_task', estimated_minutes: 30 });
+  }
   const group = await request('/classes', token, 'POST', { name: 'Clase de prueba' });
   const doc = await request('/office/documents', token, 'POST', { title: 'Apuntes', content: '<p>Texto</p>' });
   const context = await browser.newContext({ reducedMotion: 'no-preference', serviceWorkers: 'block' });
@@ -18,8 +21,12 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
       window.entries = [];
       document.addEventListener('animationstart', event => {
         if (event.animationName !== 'route-entry') return;
+        const route = event.target.closest('[data-page-transition]');
         window.entries.push({
-          path: event.target.dataset.pageTransition,
+          path: route?.dataset.pageTransition,
+          task: event.target.matches('#tasks-panel [role="article"]'),
+          wholePage: route === event.target,
+          delay: getComputedStyle(event.target).animationDelay,
           from: getComputedStyle(event.target).getPropertyValue('--entry-from'),
         });
       });
@@ -27,10 +34,17 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
     const page = await context.newPage();
     const seen = new Set();
     async function check(path) {
-      await page.waitForFunction(path => window.entries.some(entry => entry.path === path), path, { timeout: 15000 });
+      await page.waitForFunction(path => {
+        const blocks = window.entries.filter(entry => entry.path === path);
+        return new Set(blocks.map(entry => entry.delay)).size >= 2;
+      }, path, { timeout: 15000 }).catch(error => {
+        throw new Error(`No hay dos pasos en ${path}: ${error.message}`);
+      });
+      assert.equal(await page.evaluate(() => window.entries.some(entry => entry.wholePage)), false);
       const { from } = await page.evaluate(path => window.entries.find(entry => entry.path === path), path);
       assert.ok(from && !seen.has(from), `Entrada ausente o repetida en ${path}`);
       seen.add(from);
+      assert.equal(await page.locator('[data-page-transition]').last().evaluate(el => getComputedStyle(el).animationName), 'none');
       console.log(path, from);
     }
     for (const path of ['/login', '/', '/planner', '/calendar', '/schedule', '/academics', '/classes',
@@ -38,6 +52,12 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
       '/focus', '/settings', '/files', '/localsend', '/surveys', '/admin', '/library']) {
       await page.goto(WEB + path, { waitUntil: 'domcontentloaded' });
       await check(path);
+      if (path === '/') {
+        await page.waitForFunction(() => window.entries.filter(entry => entry.task).length >= 3);
+        const delays = await page.evaluate(() => window.entries.filter(entry => entry.task).map(entry => entry.delay));
+        assert.equal(new Set(delays).size, 3);
+        await page.locator('[data-entry="enabled"]').waitFor({ state: 'detached' });
+      }
     }
     await page.locator('input[type=file]').setInputFiles({ name: 'entrada.pdf', mimeType: 'application/pdf', buffer: pdfFixture() });
     const link = page.locator('a[href^="/library/"]:visible').first();
@@ -54,7 +74,7 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
       await page.evaluate(p => localStorage.setItem('academic-autopilot-preferences', JSON.stringify(p)), preferences);
       await page.goto(WEB + '/planner', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-planner-view]').waitFor();
-      assert.equal(await page.locator('[data-page-transition="/planner"]').evaluate(el => getComputedStyle(el).animationName), 'none');
+      assert.equal(await page.locator('[data-entry="enabled"]').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.entries), [], JSON.stringify({ media, preferences }));
     }
     console.log(`PASS: ${seen.size} entradas distintas y cuatro opciones sin movimiento`);

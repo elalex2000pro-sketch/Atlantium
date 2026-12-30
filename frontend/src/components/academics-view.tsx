@@ -1092,7 +1092,7 @@ export function AcademicsView() {
 
         {/* Cuadrícula de asignaturas */}
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div data-entry-pending className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {[0, 1, 2, 3, 4, 5].map((item) => (
               <div
                 key={item}
@@ -1118,7 +1118,7 @@ export function AcademicsView() {
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div data-course-grid className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {visibleCourses.map((course, index) => (
               <CourseCard
                 key={course.id}

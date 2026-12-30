@@ -571,7 +571,7 @@ function TaskListComponent({
       {view === "deliveries" ? <TaskDeliveries tasks={deliveryTasks} courses={courses} onDeclareDelivery={onDeclareDelivery} onUndoDelivery={onUndoDelivery} /> : <>
       <div className="divide-y divide-black/[0.055] border-t border-[var(--ws-border)] dark:divide-white/[0.06]">
         {loading && !hasTasks && !hasHistory && (
-          <div className="space-y-1.5 py-2">
+          <div data-entry-pending className="space-y-1.5 py-2">
             {[0, 1, 2, 3].map((item) => (
               <div key={item} className="flex animate-pulse items-center gap-2.5 py-2">
                 <span className="h-4 w-4 rounded-[4px] bg-black/[0.06] dark:bg-white/[0.07]" />

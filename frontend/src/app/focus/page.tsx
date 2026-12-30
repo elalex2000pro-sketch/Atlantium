@@ -830,7 +830,7 @@ export default function FocusPage() {
 
       {timerFeedback}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:items-stretch">
+      <div data-page-panels className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:items-stretch">
         <section
           aria-label="Temporizador de enfoque"
           className="ws-surface reading-surface flex min-w-0 flex-col justify-between p-5 sm:p-6"
