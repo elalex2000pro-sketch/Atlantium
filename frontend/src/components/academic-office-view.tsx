@@ -110,6 +110,7 @@ export function AcademicOfficeView({
   const [sheetName, setSheetName] = useState("Hoja sin título");
   const [cells, setCells] = useState<CellMap>({});
   const [library, setLibrary] = useState(true);
+  const awaitingDocument = Boolean(documentId && library);
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [folder, setFolder] = useState<string | null>(null);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
@@ -178,7 +179,8 @@ export function AcademicOfficeView({
     setLibrary(false);
   }
   async function showLibrary() {
-    await storage.save(true);
+    // Antes de cargar el documento, guardar crearía una copia vacía.
+    if (!awaitingDocument) await storage.save(true);
     if (documentId) router.push("/office");
     else setLibrary(true);
   }
@@ -315,6 +317,7 @@ export function AcademicOfficeView({
             ).map((tab) => (
               <button
                 key={tab.id}
+                disabled={awaitingDocument}
                 type="button"
                 onClick={() => {
                   if (tab.id !== module) void createNew(tab.id);
@@ -343,6 +346,7 @@ export function AcademicOfficeView({
                   ? setDocName(event.target.value)
                   : setSheetName(event.target.value)
               }
+              disabled={awaitingDocument}
               aria-label="Nombre del archivo"
               className="hidden h-8 w-44 rounded-lg border border-black/[0.08] bg-white/80 px-2.5 text-[12px] font-medium text-slate-900 outline-none focus:border-slate-400 dark:border-white/10 dark:bg-white/[0.06] dark:text-white sm:block"
             />
@@ -430,7 +434,7 @@ export function AcademicOfficeView({
 
       {/* Área de trabajo: conserva instancias de WriterEditor y SheetEditor */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        {documentId && library ? (
+        {awaitingDocument ? (
           <p role="status" className="p-6 text-sm text-slate-500 dark:text-white/55">
             {loadError || "Cargando documento…"}
           </p>

@@ -310,11 +310,28 @@ async function verifyDocuments(browser, { WEB, request, output } = {}) {
       assert.equal(await page.evaluate(key => localStorage.getItem(key), otherViewModeKey), 'grid');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await otherGridCard.waitFor({ timeout: 20000 });
+      // Volver antes de recibir el documento no debe guardar el editor vacío.
+      await page.evaluate(id => {
+        const original = window.fetch;
+        window.fetch = async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (new URL(url, location.href).pathname === '/api/v1/office/documents/' + id && init?.method === 'GET') {
+            window.fetch = original;
+            return new Promise((_, reject) => {
+              init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+            });
+          }
+          return original(input, init);
+        };
+      }, otherDoc.id);
       await otherGridCard.click();
       await page.waitForURL(`**/office/${otherDoc.id}`);
+      await page.getByText('Cargando documento…', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Volver a Office', exact: true }).click();
       await page.waitForURL('**/office');
       await otherGridCard.waitFor({ timeout: 20000 });
+      const remainingDocs = await request('/office/documents', otherToken);
+      assert.deepEqual(remainingDocs.map(doc => doc.id), [otherDoc.id], 'Volver durante la carga no debe crear otro documento');
 
       await switchOfficeAccount(page, WEB, user.email, password);
       await listView.getByText(seededDoc.title, { exact: true }).waitFor({ timeout: 20000 });
