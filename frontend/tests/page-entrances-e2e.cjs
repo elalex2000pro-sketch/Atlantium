@@ -53,6 +53,24 @@ async function verifyEntrances(browser, { WEB, request, pdfFixture }) {
       '/focus', '/settings', '/files', '/localsend', '/surveys', '/admin', '/library']) {
       await page.goto(WEB + path, { waitUntil: 'domcontentloaded' });
       await check(path);
+      if (path === '/files') {
+        // Recrear el inicio de la entrada sin depender de la velocidad de la API.
+        await page.locator('[data-entry="enabled"]').waitFor({ state: 'detached' });
+        const positions = await page.getByRole('button', { name: 'Subir archivo' }).evaluate(button => {
+          const route = button.closest('[data-page-transition]');
+          route.dataset.entry = 'enabled';
+          const entry = route.getAnimations({ subtree: true }).find(animation =>
+            animation.animationName === 'route-entry' && animation.effect.target.contains(button));
+          entry.pause();
+          entry.currentTime = 0;
+          const before = button.getBoundingClientRect().top;
+          button.focus({ preventScroll: true });
+          const after = button.getBoundingClientRect().top;
+          delete route.dataset.entry;
+          return { before, after };
+        });
+        assert.equal(positions.after, positions.before, 'El foco desplazó los botones de Archivos');
+      }
       if (path === '/') {
         await page.waitForFunction(() => window.entries.filter(entry => entry.task).length >= 3);
         const tasks = await page.evaluate(() => window.entries.filter(entry => entry.task));

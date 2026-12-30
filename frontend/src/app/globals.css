@@ -785,7 +785,10 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
       &:nth-child(4) { --entry-index: 3; }
       &:nth-child(5) { --entry-index: 4; }
       &:nth-child(6) { --entry-index: 5; }
-      &:focus-within { animation: none; }
+      /* Cancelar la entrada al enfocar desplaza el botón entre pulsar y
+         soltar. Mantener su posición y revelar el foco de inmediato. */
+      &:focus-within { opacity: 1 !important; }
+      &:active { animation-play-state: paused; }
     }
 
     & > div > header ~ *,
