@@ -1,3 +1,4 @@
+import { preferences } from "./workspace";
 import localforage from "localforage";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
@@ -329,13 +330,15 @@ export async function restoreBookFromBackup(
   return normalizedBook;
 }
 
-export async function listBooks(accountId: string | null | undefined): Promise<LocalBook[]> {
+export async function listBooks(accountId: string | null | undefined, includeTrash = false): Promise<LocalBook[]> {
   const ownerId = normalizeAccountId(accountId);
   if (!ownerId) return [];
   const prefix = accountKeyPrefix(ownerId);
   const books: LocalBook[] = [];
+  const hidden = includeTrash ? undefined : preferences(ownerId).materials;
   await booksStore.iterate<StoredLocalBook, void>((value, key) => {
     if (!key.startsWith(prefix) || !value) return;
+    if (hidden?.["pdf:" + value.id]?.deleted) return;
     if (value.accountId && value.accountId !== ownerId) return;
     // Los PDFs importados antes de las secciones no tienen `category`.
     books.push(toPublicBook(value));
@@ -567,7 +570,7 @@ export async function getBook(
   id: string,
 ): Promise<LocalBook | null> {
   const ownerId = normalizeAccountId(accountId);
-  if (!ownerId || !id) return null;
+  if (!ownerId || !id || preferences(ownerId).materials?.["pdf:" + id]?.deleted) return null;
   const value = await booksStore.getItem<StoredLocalBook>(scopedLibraryKey(ownerId, id));
   if (!value) return null;
   if (value.accountId && value.accountId !== ownerId) return null;
@@ -679,8 +682,10 @@ export async function getContinueReading(
   const prefix = accountKeyPrefix(ownerId);
   const opened: LocalBook[] = [];
   let hasBooks = false;
+  const hidden = preferences(ownerId).materials;
   await booksStore.iterate<StoredLocalBook, void>((value, key) => {
     if (!key.startsWith(prefix) || !value) return;
+    if (hidden?.["pdf:" + value.id]?.deleted) return;
     if (value.accountId && value.accountId !== ownerId) return;
     hasBooks = true;
     if (typeof value.lastOpenedAt === "number" && value.lastOpenedAt > 0) {

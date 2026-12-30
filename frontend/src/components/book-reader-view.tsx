@@ -1,5 +1,10 @@
 "use client";
 
+import {useSaveStatus} from "@/hooks/use-save-status";
+import {Columns2, Plus as QuickCreate} from "lucide-react";
+import dynamic from "next/dynamic";
+import {useSearchParams} from "next/navigation";
+import {openSection, preferences, updatePreferences} from "@/lib/workspace";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -100,6 +105,8 @@ import { ReaderSidebar } from "./library/reader-sidebar";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
+
+const Study=dynamic(()=>import("./workspace/study"),{ssr:false});
 
 export default function BookReaderView() {
   const params = useParams();
@@ -484,7 +491,8 @@ export default function BookReaderView() {
         setBookmarks(metadata.bookmarks ?? []);
         setNotes(metadata.notes ?? "");
         setZoom(metadata.zoom >= 50 && metadata.zoom <= 200 ? metadata.zoom : 100);
-        const initial = clamp(metadata.lastPage, metadata.pages);
+        const requested = Number(new URL(location.href).searchParams.get("page"));
+        const initial = clamp(Number.isSafeInteger(requested)&&requested>0?requested:metadata.lastPage, metadata.pages);
         initialPageRef.current = initial;
         lastObservedPageRef.current = initial;
         setReaderPage(initial);
@@ -1490,6 +1498,29 @@ export default function BookReaderView() {
     });
   }
 
+  const [split,setSplit]=useState(false);
+  const [side,setSide]=useState(false);
+  const [width,setWidth]=useState(43);
+  const query=useSearchParams();
+  const linked=query.get("notebook");
+  const pair="pair:"+bookId;
+  useSaveStatus("PDF",book ? (metadataSaveError||highlightSaveError?"Error de guardado":retryingSave?"Guardando":"En este dispositivo"):"", retrySave);
+  useEffect(()=>{
+    if(!accountId || !split || !linked)return;
+    const views=preferences(accountId).views||{};
+    try{updatePreferences(accountId,{views:{...views,[pair]:{linked,side,width}}})}catch{}
+  },[pair,accountId,linked,split,side,width]);
+  function toggleStudy(){
+    if(!accountId)return;
+    const url=new URL(location.href);
+    if(!split){
+      const last=preferences(accountId).views?.[pair] as {linked:string;side:boolean;width:number}|undefined;
+      if(last){url.searchParams.set("notebook",last.linked);setSide(last.side);setWidth(last.width)}
+      setSidebarOpen(false);
+    }else url.searchParams.delete("notebook");
+    window.history.replaceState(null,"",url);
+    setSplit(!split);
+  }
   const isAccountPending = Boolean(accountId) && loadedOwnerId !== accountId;
 
   if (authLoading || loadingBook || isAccountPending) {
@@ -1593,7 +1624,8 @@ export default function BookReaderView() {
   );
 
   return (
-    <div ref={readerRef} className="pdf-reader" onPointerDownCapture={(event) => {
+    <>
+    <div ref={readerRef} style={{"--study-width":width+"%"} as React.CSSProperties} className={"pdf-reader"+(split?" study-split":"")+(side?" study-reversed":"")} onPointerDownCapture={(event) => {
       const settings = toolbarMenuRef.current;
       if (settings?.open && event.target instanceof Node && !settings.contains(event.target)) {
         settings.open = false;
@@ -1629,6 +1661,8 @@ export default function BookReaderView() {
           </div>
           {narrowToolbar && searchButton}
           <ThemeCycleButton className="pdf-reader-button" />
+          <button type="button" className="pdf-reader-button" aria-label="Creación rápida" title="Crear" onClick={() => openSection("Crear")}><QuickCreate aria-hidden /></button>
+          <button type="button" className="pdf-reader-button" aria-label="Estudiar con cuaderno" title="Estudiar con cuaderno" aria-pressed={split} onClick={toggleStudy}><Columns2 aria-hidden/></button>
           <div className="pdf-reader-window">
             <WindowControls compact />
           </div>
@@ -1889,5 +1923,7 @@ export default function BookReaderView() {
         </div>
       </div>
     </div>
+    {split&&<Study jump={goToPage} bookId={bookId} title={book.title} page={pageNumber} side={side} width={width} resize={setWidth} swap={()=>setSide(!side)} close={toggleStudy}/>}
+    </>
   );
 }

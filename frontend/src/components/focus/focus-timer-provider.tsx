@@ -38,6 +38,7 @@ const FocusTimerContext = createContext({
   notice: null as string | null,
   canRetry: false,
   retry: () => {},
+  startStudy: () => {},
   toggle: () => {},
   reset: () => {},
   changeMode: (_mode: TimerMode) => {},
@@ -294,6 +295,9 @@ function AccountFocusTimer({ userId, children }: { userId: string; children: Rea
         setError(null);
         void save(true);
       },
+      startStudy: () => edit((current, time, durations) =>
+        current.status === "running" || current.status === "paused" ? current :
+          toggleTimer(readyTimer("focus", {...durations,focus:25}), time, () => crypto.randomUUID())),
       toggle: () => edit((current, time, durations) => toggleTimer(
         current.status === "running" || current.status === "paused" ? current : readyTimer(current.mode, durations),
         time,

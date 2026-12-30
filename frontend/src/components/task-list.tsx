@@ -168,6 +168,7 @@ function TaskListComponent({
       <div
         key={task.id}
         role="article"
+        data-material={"task:"+task.id}
         aria-label={task.title}
         data-next-task={task.id === nextTaskId && !isHistory ? "" : undefined}
         className={cn(

@@ -144,6 +144,7 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
     // Claves exactas para no borrar otras cuentas, preferencias globales ni legados sin propietario.
     if (typeof window !== "undefined") {
       const keys = [
+        `atlantium:workspace:v1:${normalized}`,
         readerHighlightsStorageKey(normalized),
         feedbackPromptStorageKey(normalized),
         timetableCacheKey(normalized),

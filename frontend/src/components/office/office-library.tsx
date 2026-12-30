@@ -1,5 +1,8 @@
 "use client";
 
+import {useWorkspaceRefresh,useWorkspaceView} from "@/hooks/use-workspace-view";
+import {apiRequest} from "@/lib/api";
+import { announceUndo } from "@/lib/workspace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -146,6 +149,10 @@ export function OfficeLibrary({
     });
   }, [userScope]);
 
+  useWorkspaceRefresh(()=>void refresh());
+  useWorkspaceView(user?.id,"office",{order,folder},saved=>{
+    setOrder(saved.order||"updated");setFolder(saved.folder||"");
+  });
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -213,6 +220,7 @@ export function OfficeLibrary({
   async function openDoc(id: string) {
     await run(async () => {
       await onOpen(id);
+      void apiRequest("/api/v1/workspace/office/"+id,{method:"POST",body:JSON.stringify({action:"open"})}).catch(()=>{});
       onClose();
     });
   }
@@ -243,6 +251,7 @@ export function OfficeLibrary({
         revision: doc.revision,
         checkpoint: true,
       });
+      if (move) announceUndo(userScope,[{id:doc.id,kind:"office"}],"move",[full.folder]);
       if (move && trimmed && !customFolders.includes(trimmed)) {
         setCustomFolders((prev) => [...prev, trimmed]);
       }
@@ -804,9 +813,10 @@ export function OfficeLibrary({
                 })
               }
               onDelete={() => {
-                if (window.confirm(`¿Borrar «${doc.title}» y su historial?`)) {
+                if (window.confirm(`¿Mover «${doc.title}» y su historial a la papelera durante 30 días?`)) {
                   void run(async () => {
                     await officeRequest(`/${doc.id}`, "DELETE");
+      announceUndo(userScope,[{kind:"office",id:doc.id}]);
                     if (active?.id === doc.id) onNew();
                   });
                 }

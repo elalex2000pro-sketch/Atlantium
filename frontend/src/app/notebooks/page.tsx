@@ -1,5 +1,8 @@
 "use client";
 
+import {useWorkspaceRefresh,useWorkspaceView} from "@/hooks/use-workspace-view";
+import {useSaveStatus} from "@/hooks/use-save-status";
+import { announceUndo,preferences,updatePreferences } from "@/lib/workspace";
 import { motion } from "framer-motion";
 import { pageItem, pageStagger } from "@/components/page-animated-wrapper";
 
@@ -151,11 +154,13 @@ function NotebookWorkspace({ user }: { user: User }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const lastNavigation = useRef<string | null>(null);
-  const isEmbedded = pathname?.startsWith("/documents");
+  const studying = pathname?.startsWith("/library/");
+  const isEmbedded = studying || pathname?.startsWith("/documents");
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const editorRef = useRef<HTMLElement>(null);
+  useWorkspaceRefresh(()=>setLoadAttempt(n=>n+1));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const activeId = useRef<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -185,6 +190,7 @@ function NotebookWorkspace({ user }: { user: User }) {
   const [showTools, setShowTools] = useState(false);
   const [notebookQuery, setNotebookQuery] = useState("");
   const [notebookSort, setNotebookSort] = useState<"recent" | "title">("recent");
+  useWorkspaceView(accountId,"notebookList",{notebookSort},saved=>setNotebookSort(saved.notebookSort==="title"?"title":"recent"));
   const [colorOpen, setColorOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -592,6 +598,29 @@ function NotebookWorkspace({ user }: { user: User }) {
     void save(pending, conflict);
   }
 
+  const [pageLinks, setPageLinks] = useState<{ book: string; page: number; label: string }[]>([]);
+  useEffect(() => {
+    setPageLinks(selectedId ? preferences(accountId).citations?.[selectedId] ?? [] : []);
+  }, [accountId, selectedId]);
+  useSaveStatus("Cuaderno", !readyNotebookId ? "" : conflict ? "Conflicto" : saving ? "Guardando" : dirty ? "Cambios pendientes" : localOnly ? "Pendiente de sincronizar" : "Guardado", saveSelectedNotebook);
+  useEffect(()=>{
+    if(!studying || !selectedId || readyNotebookId!==selectedId)return;
+    const cite=(event:Event)=>{
+      const {title,bookId,page}=(event as CustomEvent).detail;
+      if(typeof title!=="string"||!Number.isSafeInteger(page)||bookId!==pathname.split("/")[2])return;
+      const label=title+" · pág. "+page;
+      try{
+        const citations=preferences(accountId).citations||{};
+        const entries=citations[selectedId]||[];
+        citations[selectedId]=[...entries.filter(c=>c.book!==bookId||c.page!==page),{book:bookId,page,label}];
+        updatePreferences(accountId,{citations});
+        setPageLinks(citations[selectedId]);
+      }catch{setNotice("Solo se ha insertado la referencia de texto. No se pudo guardar el enlace local.")}
+      updateDraft({content:draftRef.current.content+"\n"+label+"\n"});
+    };
+    window.addEventListener("atl-cite",cite);
+    return ()=>window.removeEventListener("atl-cite",cite);
+  });
   const selectNotebook = useCallback((id: string | null) => {
     if (id === selectedId) return;
     const pending = pendingRef.current;
@@ -626,13 +655,14 @@ function NotebookWorkspace({ user }: { user: User }) {
       return;
     }
     selectNotebook(requested ?? notebooks[0]?.id ?? null);
+    if(studying&&!requested&&notebooks[0])replaceNotebookLocation(notebooks[0].id);
     if (source) setShowSourcePicker(true);
-  }, [loaded, notebooks, params, selectNotebook]);
+  }, [loaded, notebooks, params, selectNotebook, studying]);
 
   // En móvil el editor queda debajo del listado. Desplazar solo ante una selección
   // explícita y una vez recuperado el borrador, sin abrir el teclado en pantalla.
   function revealEditor() {
-    if (window.matchMedia("(max-width: 1023px)").matches) {
+    if (!location.pathname.startsWith("/library/") && window.matchMedia("(max-width: 1023px)").matches) {
       editorRef.current?.scrollIntoView({ block: "start" });
     }
   }
@@ -716,6 +746,7 @@ function NotebookWorkspace({ user }: { user: User }) {
     setNotice(null);
     try {
       await api.deleteNotebook(id);
+      if (!selected.shared_class_id) announceUndo(accountId,[{kind:"note",id}]);
       if (pendingRef.current?.notebookId === id) pendingRef.current = null;
       await deleteNotebookDraft(accountId, id);
       setNotebooks((prev) => prev.filter((notebook) => notebook.id !== id));
@@ -840,7 +871,7 @@ function NotebookWorkspace({ user }: { user: User }) {
             </Button>
           </div>
         </motion.header>
-      ) : (
+      ) : studying ? null : (
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button asChild variant="ghost" size="sm">
             <Link href="/files#materiales-anteriores">Materiales anteriores</Link>
@@ -871,14 +902,15 @@ function NotebookWorkspace({ user }: { user: User }) {
               ? "Usa «Nuevo» arriba para crear tu primer cuaderno y organizar tus apuntes."
               : "Crea tu primer cuaderno para organizar apuntes, guardar resúmenes o preparar un examen."}
           </p>
-          {!isEmbedded ? (
+          {(!isEmbedded || studying) ? (
             <Button className="mt-4" onClick={openTemplates}>
               <Plus className="h-4 w-4" /> Crear mi primer cuaderno
             </Button>
           ) : null}
         </motion.div>
       ) : (
-        <motion.div variants={pageItem} className="grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]">
+        <motion.div variants={pageItem} className={studying?"grid min-w-0 gap-2":"grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]"}>
+          {studying ? <div data-study-switch className="flex items-center gap-1"><select className="min-w-0 flex-1 truncate rounded-lg border bg-background p-2" aria-label="Cuaderno de estudio activo" value={selectedId||""} onChange={e=>{selectNotebook(e.target.value);replaceNotebookLocation(e.target.value)}}><option value="" disabled>Elige cuaderno</option>{notebooks.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select><Button onClick={openTemplates}>Nuevo</Button></div> : (
           <aside className="ws-surface flex min-h-0 flex-col gap-2 p-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
               <p className="text-[12px] font-semibold text-foreground">
@@ -925,6 +957,7 @@ function NotebookWorkspace({ user }: { user: User }) {
             <div className="max-h-[min(34dvh,18rem)] space-y-0.5 overflow-y-auto pr-0.5 lg:max-h-[65vh]">
               {filteredNotebooks.map((notebook) => (
                 <button
+                  data-material={notebook.shared_class_id?undefined:"note:"+notebook.id}
                   key={notebook.id}
                   type="button"
                   onClick={() => {
@@ -965,7 +998,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                 </p>
               ) : null}
             </div>
-          </aside>
+          </aside>)}
 
           <section ref={editorRef} className="ws-surface min-w-0 scroll-mt-20 p-4 sm:p-6">
             {selected ? (
@@ -1042,7 +1075,7 @@ function NotebookWorkspace({ user }: { user: User }) {
                           {confirmDelete ? (
                             <div className="space-y-1.5 p-1.5">
                               <p className="text-[11.5px] text-muted-foreground">
-                                ¿Eliminar «<span className="break-words">{draft.title || "Cuaderno sin título"}</span>» y sus apuntes? Esta acción no se puede deshacer.
+                                ¿Eliminar «<span className="break-words">{draft.title || "Cuaderno sin título"}</span>» y sus apuntes? {selected.shared_class_id ? "Esta acción no se puede deshacer." : "Podrás recuperarlo en la papelera durante 30 días."}
                               </p>
                               <div className="flex gap-1.5">
                                 <button
@@ -1260,6 +1293,9 @@ function NotebookWorkspace({ user }: { user: User }) {
                   </div>
                 )}
 
+                {pageLinks.filter(c=>draft.content.includes(c.label)).map(c=>
+                  <Link data-citation={c.page} className="mr-3 text-xs text-primary underline" href={"/library/"+encodeURIComponent(c.book)+"?page="+c.page} key={c.book+":"+c.page}>{c.label}</Link>
+                )}
                 <textarea
                   aria-label="Contenido del cuaderno"
                   value={draft.content}

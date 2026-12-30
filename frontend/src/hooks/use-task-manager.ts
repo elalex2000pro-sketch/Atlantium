@@ -1,5 +1,6 @@
 "use client";
 
+import { announceUndo } from "@/lib/workspace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -158,9 +159,11 @@ export function useTaskManager({
     const changed = () => { void refresh({ silent: true }).catch(() => undefined); };
     window.addEventListener(TASK_REMINDER_EVENT, changed);
     window.addEventListener(OFFLINE_SYNCED_EVENT, changed);
+    window.addEventListener("atl-refresh", changed);
     return () => {
       window.removeEventListener(TASK_REMINDER_EVENT, changed);
       window.removeEventListener(OFFLINE_SYNCED_EVENT, changed);
+      window.removeEventListener("atl-refresh", changed);
     };
   }, [refresh]);
 
@@ -245,6 +248,7 @@ export function useTaskManager({
         (current) => (current ? current.filter((task) => task.id !== id) : current),
         user?.id,
       );
+      if (user) announceUndo(String(user.id),[{kind:"task",id}]);
     } catch (cause) {
       if (!alreadyDeleted) {
         restoreTaskExclusion("deleted", id);
@@ -252,7 +256,7 @@ export function useTaskManager({
       }
       throw cause;
     }
-  }, [user?.id]);
+  }, [user]);
 
   return {
     tasks,

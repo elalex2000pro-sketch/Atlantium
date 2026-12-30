@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { reminderDateAfter, snoozeLabel, TASK_REMINDER_EVENT } from "@/lib/task-snooze";
+import { reminderDay, reminderDateAfter, snoozeLabel, TASK_REMINDER_EVENT } from "@/lib/task-snooze";
 import type { Task } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,7 @@ export function TaskSnoozeControls({ task, onSaved }: { task: Task; onSaved?: (t
   return <div className="min-w-0 space-y-2 text-xs text-foreground">
     {snoozeLabel(task) && <p className="font-medium text-primary">{snoozeLabel(task)}</p>}
     <div className="flex flex-wrap gap-2">
-      {([ [1, "Mañana"], [3, "En 3 días"], [7, "En 1 semana"] ] as const).map(([days, label]) => <Button key={days} type="button" size="sm" variant="outline" disabled={busy} onClick={() => void save(reminderDateAfter(days))}>{label}</Button>)}
+      {([ [1, "Mañana"], [(6-new Date(reminderDay()+"T12:00Z").getUTCDay()+7)%7||7, "El sábado"], [3, "En 3 días"], [7, "En 1 semana"] ] as const).map(([days, label]) => <Button key={label} type="button" size="sm" variant="outline" disabled={busy} onClick={() => void save(reminderDateAfter(days))}>{label}</Button>)}
       {task.snoozed_until && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save(null)}>Deshacer aplazamiento</Button>}
     </div>
     <form className="flex min-w-0 flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (date) void save(date); }}>
