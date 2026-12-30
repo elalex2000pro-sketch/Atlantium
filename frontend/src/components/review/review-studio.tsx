@@ -71,7 +71,7 @@ export function ReviewStudio({
           <Button
             size="sm"
             onClick={() => onStudy({ tab: "decks", id: notebook.id })}
-            className="h-8 rounded-[7px] bg-primary px-3 text-[12.5px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+            className="h-8 action-primary px-3 text-[12.5px] font-medium"
           >
             <Play className="h-3.5 w-3.5" aria-hidden />
             {pendingCount > 0

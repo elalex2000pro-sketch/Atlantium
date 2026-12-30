@@ -331,7 +331,7 @@ export function OfficeLibrary({
             <button
               type="button"
               onClick={onNew}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+              className="inline-flex h-8 items-center gap-1.5 action-primary px-3 text-[12px] font-medium transition-colors"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
               Nuevo documento
@@ -455,7 +455,7 @@ export function OfficeLibrary({
           <button
             type="submit"
             disabled={!newFolderName.trim()}
-            className="inline-flex h-8 items-center rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-45"
+            className="inline-flex h-8 items-center action-primary px-3 text-[12px] font-medium disabled:opacity-45"
           >
             Crear
           </button>
@@ -495,7 +495,7 @@ export function OfficeLibrary({
           />
           <button
             type="submit"
-            className="inline-flex h-8 items-center rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex h-8 items-center action-primary px-3 text-[12px] font-medium"
           >
             Guardar
           </button>
@@ -741,7 +741,7 @@ export function OfficeLibrary({
             <button
               type="button"
               onClick={onNew}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+              className="inline-flex h-8 items-center gap-1.5 action-primary px-3 text-[12px] font-medium"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
               Nuevo documento

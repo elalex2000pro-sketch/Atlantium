@@ -900,6 +900,11 @@ async function verifyReviewRedesign(browser, { WEB, API, request, output } = {})
         await page.getByText('Tema-4-La-celula.txt', { exact: true }).waitFor();
       }
       await assertNoHorizontalOverflow(page, `${width} workspace essential`);
+      if (width < 640) {
+        const modes = page.getByRole('tablist', { name: 'Modos de estudio' });
+        assert.ok(await modes.evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1),
+          `${width}: los cuatro modos de repaso deben caber sin desplazar la barra`);
+      }
 
       if (shotDir) {
         await setTheme(page, 'light');

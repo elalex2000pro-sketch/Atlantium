@@ -198,7 +198,7 @@ export function SelectMenu({
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
         className={cn(
-          "inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-[7px] border border-[var(--ws-border)] bg-white/75 px-2.5 text-left font-medium text-foreground transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]",
+          "inline-flex w-full min-w-0 items-center justify-between gap-2 rounded-[10px] border border-[var(--ws-border)] bg-white/75 px-2.5 text-left font-medium text-foreground transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]",
           size === "sm" ? "h-8 text-[12.5px]" : "h-9 text-[13px]",
           triggerClassName,
         )}
@@ -249,7 +249,7 @@ export function SelectMenu({
                     zIndex: 90,
                   }}
                   className={cn(
-                    "ws-surface overflow-y-auto overscroll-contain rounded-[10px] border border-black/[0.09] !bg-white/95 p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.96]",
+                    "ws-surface overflow-y-auto overscroll-contain rounded-[14px] border border-black/[0.09] !bg-white/95 p-1.5 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.96]",
                     menuClassName,
                   )}
                 >
@@ -270,7 +270,7 @@ export function SelectMenu({
                           closeMenu(true);
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                          "flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2.5 py-2 max-md:min-h-11 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-45",
                           highlighted
                             ? "bg-black/[0.06] text-foreground dark:bg-white/[0.09]"
                             : "text-foreground/90 hover:bg-black/[0.045] dark:hover:bg-white/[0.07]",

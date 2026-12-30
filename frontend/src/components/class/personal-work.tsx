@@ -102,7 +102,7 @@ export function PersonalWork({
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex h-8 shrink-0 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center action-primary px-3 text-xs font-medium disabled:opacity-50"
           >
             Guardar mi trabajo
           </button>

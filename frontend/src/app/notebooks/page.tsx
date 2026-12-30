@@ -1000,7 +1000,7 @@ function NotebookWorkspace({ user }: { user: User }) {
             </div>
           </aside>)}
 
-          <section ref={editorRef} className="ws-surface min-w-0 scroll-mt-20 p-4 sm:p-6">
+          <section ref={editorRef} className="ws-surface reading-surface min-w-0 scroll-mt-20 p-4 sm:p-6">
             {selected ? (
               <div className="space-y-4">
                 <div className="space-y-2 border-b border-[var(--ws-border)] pb-3">

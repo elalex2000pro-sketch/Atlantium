@@ -153,7 +153,7 @@ export function AssignmentCard({
         <button
           type="button"
           onClick={() => setEditing(true)}
-          className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+          className="inline-flex h-8 items-center action-primary px-3 text-xs font-medium"
         >
           + Nueva tarea
         </button>
@@ -392,7 +392,7 @@ export function AssignmentCard({
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center action-primary px-3 text-xs font-medium disabled:opacity-50"
             >
               Guardar tarea
             </button>

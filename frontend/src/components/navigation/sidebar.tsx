@@ -147,8 +147,7 @@ export function Sidebar({
       data-collapsed={sidebar.collapsed}
       data-side={sidebar.side}
       className={cn(
-        "app-glass !sticky top-0 hidden h-dvh shrink-0 flex-col overflow-x-hidden !rounded-none !border-y-0 !shadow-none text-foreground md:flex",
-        "[--v18-card-bg:rgb(247_246_243_/_0.9)] dark:[--v18-card-bg:rgb(32_32_32_/_0.92)]",
+        "app-glass sidebar-panel !sticky top-0 hidden h-dvh shrink-0 flex-col overflow-x-hidden !rounded-none !border-y-0 !shadow-none text-foreground md:flex",
         sidebar.side === "right"
           ? "!border-r-0 border-l border-black/[0.06] dark:border-white/[0.07]"
           : "!border-l-0 border-r border-black/[0.06] dark:border-white/[0.07]",

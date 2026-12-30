@@ -191,11 +191,11 @@ function ExamForm({ mode, exam, courses, defaultDate, onClose, onSaved, onDelete
         cancel();
       }}
       onClick={(event) => { if (event.target === event.currentTarget) cancel(); }}
-      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[556px] overflow-hidden rounded-[18px] p-0 text-foreground shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm"
+      className="ws-surface m-auto max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[556px] overflow-hidden rounded-[16px] p-0 text-foreground shadow-xl backdrop:bg-slate-950/25 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[calc(100dvh-26px)] flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5 sm:px-6 sm:py-4">
-          <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary/10 text-primary">
+          <span className="flex items-center justify-center text-muted-foreground">
             <CalendarClock size={18} />
           </span>
           <h2 id="exam-dialog-title" className="flex-1 text-[18px] font-semibold tracking-tight">

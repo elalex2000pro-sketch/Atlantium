@@ -184,7 +184,7 @@ export default function ClassesPage() {
             <Button
               type="button"
               size="sm"
-              className="h-8 rounded-[7px] bg-primary text-primary-foreground hover:bg-primary/90 aria-expanded:ring-2 aria-expanded:ring-ring/30"
+              className="h-8 action-primary aria-expanded:ring-2 aria-expanded:ring-ring/30"
               aria-expanded={showCreate}
               aria-controls="create-class-form"
               disabled={creating}
@@ -500,7 +500,7 @@ export default function ClassesPage() {
         )}
 
         {!loading && filteredClasses.length > 0 && layout === "list" && (
-          <div data-classes-list className="ws-surface divide-y divide-[var(--ws-border)] overflow-hidden">
+          <div data-classes-list className="ws-surface reading-surface divide-y divide-[var(--ws-border)] overflow-hidden">
             {filteredClasses.map((item) => (
               <ClassListRow key={item.id} item={item} isDetailed={isDetailed} />
             ))}

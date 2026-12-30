@@ -86,7 +86,7 @@ export function DailyFocus({
               size="sm"
               onClick={onReplan}
               disabled={loading}
-              className="h-8 shrink-0 rounded-[7px] px-2 text-[12px] text-muted-foreground"
+              className="h-8 shrink-0 rounded-full px-2 text-[12px] text-muted-foreground"
             >
               {loading ? (
                 <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
@@ -100,7 +100,7 @@ export function DailyFocus({
               asChild
               variant="secondary"
               size="sm"
-              className="h-8 shrink-0 rounded-[7px] px-2.5 text-[12px]"
+              className="h-8 shrink-0 rounded-full px-2.5 text-[12px]"
             >
               <Link href="/planner">
                 <Plus className="h-3.5 w-3.5" />

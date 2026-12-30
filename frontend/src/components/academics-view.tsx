@@ -899,7 +899,7 @@ export function AcademicsView() {
       <motion.section
         variants={itemVariants}
         aria-label="Resumen académico"
-        className="ws-surface overflow-hidden"
+        className="ws-surface reading-surface overflow-hidden"
       >
         <div className={cn(
           "grid divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]",
@@ -1092,7 +1092,7 @@ export function AcademicsView() {
 
         {/* Cuadrícula de asignaturas */}
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div data-entry-pending className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {[0, 1, 2, 3, 4, 5].map((item) => (
               <div
                 key={item}
@@ -1118,7 +1118,7 @@ export function AcademicsView() {
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div data-course-grid className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {visibleCourses.map((course, index) => (
               <CourseCard
                 key={course.id}

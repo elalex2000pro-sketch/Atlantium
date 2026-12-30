@@ -29,7 +29,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "flex flex-col gap-3 border-b border-[var(--ws-border)] pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4",
+        "flex flex-col gap-3 pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4",
         className,
       )}
     >
@@ -40,8 +40,8 @@ export function PageHeader({
         <div className="flex flex-wrap items-center gap-2.5">
           <Heading
             className={cn(
-              "min-w-0 font-semibold leading-[1.15] tracking-[-0.025em] text-foreground",
-              headingLevel === "h1" ? "text-[26px] sm:text-[28px]" : "text-[20px] sm:text-[22px]",
+              "min-w-0 font-semibold leading-[1.15] tracking-[-0.035em] text-foreground",
+              headingLevel === "h1" ? "text-[26px] sm:text-[31px]" : "text-[20px] sm:text-[22px]",
             )}
           >
             {title}

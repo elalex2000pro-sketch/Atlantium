@@ -604,7 +604,7 @@ export default function FocusPage() {
         type="button"
         onClick={toggle}
         disabled={controlsDisabled}
-        className="h-11 min-w-36 rounded-[8px] bg-primary px-6 text-[14px] font-medium text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/85"
+        className="h-11 min-w-36 action-primary px-6 text-[14px] font-medium"
       >
         {finishing ? (
           <Loader2 className={cn("h-4 w-4", allowPanelMotion && "animate-spin")} />
@@ -830,10 +830,10 @@ export default function FocusPage() {
 
       {timerFeedback}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:items-stretch">
+      <div data-page-panels className="grid gap-5 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:items-stretch">
         <section
           aria-label="Temporizador de enfoque"
-          className="ws-surface flex min-w-0 flex-col justify-between p-5 sm:p-6"
+          className="ws-surface reading-surface flex min-w-0 flex-col justify-between p-5 sm:p-6"
         >
           <div className="flex flex-col items-center">
             {modeSwitcher}

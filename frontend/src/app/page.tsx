@@ -583,10 +583,10 @@ export default function DashboardPage() {
             "--dashboard-right-fr": `${rightColumnRatio}fr`,
           } as React.CSSProperties
         }
-        className="grid min-w-0 items-start gap-7 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(340px,48%),var(--dashboard-right-fr))] lg:gap-8 xl:gap-10 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(380px,48%),var(--dashboard-right-fr))]"
+        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(330px,46%),var(--dashboard-right-fr))] lg:gap-7 xl:gap-11 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(360px,46%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): cabecera abierta, avisos planos, tareas con próxima entrega integrada y recursos/progreso discretos */}
-        <div className="min-w-0 space-y-4 sm:space-y-7">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
           <DashboardHero
             dateLabel={dateLabel}
             greeting={greeting}
@@ -805,7 +805,7 @@ export default function DashboardPage() {
                               <button
                                 type="submit"
                                 disabled={saving || savingGradeId !== null}
-                                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] bg-[#1f1f1d] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#333330] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 dark:bg-[#eeeeec] dark:text-[#191919] dark:hover:bg-white"
+                                className="inline-flex h-8 shrink-0 items-center gap-1.5 action-primary px-3 text-[12px] font-medium transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
                               >
                                 {saving ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -832,6 +832,7 @@ export default function DashboardPage() {
           >
             <TaskList
               variant="card"
+              className="reading-surface dashboard-tasks"
               nextTaskId={nextTaskId}
               tasks={tasks}
               historyTasks={overdueTasks}
@@ -859,13 +860,14 @@ export default function DashboardPage() {
             />
 
             {/* Recientes reales: última lectura PDF y cuadernos editados recientemente */}
-            <section className="ws-surface p-4 sm:p-5" aria-label="Recientes">
-              <div className="flex items-center justify-between gap-2 pb-2.5">
-                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+            <section className="ws-surface reading-surface dashboard-recent overflow-hidden" aria-label="Recientes">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] px-4 py-2.5">
+                <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-[-0.03em] text-foreground sm:text-[20px]">
                   Recientes
                 </h2>
                 <button onClick={()=>openSection("Recientes")} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Ver todo <ChevronRight className="h-4 w-4"/></button>
               </div>
+              <div className="p-3.5 sm:p-4">
 
               {continueBook || recentNotebooks.length > 0 ? (
                 <div className="grid gap-1 sm:grid-cols-2">
@@ -922,12 +924,13 @@ export default function DashboardPage() {
                   </Link>
                 </div>
               )}
+              </div>
             </section>
           </motion.div>
         </div>
 
         {/* Columna derecha (~40%): Calendario + Agenda unificados, Pomodoro y Progreso unificado */}
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="dashboard-tools flex min-w-0 flex-col gap-4">
           <div className="ws-surface order-2 overflow-hidden lg:order-1">
             <WeekCalendar
               embedded

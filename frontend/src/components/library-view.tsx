@@ -95,7 +95,7 @@ const iconControlClass =
 const segmentClass =
   "relative inline-flex h-8 items-center justify-center whitespace-nowrap text-muted-foreground hover:text-foreground max-md:h-11";
 const primaryActionClass =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90 max-md:h-11";
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 action-primary px-3 max-md:h-11";
 const secondaryActionClass =
   "ws-row inline-flex h-8 items-center gap-2 border border-[var(--ws-border)] px-3 text-foreground max-md:h-11";
 const coverFrameClass =

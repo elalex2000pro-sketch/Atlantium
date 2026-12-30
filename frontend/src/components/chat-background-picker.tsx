@@ -199,7 +199,7 @@ export function ChatBackgroundPicker({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            className="inline-flex h-8 items-center action-primary px-4 text-xs font-medium"
           >
             Listo
           </button>

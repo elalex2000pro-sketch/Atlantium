@@ -63,44 +63,44 @@ export function DashboardHero({
   return (
     <motion.div
       variants={variants}
-      className="border-b border-[var(--ws-border)] pb-4"
+      className="ws-surface reading-surface dashboard-intro overflow-hidden"
     >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+          <span className="font-medium text-foreground/85">{dateLabel}</span>
+          {urgentCount > 0 ? (
+            <span className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-rose-700 dark:text-rose-300">
+              {urgentCount} urgente{urgentCount === 1 ? "" : "s"}
+            </span>
+          ) : null}
+          {isDetailed && nextExamDays !== null && nextExamDays >= 0 ? (
+            <span className="hidden items-center rounded bg-primary/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-primary sm:inline-flex">
+              {nextExamDays === 0
+                ? "EXAMEN HOY"
+                : nextExamDays === 1
+                  ? "EXAMEN MAÑANA"
+                  : `EXAMEN D-${nextExamDays}`}
+            </span>
+          ) : null}
+        </div>
+        {firstStart && lastEnd && (
+          <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+            {firstStart} – {lastEnd}
+          </span>
+        )}
+      </div>
+
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-wrap items-end justify-between gap-3"
+        className="flex flex-col items-start gap-4 px-4 pb-3 pt-2 sm:px-5"
       >
-        <div className="min-w-0 flex-[1_1_18rem]">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-            <span className="font-medium">{dateLabel}</span>
-            {urgentCount > 0 ? (
-              <>
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-rose-600 dark:text-rose-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                  {urgentCount} urgente{urgentCount === 1 ? "" : "s"}
-                </span>
-              </>
-            ) : null}
-            {isDetailed && nextExamDays !== null && nextExamDays >= 0 ? (
-              <span className="hidden items-center gap-x-2 sm:inline-flex">
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="font-medium tabular-nums text-foreground/75">
-                  {nextExamDays === 0
-                    ? "Examen hoy"
-                    : nextExamDays === 1
-                      ? "Examen mañana"
-                      : `Examen en ${nextExamDays} días`}
-                </span>
-              </span>
-            ) : null}
-          </div>
-
-          <h1 className="mt-1 text-[26px] leading-[1.15] tracking-[-0.025em] [overflow-wrap:anywhere] sm:text-[28px]">
-            <span className="font-normal text-muted-foreground">{greeting}</span>
+        <div className="min-w-0 max-w-full">
+          <h1 className="text-[27px] font-semibold leading-[1.2] tracking-[-0.045em] text-foreground [overflow-wrap:anywhere] sm:text-[34px] xl:text-[37px]">
+            <span className="font-semibold text-foreground">{greeting}</span>
             {isDetailed ? (
               <>
-                <span className="font-normal text-muted-foreground">{", "}</span>
+                <span className="font-semibold text-foreground">{", "}</span>
                 <span className="font-semibold text-foreground">{name}</span>
               </>
             ) : null}
@@ -113,9 +113,9 @@ export function DashboardHero({
             size="sm"
             onClick={onCreate}
             aria-haspopup="dialog"
-            className="h-8 rounded-[7px] px-3 text-[12.5px]"
+            className="h-9 rounded-full px-3.5 text-[13px]"
           >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+            <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
             Nueva tarea
           </Button>
           <Button
@@ -124,79 +124,94 @@ export function DashboardHero({
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="h-8 rounded-[7px] border-[var(--ws-border)] px-3 text-[12.5px]"
+            className="h-9 rounded-full px-3.5 text-[13px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-11 touch-manipulation items-center gap-1 rounded-[7px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground md:h-8 dark:hover:bg-white/[0.06]"
+            aria-label="Abrir planificador"
+            className="inline-flex h-11 md:h-9 touch-manipulation items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
           >
-            Abrir planificador
-            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Planificador
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />
           </Link>
         </div>
       </header>
 
-      {/* Resumen diario abierto tipo Notion: cifras tabulares claras sin tarjeta extra */}
-      <div className={`mt-3.5 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] ${blockCount ? "flex" : "hidden sm:flex"}`}>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+      {/* Pie de métricas compacto y equilibrado */}
+      <div className={`flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-[var(--ws-border)] bg-black/[0.018] px-4 py-2.5 text-[12.5px] dark:bg-white/[0.025] sm:px-5 ${blockCount ? "flex" : "hidden sm:flex"}`}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           {totalMinutes > 0 && (
             <div className="flex items-baseline gap-1.5">
               <span className="font-semibold tabular-nums text-foreground">
                 {formatDurationEs(totalMinutes)}
               </span>
-              <span className="text-[12.5px] text-muted-foreground">planificados hoy</span>
+              <span className="text-[12px] text-muted-foreground">planificados hoy</span>
             </div>
           )}
 
           <div className="flex items-baseline gap-1.5">
             <span className="font-semibold tabular-nums text-foreground">{taskCount}</span>
-            <span className="text-[12.5px] text-muted-foreground">
+            <span className="text-[12px] text-muted-foreground">
               {taskCount === 1 ? "tarea activa" : "tareas activas"}
             </span>
           </div>
 
           {blockCount > 0 && (
             <div className="flex items-center gap-2">
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 -rotate-90" aria-hidden="true">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.8"
+                  className="text-primary/15"
+                />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeDasharray={56.55}
+                  strokeDashoffset={56.55 * (1 - Math.max(0, Math.min(100, planProgress)) / 100)}
+                  className="text-primary"
+                  style={{
+                    transition: animate ? `stroke-dashoffset ${motionDuration}s ease-out` : "none",
+                  }}
+                />
+              </svg>
               <span className="font-semibold tabular-nums text-foreground">{planProgress}%</span>
-              <span className="text-[12.5px] text-muted-foreground">del plan</span>
+              <span className="text-[12px] text-muted-foreground">del plan</span>
               <div
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={planProgress}
                 aria-label="Progreso del plan diario"
-                className="h-1.5 w-14 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]"
+                className="sr-only"
               >
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{
-                    width: progressWidth,
-                    transition: animate ? `width ${motionDuration}s ease-out` : "none",
-                  }}
-                />
+                <div style={{ width: progressWidth }} />
               </div>
             </div>
           )}
 
           {isDetailed && averageGrade && averageGrade !== "—" ? (
             <>
-              <span aria-hidden="true" className="hidden h-3 w-px bg-black/[0.08] dark:bg-white/[0.1] md:inline-block" />
+              <span aria-hidden="true" className="hidden h-3 w-px bg-[var(--ws-border)] md:inline-block" />
               <div className="hidden items-baseline gap-1.5 md:flex">
                 <span className="font-semibold tabular-nums text-foreground">{averageGrade}</span>
-                <span className="text-[12.5px] text-muted-foreground">media</span>
+                <span className="text-[12px] text-muted-foreground">media</span>
               </div>
             </>
           ) : null}
         </div>
-
-        {firstStart && lastEnd && (
-          <span className="text-[12px] tabular-nums text-muted-foreground">
-            {firstStart} – {lastEnd}
-          </span>
-        )}
       </div>
     </motion.div>
   );

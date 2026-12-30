@@ -434,37 +434,39 @@
   /* Primitivas reutilizables del espacio de trabajo (Notion / Craft):
      reservadas únicamente a agrupaciones con función real, sin focos decorativos. */
   .ws-surface {
-    border-radius: var(--ws-radius-surface, 10px);
+    border-radius: var(--ws-radius-surface, 14px);
     border: 1px solid var(--ws-hairline-light);
     background-color: var(--ws-surface-light);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
-    backdrop-filter: blur(calc(20px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
-    -webkit-backdrop-filter: blur(calc(20px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
-    transition: border-color calc(0.16s * var(--motion-scale, 1)) var(--ws-ease-standard), background-color calc(0.16s * var(--motion-scale, 1)) var(--ws-ease-standard);
+    box-shadow: var(--v18-card-shadow);
+    backdrop-filter: var(--material-glass-card-backdrop-filter-137);
+    -webkit-backdrop-filter: var(--material-glass-card-backdrop-filter-137);
   }
 
   .dark .ws-surface {
     border-color: var(--ws-hairline-dark);
     background-color: var(--ws-surface-dark);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
   }
 
   html[data-glass="pure"] .ws-surface {
     background-color: rgb(255 255 255 / 0.42);
+    background-image: none;
   }
 
   html.dark[data-glass="pure"] .ws-surface {
-    background-color: rgb(32 32 32 / 0.48);
+    background-color: rgb(18 24 40 / 0.48);
+    background-image: none;
   }
 
   html[data-performance="efficiency"] .ws-surface {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    background-color: #ffffff;
+    background-color: #f8faff;
+    background-image: none;
   }
 
   html.dark[data-performance="efficiency"] .ws-surface {
-    background-color: #202020;
+    background-color: #121828;
+    background-image: none;
   }
 
   .ws-row {
@@ -684,7 +686,7 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
 }
 
 .wallpaper-default {
-  filter: blur(46px) saturate(1.05);
+  filter: none;
 }
 
 .dark .wallpaper-photo {
@@ -743,29 +745,68 @@ html[data-performance="efficiency"] :is([data-spotlight], .glass-card, .glass-st
   }
 }
 
-/* Transición de página: el template de App Router se remonta en cada ruta. */
-@keyframes page-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
+/* La ruta permanece quieta. Cada bloque conserva su hueco durante la espera. */
+@keyframes route-entry {
+  from { opacity: 0; transform: var(--entry-from); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-animations="reduced"]) [data-entry="enabled"]:not(:has([data-view-loading])) {
+    --entry-gap: calc(var(--entry-duration) * .32);
+
+    /* Las vistas sencillas comparten una estructura de cabecera y secciones.
+       Las vistas con columnas usan grupos independientes. */
+    &:not([data-page-transition="/"], [data-page-transition="/login"], [data-page-transition="/office"]) > :first-child > :is(header, nav, section, aside, div, p):not(.fixed, [role="dialog"], [hidden]),
+    &[data-page-transition="/office"] > div > section > *,
+    &[data-page-transition="/admin"] > div > :only-child > *,
+    & [data-access-panel] > *,
+    & [data-access-cover],
+    & > div > header > :nth-child(2),
+    & .dashboard-intro > *,
+    & [data-dashboard-hero] > :last-child,
+    & [data-dashboard-columns] > :first-child > :not(.dashboard-intro),
+    & .dashboard-tools > *,
+    & .dashboard-recent,
+    & #tasks-panel [role="article"],
+    & [data-planner-week-grid] > *,
+    & [data-course-grid] > *,
+    & .settings-stack > *,
+    & .chat-sidebar > *,
+    & [data-page-panels] > *,
+    & .pdf-reader > :is(header, .pdf-reader-workspace) {
+      --entry-index: 6;
+      transform-origin: var(--entry-origin);
+      animation: route-entry var(--entry-duration) cubic-bezier(.22, .76, .25, 1) backwards;
+      animation-delay: calc(min(10, var(--entry-offset, 0) + var(--entry-index)) * var(--entry-gap));
+
+      &:first-child { --entry-index: 0; }
+      &:nth-child(2) { --entry-index: 1; }
+      &:nth-child(3) { --entry-index: 2; }
+      &:nth-child(4) { --entry-index: 3; }
+      &:nth-child(5) { --entry-index: 4; }
+      &:nth-child(6) { --entry-index: 5; }
+      /* Cancelar la entrada al enfocar desplaza el botón entre pulsar y
+         soltar. Mantener su posición y revelar el foco de inmediato. */
+      &:focus-within { opacity: 1 !important; }
+      &:active { animation-play-state: paused; }
+    }
+
+    & > div > header ~ *,
+    & .dashboard-tools,
+    & .chat-thread,
+    & .settings-stack { --entry-offset: 1; }
+    & [data-page-panels] { --entry-offset: 3; }
+
+    & [data-dashboard-hero] > :last-child,
+    & [data-dashboard-columns] > :first-child > :not(.dashboard-intro),
+    & [data-planner-week-grid] { --entry-offset: 2; }
+
+    & [data-course-grid] { --entry-offset: 4; }
+    & #tasks-panel { --entry-offset: 5; }
+    & .dashboard-recent { --entry-offset: 7; }
+
+    &[data-animation-level="ultra"] { --entry-gap: calc(var(--entry-duration) * .38); }
   }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.page-enter {
-  animation: page-enter calc(0.28s * var(--motion-scale, 1)) cubic-bezier(0.32, 0.72, 0, 1) backwards;
-}
-
-html[data-animations="ultra"] .page-enter {
-  animation-duration: var(--duration-ultra);
-  animation-timing-function: var(--ease-ultra);
-}
-
-html[data-animations="reduced"] .page-enter {
-  animation: none !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -1619,4 +1660,42 @@ html[data-performance-selected="auto"][data-low-resources="true"] { --profile-cr
   --sidebar-submeta-font-size: calc(var(--sidebar-font-size) * 0.815);
   --sidebar-button-font-size: calc(var(--sidebar-font-size) * 0.963);
   --sidebar-item-min-height: max(var(--sidebar-row-height), calc(var(--sidebar-font-size) * 1.45 + 6px));
+}
+
+/* La tinta conserva contraste incluso con acentos de usuario muy claros. */
+:root {
+  --action-ink: color-mix(in srgb, hsl(var(--primary)) 60%, #10182b);
+  --action-fill: color-mix(in srgb, hsl(var(--primary)) 13%, white);
+  --action-hover: color-mix(in srgb, hsl(var(--primary)) 19%, white);
+}
+
+:root.dark {
+  --action-ink: color-mix(in srgb, hsl(var(--primary)) 30%, white);
+  --action-fill: color-mix(in srgb, hsl(var(--primary)) 23%, #181b22);
+  --action-hover: color-mix(in srgb, hsl(var(--primary)) 30%, #181b22);
+}
+
+.action-primary {
+  border-radius: 9999px;
+  background-color: var(--action-fill);
+  color: var(--action-ink);
+  transition: background-color 150ms ease;
+}
+
+.action-primary:hover:not(:disabled) {
+  background-color: var(--action-hover);
+}
+
+.action-primary:active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.28);
+}
+
+:is(.app-shell, dialog, [role="dialog"], [role="menu"], [role="listbox"]) svg.lucide {
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wallpaper-default + .wallpaper-veil {
+  display: none;
 }

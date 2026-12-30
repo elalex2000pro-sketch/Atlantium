@@ -281,7 +281,7 @@ export default function FilesPage() {
 
       <div className="grid gap-6 md:grid-cols-[260px_1fr]">
         {/* Carpetas */}
-        <Card>
+        <Card className="reading-surface">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm text-muted-foreground">Carpetas</CardTitle>
           </CardHeader>
@@ -314,7 +314,7 @@ export default function FilesPage() {
         </Card>
 
         {/* Archivos de la carpeta seleccionada */}
-        <Card>
+        <Card className="reading-surface">
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="text-base">
               {selectedCourse ? selectedCourse.name : "General"}

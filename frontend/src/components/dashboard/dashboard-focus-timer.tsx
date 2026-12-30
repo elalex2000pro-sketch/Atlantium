@@ -70,12 +70,9 @@ export function DashboardFocusTimer({
     <motion.section
       variants={variants}
       aria-label="Enfoque"
-      className={cn(
-        "ws-surface flex flex-col",
-        compact ? "p-3.5" : "px-4 py-4 sm:px-5",
-      )}
+      className="ws-surface flex flex-col overflow-hidden"
     >
-      <div className={cn("flex gap-3", compact ? "flex-col" : "flex-wrap items-center justify-between")}>
+      <div className={cn("flex gap-3", compact ? "flex-col p-3.5" : "flex-wrap items-center justify-between px-4 py-3.5 sm:px-5")}>
         <div className={cn("flex min-w-0 items-center", compact ? "justify-between gap-2" : "gap-3.5")}>
           <div className={cn("relative flex shrink-0 items-center justify-center", compact ? "h-[74px] w-[74px]" : "h-[96px] w-[96px]")}>
             <svg viewBox="0 0 52 52" className="h-full w-full -rotate-90" aria-hidden="true">
@@ -85,8 +82,8 @@ export function DashboardFocusTimer({
                 r={ringRadius}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
-                className="text-foreground/[0.09]"
+                strokeWidth="3.5"
+                className="text-primary/[0.14]"
               />
               <circle
                 cx="26"
@@ -94,7 +91,7 @@ export function DashboardFocusTimer({
                 r={ringRadius}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
+                strokeWidth="3.5"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
                 strokeDashoffset={ringOffset}
@@ -115,11 +112,14 @@ export function DashboardFocusTimer({
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Timer className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.7} />
               <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
                 {compact ? "Enfoque" : isDetailed ? "Sesión Pomodoro" : "Enfoque"}
               </h2>
+              {(running || paused) && (
+                <span className="text-xs text-muted-foreground">{running ? "En curso" : "En pausa"}</span>
+              )}
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <div
@@ -170,11 +170,10 @@ export function DashboardFocusTimer({
         <div className={cn("flex shrink-0 items-center gap-1.5", !compact && "ml-auto")}>
           <Button
             type="button"
-            variant="secondary"
             size="sm"
             onClick={toggle}
             disabled={disabled}
-            className={cn("h-8 rounded-[7px] px-3 text-[12.5px] font-medium", compact && "flex-1")}
+            className={cn("h-8 rounded-full px-3 text-[12.5px] font-medium", compact && "flex-1")}
           >
             {running ? <Pause className="h-3.5 w-3.5" strokeWidth={1.9} /> : <Play className="h-3.5 w-3.5" strokeWidth={1.9} />}
             {actionLabel}
@@ -185,7 +184,7 @@ export function DashboardFocusTimer({
             disabled={disabled}
             aria-label="Reiniciar temporizador"
             title="Reiniciar"
-            className="flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--ws-border)] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground motion-safe:active:scale-[0.97] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--ws-border)] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground motion-safe:active:scale-[0.97] disabled:opacity-50 dark:hover:bg-white/[0.06]"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.7} />
           </button>
@@ -193,7 +192,7 @@ export function DashboardFocusTimer({
             href="/focus"
             aria-label="Abrir Enfoque"
             title="Abrir Enfoque"
-            className="flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
           >
             <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
           </Link>

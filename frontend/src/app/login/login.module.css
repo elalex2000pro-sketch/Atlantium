@@ -6,13 +6,11 @@
   --field: rgb(249 251 254 / .9);
   --line: #c6d1de;
   --track: #e9eef6;
-  --button: #1956c8;
   --alert: #a32134;
   color: var(--ink);
   min-height: 100dvh;
   display: flex;
   padding: clamp(16px, 4vw, 56px);
-  background: linear-gradient(120deg, rgb(209 227 250 / .48), transparent 58%);
 }
 :global(.dark) .stage {
   --ink: #eef4ff;
@@ -23,7 +21,6 @@
   --line: #52627a;
   --track: #0c1625;
   --alert: #ffabb7;
-  background: linear-gradient(120deg, rgb(32 62 110 / .26), transparent 65%);
 }
 .window {
   margin: auto;
@@ -219,14 +216,14 @@
   height: auto;
   white-space: normal;
   padding: 12px;
-  border-radius: 13px;
-  background: var(--button);
-  color: white;
+  border-radius: 9999px;
+  background: var(--action-fill);
+  color: var(--action-ink);
   font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
 }
-.panel button[type="submit"]:hover { background: #1549af; }
+.panel button[type="submit"]:hover { background: var(--action-hover); }
 .hint, .foot { color: var(--secondary); font-size: 12.5px; line-height: 1.5; }
 .foot { text-align: center; margin: 20px auto 0; max-width: 40ch; }
 .error { color: var(--alert); font-size: 14px; }

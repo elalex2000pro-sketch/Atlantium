@@ -141,7 +141,7 @@ export function PlannerHeader({
               aria-expanded={quickAddOpen}
               aria-controls="planner-quick-event"
               aria-label={quickAddOpen ? "Cerrar formulario de evento" : "Añadir evento al calendario"}
-              className="inline-flex h-8 touch-manipulation items-center gap-1.5 rounded-[7px] bg-primary px-3 text-[12.5px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-8 touch-manipulation items-center gap-1.5 action-primary px-3 text-[12.5px] font-medium transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {quickAddOpen ? (
                 <X className="h-3.5 w-3.5" strokeWidth={1.85} />

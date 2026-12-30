@@ -178,7 +178,7 @@ function TaskListComponent({
             : "rounded-[8px] hover:bg-black/[0.025] dark:hover:bg-white/[0.03]",
         )}
       >
-        <div className="flex items-center gap-2.5 px-2 py-2.5">
+        <div className="flex items-center gap-2.5 px-2 py-3">
           <button
             type="button"
             aria-label={
@@ -189,7 +189,7 @@ function TaskListComponent({
             disabled={busyHere}
             className="group/check -ml-1.5 flex h-8 w-8 shrink-0 touch-manipulation items-center justify-center rounded-[7px] transition-transform active:scale-95 disabled:opacity-40"
           >
-            <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border border-black/20 bg-white/75 text-transparent transition-colors group-hover/check:border-emerald-500/75 group-hover/check:bg-emerald-500/12 group-hover/check:text-emerald-600 dark:border-white/25 dark:bg-white/[0.03] dark:group-hover/check:border-emerald-400/70 dark:group-hover/check:text-emerald-300">
+            <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border-[1.5px] border-black/25 bg-white/75 text-transparent transition-colors group-hover/check:border-emerald-500/75 group-hover/check:bg-emerald-500/12 group-hover/check:text-emerald-600 dark:border-white/25 dark:bg-white/[0.03] dark:group-hover/check:border-emerald-400/70 dark:group-hover/check:text-emerald-300">
               {busyHere && busy?.action === "complete" ? (
                 <Loader2 className="h-2.5 w-2.5 animate-spin text-muted-foreground" />
               ) : (
@@ -211,7 +211,7 @@ function TaskListComponent({
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <span
                   className={cn(
-                    "min-w-0 text-[14px] font-medium leading-[1.35] [overflow-wrap:anywhere]",
+                    "min-w-0 text-[14px] sm:text-[15px] font-medium leading-[1.35] [overflow-wrap:anywhere]",
                     isHistory
                       ? cn(
                           "text-muted-foreground",
@@ -465,7 +465,7 @@ function TaskListComponent({
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-[16px] font-semibold tracking-[-0.018em] text-foreground">
+          <h2 className="text-[18px] font-semibold tracking-[-0.03em] sm:text-[20px] text-foreground">
             Tareas pendientes
           </h2>
           <span className="rounded-[5px] bg-black/[0.045] px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums text-muted-foreground dark:bg-white/[0.07]">
@@ -572,7 +572,7 @@ function TaskListComponent({
       {view === "deliveries" ? <TaskDeliveries tasks={deliveryTasks} courses={courses} onDeclareDelivery={onDeclareDelivery} onUndoDelivery={onUndoDelivery} /> : <>
       <div className="divide-y divide-black/[0.055] border-t border-[var(--ws-border)] dark:divide-white/[0.06]">
         {loading && !hasTasks && !hasHistory && (
-          <div className="space-y-1.5 py-2">
+          <div data-entry-pending className="space-y-1.5 py-2">
             {[0, 1, 2, 3].map((item) => (
               <div key={item} className="flex animate-pulse items-center gap-2.5 py-2">
                 <span className="h-4 w-4 rounded-[4px] bg-black/[0.06] dark:bg-white/[0.07]" />

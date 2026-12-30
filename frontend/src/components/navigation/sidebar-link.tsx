@@ -78,7 +78,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
           <motion.span
             aria-hidden="true"
             layoutId="sidebar-active"
-            className="absolute inset-0 rounded-[7px] bg-black/[0.06] dark:bg-white/[0.085]"
+            className="absolute inset-0 rounded-[9px] bg-white shadow-sm dark:bg-white/[0.09]"
             transition={
               reduced
                 ? { duration: 0 }
@@ -93,7 +93,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
             <motion.span
               aria-hidden="true"
               layoutId="sidebar-hover"
-              className="absolute inset-0 rounded-[7px] bg-black/[0.035] dark:bg-white/[0.045]"
+              className="absolute inset-0 rounded-[9px] bg-primary/[0.05] dark:bg-white/[0.06]"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -111,11 +111,11 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
           aria-hidden="true"
           className={cn(
             "relative z-10 h-[var(--sidebar-icon-size)] w-[var(--sidebar-icon-size)] shrink-0 transition-colors",
-            active ? "text-foreground" : "text-muted-foreground",
+            active ? "text-primary" : "text-muted-foreground",
           )}
-          strokeWidth={active ? 1.85 : 1.65}
+          strokeWidth={2.25}
         />
-        {!collapsed && <span className="relative z-10 truncate">{label}</span>}
+        {!collapsed && <span className={cn("relative z-10 truncate", active && "text-primary")}>{label}</span>}
       </Link>
       {visible &&
         createPortal(

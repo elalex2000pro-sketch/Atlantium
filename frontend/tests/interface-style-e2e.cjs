@@ -24,6 +24,10 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
 
     await openSettings();
     await question.waitFor();
+    for (const selector of ['html', '.wallpaper-default', '.app-shell']) {
+      assert.equal(await page.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage), 'none',
+        `Fondo liso inicial en ${selector}`);
+    }
     await question.getByText('Te sugerimos Sólido', { exact: false }).waitFor();
     assert.equal(await question.getByRole('button', { name: 'Cristal' }).getAttribute('aria-pressed'), 'true');
     await question.getByRole('button', { name: 'Omitir' }).click();
@@ -89,7 +93,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await navigation.getByRole('button', { name: 'Más secciones' }).click();
     await page.getByRole('dialog', { name: 'Más secciones' }).getByRole('link', { name: 'Biblioteca', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/library');
-    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(241, 242, 246)');
+    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(244, 245, 247)');
     await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'dark'));
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });
     const hero = page.locator('[data-dashboard-hero]');

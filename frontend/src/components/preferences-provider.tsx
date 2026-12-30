@@ -35,6 +35,7 @@ export const WALLPAPER_PRESETS = [
   { value: "coast", label: "Costa" },
   { value: "forest", label: "Bosque" },
   { value: "dusk", label: "Atardecer" },
+  { value: "aurora", label: "Aurora" },
 ] as const;
 export type WallpaperPreset = (typeof WALLPAPER_PRESETS)[number]["value"];
 

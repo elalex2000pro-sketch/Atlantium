@@ -26,7 +26,7 @@ function Brand() {
 
 function AgendaPreview() {
   return (
-    <aside className={styles.cover} aria-label="Atlantium">
+    <aside data-access-cover className={styles.cover} aria-label="Atlantium">
       <Brand />
       <div>
         <p className={styles.handwriting}>
@@ -91,7 +91,7 @@ export default function LoginPage() {
         )}
         <div className={styles.split}>
           <AgendaPreview />
-          <div className={styles.panel}>
+          <div data-access-panel className={styles.panel}>
             <div className={styles.mobileBrand}><Brand /></div>
             {recovery ? (
               <Suspense fallback={

@@ -274,7 +274,7 @@ export function ClassNewsTab({
               <button
                 type="submit"
                 disabled={busy || !draft.trim()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+                className="inline-flex h-8 items-center gap-1.5 action-primary px-3.5 text-xs font-medium transition-colors disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               >
                 <Send className="h-3.5 w-3.5" />
                 Publicar
