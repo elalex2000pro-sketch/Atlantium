@@ -582,7 +582,7 @@ export default function DashboardPage() {
             "--dashboard-right-fr": `${rightColumnRatio}fr`,
           } as React.CSSProperties
         }
-        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(330px,46%),var(--dashboard-right-fr))] lg:gap-5 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(360px,46%),var(--dashboard-right-fr))]"
+        className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(330px,46%),var(--dashboard-right-fr))] lg:gap-7 xl:gap-11 xl:grid-cols-[minmax(0,var(--dashboard-left-fr))_minmax(min(360px,46%),var(--dashboard-right-fr))]"
       >
         {/* Columna izquierda (~60%): cabecera abierta, avisos planos, tareas con próxima entrega integrada y recursos/progreso discretos */}
         <div className="min-w-0 space-y-4 sm:space-y-5">
@@ -831,6 +831,7 @@ export default function DashboardPage() {
           >
             <TaskList
               variant="card"
+              className="reading-surface dashboard-tasks"
               nextTaskId={nextTaskId}
               tasks={tasks}
               historyTasks={overdueTasks}
@@ -858,9 +859,9 @@ export default function DashboardPage() {
             />
 
             {/* Recientes reales: última lectura PDF y cuadernos editados recientemente */}
-            <section className="ws-surface overflow-hidden" aria-label="Recientes">
+            <section className="ws-surface reading-surface dashboard-recent overflow-hidden" aria-label="Recientes">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] px-4 py-2.5">
-                <h2 className="flex items-center gap-2 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
+                <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-[-0.03em] text-foreground sm:text-[20px]">
                   Recientes
                 </h2>
                 <Link
@@ -934,7 +935,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Columna derecha (~40%): Calendario + Agenda unificados, Pomodoro y Progreso unificado */}
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="dashboard-tools flex min-w-0 flex-col gap-4">
           <div className="ws-surface order-2 overflow-hidden lg:order-1">
             <WeekCalendar
               embedded

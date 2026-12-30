@@ -59,7 +59,7 @@ export function PlannerWeekView({
     <div
       data-planner-week-grid
       className={cn(
-        "ws-surface mt-4 grid min-w-0 grid-cols-1 divide-y divide-black/[0.06] overflow-hidden dark:divide-white/[0.07] lg:divide-x lg:divide-y-0",
+        "ws-surface reading-surface mt-4 grid min-w-0 grid-cols-1 divide-y divide-black/[0.06] overflow-hidden dark:divide-white/[0.07] lg:divide-x lg:divide-y-0",
         weekDays.length <= 5 ? "lg:grid-cols-5" : "lg:grid-cols-7",
       )}
     >

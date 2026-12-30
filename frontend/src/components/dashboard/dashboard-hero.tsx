@@ -63,7 +63,7 @@ export function DashboardHero({
   return (
     <motion.div
       variants={variants}
-      className="ws-surface overflow-hidden"
+      className="ws-surface reading-surface dashboard-intro overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
@@ -93,14 +93,14 @@ export function DashboardHero({
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-col gap-3 px-4 pb-4 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5"
+        className="flex flex-col items-start gap-4 px-4 pb-3 pt-2 sm:px-5"
       >
-        <div className="min-w-0 sm:flex-[1_1_18rem]">
-          <h1 className="text-[22px] leading-[1.2] tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] sm:text-[24px]">
-            <span className="font-normal text-muted-foreground">{greeting}</span>
+        <div className="min-w-0 max-w-full">
+          <h1 className="text-[27px] font-semibold leading-[1.2] tracking-[-0.045em] text-foreground [overflow-wrap:anywhere] sm:text-[34px] xl:text-[37px]">
+            <span className="font-semibold text-foreground">{greeting}</span>
             {isDetailed ? (
               <>
-                <span className="font-normal text-muted-foreground">{", "}</span>
+                <span className="font-semibold text-foreground">{", "}</span>
                 <span className="font-semibold text-foreground">{name}</span>
               </>
             ) : null}
@@ -113,7 +113,7 @@ export function DashboardHero({
             size="sm"
             onClick={onCreate}
             aria-haspopup="dialog"
-            className="h-8 rounded-full px-3 text-[12.5px]"
+            className="h-9 rounded-full px-3.5 text-[13px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
             Nueva tarea
@@ -124,7 +124,7 @@ export function DashboardHero({
             variant="secondary"
             onClick={onCreateExam}
             aria-haspopup="dialog"
-            className="h-8 rounded-full px-3 text-[12.5px]"
+            className="h-9 rounded-full px-3.5 text-[13px]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Nuevo examen
@@ -132,7 +132,7 @@ export function DashboardHero({
           <Link
             href="/planner"
             aria-label="Abrir planificador"
-            className="inline-flex h-11 md:h-8 touch-manipulation items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
+            className="inline-flex h-11 md:h-9 touch-manipulation items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
           >
             Planificador
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />

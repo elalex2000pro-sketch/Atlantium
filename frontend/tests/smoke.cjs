@@ -112,6 +112,9 @@ async function main() {
     assert.ok(!process.argv.includes('--no-start') && process.env.SMOKE_AUDIT_DIR, 'Usa npm run test:audit');
     return require('./audit/explore.cjs').verifyExplorer(browser, { WEB, API, request, output, pdfFixture });
   }
+  if (process.argv.includes('--entrances-only')) {
+    return await require('./page-entrances-e2e.cjs').verifyEntrances(browser, { WEB, request, pdfFixture });
+  }
   const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await guest.goto(WEB + '/login');
   const guestCookie = guest.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });

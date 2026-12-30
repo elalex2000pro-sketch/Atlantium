@@ -47,7 +47,7 @@
 }
 
 html[data-interface-style="glass"] .sidebar-panel {
-  background: color-mix(in srgb, var(--interface-surface) 68%, transparent);
+  background: color-mix(in srgb, hsl(var(--sidebar)) 84%, transparent);
 }
 
 .app-glass-soft {

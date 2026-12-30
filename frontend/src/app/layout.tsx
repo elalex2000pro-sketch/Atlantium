@@ -15,6 +15,7 @@ import "./design-tokens.css";
 import "./globals.css";
 import "./v18-theme.css";
 import "./interface-style.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: {

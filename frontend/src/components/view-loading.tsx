@@ -5,6 +5,7 @@
 export function ViewLoading({ label = "Cargando…" }: { label?: string }) {
   return (
     <div
+      data-view-loading
       role="status"
       aria-label={label}
       className="mx-auto w-full max-w-5xl px-4 pb-10 pt-7"

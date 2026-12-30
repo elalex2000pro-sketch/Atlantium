@@ -122,7 +122,7 @@
   --theme-base-html-dark-tt-tone-6-tone-bg: #d55c86;
   --theme-base-html-dark-tt-tone-7-tone-bg: #23a39c;
   --theme-base-html-dark-tt-tone-break-tone-bg: #6e6e73;
-  --theme-v18-root-background: 220 20% 96%;
+  --theme-v18-root-background: 0 0% 100%;
   --theme-v18-root-v18-card-border: rgb(20 30 48 / 0.095);
   --theme-v18-root-v18-card-border-hover: rgb(20 30 48 / 0.095);
   --theme-v18-root-v18-card-bg: rgb(255 255 255 / 0.94);
@@ -551,7 +551,7 @@
   --material-panel-resize-border-radius: 9px;
   --material-glass-card-backdrop-filter-137: blur(calc(24px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(125%);
   --material-app-glass-soft-backdrop-filter-138: blur(calc(18px * var(--user-crystal-scale, 1) * var(--profile-crystal-scale, 1))) saturate(120%);
-  --material-wallpaper-swatch-background-color-139: #f5f6f8;
+  --material-wallpaper-swatch-background-color-139: #fff;
   --material-wallpaper-swatch-background-image-140: none;
   --material-dark-wallpaper-swatch-background-color-141: #111317;
   --material-dark-wallpaper-swatch-background-image-142: none;

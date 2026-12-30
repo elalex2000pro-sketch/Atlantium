@@ -75,35 +75,18 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
         )}
       >
         {active && (
-          <>
-            <motion.span
-              aria-hidden="true"
-              layoutId="sidebar-active"
-              className="absolute inset-0 rounded-[9px] bg-primary/[0.11] dark:bg-primary/[0.18]"
-              transition={
-                reduced
-                  ? { duration: 0 }
-                  : animationLevel === "ultra"
-                    ? motionSpring(380, 28, animationSpeed)
-                    : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
-              }
-            />
-            <motion.span
-              aria-hidden="true"
-              layoutId="sidebar-active-bar"
-              className={cn(
-                "absolute bottom-1.5 top-1.5 w-[3px] rounded-full bg-primary",
-                side === "right" ? "right-0.5" : "left-0.5",
-              )}
-              transition={
-                reduced
-                  ? { duration: 0 }
-                  : animationLevel === "ultra"
-                    ? motionSpring(420, 32, animationSpeed)
-                    : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
-              }
-            />
-          </>
+          <motion.span
+            aria-hidden="true"
+            layoutId="sidebar-active"
+            className="absolute inset-0 rounded-[9px] bg-white shadow-sm dark:bg-white/[0.09]"
+            transition={
+              reduced
+                ? { duration: 0 }
+                : animationLevel === "ultra"
+                  ? motionSpring(380, 28, animationSpeed)
+                  : { duration: animationDuration(0.2, animationSpeed), ease: APPLE_EASE }
+            }
+          />
         )}
         <AnimatePresence>
           {hovered && !active && (

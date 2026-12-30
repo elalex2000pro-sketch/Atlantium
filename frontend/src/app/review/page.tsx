@@ -308,13 +308,13 @@ function AccountReview({ ownerId }: { ownerId: string }) {
         </AnimatePresence>
 
         {loading && !notebook && (
-          <p role="status" className="ws-surface px-5 py-8 text-sm text-muted-foreground">
+          <p role="status" className="ws-surface reading-surface px-5 py-8 text-sm text-muted-foreground">
             Cargando cuadernos…
           </p>
         )}
 
         {!loading && !notebook && (
-          <p className="ws-surface px-5 py-8 text-[13.5px] text-muted-foreground">
+          <p className="ws-surface reading-surface px-5 py-8 text-[13.5px] text-muted-foreground">
             Crea un{" "}
             <Link className="font-medium text-primary underline" href="/notebooks">
               cuaderno

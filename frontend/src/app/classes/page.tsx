@@ -500,7 +500,7 @@ export default function ClassesPage() {
         )}
 
         {!loading && filteredClasses.length > 0 && layout === "list" && (
-          <div data-classes-list className="ws-surface divide-y divide-[var(--ws-border)] overflow-hidden">
+          <div data-classes-list className="ws-surface reading-surface divide-y divide-[var(--ws-border)] overflow-hidden">
             {filteredClasses.map((item) => (
               <ClassListRow key={item.id} item={item} isDetailed={isDetailed} />
             ))}

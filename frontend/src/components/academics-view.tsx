@@ -899,7 +899,7 @@ export function AcademicsView() {
       <motion.section
         variants={itemVariants}
         aria-label="Resumen académico"
-        className="ws-surface overflow-hidden"
+        className="ws-surface reading-surface overflow-hidden"
       >
         <div className={cn(
           "grid divide-black/[0.06] sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]",

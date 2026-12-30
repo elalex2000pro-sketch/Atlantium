@@ -1,0 +1,64 @@
+/* En lienzos lisos la jerarquía se apoya en el texto. Sobre una foto o
+   un fondo elegido por el usuario mantenemos las superficies de lectura. */
+html:not([data-interface-style="wallpaper"], [data-wallpaper="custom"], [data-gradients="on"]) .reading-surface {
+  background: transparent !important;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html:not([data-interface-style="wallpaper"], [data-wallpaper="custom"], [data-gradients="on"])
+  :is(.dashboard-intro > *, .dashboard-tasks, .dashboard-recent > *) {
+  padding-inline: 0;
+}
+
+html:not([data-interface-style="wallpaper"], [data-wallpaper="custom"], [data-gradients="on"])
+  .dashboard-intro > :last-child {
+  background: transparent;
+  border: none;
+  padding-block: 4px;
+}
+
+.dashboard-tasks [data-next-task] {
+  background-color: hsl(var(--primary) / 0.065);
+  border-radius: 12px;
+}
+
+.dashboard-tasks [data-next-task]:hover {
+  background-color: hsl(var(--primary) / 0.1);
+}
+
+.dashboard-tools h3 {
+  font-size: 15px;
+}
+
+@media (min-width: 768px) {
+  .dashboard-tasks [role="article"] > :first-child {
+    padding: 15px 16px;
+  }
+}
+
+/* El fondo se extiende dentro del hueco entre columnas sin alterar el
+   ancho de las columnas que se guarda en las preferencias. */
+@media (min-width: 1024px) {
+  .dashboard-tools {
+    position: relative;
+    isolation: isolate;
+    margin-top: 16px;
+  }
+  .dashboard-tools::before {
+    content: "";
+    position: absolute;
+    inset: -14px;
+    z-index: -1;
+    border-radius: 22px;
+    background-color: hsl(var(--foreground) / 0.035);
+    pointer-events: none;
+  }
+  .dashboard-tools > .ws-surface {
+    border-color: transparent;
+    box-shadow: 0 1px 4px rgb(15 23 42 / 0.05);
+  }
+}
