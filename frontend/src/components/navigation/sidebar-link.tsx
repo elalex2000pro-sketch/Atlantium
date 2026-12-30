@@ -64,7 +64,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
             <motion.span
               aria-hidden="true"
               layoutId="sidebar-active"
-              className="absolute inset-0 rounded-[9px] bg-primary/[0.11] shadow-[0_2px_10px_-3px_rgba(37,99,235,0.25)] ring-1 ring-primary/20 dark:bg-primary/[0.18] dark:ring-primary/35"
+              className="absolute inset-0 rounded-[9px] bg-primary/[0.11] shadow-[0_2px_10px_-3px_hsl(var(--primary)/0.28)] ring-1 ring-primary/20 dark:bg-primary/[0.18] dark:ring-primary/35"
               transition={
                 reduced
                   ? { duration: 0 }
