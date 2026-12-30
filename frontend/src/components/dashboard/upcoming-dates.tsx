@@ -116,9 +116,25 @@ export function UpcomingDates({
               </span>
             </>
           );
-          const row = "flex min-h-[68px] w-full min-w-0 items-center gap-3 rounded-[10px] px-3 py-2.5 text-left";
+          const row = "flex min-h-[60px] w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left";
+          const bandLabel = item.exam ? "EXAMEN" : "FECHA";
+          const bandBadge = item.day === today ? "HOY" : item.day === tomorrow ? "MAÑANA" : `${day.getDate()} ${day.toLocaleDateString("es-ES", { month: "short" }).replace(".", "").toUpperCase()}`;
           return (
-            <li key={item.id} className={cn("ws-surface min-w-0", !expanded && index > 0 && "hidden sm:block")}>
+            <li key={item.id} className={cn("ws-surface min-w-0 overflow-hidden", !expanded && index > 0 && "hidden sm:block")}>
+              <div className="flex items-center justify-between border-b border-[var(--ws-border)] bg-black/[0.025] px-3.5 py-1.5 dark:bg-white/[0.035]">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium tracking-wide text-muted-foreground">
+                  <span className={cn("h-1.5 w-1.5 rounded-full", item.exam ? "bg-primary" : "bg-amber-500")} />
+                  {bandLabel}
+                </span>
+                <span className={cn(
+                  "rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                  item.exam
+                    ? "bg-primary/10 text-primary"
+                    : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+                )}>
+                  {bandBadge}
+                </span>
+              </div>
               {item.exam ? (
                 <button type="button" aria-label={`Editar examen ${item.title}`} aria-haspopup="dialog"
                   className={cn(row, "group hover:bg-primary/5 focus-visible:ring-inset")} onClick={() => onEdit(item.exam!)}>
@@ -131,7 +147,7 @@ export function UpcomingDates({
                     {heading}
                     <ChevronDown size={15} className="shrink-0 text-muted-foreground group-open:rotate-180" />
                   </summary>
-                  <p className="whitespace-pre-wrap px-3 pb-3 text-[13px] text-foreground/85 [overflow-wrap:anywhere]">{item.notes}</p>
+                  <p className="whitespace-pre-wrap border-t border-[var(--ws-border)] px-3.5 py-2.5 text-[13px] text-foreground/85 [overflow-wrap:anywhere]">{item.notes}</p>
                 </details>
               ) : (
                 <div className={row}>{heading}</div>

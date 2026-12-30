@@ -70,12 +70,26 @@ export function DashboardFocusTimer({
     <motion.section
       variants={variants}
       aria-label="Enfoque"
-      className={cn(
-        "ws-surface flex flex-col",
-        compact ? "p-3.5" : "px-4 py-4 sm:px-5",
-      )}
+      className="ws-surface flex flex-col overflow-hidden"
     >
-      <div className={cn("flex gap-3", compact ? "flex-col" : "flex-wrap items-center justify-between")}>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-black/[0.025] px-4 py-2 dark:bg-white/[0.035]">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "h-2 w-2 shrink-0 rounded-full",
+              running ? "bg-emerald-500" : paused ? "bg-amber-500" : "bg-primary",
+            )}
+            aria-hidden="true"
+          />
+          <span className="text-[12.5px] font-semibold text-foreground">
+            {compact ? "Enfoque" : isDetailed ? "Sesión Pomodoro" : "Enfoque"}
+          </span>
+        </div>
+        <span className="rounded border border-[var(--ws-border)] bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          {running ? "EN CURSO" : paused ? "PAUSA" : "LISTO"}
+        </span>
+      </div>
+      <div className={cn("flex gap-3", compact ? "flex-col p-3.5" : "flex-wrap items-center justify-between px-4 py-3.5 sm:px-5")}>
         <div className={cn("flex min-w-0 items-center", compact ? "justify-between gap-2" : "gap-3.5")}>
           <div className={cn("relative flex shrink-0 items-center justify-center", compact ? "h-[74px] w-[74px]" : "h-[96px] w-[96px]")}>
             <svg viewBox="0 0 52 52" className="h-full w-full -rotate-90" aria-hidden="true">

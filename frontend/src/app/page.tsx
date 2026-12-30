@@ -838,9 +838,10 @@ export default function DashboardPage() {
             />
 
             {/* Recientes reales: última lectura PDF y cuadernos editados recientemente */}
-            <section className="ws-surface p-4 sm:p-5" aria-label="Recientes">
-              <div className="flex items-center justify-between gap-2 pb-2.5">
-                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+            <section className="ws-surface overflow-hidden" aria-label="Recientes">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-black/[0.025] px-4 py-2.5 dark:bg-white/[0.035]">
+                <h2 className="flex items-center gap-2 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
+                  <span className="h-2 w-2 rounded-full bg-indigo-500" aria-hidden="true" />
                   Recientes
                 </h2>
                 <Link
@@ -851,6 +852,7 @@ export default function DashboardPage() {
                   <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} />
                 </Link>
               </div>
+              <div className="p-3.5 sm:p-4">
 
               {continueBook || recentNotebooks.length > 0 ? (
                 <div className="grid gap-1 sm:grid-cols-2">
@@ -907,6 +909,7 @@ export default function DashboardPage() {
                   </Link>
                 </div>
               )}
+              </div>
             </section>
           </motion.div>
         </div>

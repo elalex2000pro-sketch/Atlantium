@@ -138,30 +138,32 @@ export function AgendaTimeline({
       data-panel-id="agenda"
       className={cn(
         "flex flex-col",
-        embedded ? "px-4 pb-4 pt-4 sm:px-5 sm:pb-5" : "ws-surface p-4",
+        embedded ? "overflow-hidden" : "ws-surface overflow-hidden",
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-border)] bg-black/[0.025] px-4 py-2.5 dark:bg-white/[0.035]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+          <h3 className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
             {resolvedHeading}
           </h3>
           {isDetailed && totalBlocks > 0 ? (
-            <p className="mt-0.5 text-[12px] text-muted-foreground">
-              {totalBlocks} bloque{totalBlocks === 1 ? "" : "s"} · {formatMinutes(totalMinutes)}
-            </p>
+            <span className="rounded border border-[var(--ws-border)] bg-background/70 px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-muted-foreground">
+              {totalBlocks} · {formatMinutes(totalMinutes)}
+            </span>
           ) : null}
         </div>
         <button
           type="button"
           onClick={() => void handleReplanClick()}
           disabled={loading}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground active:scale-[0.98] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-[var(--ws-border)] bg-background/60 px-2 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground active:scale-[0.98] disabled:opacity-50"
         >
-          <RefreshCw className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} strokeWidth={1.7} />
+          <RefreshCw className={loading ? "h-3 w-3 animate-spin" : "h-3 w-3"} strokeWidth={1.8} />
           Replanificar
         </button>
       </div>
+      <div className="flex flex-col px-4 pb-4 pt-3">
 
       {completionError && <p role="alert" className="mt-2 text-[13px] text-rose-700 dark:text-rose-300">{completionError}</p>}
       {outdated && !loading && !replanStatus ? (
@@ -396,6 +398,7 @@ export function AgendaTimeline({
             )}
           </div>
         )}
+      </div>
       </div>
     </section>
   );
