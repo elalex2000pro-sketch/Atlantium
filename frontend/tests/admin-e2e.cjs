@@ -241,6 +241,7 @@ async function main() {
           await filters.clear();
           await page.getByRole('button', { name: 'Administradores', exact: true }).click();
           await adminRow.waitFor();
+          await studentRow.waitFor({ state: 'detached' });
           assert.equal(await studentRow.count(), 0);
           await page.getByRole('button', { name: 'Todos', exact: true }).click();
           await studentRow.press('Enter');
