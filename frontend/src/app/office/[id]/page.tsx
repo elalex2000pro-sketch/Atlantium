@@ -1,7 +1,11 @@
-import { AcademicOfficeView } from "@/components/academic-office-view";
+import { OfficeDocumentClient } from "./client";
 
 export const metadata = { title: "Editor de documentos" };
 
+export function generateStaticParams() {
+  return [{ id: "__shell__" }];
+}
+
 export default function OfficeDocumentPage({ params }: { params: { id: string } }) {
-  return <AcademicOfficeView key={params.id} documentId={params.id} />;
+  return <OfficeDocumentClient initialId={params.id} />;
 }

@@ -6,6 +6,7 @@ import { tokenStore } from "@/lib/api";
 import { CANVAS_DB_NAME } from "@/lib/canvas-store";
 import { timetableCacheKey } from "@/lib/custom-timetable";
 import { clearSessionCache } from "@/lib/local-cache";
+import { clearAccountOutbox } from "@/lib/offline-outbox";
 import { LIBRARY_DB_NAME } from "@/lib/local-library";
 import { readerHighlightsStorageKey } from "@/lib/reader-highlights";
 import { feedbackPromptStorageKey } from "@/lib/feedback-prompt";
@@ -136,8 +137,9 @@ export async function cleanupDeletedAccountLocalData(accountId: string): Promise
     // 2. Pizarras v2 (solo claves del accountId borrado)
     await removeScopedLocalforageKeys(CANVAS_DB_NAME, "infinite_canvas", prefix);
 
-    // 3. Borradores de cuadernos del accountId (AUD-01)
+    // 3. Borradores de cuadernos del accountId (AUD-01) y cola offline
     await clearAccountNotebookDrafts(normalized);
+    await clearAccountOutbox(normalized);
 
     // Claves exactas para no borrar otras cuentas, preferencias globales ni legados sin propietario.
     if (typeof window !== "undefined") {

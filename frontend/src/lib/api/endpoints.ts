@@ -60,8 +60,11 @@ import {
 } from "@/lib/class-cache";
 import { normalizeDocumentFilename, normalizeFilename } from "@/lib/filename";
 import { deleteCachedApiResponse } from "@/lib/local-cache";
+import { createTempOfflineId } from "@/lib/offline-outbox";
+import { readQuerySync, updateQueryCache } from "@/lib/query-cache";
 import {
   downloadAuthenticated,
+  mutateOfflineCapable,
   request,
   resolveApiBase,
   tokenStore,
@@ -163,12 +166,60 @@ export const api = {
       options,
     ),
   createCourse: (body: { name: string; code?: string; color?: string; teacher?: string | null }) =>
-    request<Course>("/api/v1/courses", { method: "POST", body: JSON.stringify(body) }),
+    mutateOfflineCapable<Course>({
+      kind: "course",
+      method: "POST",
+      path: "/api/v1/courses",
+      body,
+      buildOptimistic: (_accountId, tempId) => ({
+        id: tempId ?? createTempOfflineId(),
+        source: "manual",
+        external_id: tempId ?? "",
+        name: body.name,
+        code: body.code ?? null,
+        color: body.color ?? null,
+        teacher: body.teacher ?? null,
+        archived_at: null,
+      }),
+      applyToCache: (accountId, created) => {
+        updateQueryCache<Course[]>(
+          "/api/v1/courses",
+          (current) => [...(current ?? []), created],
+          accountId,
+        );
+      },
+    }),
   updateCourse: (
     id: string,
     body: { name?: string; code?: string; color?: string; teacher?: string | null },
   ) =>
-    request<Course>(`/api/v1/courses/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    mutateOfflineCapable<Course>({
+      kind: "course",
+      method: "PATCH",
+      path: `/api/v1/courses/${id}`,
+      body,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const existing = readQuerySync<Course[]>("/api/v1/courses", accountId)?.find((c) => c.id === id);
+        return {
+          id,
+          source: existing?.source ?? "manual",
+          external_id: existing?.external_id ?? id,
+          name: body.name ?? existing?.name ?? "",
+          code: body.code !== undefined ? body.code : (existing?.code ?? null),
+          color: body.color !== undefined ? body.color : (existing?.color ?? null),
+          teacher: body.teacher !== undefined ? body.teacher : (existing?.teacher ?? null),
+          archived_at: existing?.archived_at ?? null,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Course[]>(
+          "/api/v1/courses",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
   deleteCourse: (id: string) =>
     request<void>(`/api/v1/courses/${id}`, { method: "DELETE" }),
   restoreCourse: (id: string) =>
@@ -189,7 +240,42 @@ export const api = {
     graded_at?: string | null;
     notes?: string | null;
     is_exam?: boolean;
-  }) => request<Grade>("/api/v1/grades", { method: "POST", body: JSON.stringify(body) }),
+  }) =>
+    mutateOfflineCapable<Grade>({
+      kind: "grade",
+      method: "POST",
+      path: "/api/v1/grades",
+      body,
+      buildOptimistic: (_accountId, tempId) => {
+        const nowIso = new Date().toISOString();
+        const maxScore = body.max_score ?? 10;
+        const percentage =
+          typeof body.score === "number" && maxScore > 0 ? (body.score / maxScore) * 100 : null;
+        return {
+          id: tempId ?? createTempOfflineId(),
+          course_id: body.course_id ?? null,
+          title: body.title,
+          score: body.score ?? null,
+          max_score: maxScore,
+          weight: body.weight ?? null,
+          graded_at: body.graded_at ?? null,
+          notes: body.notes ?? null,
+          is_exam: body.is_exam ?? false,
+          trimester: body.trimester ?? null,
+          unit: body.unit ?? null,
+          percentage,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, created) => {
+        updateQueryCache<Grade[]>(
+          "/api/v1/grades",
+          (current) => [created, ...(current ?? [])],
+          accountId,
+        );
+      },
+    }),
   updateGrade: (
     id: string,
     body: {
@@ -204,27 +290,132 @@ export const api = {
       notes?: string | null;
       is_exam?: boolean;
     },
-  ) => request<Grade>(`/api/v1/grades/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  ) =>
+    mutateOfflineCapable<Grade>({
+      kind: "grade",
+      method: "PATCH",
+      path: `/api/v1/grades/${id}`,
+      body,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<Grade[]>("/api/v1/grades", accountId)?.find((g) => g.id === id);
+        const score = body.score !== undefined ? body.score : (existing?.score ?? null);
+        const maxScore = body.max_score ?? existing?.max_score ?? 10;
+        const percentage = typeof score === "number" && maxScore > 0 ? (score / maxScore) * 100 : null;
+        return {
+          id,
+          course_id: body.course_id !== undefined ? body.course_id : (existing?.course_id ?? null),
+          title: body.title ?? existing?.title ?? "",
+          score,
+          max_score: maxScore,
+          weight: body.weight !== undefined ? body.weight : (existing?.weight ?? null),
+          graded_at: body.graded_at !== undefined ? body.graded_at : (existing?.graded_at ?? null),
+          notes: body.notes !== undefined ? body.notes : (existing?.notes ?? null),
+          is_exam: body.is_exam ?? existing?.is_exam ?? false,
+          trimester: body.trimester !== undefined ? body.trimester : (existing?.trimester ?? null),
+          unit: body.unit !== undefined ? body.unit : (existing?.unit ?? null),
+          percentage,
+          created_at: existing?.created_at ?? nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Grade[]>(
+          "/api/v1/grades",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
   deleteGrade: (id: string) =>
-    request<void>(`/api/v1/grades/${id}`, { method: "DELETE" }),
+    mutateOfflineCapable<void>({
+      kind: "grade",
+      method: "DELETE",
+      path: `/api/v1/grades/${id}`,
+      targetId: id,
+      buildOptimistic: () => undefined,
+      applyToCache: (accountId) => {
+        updateQueryCache<Grade[]>(
+          "/api/v1/grades",
+          (current) => (current ? current.filter((item) => item.id !== id) : current),
+          accountId,
+        );
+      },
+    }),
 
   // --- Fechas importantes del calendario ---
   importantDates: (options?: ReadOptions) => request<ImportantDate[]>("/api/v1/important-dates", options),
   createImportantDate: (body: { title: string; date: string; notes?: string | null }) =>
-    request<ImportantDate>("/api/v1/important-dates", {
+    mutateOfflineCapable<ImportantDate>({
+      kind: "important_date",
       method: "POST",
-      body: JSON.stringify(body),
+      path: "/api/v1/important-dates",
+      body,
+      buildOptimistic: (_accountId, tempId) => {
+        const nowIso = new Date().toISOString();
+        return {
+          id: tempId ?? createTempOfflineId(),
+          title: body.title,
+          date: body.date,
+          notes: body.notes ?? null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, created) => {
+        updateQueryCache<ImportantDate[]>(
+          "/api/v1/important-dates",
+          (current) => [...(current ?? []), created],
+          accountId,
+        );
+      },
     }),
   updateImportantDate: (
     id: string,
     body: { title?: string; date?: string; notes?: string | null },
   ) =>
-    request<ImportantDate>(`/api/v1/important-dates/${id}`, {
+    mutateOfflineCapable<ImportantDate>({
+      kind: "important_date",
       method: "PATCH",
-      body: JSON.stringify(body),
+      path: `/api/v1/important-dates/${id}`,
+      body,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<ImportantDate[]>("/api/v1/important-dates", accountId)?.find((d) => d.id === id);
+        return {
+          id,
+          title: body.title ?? existing?.title ?? "",
+          date: body.date ?? existing?.date ?? nowIso.slice(0, 10),
+          notes: body.notes !== undefined ? body.notes : (existing?.notes ?? null),
+          created_at: existing?.created_at ?? nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<ImportantDate[]>(
+          "/api/v1/important-dates",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
     }),
   deleteImportantDate: (id: string) =>
-    request<void>(`/api/v1/important-dates/${id}`, { method: "DELETE" }),
+    mutateOfflineCapable<void>({
+      kind: "important_date",
+      method: "DELETE",
+      path: `/api/v1/important-dates/${id}`,
+      targetId: id,
+      buildOptimistic: () => undefined,
+      applyToCache: (accountId) => {
+        updateQueryCache<ImportantDate[]>(
+          "/api/v1/important-dates",
+          (current) => (current ? current.filter((item) => item.id !== id) : current),
+          accountId,
+        );
+      },
+    }),
 
   // --- Horario ---
   timetable: () => request<TimetableEntry[]>("/api/v1/timetable", { cache: "no-store" }),
@@ -289,13 +480,144 @@ export const api = {
   snoozeTask: (id: string, until: string | null) => request<Task>(`/api/v1/tasks/${id}/snooze`, { method: "PUT", body: JSON.stringify({ until }) }),
   replan: () => request<OptimizedPlan>("/api/v1/tasks/replan", { method: "POST" }),
   completeTask: (id: string) =>
-    request<Task>(`/api/v1/tasks/${id}/complete`, { method: "POST" }),
+    mutateOfflineCapable<Task>({
+      kind: "task",
+      method: "POST",
+      path: `/api/v1/tasks/${id}/complete`,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
+        return {
+          ...(existing ?? {
+            id,
+            user_id: accountId,
+            course_id: null,
+            source: "manual" as const,
+            external_id: id,
+            title: "",
+            description: null,
+            due_at: null,
+            estimated_minutes: 30,
+            priority: "short_task" as const,
+            target_start_at: null,
+            target_end_at: null,
+            parent_task_id: null,
+            created_at: nowIso,
+          }),
+          status: "completed",
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
   declareTaskDelivery: (id: string, body: { note?: string; url?: string }) =>
-    request<Task>(`/api/v1/tasks/${id}/delivery`, { method: "POST", body: JSON.stringify(body) }),
+    mutateOfflineCapable<Task>({
+      kind: "task",
+      method: "POST",
+      path: `/api/v1/tasks/${id}/delivery`,
+      body,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
+        return {
+          ...(existing ?? {
+            id,
+            user_id: accountId,
+            course_id: null,
+            source: "manual" as const,
+            external_id: id,
+            title: "",
+            description: null,
+            due_at: null,
+            estimated_minutes: 30,
+            priority: "short_task" as const,
+            status: "completed" as const,
+            target_start_at: null,
+            target_end_at: null,
+            parent_task_id: null,
+            created_at: nowIso,
+          }),
+          status: "completed",
+          delivery_status: "declared",
+          delivered_at: nowIso,
+          delivery_note: body.note ?? null,
+          delivery_url: body.url ?? null,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
   undoTaskDelivery: (id: string) =>
-    request<Task>(`/api/v1/tasks/${id}/delivery`, { method: "DELETE" }),
+    mutateOfflineCapable<Task>({
+      kind: "task",
+      method: "DELETE",
+      path: `/api/v1/tasks/${id}/delivery`,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
+        return {
+          ...(existing ?? {
+            id,
+            user_id: accountId,
+            course_id: null,
+            source: "manual" as const,
+            external_id: id,
+            title: "",
+            description: null,
+            due_at: null,
+            estimated_minutes: 30,
+            priority: "short_task" as const,
+            target_start_at: null,
+            target_end_at: null,
+            parent_task_id: null,
+            created_at: nowIso,
+          }),
+          status: "pending",
+          delivery_status: "none",
+          delivered_at: null,
+          delivery_note: null,
+          delivery_url: null,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
   deleteTask: (id: string) =>
-    request<void>(`/api/v1/tasks/${id}`, { method: "DELETE" }),
+    mutateOfflineCapable<void>({
+      kind: "task",
+      method: "DELETE",
+      path: `/api/v1/tasks/${id}`,
+      targetId: id,
+      buildOptimistic: () => undefined,
+      applyToCache: (accountId) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => (current ? current.filter((item) => item.id !== id) : current),
+          accountId,
+        );
+      },
+    }),
   createTask: (body: {
     title: string;
     description?: string;
@@ -303,7 +625,43 @@ export const api = {
     estimated_minutes?: number;
     course_id?: string;
     priority?: TaskPriority;
-  }) => request<Task>("/api/v1/tasks", { method: "POST", body: JSON.stringify(body) }),
+  }) =>
+    mutateOfflineCapable<Task>({
+      kind: "task",
+      method: "POST",
+      path: "/api/v1/tasks",
+      body,
+      buildOptimistic: (accountId, tempId) => {
+        const nowIso = new Date().toISOString();
+        const id = tempId ?? createTempOfflineId();
+        return {
+          id,
+          user_id: accountId,
+          course_id: body.course_id ?? null,
+          source: "manual",
+          external_id: id,
+          title: body.title,
+          description: body.description ?? null,
+          due_at: body.due_at ?? null,
+          estimated_minutes: body.estimated_minutes ?? 30,
+          priority: body.priority ?? "short_task",
+          status: "pending",
+          delivery_status: "none",
+          target_start_at: null,
+          target_end_at: null,
+          parent_task_id: null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, created) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => [...(current ?? []), created],
+          accountId,
+        );
+      },
+    }),
   updateTask: (
     id: string,
     body: {
@@ -315,19 +673,82 @@ export const api = {
       status?: TaskStatus;
       priority?: TaskPriority;
     },
-  ) => request<Task>(`/api/v1/tasks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  ) =>
+    mutateOfflineCapable<Task>({
+      kind: "task",
+      method: "PATCH",
+      path: `/api/v1/tasks/${id}`,
+      body,
+      targetId: id,
+      buildOptimistic: (accountId) => {
+        const nowIso = new Date().toISOString();
+        const existing = readQuerySync<Task[]>("/api/v1/tasks", accountId)?.find((t) => t.id === id);
+        return {
+          id,
+          user_id: existing?.user_id ?? accountId,
+          course_id: body.course_id !== undefined ? body.course_id : (existing?.course_id ?? null),
+          source: existing?.source ?? "manual",
+          external_id: existing?.external_id ?? id,
+          title: body.title ?? existing?.title ?? "",
+          description: body.description !== undefined ? body.description : (existing?.description ?? null),
+          due_at: body.due_at !== undefined ? body.due_at : (existing?.due_at ?? null),
+          estimated_minutes: body.estimated_minutes ?? existing?.estimated_minutes ?? 30,
+          priority: body.priority ?? existing?.priority ?? "short_task",
+          status: body.status ?? existing?.status ?? "pending",
+          delivery_status: existing?.delivery_status ?? "none",
+          target_start_at: existing?.target_start_at ?? null,
+          target_end_at: existing?.target_end_at ?? null,
+          parent_task_id: existing?.parent_task_id ?? null,
+          created_at: existing?.created_at ?? nowIso,
+          updated_at: nowIso,
+        };
+      },
+      applyToCache: (accountId, updated) => {
+        updateQueryCache<Task[]>(
+          "/api/v1/tasks",
+          (current) => (current ? current.map((item) => (item.id === id ? updated : item)) : [updated]),
+          accountId,
+        );
+      },
+    }),
 
   // --- Agenda y disponibilidad ---
   today: (options?: ReadOptions) => request<DailyAgenda>("/api/v1/schedule/today", options),
   day: (date: string) => request<DailyAgenda>(`/api/v1/schedule/day?date=${date}`),
   scheduleBlocks: (options?: ReadOptions) => request<ScheduleBlock[]>("/api/v1/schedule/blocks", options),
   createBlock: (body: Omit<ScheduleBlock, "id">) =>
-    request<ScheduleBlock>("/api/v1/schedule/blocks", {
+    mutateOfflineCapable<ScheduleBlock>({
+      kind: "schedule_block",
       method: "POST",
-      body: JSON.stringify(body),
+      path: "/api/v1/schedule/blocks",
+      body,
+      buildOptimistic: (_accountId, tempId) => ({
+        id: tempId ?? createTempOfflineId(),
+        ...body,
+      }),
+      applyToCache: (accountId, created) => {
+        updateQueryCache<ScheduleBlock[]>(
+          "/api/v1/schedule/blocks",
+          (current) => [...(current ?? []), created],
+          accountId,
+        );
+      },
     }),
   deleteBlock: (id: string) =>
-    request<void>(`/api/v1/schedule/blocks/${id}`, { method: "DELETE" }),
+    mutateOfflineCapable<void>({
+      kind: "schedule_block",
+      method: "DELETE",
+      path: `/api/v1/schedule/blocks/${id}`,
+      targetId: id,
+      buildOptimistic: () => undefined,
+      applyToCache: (accountId) => {
+        updateQueryCache<ScheduleBlock[]>(
+          "/api/v1/schedule/blocks",
+          (current) => (current ? current.filter((item) => item.id !== id) : current),
+          accountId,
+        );
+      },
+    }),
 
   // --- Asistente de IA ---
   confirmAction: (proposalId: string, approve: boolean) =>
@@ -424,7 +845,7 @@ export const api = {
     downloadAuthenticated(
       "/api/v1/exports/account.json",
       "atlantium-mis-datos.json",
-      "No se pudo exportar la copia completa en JSON",
+      "No se pudo exportar los datos de estudio en JSON",
     ),
   exportTasksExcel: () =>
     downloadAuthenticated(

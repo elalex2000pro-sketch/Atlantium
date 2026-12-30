@@ -1,4 +1,4 @@
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -28,12 +28,7 @@ async function main(){
     try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label)),15000);})]);}
     finally{clearTimeout(timer);}
   }
-  const channel=process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  const executablePath=process.env.SMOKE_BROWSER_EXECUTABLE;
-  const browser=await chromium.launch({
-    headless:true,
-    ...(executablePath ? {executablePath} : channel === 'chromium' ? {} : {channel}),
-  });
+  const browser=await launchBrowser({ executablePath: process.env.SMOKE_BROWSER_EXECUTABLE });
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true,serviceWorkers:'block'});
   await context.exposeBinding('officeTrace',(_source,event)=>{trace.push({phase,...event});});
   await context.addInitScript(()=>{

@@ -3,6 +3,7 @@ import { gradeNumbers } from "@/lib/grade-input";
 import { GradeClassificationFields, type GradeClassification } from "@/components/grade-classification-fields";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { useSearchParams } from "next/navigation";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -27,6 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { api } from "@/lib/api";
+import { readQuerySync } from "@/lib/query-cache";
 import {
   TIMETABLE_CACHE_EVENT,
   hydrateTimetableCourses,
@@ -112,10 +114,20 @@ export function AcademicsView() {
   const modalCloseRef = useRef<HTMLButtonElement | null>(null);
   const wasExamDialogOpenRef = useRef(false);
 
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [summary, setSummary] = useState<GradeSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const [courses, setCourses] = useState<Course[]>(() => readQuerySync<Course[]>("/api/v1/courses", user?.id) ?? []);
+  const [grades, setGrades] = useState<Grade[]>(() => readQuerySync<Grade[]>("/api/v1/grades", user?.id) ?? []);
+  const [summary, setSummary] = useState<GradeSummary | null>(() =>
+    readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id),
+  );
+  const [loading, setLoading] = useState(
+    () =>
+      !(
+        readQuerySync<Course[]>("/api/v1/courses", user?.id) ||
+        readQuerySync<Grade[]>("/api/v1/grades", user?.id) ||
+        readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id)
+      ),
+  );
   const [notice, setNotice] = useState<Notice | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<CourseStatusFilter>("all");
@@ -154,7 +166,6 @@ export function AcademicsView() {
   const [gradeFormOpen, setGradeFormOpen] = useState<boolean | null>(null);
   const [gradeError, setGradeError] = useState<string | null>(null);
 
-  const { user } = useAuth();
   const currentUserId = user?.id ?? null;
   const activeUserIdRef = useRef<string | null>(currentUserId);
   activeUserIdRef.current = currentUserId;
@@ -174,8 +185,12 @@ export function AcademicsView() {
       return;
     }
 
+    const hasLocalData = Boolean(
+      readQuerySync<Course[]>("/api/v1/courses", requestUserId) ||
+      readQuerySync<Grade[]>("/api/v1/grades", requestUserId),
+    );
     if (!silent) {
-      setLoading(true);
+      if (!hasLocalData) setLoading(true);
       setNotice(null);
     }
     try {
@@ -542,6 +557,20 @@ export function AcademicsView() {
     lastTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);
     setSelectedCourseId(courseId);
   }, []);
+
+  const params = useSearchParams();
+  useEffect(() => {
+    const id = params.get("course");
+    if (!id || loading || !currentUserId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("course");
+    window.history.replaceState(null, "", url);
+    if (courses.some(course => course.id === id)) {
+      openCourseModal(id);
+    } else {
+      setNotice({ tone: "error", text: "Esta asignatura ya no está disponible en tu cuenta." });
+    }
+  }, [courses, currentUserId, loading, openCourseModal, params]);
 
   const openNewCourseModal = useCallback((trigger?: HTMLElement | null) => {
     newCourseTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null);

@@ -13,7 +13,7 @@ const VIEWPORTS = [
   { width: 1440, height: 900 },
 ];
 const EXPORTS = [
-  { label: 'Copia completa (JSON)', filename: 'atlantium-mis-datos.json', feedback: /Copia completa descargada/ },
+  { label: 'Exportar datos de estudio (JSON)', filename: 'atlantium-mis-datos.json', feedback: /Datos de estudio descargados/ },
   { label: 'Tareas (.xlsx)', filename: 'tareas-atlantium.xlsx', feedback: /Tareas exportadas/, content: TASK },
   { label: 'Cuadernos (.xlsx)', filename: 'cuadernos-atlantium.xlsx', feedback: /Cuadernos exportados/, content: NOTE },
 ];
@@ -89,6 +89,8 @@ async function verifyExports(page, tap, WEB, output, label) {
   const card = page.locator('#setting-data-center');
   await card.locator('[data-data-center-summary]').waitFor();
   const row = card.locator('#setting-export');
+  await row.getByText(/El JSON no guarda el contenido de archivos ni de Office/).waitFor();
+  assert.doesNotMatch(await row.innerText(), /copia completa/i);
   await assertExportLayout(row, await page.evaluate(() => innerWidth <= 480));
   if (output) {
     await row.evaluate((element) => {
@@ -117,6 +119,9 @@ async function verifyExports(page, tap, WEB, output, label) {
       const data = JSON.parse(bytes.toString('utf8'));
       assert.ok(data.tasks.some(({ title }) => title === TASK));
       assert.ok(data.notebooks.some(({ content }) => content === NOTE));
+      const office = data.office_documents.find(doc => doc.title === 'Informe de laboratorio');
+      assert.ok(office && !('content' in office));
+      assert.ok(!bytes.toString('utf8').includes('Texto reservado del informe'));
     }
     await card.getByRole('status').filter({ hasText: feedback }).waitFor();
   }
@@ -136,6 +141,9 @@ async function verifyAuditBlock2(browser, { WEB, request, output }) {
   const user = await request('/auth/me', token);
   await request('/tasks', token, 'POST', { title: TASK, due_at: date + 'T18:00:00', estimated_minutes: 60 });
   await request('/notebooks', token, 'POST', { title: NOTEBOOK, content: NOTE });
+  await request('/office/documents', token, 'POST', {
+    title: 'Informe de laboratorio', content: '<p>Texto reservado del informe</p>',
+  });
   if (output) await fs.mkdir(output, { recursive: true });
 
   for (const viewport of VIEWPORTS) {

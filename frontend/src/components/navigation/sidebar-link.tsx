@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -16,7 +17,9 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
   animationLevel?: AnimationLevel; animationSpeed?: number;
 }) {
   const { href, label, icon: Icon } = item;
+  const router = useRouter();
   const link = useRef<HTMLAnchorElement>(null);
+  const prefetchedRef = useRef(false);
   const tooltipId = useId();
   const [tooltip, setTooltip] = useState<{ top: number; edge: number } | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -30,8 +33,19 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
       window.removeEventListener("resize", dismiss);
     };
   }, [collapsed, hovered]);
+  const triggerPrefetch = () => {
+    if (prefetchedRef.current || active) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    prefetchedRef.current = true;
+    try {
+      router.prefetch(href);
+    } catch {
+      // Ignora errores transitorios de precarga.
+    }
+  };
   const show = () => {
     onHighlight(href);
+    triggerPrefetch();
     setDismissed(false);
     const rect = link.current?.getBoundingClientRect();
     if (rect) setTooltip({ top: rect.top + rect.height / 2, edge: side === "left" ? rect.right + 16 : innerWidth - rect.left + 16 });
@@ -43,6 +57,7 @@ export function SidebarLink({ item, active, collapsed, side, reduced, hovered, o
       <Link
         ref={link}
         href={href}
+        prefetch={false}
         aria-label={label}
         aria-current={active ? "page" : undefined}
         aria-describedby={visible ? tooltipId : undefined}

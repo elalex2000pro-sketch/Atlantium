@@ -15,8 +15,15 @@ import {
 
 import { usePlatform } from "@/components/platform-provider";
 import { Button } from "@/components/ui/button";
-import { adminApi, downloadAdminFile, type OperationsHealth } from "@/lib/admin-api";
+import { adminApi, downloadAdminFile, type FeatureMode, type OperationsHealth } from "@/lib/admin-api";
 import { cn } from "@/lib/utils";
+
+const ACCESS_LABELS: Record<FeatureMode, string> = {
+  active: "Funcionamiento normal",
+  read_only: "Solo lectura",
+  maintenance: "En mantenimiento",
+  hidden: "Acceso oculto",
+};
 
 export function AdminOverviewTab({
   onNavigate,
@@ -173,7 +180,7 @@ export function AdminOverviewTab({
               <p className="text-[12px] text-muted-foreground">
                 Entorno: <code className="rounded bg-black/[0.05] px-1.5 py-0.5 dark:bg-white/[0.08]">{health.environment}</code> ·
                 Cola de limpieza: {health.counts.cleanup_pending} ·
-                2FA obligatorio: {health.admin_require_2fa ? "Sí" : "Opcional"}
+                Verificación en dos pasos {health.admin_require_2fa ? "obligatoria" : "opcional"}
               </p>
             </section>
 
@@ -195,7 +202,7 @@ export function AdminOverviewTab({
                 <h2 className="text-[15px] font-semibold text-foreground">Interruptor de emergencia</h2>
               </div>
               <p className="text-[12.5px] text-muted-foreground">
-                Estado actual: <strong>{health.emergency_mode}</strong>. Bloquea las operaciones de los alumnos manteniendo abierto /admin y los reportes.
+                <strong>{ACCESS_LABELS[health.emergency_mode]}.</strong> El modo de emergencia bloquea las operaciones de los alumnos y mantiene disponibles el panel de administración y los reportes.
               </p>
               <input
                 type="text"

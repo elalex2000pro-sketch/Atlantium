@@ -1,7 +1,10 @@
 // Cliente HTTP tipado para la API de Atlantium (barrel de re-exportación).
 export {
+  OFFLINE_SYNCED_EVENT,
+  STUDY_DATA_CHANGED,
   apiBase,
   apiRequest,
+  flushOfflineOutbox,
   realtimeUrl,
   sessionAccountId,
   tokenStore,

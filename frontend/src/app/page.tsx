@@ -24,6 +24,7 @@ import { useRealtime } from "@/components/realtime-provider";
 import { useDashboardPlan } from "@/hooks/use-dashboard-plan";
 import { useTaskManager } from "@/hooks/use-task-manager";
 import { api } from "@/lib/api";
+import { readQuerySync } from "@/lib/query-cache";
 import type { ContinueReadingBook } from "@/lib/local-library";
 import { examDateKey, formatExamDate } from "@/lib/exams";
 import {
@@ -44,6 +45,7 @@ import type {
   GradeSummary,
   ImportantDate,
   Notebook,
+  ScheduleBlock,
 } from "@/lib/types";
 import { AgendaTimeline } from "@/components/dashboard/agenda-timeline";
 import { DashboardFocusTimer } from "@/components/dashboard/dashboard-focus-timer";
@@ -84,23 +86,41 @@ export default function DashboardPage() {
     navigationMotion,
     animationSpeed,
   } = usePreferences();
-  const [available, setAvailable] = useState<boolean | null>(null);
-  const [dates, setDates] = useState<ImportantDate[] | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(() => {
+    const blocks = readQuerySync<ScheduleBlock[]>("/api/v1/schedule/blocks", user?.id);
+    return blocks ? blocks.some((block) => block.is_active) : null;
+  });
+  const [dates, setDates] = useState<ImportantDate[] | null>(() =>
+    readQuerySync<ImportantDate[]>("/api/v1/important-dates", user?.id),
+  );
   const [datesFailed, setDatesFailed] = useState(false);
-  const [gradesState, setGradesState] = useState<"loading" | "ready" | "failed">("loading");
+  const [grades, setGrades] = useState<Grade[]>(() => readQuerySync<Grade[]>("/api/v1/grades", user?.id) ?? []);
+  const [gradesState, setGradesState] = useState<"loading" | "ready" | "failed">(() =>
+    readQuerySync<Grade[]>("/api/v1/grades", user?.id) ? "ready" : "loading",
+  );
   const gradesRequest = useRef(0);
   const datesRequest = useRef(0);
-  const [focusStats, setFocusStats] = useState<FocusStats | null>(null);
+  const [focusStats, setFocusStats] = useState<FocusStats | null>(() =>
+    readQuerySync<FocusStats>("/api/v1/focus/stats", user?.id),
+  );
   // Continuar leyendo sale de la biblioteca local (IndexedDB), no de /books.
   const [continueState, setContinueState] = useState<{
     accountId: string | null;
     book: ContinueReadingBook | null;
     hasBooks: boolean;
   }>({ accountId: null, book: null, hasBooks: false });
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [recentNotebooks, setRecentNotebooks] = useState<Notebook[]>([]);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(null);
+  const [courses, setCourses] = useState<Course[]>(() => readQuerySync<Course[]>("/api/v1/courses", user?.id) ?? []);
+  const [recentNotebooks, setRecentNotebooks] = useState<Notebook[]>(() => {
+    const items = readQuerySync<Notebook[]>("/api/v1/notebooks", user?.id);
+    return items
+      ? [...items]
+          .sort((a, b) => Date.parse(b.updated_at || b.created_at || "0") - Date.parse(a.updated_at || a.created_at || "0"))
+          .slice(0, 3)
+      : [];
+  });
+  const [gradeSummary, setGradeSummary] = useState<GradeSummary | null>(() =>
+    readQuerySync<GradeSummary>("/api/v1/grades/summary", user?.id),
+  );
   const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
   const [gradeErrors, setGradeErrors] = useState<Record<string, string>>({});
   const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
@@ -702,15 +722,15 @@ export default function DashboardPage() {
                         >
                           <form
                             onSubmit={(event) => void savePendingGrade(event, exam)}
-                            className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+                            className="flex flex-wrap items-center justify-between gap-2.5"
                           >
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-[1_1_15rem]">
                               <div className="flex min-w-0 items-center gap-2">
                                 <span
                                   className="h-2 w-2 shrink-0 rounded-full"
                                   style={{ backgroundColor: color }}
                                 />
-                                <p className="truncate text-[13.5px] font-medium text-foreground">
+                                <p className="min-w-0 text-[13.5px] font-medium text-foreground [overflow-wrap:anywhere]">
                                   {exam.title}
                                 </p>
                                 <button
@@ -901,7 +921,7 @@ export default function DashboardPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px] text-muted-foreground">
                   <span>{hasLocalBooks ? "Abre un PDF en Biblioteca o crea un cuaderno." : "Aún no tienes lecturas ni cuadernos recientes."}</span>
                   <Link
-                    href={hasLocalBooks ? "/library" : "/documents"}
+                    href={hasLocalBooks ? "/library" : "/documents?new=notebook"}
                     className="inline-flex items-center gap-1 font-medium text-foreground/85 hover:text-primary"
                   >
                     {hasLocalBooks ? "Ir a Biblioteca" : "Crear cuaderno"}

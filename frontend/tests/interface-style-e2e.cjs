@@ -89,7 +89,7 @@ async function verifyInterfaceStyle(browser, { WEB, request }) {
     await navigation.getByRole('button', { name: 'Más secciones' }).click();
     await page.getByRole('dialog', { name: 'Más secciones' }).getByRole('link', { name: 'Biblioteca', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/library');
-    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(241, 242, 246)');
+    assert.equal(await navigation.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(244, 245, 247)');
     await page.evaluate(() => localStorage.setItem('academic-autopilot-theme-v18', 'dark'));
     await page.goto(WEB, { waitUntil: 'domcontentloaded' });
     const hero = page.locator('[data-dashboard-hero]');

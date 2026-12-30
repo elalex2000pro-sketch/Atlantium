@@ -14,7 +14,7 @@
 2. Ejecutar validación de versiones (`node scripts/release/check.cjs`), tests de
    lanzamiento/actualizador, `typecheck`, `lint`, `build`, `pytest`, `smoke` y
    recorridos afectados. Fusionar solo con CI (4/4) y los dos contextos de Vercel
-   verdes (`Vercel – atlantium` y `Vercel – academic-autopilot2-0`). No etiquetar
+   verdes (`Vercel – atlantium` y `Vercel – atlantium-web`). No etiquetar
    un commit de una rama de trabajo.
 3. Con autorización para preparar el borrador, crear el tag `vX.Y.Z` sobre `main`
    actual en el repositorio principal `Atlantium`. Solo las etiquetas activan

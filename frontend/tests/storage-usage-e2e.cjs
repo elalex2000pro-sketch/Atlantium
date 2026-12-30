@@ -3,7 +3,7 @@
  * cuota global agotada con 0 B, fallo de refreshUsage sin bloqueo con datos antiguos,
  * protección ante subidas simultáneas, aislamiento de sesión y límite en Aulas.
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser, webDirectory } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
@@ -35,7 +35,7 @@ function start(command, args, cwd, env) {
     env: { ...process.env, ...env },
     windowsHide: true,
     detached: process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: 'ignore',
   });
   servers.push(child);
   return child;
@@ -109,7 +109,7 @@ async function run() {
     start(python, ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--port', '8000'], path.join(ROOT, 'backend'), {
       AUTOPILOT_TEST_DIR: dataDir,
     });
-    start(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'dev', '--', '-p', '3000'], FRONTEND, {
+    start(process.execPath, [require.resolve('next/dist/bin/next'), process.env.SMOKE_WEB_MODE === 'start' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', '3000'], webDirectory, {
       NEXT_PUBLIC_API_URL: API,
       NEXT_TELEMETRY_DISABLED: '1',
     });
@@ -126,11 +126,8 @@ async function run() {
     }, 'Web ready');
   }
 
-  const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  const browser = await chromium.launch({
-    headless: true,
-    ...(channel === 'chromium' ? {} : { channel }),
-  });
+  assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test');
+  const browser = await launchBrowser();
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });

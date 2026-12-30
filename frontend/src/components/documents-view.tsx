@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -28,7 +29,7 @@ import { DocumentsLibreOffice } from "@/components/documents-libreoffice";
 import { usePreferences } from "@/components/preferences-provider";
 import { PageHeader } from "@/components/ui/page-header";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { requestNewNotebook } from "@/lib/documents";
+import { replaceNotebookLocation, requestNewNotebook } from "@/lib/documents";
 import { animationDuration, motionAllowed } from "@/lib/interface-preferences";
 import { lockBodyScroll } from "@/lib/scroll-lock";
 import { cn } from "@/lib/utils";
@@ -70,8 +71,8 @@ export function DocumentsView() {
   } = usePreferences();
 
   const [kind, setKind] = useState<DocumentKind>("notes");
+  const params = useSearchParams();
   const [chooserOpen, setChooserOpen] = useState(false);
-  const [pendingNew, setPendingNew] = useState<"notes" | null>(null);
   const [canvasRequested, setCanvasRequested] = useState(false);
   const canvasPending = useRef(false);
   const [formalRequested, setFormalRequested] = useState(false);
@@ -85,6 +86,18 @@ export function DocumentsView() {
   const lastFocusRef = useRef<HTMLElement | null>(null);
 
   const isDetailed = density === "detailed";
+
+  // Ctrl+K también puede enlazar a un cuaderno desde Office o Pizarras.
+  useEffect(() => {
+    if (params.has("notebook") || params.has("addSource") || params.get("new") === "notebook") {
+      setKind("notes");
+    }
+  }, [params]);
+
+  function changeKind(next: DocumentKind) {
+    if (next !== "notes") replaceNotebookLocation(null);
+    setKind(next);
+  }
 
   const allowPanelMotion = motionAllowed(
     animationLevel,
@@ -111,15 +124,6 @@ export function DocumentsView() {
       window.removeEventListener("keydown", onKey);
     };
   }, [toolsOpen]);
-
-  // Si el apunte se crea desde otra pestaña, primero se monta la vista de
-  // cuadernos y después se solicita la creación única.
-  useEffect(() => {
-    if (kind === "notes" && pendingNew === "notes") {
-      requestNewNotebook();
-      setPendingNew(null);
-    }
-  }, [kind, pendingNew]);
 
   const consumeCanvasRequest = useCallback(() => {
     // Claim synchronously so a repeated mount effect cannot create a second board.
@@ -191,7 +195,7 @@ export function DocumentsView() {
   function create(next: DocumentKind, officeKind: FormalKind = "document") {
     setChooserOpen(false);
     lastFocusRef.current = null;
-    setKind(next);
+    changeKind(next);
     if (next === "formal") {
       formalPending.current = officeKind;
       setFormalRequested(true);
@@ -199,7 +203,7 @@ export function DocumentsView() {
       canvasPending.current = true;
       setCanvasRequested(true);
     } else {
-      setPendingNew("notes");
+      requestNewNotebook();
     }
   }
 
@@ -243,7 +247,7 @@ export function DocumentsView() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={allowPanelMotion ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
                     transition={{ duration: panelDuration * 0.75, ease: [0.22, 1, 0.36, 1] }}
-                    className="ws-surface absolute right-0 top-full z-40 mt-1.5 w-52 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
+                    className="ws-surface absolute left-0 top-full z-40 mt-1.5 w-52 sm:left-auto sm:right-0 rounded-[10px] border border-black/[0.09] !bg-white/[0.96] p-1 shadow-lg backdrop-blur-xl dark:border-white/[0.11] dark:!bg-[#242424]/[0.98]"
                   >
                     <button
                       type="button"
@@ -287,15 +291,16 @@ export function DocumentsView() {
         <SegmentedControl
           ariaLabel="Tipo de documento"
           layoutId="documents-kind-tabs"
+          className="max-sm:grid max-sm:w-full max-sm:grid-cols-3 max-sm:[&>button]:gap-0 max-sm:[&>button]:whitespace-normal max-sm:[&>button]:px-1"
           size="md"
           value={kind}
-          onChange={setKind}
+          onChange={changeKind}
           options={KIND_TABS.map((item) => {
             const Icon = item.icon;
             return {
               value: item.id,
               label: item.label,
-              icon: <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />,
+              icon: <Icon className="hidden h-3.5 w-3.5 sm:block" strokeWidth={1.75} />,
             };
           })}
         />
@@ -342,7 +347,7 @@ export function DocumentsView() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={allowPanelMotion ? { opacity: 0, scale: 0.96, y: 6 } : { opacity: 0 }}
               transition={{ duration: panelDuration, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full max-w-2xl rounded-2xl border border-black/[0.08] bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/95"
+              className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-black/[0.08] bg-white/95 p-5 shadow-2xl backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/95"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">

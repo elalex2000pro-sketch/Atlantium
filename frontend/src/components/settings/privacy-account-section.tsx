@@ -122,6 +122,11 @@ export function PrivacyAccountSection() {
                 Los archivos del servidor que ya no estén en uso pueden tardar en eliminarse.
                 Las copias exportadas y los datos locales de otros dispositivos se conservan.
               </p>
+              <p className="mt-1 text-[11px] leading-4 text-slate-600 dark:text-white/60">
+                Antes de eliminar la cuenta, exporta tus datos de estudio y descarga por separado
+                los archivos y documentos de Office que quieras conservar. El JSON no incluye
+                su contenido. Guarda también una copia ZIP de tu Biblioteca local.
+              </p>
             </div>
             {!confirmOpen && (
               <Button

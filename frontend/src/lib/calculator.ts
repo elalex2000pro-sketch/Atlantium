@@ -28,9 +28,9 @@ const OPERATORS: Record<string, Token> = {
 };
 
 const FUNCTIONS: Record<string, (value: number, mode: AngleMode) => number> = {
-  sin: (value, mode) => Math.sin(toRadians(value, mode)),
-  cos: (value, mode) => Math.cos(toRadians(value, mode)),
-  tan: (value, mode) => Math.tan(toRadians(value, mode)),
+  sin: (value, mode) => trigonometric("sin", value, mode),
+  cos: (value, mode) => trigonometric("cos", value, mode),
+  tan: (value, mode) => trigonometric("tan", value, mode),
   asin: (value, mode) => fromRadians(Math.asin(value), mode),
   acos: (value, mode) => fromRadians(Math.acos(value), mode),
   atan: (value, mode) => fromRadians(Math.atan(value), mode),
@@ -49,6 +49,19 @@ function toRadians(value: number, mode: AngleMode): number {
   return mode === "deg" ? (value * Math.PI) / 180 : value;
 }
 
+function trigonometric(fn: "sin" | "cos" | "tan", value: number, mode: AngleMode): number {
+  // Solo normalizar múltiplos exactos. Los valores próximos deben conservar su signo.
+  const quarters = value / (mode === "deg" ? 90 : Math.PI / 2);
+  if (Number.isSafeInteger(quarters)) {
+    const index = ((quarters % 4) + 4) % 4;
+    if (fn === "sin") return [0, 1, 0, -1][index];
+    if (fn === "cos") return [1, 0, -1, 0][index];
+    if (index % 2) throw new CalcError("La tangente no está definida para este ángulo");
+    return 0;
+  }
+  return Math[fn](toRadians(value, mode));
+}
+
 function fromRadians(value: number, mode: AngleMode): number {
   return mode === "deg" ? (value * 180) / Math.PI : value;
 }
@@ -62,13 +75,19 @@ function tokenize(input: string): Token[] {
       index += 1;
       continue;
     }
-    if (/[0-9.]/.test(char)) {
+    if (/[0-9.,]/.test(char)) {
       let end = index;
-      while (end < input.length && /[0-9.]/.test(input[end])) end += 1;
-      const raw = input.slice(index, end);
+      while (end < input.length && /[0-9.,]/.test(input[end])) end += 1;
+      // El historial usa formatNumber, que puede devolver un exponente con signo.
+      if (input[end] === "e" || input[end] === "E") {
+        end += 1;
+        if (input[end] === "+" || input[end] === "-") end += 1;
+        while (end < input.length && /[0-9]/.test(input[end])) end += 1;
+      }
+      const raw = input.slice(index, end).replace(",", ".");
       const value = Number(raw);
       if (!Number.isFinite(value) || (raw.match(/\./g) ?? []).length > 1) {
-        throw new CalcError("Numero no valido");
+        throw new CalcError("Número no válido");
       }
       tokens.push({ kind: "number", value });
       index = end;
@@ -102,7 +121,7 @@ function tokenize(input: string): Token[] {
       index += 1;
       continue;
     }
-    throw new CalcError(`Caracter no valido: ${char}`);
+    throw new CalcError(`El carácter «${char}» no es válido`);
   }
   return tokens;
 }
@@ -175,11 +194,11 @@ function parse(tokens: Token[], mode: AngleMode, ans: number): number {
 
   function primary(): number {
     const token = next();
-    if (!token) throw new CalcError("Falta terminar la operacion");
+    if (!token) throw new CalcError("Falta terminar la operación");
     if (token.kind === "number") return token.value;
     if (token.kind === "lparen") {
       const value = expression();
-      if (next()?.kind !== "rparen") throw new CalcError("Falta cerrar un parentesis");
+      if (next()?.kind !== "rparen") throw new CalcError("Falta cerrar un paréntesis");
       return value;
     }
     if (token.kind === "name") {
@@ -187,21 +206,21 @@ function parse(tokens: Token[], mode: AngleMode, ans: number): number {
       const constant = CONSTANTS[token.name];
       if (constant !== undefined) return constant;
       const fn = FUNCTIONS[token.name];
-      if (!fn) throw new CalcError(`Funcion desconocida: ${token.name}`);
+      if (!fn) throw new CalcError(`No se reconoce la función «${token.name}»`);
       if (next()?.kind !== "lparen") {
         throw new CalcError(`Escribe ${token.name}(...)`);
       }
       const argument = expression();
-      if (next()?.kind !== "rparen") throw new CalcError("Falta cerrar un parentesis");
+      if (next()?.kind !== "rparen") throw new CalcError("Falta cerrar un paréntesis");
       const result = fn(argument, mode);
-      if (Number.isNaN(result)) throw new CalcError("Fuera del dominio de la funcion");
+      if (!Number.isFinite(result)) throw new CalcError("Fuera del dominio de la función");
       return result;
     }
-    throw new CalcError("Expresion no valida");
+    throw new CalcError("Expresión no válida");
   }
 
   const value = expression();
-  if (position < tokens.length) throw new CalcError("Expresion no valida");
+  if (position < tokens.length) throw new CalcError("Expresión no válida");
   return value;
 }
 
@@ -212,9 +231,9 @@ export function evaluateExpression(
   ans = 0,
 ): number {
   const trimmed = expression.trim();
-  if (!trimmed) throw new CalcError("Escribe una operacion");
+  if (!trimmed) throw new CalcError("Escribe una operación");
   const value = parse(tokenize(trimmed), mode, ans);
-  if (!Number.isFinite(value)) throw new CalcError("Resultado no valido");
+  if (!Number.isFinite(value)) throw new CalcError("Resultado no válido");
   return value;
 }
 

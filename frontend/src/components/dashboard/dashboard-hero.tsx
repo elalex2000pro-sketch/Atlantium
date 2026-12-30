@@ -94,9 +94,9 @@ export function DashboardHero({
       <header
         data-dashboard-hero
         data-panel-id="hero"
-        className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4"
+        className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-4"
       >
-        <div className="min-w-0">
+        <div className="min-w-0 sm:flex-[1_1_18rem]">
           <h1 className="text-[22px] leading-[1.2] tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] sm:text-[24px]">
             <span className="font-normal text-muted-foreground">{greeting}</span>
             {isDetailed ? (
@@ -108,7 +108,7 @@ export function DashboardHero({
           </h1>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -132,7 +132,8 @@ export function DashboardHero({
           </Button>
           <Link
             href="/planner"
-            className="inline-flex h-8 touch-manipulation items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
+            aria-label="Abrir planificador"
+            className="inline-flex h-11 md:h-8 touch-manipulation items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-primary/[0.08] hover:text-primary"
           >
             Planificador
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />

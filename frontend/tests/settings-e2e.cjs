@@ -410,7 +410,7 @@ async function verifySettings(browser, { WEB, request, output }) {
       const jsonExportResponse = page.waitForResponse(
         (response) => response.url().endsWith("/api/v1/exports/account.json") && response.request().method() === "GET",
       );
-      await panel.getByRole("button", { name: "Copia completa (JSON)" }).click();
+      await panel.getByRole("button", { name: "Exportar datos de estudio (JSON)" }).click();
       assert.equal((await jsonExportResponse).ok(), true);
       await panel.getByRole('button', { name: 'Tareas (.xlsx)', exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Cuadernos (.xlsx)', exact: true }).waitFor();

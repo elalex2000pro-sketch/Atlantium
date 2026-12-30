@@ -2,7 +2,7 @@
  * Browser clocks and WebSocket/network controls simulate outages and returning
  * from a hidden mobile page; they do not claim an OS-level phone suspend test.
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -48,7 +48,7 @@ async function main() {
     return req('/chat/conversations/' + id + '/messages', bob.token, form);
   }
   await send(a.id, 'Inicio A'); await send(b.id, 'Inicio B');
-  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome', headless: true });
+  const browser = await launchBrowser({ defaultChannel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' });
   const errors = [];
   let releaseHeld = () => {};
   async function session(account, controlled = false) {
@@ -248,7 +248,8 @@ async function main() {
     silence = false;
     pass('conexión muda detectada por falta de ping y recuperada');
 
-    await page.locator('a[href="/settings"]:visible').first().click();
+    await page.getByRole('button', { name: /^Cuenta de / }).click();
+    await page.getByRole('menuitem', { name: 'Ajustes', exact: true }).click();
     await page.waitForURL('**/settings'); await wait(250); before = reads.length;
     await advance(60000); assert.equal(reads.length, before);
     pass('salir de Chat limpia consultas y temporizadores de mensajes');

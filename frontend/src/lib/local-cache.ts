@@ -252,23 +252,38 @@ export async function deleteNotebookDraft(
 }
 
 /**
- * Borra una respuesta cacheada concreta. Se usa al eliminar entidades para que
- * la copia offline no resucite datos que el servidor ya no tiene.
+ * Borra una respuesta cacheada concreta. Si se indica `accountId`, solo borra
+ * la entrada cuando pertenece a esa cuenta para evitar afectar a otras sesiones.
  */
-export async function deleteCachedApiResponse(path: string): Promise<void> {
+export async function deleteCachedApiResponse(path: string, accountId?: string): Promise<void> {
   const db = await openDatabase();
   if (!db) return;
   try {
     const tx = db.transaction(RESPONSES, "readwrite");
-    tx.objectStore(RESPONSES).delete(path);
+    const store = tx.objectStore(RESPONSES);
+    if (accountId) {
+      const request = store.get(path);
+      request.onsuccess = () => {
+        const value = request.result as CachedResponse | undefined;
+        if (value?.accountId === accountId) store.delete(path);
+      };
+    } else {
+      store.delete(path);
+    }
     await transactionDone(tx);
   } catch {
     // La app sigue funcionando aunque IndexedDB no esté disponible.
   }
 }
 
-/** Borra todas las respuestas cacheadas cuya ruta empiece por `prefix`. */
-export async function deleteCachedApiResponsesByPrefix(prefix: string): Promise<void> {
+/**
+ * Borra todas las respuestas cacheadas cuya ruta empiece por `prefix`.
+ * Si se indica `accountId`, solo borra las entradas pertenecientes a esa cuenta.
+ */
+export async function deleteCachedApiResponsesByPrefix(
+  prefix: string,
+  accountId?: string,
+): Promise<void> {
   const db = await openDatabase();
   if (!db) return;
   try {
@@ -278,7 +293,9 @@ export async function deleteCachedApiResponsesByPrefix(prefix: string): Promise<
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      if (String(cursor.key).startsWith(prefix)) cursor.delete();
+      const value = cursor.value as CachedResponse | undefined;
+      const matchesAccount = !accountId || value?.accountId === accountId;
+      if (String(cursor.key).startsWith(prefix) && matchesAccount) cursor.delete();
       cursor.continue();
     };
     await transactionDone(tx);

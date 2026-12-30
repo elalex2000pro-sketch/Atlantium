@@ -25,6 +25,7 @@ build/
 node_modules/
 .next/
 out/
+desktop/app-web/
 .turbo/
 *.tsbuildinfo
 

@@ -114,6 +114,11 @@ async function verifyReaderAnnotationsSafety(browser, { WEB, request }) {
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
     serviceWorkers: 'block',
+    storageState: { cookies: [], origins: [{ origin: new URL(WEB).origin, localStorage: [
+      { name: 'autopilot_token', value: accA.token },
+      { name: 'autopilot_user', value: JSON.stringify(accA.user) },
+      { name: 'hasCompletedOnboarding_v1', value: 'true' },
+    ] }] },
   });
   const page = await context.newPage();
   const pageErrors = [];
@@ -129,7 +134,7 @@ async function verifyReaderAnnotationsSafety(browser, { WEB, request }) {
   }
 
   try {
-    await loginViaUi(page, accA.email);
+    await page.goto(WEB + '/library', { waitUntil: 'networkidle' });
     const book1Id = await importPdf(page, WEB, 'Fisica AUD07 Libro 1', 4);
     const book2Id = await importPdf(page, WEB, 'Quimica AUD07 Libro 2', 3);
 

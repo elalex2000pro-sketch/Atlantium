@@ -208,8 +208,8 @@ export function OnboardingModal({ onClose }: OnboardingModalProps) {
               <DensityPicker value={selectedDensity} onChange={setSelectedDensity} />
               <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-300">
                 {selectedDensity === "essential"
-                  ? "Esencial muestra menos detalles para que te centres en una tarea."
-                  : "Detallada muestra más información de un vistazo."}
+                  ? "La vista compacta muestra solo lo esencial para centrarte en una tarea."
+                  : "La vista completa muestra más información de un vistazo."}
               </p>
             </div>
             <div className="flex items-center justify-between gap-2">

@@ -3,7 +3,7 @@
  * --no-start uses explicitly started isolated servers; API health must match.
  * SMOKE_WEB_MODE=start needs a prior build with NEXT_PUBLIC_API_URL=the test API.
  */
-const { chromium } = require('playwright-core');
+const { launchBrowser, webDirectory } = require('./browser-options.cjs');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
@@ -59,31 +59,59 @@ function pdfFixture() {
   const xref = Buffer.byteLength(value); value += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(value);
 }
+// La espera asíncrona permite vaciar los búferes de logs de ambos servidores.
+function runBrowserTest(file, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [file, ...args], {
+      stdio: 'inherit', windowsHide: true, env: { ...process.env, ...env },
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => signal
+      ? reject(new Error('Recorrido interrumpido: ' + signal))
+      : resolve(code));
+  });
+}
+
 async function main() {
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'upload.test.cjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'file-download.test.cjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-delivery.test.cjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'task-snooze.test.cjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'gamification.test.cjs')], { stdio: 'inherit' });
-  execFileSync(process.execPath, ['--test', path.join(__dirname, 'review-import-parsers.test.cjs')], { stdio: 'inherit' });
+  const companion = process.argv.indexOf('--companion');
+  if (companion >= 0) {
+    assert.ok(Object.hasOwn(require('./audit/suites.cjs').companions, process.argv[companion + 1]));
+    assert.equal(API, 'http://127.0.0.1:8000');
+    assert.equal(WEB, 'http://localhost:3000');
+  } else if (!process.argv.includes('--explore-only')) {
+    for (const name of ['upload', 'file-download', 'task-delivery', 'task-snooze', 'gamification', 'review-import-parsers']) {
+      execFileSync(process.execPath, ['--test', path.join(__dirname, name + '.test.cjs')], { stdio: 'inherit' });
+    }
+  }
   const output = process.env.SMOKE_OUTPUT || await fs.mkdtemp(path.join(os.tmpdir(), 'academic-smoke-'));
   await fs.mkdir(output, { recursive: true });
   console.log('Smoke artifacts: ' + output);
+  assert.ok([API, WEB].every(url => ['localhost', '127.0.0.1'].includes(new URL(url).hostname)), 'Owned servers must be local');
   if (!process.argv.includes('--no-start')) {
-    assert.ok(['localhost', '127.0.0.1'].includes(new URL(API).hostname) && ['localhost', '127.0.0.1'].includes(new URL(WEB).hostname), 'Owned servers must be local');
     await freePort(API); await freePort(WEB);
     const localPython = path.join(ROOT, '.venv311', 'Scripts', 'python.exe');
     const python = process.env.SMOKE_PYTHON || (process.platform === 'win32' ? localPython : 'python3');
-    const apiServer = start(python, ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '0.0.0.0', '--port', new URL(API).port], path.join(ROOT, 'backend'), { AUTOPILOT_TEST_DIR: path.join(output, 'database') });
+    const apiServer = start(python, ['-m', 'uvicorn', 'chat_test_server:app', '--app-dir', 'tests', '--host', '127.0.0.1', '--port', new URL(API).port], path.join(ROOT, 'backend'), { AUTOPILOT_TEST_DIR: path.join(output, 'database') });
     await until(async () => { if (apiServer.child.exitCode !== null) throw new Error(apiServer.log); try { return (await fetch(API + '/health')).ok; } catch { return false; } }, 'API startup');
     const mode = process.env.SMOKE_WEB_MODE || 'dev';
     assert.ok(['start', 'dev'].includes(mode));
-    start(process.execPath, [require.resolve('next/dist/bin/next'), mode, '-p', new URL(WEB).port], FRONTEND, { NEXT_PUBLIC_API_URL: API, NEXT_TELEMETRY_DISABLED: '1' });
+    start(process.execPath, [require.resolve('next/dist/bin/next'), mode, '-H', '127.0.0.1', '-p', new URL(WEB).port], webDirectory, { NEXT_PUBLIC_API_URL: API, NEXT_TELEMETRY_DISABLED: '1' });
     await until(async () => { try { return (await fetch(WEB + '/login')).ok; } catch { return false; } }, 'web startup', 180000);
   }
   assert.equal((await (await fetch(API + '/health')).json()).environment, 'isolated-chat-test', 'Never run against production');
-  const channel = process.env.SMOKE_BROWSER_CHANNEL || 'chrome';
-  browser = await chromium.launch({ headless: true, ...(channel === 'chromium' ? {} : { channel }) });
+  if (companion >= 0) {
+    const file = path.join(__dirname, process.argv[companion + 1] + '-e2e.cjs');
+    process.exitCode = await runBrowserTest(file, ['--no-start'], {
+      CHAT_TEST_API: API, CHAT_TEST_WEB: WEB, SMOKE_OUTPUT: output,
+      TIMETABLE_OUTPUT: output, REVIEW_OUTPUT: output, OFFICE_TRACE_OUTPUT: output, CHAT_TEST_OUTPUT: output,
+    });
+    return;
+  }
+  browser = await launchBrowser();
+  if (process.argv.includes('--explore-only')) {
+    assert.ok(!process.argv.includes('--no-start') && process.env.SMOKE_AUDIT_DIR, 'Usa npm run test:audit');
+    return require('./audit/explore.cjs').verifyExplorer(browser, { WEB, API, request, output, pdfFixture });
+  }
   const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await guest.goto(WEB + '/login');
   const guestCookie = guest.getByRole('button', { name: 'Abrir Cookie, tu asistente de IA' });
@@ -92,11 +120,17 @@ async function main() {
   await guest.getByRole('tab', { name: 'Entrar', exact: true }).click();
   assert.equal(await guestCookie.count(), 0);
   await guest.close();
+  await fs.writeFile(path.join(output, 'guest.json'), JSON.stringify({ route: '/login', viewport: 390, ok: true }));
   async function firstSession() {
     await require('./first-session-e2e.cjs').verifyFirstSession(browser, { WEB });
     console.log('PASS Primer uso: alta, privacidad, recorrido, preferencias y recuperación');
   }
   if (process.argv.includes('--first-session-only')) return firstSession();
+  if (process.argv.includes('--pilot-only') || process.argv.includes('--regressions-only')) {
+    return require('./pilot-e2e.cjs').verifyPilot(browser, {
+      WEB, request, output, matrix: process.argv.includes('--pilot-only'),
+    });
+  }
   if (process.argv.includes('--audit-block-2-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./audit-block-2-e2e.cjs').verifyAuditBlock2(browser, {
       WEB,
@@ -145,6 +179,7 @@ async function main() {
     console.log('PASS Privacidad y borrado ATL-051: aviso, contraseña errónea, borrado definitivo y aislamiento local v2/v1');
     if (process.argv.includes('--account-deletion-only')) return;
   }
+  if (process.argv.includes('--audit-workflows')) return;
   if (process.argv.includes('--focus-only')) {
     await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
     console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
@@ -157,12 +192,12 @@ async function main() {
     console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
     return;
   }
-  if (process.argv.includes('--reader-safety-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+  if (process.argv.includes('--reader-safety-only') || process.argv.includes('--tools-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./reader-annotations-safety-e2e.cjs').verifyReaderAnnotationsSafety(browser, { WEB, request });
     console.log('PASS Lector PDF AUD-07: cuota/IndexedDB, JSON corrupto, volcado <400ms y doble pestaña');
     if (process.argv.includes('--reader-safety-only')) return;
   }
-  if (process.argv.includes('--reader-lifecycle-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
+  if (process.argv.includes('--reader-lifecycle-only') || process.argv.includes('--tools-only') || !process.argv.some((arg) => arg.endsWith('-only'))) {
     await require('./reader-lifecycle-e2e.cjs').verifyReaderLifecycle(browser, { WEB, request });
     console.log('PASS Lector PDF AUD-08: ciclo de carga, miniaturas, cambio rápido de libro y medición de memoria');
     if (process.argv.includes('--reader-lifecycle-only')) return;
@@ -204,21 +239,27 @@ async function main() {
     console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
     return;
   }
-  await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
-  console.log('PASS appearance: onboarding, selector and persistence');
-  if (process.argv.includes('--appearance-only')) return;
-  await require('./settings-e2e.cjs').verifySettings(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Ajustes: categorías, búsqueda, teclado, preferencias y movimiento');
-  if (process.argv.includes('--settings-only')) return;
-  await require('./dashboard-e2e.cjs').verifyDashboard(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, próxima tarea en su fila y movimiento reducido');
-  if (process.argv.includes('--dashboard-only')) return;
-  await require('./planner-quick-e2e.cjs').verifyPlannerQuick(browser, { WEB, request });
-  console.log('PASS Planificador, alta rápida, campos, horario de verano y recarga interrumpida');
-  await require('./continue-reading-e2e.cjs').verifyContinueReading(browser, { WEB, request });
-  console.log('PASS Continuar leyendo: biblioteca local, última apertura, restauración de página y libros no disponibles');
-  if (process.argv.includes('--continue-only')) return;
-  execFileSync(process.execPath, [path.join(__dirname, 'sidebar-e2e.cjs')], { stdio: 'inherit', windowsHide: true, env: { ...process.env, SMOKE_API: API, SMOKE_WEB: WEB, REDESIGN_OUTPUT: path.join(output, 'sidebar') } });
+  const navigationOnly = process.argv.includes('--audit-navigation-only');
+  const reviewOnly = process.argv.includes('--audit-review-only');
+  if (!navigationOnly && !reviewOnly) {
+    await require('./interface-style-e2e.cjs').verifyInterfaceStyle(browser, { WEB, request });
+    console.log('PASS appearance: onboarding, selector and persistence');
+    if (process.argv.includes('--appearance-only')) return;
+    await require('./settings-e2e.cjs').verifySettings(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Ajustes: categorías, búsqueda, teclado, preferencias y movimiento');
+    if (process.argv.includes('--settings-only')) return;
+    await require('./dashboard-e2e.cjs').verifyDashboard(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Dashboard: distribución fija, densidades, 390/1024/1280/1440 px, próxima tarea en su fila y movimiento reducido');
+    if (process.argv.includes('--dashboard-only')) return;
+    await require('./planner-quick-e2e.cjs').verifyPlannerQuick(browser, { WEB, request });
+    console.log('PASS Planificador, alta rápida, campos, horario de verano y recarga interrumpida');
+    await require('./continue-reading-e2e.cjs').verifyContinueReading(browser, { WEB, request });
+    console.log('PASS Continuar leyendo: biblioteca local, última apertura, restauración de página y libros no disponibles');
+    if (process.argv.includes('--continue-only')) return;
+    assert.equal(await runBrowserTest(path.join(__dirname, 'sidebar-e2e.cjs'), [], {
+      SMOKE_API: API, SMOKE_WEB: WEB, REDESIGN_OUTPUT: path.join(output, 'sidebar'),
+    }), 0, 'Navegación lateral');
+  }
   const { access_token: token } = await request('/auth/register', null, 'POST', { email: `smoke-${Date.now()}@example.com`, password: 'SmokeRouteTest123', full_name: 'Usuario de humo' });
   const user = await request('/auth/me', token);
   const group = await request('/classes', token, 'POST', { name: 'Clase de humo' });
@@ -246,36 +287,42 @@ async function main() {
     console.log('PASS Académico: modales con focus trap, densidades, estado neutro, ordenación y sincronización');
     return;
   }
-  await require('./academics-redesign-e2e.cjs').verifyAcademicsRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Académico: modales con focus trap, densidades, estado neutro, ordenación y sincronización');
-  await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
-  console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
-  await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
-  await require('./library-e2e.cjs').verifyLibrary(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
-  await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');
-  await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
-  console.log('PASS Documents: delayed canvas creation, one board per click');
-  await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
-  await require('./flashcard-import-e2e.cjs').verifyFlashcardImport(browser, { WEB, request });
-  console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
-  await require('./quiz-import-e2e.cjs').verifyQuizImport(browser, { WEB, request });
-  console.log('PASS Importación de exámenes en Chromium: 1440/390 px, texto/CSV/JSON, duplicados, errores y progreso intacto');
-  await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
-  await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
-  await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
-  console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
-  await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
-  console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
-  await require('./mobile-layout-e2e.cjs').verifyMobileLayout(browser, { WEB, request, token, user });
-  console.log('PASS Móvil 390x844 ATL-024: 5 rutas clave en claro/oscuro, navegación móvil y diálogos sin desbordes');
-  if (process.env.SMOKE_WEB_MODE === 'start') {
-    await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
+  if (!navigationOnly && !reviewOnly) {
+    await require('./academics-redesign-e2e.cjs').verifyAcademicsRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Académico: modales con focus trap, densidades, estado neutro, ordenación y sincronización');
+    await require('./shared-focus-timer-e2e.cjs').verifySharedFocusTimer(browser, { WEB, request });
+    console.log('PASS shared focus timer: panel, Enfoque, one save and one XP award');
+    await require('./focus-redesign-e2e.cjs').verifyFocusRedesign(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Modo Enfoque: Habitual/Inmersivo, audio único, densidades, Fullscreen y movimiento reducido');
+    await require('./library-e2e.cjs').verifyLibrary(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Biblioteca: importación múltiple, categorías sin mutar updatedAt, filtros, lista/cuadrícula y recientes persistentes, offline y densidades');
+    await require('./reader-e2e.cjs').verifyReader(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Lector PDF: anotaciones, navegación, guardado, temas y PDF de 240 páginas');
+    await require('./documents-canvas-e2e.cjs').verifyDocumentsCanvas(browser, { WEB, token, user });
+    console.log('PASS Documents: delayed canvas creation, one board per click');
+    await require('./documents-e2e.cjs').verifyDocuments(browser, { WEB, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Documentos: explorador, barras plegables sin remontar editor, recuperación, carpetas, duplicación, exportación y densidades');
+    await require('./flashcard-import-e2e.cjs').verifyFlashcardImport(browser, { WEB, request });
+    console.log('PASS Importación de tarjetas en Chromium: 1440/390 px, formatos, edición, confirmación y recuperación');
+    await require('./quiz-import-e2e.cjs').verifyQuizImport(browser, { WEB, request });
+    console.log('PASS Importación de exámenes en Chromium: 1440/390 px, texto/CSV/JSON, duplicados, errores y progreso intacto');
+    if (process.argv.includes('--tools-only')) return;
+  }
+  if (!navigationOnly) {
+    await require('./review-redesign-e2e.cjs').verifyReviewRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Repaso: paneles Fuentes y Material, historial de solo lectura, tarjetas SM-2, atajos, minijuegos sin XP duplicada, exámenes, densidades y movimiento reducido');
+    await require('./classes-redesign-e2e.cjs').verifyClassesRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Aulas: tarjetas uniformes, creación/incorporación, navegación lateral expandible, permisos propietario/miembro, Novedades, Trabajo, Calendario, Materiales, Personas y densidades');
+    await require('./chat-redesign-e2e.cjs').verifyChatRedesign(browser, { WEB, API, request, output: process.env.SMOKE_OUTPUT ? output : undefined });
+    console.log('PASS Chat: tiempo real, adjuntos, reenvío, paginación, compositor expandible, panel plegable, móvil 390px y teclado');
+    await require('./library-backup-e2e.cjs').verifyLibraryBackup(browser, { WEB, request });
+    console.log('PASS Biblioteca ATL-017: exportación .zip, idempotencia, restauración aislada, archivo corrupto y preservación v1');
+    await require('./mobile-layout-e2e.cjs').verifyMobileLayout(browser, { WEB, request, token, user });
+    console.log('PASS Móvil 390x844 ATL-024: 5 rutas clave en claro/oscuro, navegación móvil y diálogos sin desbordes');
+    if (process.env.SMOKE_WEB_MODE === 'start') {
+      await require('./pwa-e2e.cjs').verifyPwa(browser, { WEB, API, token, user, office, output, pdfFixture });
+    }
+    if (reviewOnly) return;
   }
   const reports = [];
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
@@ -306,7 +353,8 @@ async function main() {
       assert.ok(response && response.ok(), `${route}: HTTP ${response?.status()}`);
       assert.match(await page.title(), /Atlantium/, route + ': nombre visible');
       await assertView(page, route, expected);
-      await page.waitForTimeout(800);
+      // No interrumpir las precargas del menú al encadenar redirecciones de Next.
+      await page.waitForLoadState('networkidle', { timeout: 15000 });
       await assertNoFallback(page, route);
       assert.equal(await page.locator('[data-cookie-orb], [data-cookie-welcome], .cookie-launcher').count(), 0);
       assert.equal(await page.getByRole('button', { name: /Cookie/ }).count(), 0);

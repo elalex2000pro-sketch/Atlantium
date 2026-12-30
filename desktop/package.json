@@ -1,6 +1,6 @@
 {
   "name": "academic-autopilot-desktop",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "private": true,
   "description": "App de escritorio de Atlantium",
   "author": "Atlantium",
@@ -8,9 +8,10 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64",
-    "dist:mac": "electron-builder --mac --publish never",
-    "dist:publish": "electron-builder --win nsis --x64 --publish always"
+    "build:web": "node scripts/prepare-web.cjs",
+    "dist": "npm run build:web && electron-builder --win nsis --x64",
+    "dist:mac": "npm run build:web && electron-builder --mac --publish never",
+    "dist:publish": "npm run build:web && electron-builder --win nsis --x64 --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
@@ -32,6 +33,7 @@
       "main.js",
       "preload.js",
       "context-menu.cjs",
+      "local-app-protocol.cjs",
       "libreoffice/host.cjs",
       "libreoffice/documents.cjs",
       "libreoffice/installer.cjs",
@@ -44,6 +46,12 @@
       "offline.html",
       "assets/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-web",
+        "to": "app-web"
+      }
     ],
     "win": {
       "extraResources": [

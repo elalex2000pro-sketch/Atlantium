@@ -65,7 +65,7 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
     try {
       if (kind === "json") {
         await api.exportAccountJson();
-        setExportFeedback("Copia completa descargada (atlantium-mis-datos.json).");
+        setExportFeedback("Datos de estudio descargados (atlantium-mis-datos.json).");
       } else if (kind === "tasks") {
         await api.exportTasksExcel();
         setExportFeedback("Tareas exportadas en formato .xlsx.");
@@ -171,7 +171,7 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
         id="setting-export"
         className={styles.exportRow}
         title="Exportar tu información"
-        description="Descarga una copia completa en JSON o exporta tareas y cuadernos a Excel (.xlsx). Para tus PDF y subrayados locales usa la copia .zip de abajo."
+        description="El JSON no guarda el contenido de archivos ni de Office. Descárgalos aparte. Para PDF y subrayados locales, usa el ZIP."
       >
         <div className="flex flex-wrap gap-2">
           <Button
@@ -187,7 +187,7 @@ export function DataCenterCard({ onError }: DataCenterCardProps) {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            Copia completa (JSON)
+            Exportar datos de estudio (JSON)
           </Button>
           <Button
             type="button"

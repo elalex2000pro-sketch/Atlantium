@@ -3,10 +3,27 @@ import {
   cacheApiResponse,
   readCachedApiResponse,
 } from "@/lib/local-cache";
+import {
+  clearMemoryQueryCache,
+  configureQueryCacheSession,
+  dedupeQueryRequest,
+  invalidateQueryPrefix,
+  writeQueryCache,
+} from "@/lib/query-cache";
+import {
+  configureOfflineOutbox,
+  createTempOfflineId,
+  enqueueOfflineMutation,
+  flushOfflineOutbox,
+  isTempOfflineId,
+  type OutboxEntityKind,
+} from "@/lib/offline-outbox";
 import { ApiError, extractErrorCode, extractErrorMessage } from "./errors";
 
 const TOKEN_KEY = "autopilot_token";
+export const STUDY_DATA_CHANGED = "atlantium:study-data-changed";
 const TOKEN_CHANGED_EVENT = "atlantium:token-changed";
+export const OFFLINE_SYNCED_EVENT = "atlantium:offline-synced";
 
 // Resuelve la base de la API en tiempo de ejecucion:
 // - Desplegada (Vercel, Render, Caddy...): MISMO origen (rutas relativas). El
@@ -86,12 +103,16 @@ export const tokenStore = {
     return tabAccountId && sessionAccountId(token) !== tabAccountId ? null : token;
   },
   set(token: string) {
+    const previous = tabAccountId ?? sessionAccountId(storedToken());
+    const next = sessionAccountId(token);
+    if (previous && previous !== next) clearMemoryQueryCache(previous);
     window.localStorage.setItem(TOKEN_KEY, token);
-    tabAccountId = sessionAccountId(token);
+    tabAccountId = next;
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
   clear() {
     if (tabAccountId && !tokenStore.get()) return;
+    clearMemoryQueryCache();
     window.localStorage.removeItem(TOKEN_KEY);
     window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT));
   },
@@ -109,6 +130,16 @@ export const tokenStore = {
     };
   },
 };
+
+if (typeof configureQueryCacheSession === "function") {
+  configureQueryCacheSession({
+    getAccountId: () => tokenStore.localAccountId(),
+    isAccountCurrent: (accountId) => {
+      const current = tokenStore.get();
+      return Boolean(current && sessionAccountId(current) === accountId);
+    },
+  });
+}
 
 export type ReadOptions = Pick<RequestInit, "cache" | "signal"> & { requireLocalCopy?: boolean };
 
@@ -160,6 +191,12 @@ export async function downloadAuthenticated(path: string, filename: string, erro
   }
 }
 
+function mutationInvalidationPrefix(path: string): string | null {
+  const clean = path.split("?")[0] ?? path;
+  const match = clean.match(/^(\/api\/v1\/[^/]+)/);
+  return match ? match[1] : null;
+}
+
 export async function request<T>(
   path: string,
   { requireLocalCopy, ...options }: RequestInit & ReadOptions = {},
@@ -173,62 +210,95 @@ export async function request<T>(
     ? sessionAccountId(token)
     : null;
   const sessionIsCurrent = () => tokenStore.get() === token;
-  async function fallback() {
-    if (requireLocalCopy || !cacheOwner || !sessionIsCurrent()) return null;
-    const cached = await readCachedApiResponse<T>(path, cacheOwner);
-    if (!cached || !sessionIsCurrent()) return null;
-    window.dispatchEvent(
-      new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
-    );
-    return cached;
-  }
-  const headers = new Headers(options.headers);
-  if (!(options.body instanceof FormData)) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  let response: Response;
-  try {
-    response = await fetch(`${resolveApiBase()}${path}`, { ...options, headers });
-  } catch {
-    const cached = await fallback();
-    if (cached) return cached.data;
-    throw new ApiError(
-      0,
-      "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
-    );
-  }
-
-  if (response.status === 204 && !requireLocalCopy) return undefined as T;
-
-  const text = await response.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      // Respuesta no JSON (p. ej. un error 500 en texto plano): se maneja abajo.
-      data = null;
+  const execute = async (): Promise<T> => {
+    async function fallback() {
+      if (requireLocalCopy || !cacheOwner || !sessionIsCurrent()) return null;
+      const cached = await readCachedApiResponse<T>(path, cacheOwner);
+      if (!cached || !sessionIsCurrent()) return null;
+      writeQueryCache(path, cached.data, cacheOwner, {
+        persist: false,
+        stale: true,
+        updatedAt: Date.parse(cached.savedAt) || Date.now(),
+      });
+      window.dispatchEvent(
+        new CustomEvent(LOCAL_CACHE_EVENT, { detail: { path, savedAt: cached.savedAt } }),
+      );
+      return cached;
     }
-  }
+    const headers = new Headers(options.headers);
+    if (!(options.body instanceof FormData)) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  if (!response.ok) {
-    // El servidor puede estar despertando (Render) o caido: si ya hay copia
-    // local, es mejor mostrar los datos guardados que una pantalla de error.
-    if ([502, 503, 504].includes(response.status)) {
+    let response: Response;
+    try {
+      response = await fetch(`${resolveApiBase()}${path}`, { ...options, headers });
+    } catch {
       const cached = await fallback();
       if (cached) return cached.data;
+      throw new ApiError(
+        0,
+        "No se pudo contactar con el servidor. Conéctate una vez para guardar una copia local.",
+      );
     }
-    const structuredCode = extractErrorCode(data);
-    throw new ApiError(response.status, extractErrorMessage(response.status, data), structuredCode);
-  }
 
-  const saved = cacheOwner && data !== null && sessionIsCurrent() &&
-    await cacheApiResponse(path, data, cacheOwner, sessionIsCurrent);
-  if (requireLocalCopy && !saved) throw new ApiError(0, "No se pudo guardar la copia en el navegador.");
-  if (method === "GET" && !sessionIsCurrent()) throw new ApiError(0, "La sesión ha cambiado.");
-  return data as T;
+    // Invalidar el índice del buscador tras una escritura confirmada, incluidas las bajas 204.
+    if (response.ok && method !== "GET" && typeof window !== "undefined" &&
+        /^\/api\/v1\/(tasks|courses|notebooks)(\/|$)/.test(path) && path !== "/api/v1/tasks/overdue-prompts") {
+      window.dispatchEvent(new Event(STUDY_DATA_CHANGED));
+    }
+
+    if (response.status === 204 && !requireLocalCopy) {
+      if (method !== "GET") {
+        const prefix = mutationInvalidationPrefix(path);
+        if (prefix) invalidateQueryPrefix(prefix);
+      }
+      return undefined as T;
+    }
+
+    const text = await response.text();
+    let data: unknown = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // Respuesta no JSON (p. ej. un error 500 en texto plano): se maneja abajo.
+        data = null;
+      }
+    }
+
+    if (!response.ok) {
+      // El servidor puede estar despertando (Render) o caido: si ya hay copia
+      // local, es mejor mostrar los datos guardados que una pantalla de error.
+      if ([502, 503, 504].includes(response.status)) {
+        const cached = await fallback();
+        if (cached) return cached.data;
+      }
+      const structuredCode = extractErrorCode(data);
+      throw new ApiError(response.status, extractErrorMessage(response.status, data), structuredCode);
+    }
+
+    if (cacheOwner && data !== null && sessionIsCurrent()) {
+      writeQueryCache(path, data, cacheOwner, { persist: false, stale: false });
+    }
+    const saved = cacheOwner && data !== null && sessionIsCurrent() &&
+      await cacheApiResponse(path, data, cacheOwner, sessionIsCurrent);
+    if (requireLocalCopy && !saved) throw new ApiError(0, "No se pudo guardar la copia en el navegador.");
+    if (method === "GET" && !sessionIsCurrent()) throw new ApiError(0, "La sesión ha cambiado.");
+
+    if (method !== "GET") {
+      const prefix = mutationInvalidationPrefix(path);
+      if (prefix) invalidateQueryPrefix(prefix);
+    }
+    return data as T;
+  };
+
+  if (cacheOwner && !requireLocalCopy && !options.signal) {
+    return dedupeQueryRequest(cacheOwner, path, execute);
+  }
+  return execute();
 }
 
 export async function apiRequest<T>(
@@ -237,3 +307,125 @@ export async function apiRequest<T>(
 ): Promise<T> {
   return request<T>(path, options);
 }
+
+const OUTBOX_KIND_PREFIXES: Record<OutboxEntityKind, string[]> = {
+  task: ["/api/v1/tasks", "/api/v1/schedule/today"],
+  important_date: ["/api/v1/important-dates"],
+  grade: ["/api/v1/grades"],
+  course: ["/api/v1/courses"],
+  schedule_block: ["/api/v1/schedule"],
+  focus_session: ["/api/v1/focus"],
+};
+
+if (typeof configureOfflineOutbox === "function") {
+  configureOfflineOutbox({
+    getAccountId: () => tokenStore.localAccountId(),
+    executor: async (mutation) => {
+      const token = tokenStore.get();
+      if (!token || sessionAccountId(token) !== mutation.accountId) {
+        return { ok: false, status: 401, retryable: false, errorMessage: "Sesión no activa." };
+      }
+      const headers = new Headers({ "Content-Type": "application/json", Authorization: `Bearer ${token}` });
+      let response: Response;
+      try {
+        response = await fetch(`${resolveApiBase()}${mutation.path}`, {
+          method: mutation.method,
+          headers,
+          body: mutation.body,
+        });
+      } catch {
+        return { ok: false, status: 0, retryable: true };
+      }
+      if (response.status === 204) {
+        return { ok: true, status: 204 };
+      }
+      const text = await response.text();
+      let data: unknown = null;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = null;
+        }
+      }
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          retryable: [502, 503, 504].includes(response.status),
+          errorMessage: extractErrorMessage(response.status, data),
+        };
+      }
+      return { ok: true, status: response.status, data };
+    },
+    onSynced: (accountId, syncedKinds) => {
+      for (const kind of syncedKinds) {
+        for (const prefix of OUTBOX_KIND_PREFIXES[kind] ?? []) {
+          invalidateQueryPrefix(prefix, { accountId });
+        }
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(OFFLINE_SYNCED_EVENT, { detail: { accountId, syncedKinds } }));
+      }
+    },
+  });
+}
+
+function isOfflineTransportFailure(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  if (error instanceof ApiError) {
+    return error.status === 0;
+  }
+  return false;
+}
+
+export async function mutateOfflineCapable<T>(config: {
+  kind: OutboxEntityKind;
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  path: string;
+  body?: unknown;
+  targetId?: string;
+  buildOptimistic: (accountId: string, tempId?: string) => T;
+  applyToCache: (accountId: string, optimistic: T) => void;
+}): Promise<T> {
+  const accountId = tokenStore.localAccountId();
+  const serializedBody = config.body !== undefined ? JSON.stringify(config.body) : undefined;
+  const forceQueue = Boolean(config.targetId && isTempOfflineId(config.targetId));
+
+  if (!forceQueue) {
+    try {
+      return await request<T>(config.path, {
+        method: config.method,
+        ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+      });
+    } catch (error) {
+      if (!accountId || !isOfflineTransportFailure(error)) {
+        throw error;
+      }
+    }
+  }
+
+  if (!accountId) {
+    throw new ApiError(0, "No se pudo contactar con el servidor.");
+  }
+
+  const tempId = config.method === "POST" ? createTempOfflineId() : undefined;
+  const optimistic = config.buildOptimistic(accountId, tempId);
+  config.applyToCache(accountId, optimistic);
+
+  await enqueueOfflineMutation({
+    accountId,
+    kind: config.kind,
+    method: config.method,
+    path: config.path,
+    ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+    ...(tempId ? { tempId } : {}),
+    ...(config.targetId && isTempOfflineId(config.targetId) ? { targetTempId: config.targetId } : {}),
+  });
+
+  return optimistic;
+}
+
+export { flushOfflineOutbox };
